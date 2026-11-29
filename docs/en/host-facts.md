@@ -84,6 +84,11 @@ When unsure, the verdict leans open. With the program unknown, an allow rule sco
 apply and a block rule scoped to one is not: a verdict is never `blocked` on a rule that may not apply. A remote-address
 list is "restricted" unless it is `*` or `Internet`.
 
+A rule scoped to a service applies only to the process that hosts that service. Windows' FTP passive rule names
+`svchost.exe`, the FTP service and every port from 1024; one `svchost.exe` hosts many services, so WPShield reads which
+services each process runs and keeps the rule off the ports the others own, such as Remote Desktop's. When the services
+cannot be read the rule is kept, and a block rule scoped to a service does not decide a verdict.
+
 A per-user rule (the kind store apps install) and an app-container rule admit traffic for their own app only:
 they do not open a port the kernel (`System`) owns, such as 139 and 445. An owner nobody could read still
 keeps every rule.

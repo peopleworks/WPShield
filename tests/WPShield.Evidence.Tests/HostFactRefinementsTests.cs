@@ -65,6 +65,42 @@ public sealed class HostFactRefinementsTests
     }
 
     [Fact]
+    public void ARuleScopedToAServiceOpensOnlyThePortsOfTheProcessThatHostsIt()
+    {
+        // Windows' FTP passive rule names svchost.exe, the FTP service and every port from 1024. Without the service it
+        // was listed under the Remote Desktop port and every dynamic RPC port, which other services own.
+        const string SvcHost = @"C:\Windows\System32\svchost.exe";
+        var ftpPassive = new FirewallRule(true, true, true, ExposureVerdicts.ProtocolTcp, "1024-65535", "*", 7, SvcHost,
+            "Synthetic FTP passive", Service: "ftpsvc");
+        var policy = Policy(ftpPassive, Allow("3770", "198.51.100.20", app: SvcHost, name: "Synthetic RDP (operator only)"));
+        IReadOnlySet<string> remoteDesktop = new HashSet<string> { "TermService" }, ftp = new HashSet<string> { "FTPSVC" };
+
+        Assert.Equal(ExposureVerdicts.Restricted, ExposureVerdicts.Classify("TCP", 3770, "any", SvcHost, policy, remoteDesktop));
+        Assert.Empty(ExposureVerdicts.OpenedBy("TCP", 3770, "any", SvcHost, policy, remoteDesktop));
+        Assert.Equal(ExposureVerdicts.Blocked, ExposureVerdicts.Classify("TCP", 49666, "any", SvcHost, policy, new HashSet<string> { "EventLog" }));
+        // The FTP service's own passive ports are opened by it, whatever the case of the service name.
+        Assert.Equal(["Synthetic FTP passive"], ExposureVerdicts.OpenedBy("TCP", 50000, "any", SvcHost, policy, ftp));
+        // Services unknown: the rule is kept, the open direction.
+        Assert.Equal(ExposureVerdicts.OpenToAny, ExposureVerdicts.Classify("TCP", 3770, "any", SvcHost, policy, null));
+    }
+
+    [Fact]
+    public void AnyServiceMeansAServiceProcessAndABlockForAServiceNeedsTheServicesKnown()
+    {
+        const string App = @"C:\Program Files\Synthetic\app.exe";
+        var anyService = new FirewallRule(true, true, true, ExposureVerdicts.ProtocolTcp, "8080", "*", 7, null, "Synthetic any service", Service: "*");
+        Assert.Equal(ExposureVerdicts.OpenToAny, ExposureVerdicts.Classify("TCP", 8080, "any", App, Policy(anyService), new HashSet<string> { "Synthetic" }));
+        Assert.Equal(ExposureVerdicts.Blocked, ExposureVerdicts.Classify("TCP", 8080, "any", App, Policy(anyService), new HashSet<string>()));
+
+        var block = new FirewallRule(true, true, false, ExposureVerdicts.ProtocolAny, null, "*", 7, null, "Synthetic service block", Service: "Synthetic");
+        var policy = Policy(block, Allow("8080", name: "Synthetic port"));
+        Assert.Equal(ExposureVerdicts.Blocked, ExposureVerdicts.Classify("TCP", 8080, "any", App, policy, new HashSet<string> { "Synthetic" }));
+        Assert.Equal(ExposureVerdicts.OpenToAny, ExposureVerdicts.Classify("TCP", 8080, "any", App, policy, new HashSet<string> { "Other" }));
+        // Unknown services: nothing says the block applies, so it does not decide the verdict.
+        Assert.Equal(ExposureVerdicts.OpenToAny, ExposureVerdicts.Classify("TCP", 8080, "any", App, policy));
+    }
+
+    [Fact]
     public void WithNoRuleTheCauseIsNamedInstead()
     {
         Assert.Equal([ExposureVerdicts.FirewallTurnedOff], ExposureVerdicts.OpenedBy("TCP", 445, "any", null, new FirewallPolicy(Public, Public, 0, [])));

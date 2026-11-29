@@ -282,6 +282,12 @@ must complete first.
   log could not be read". A query that read nothing is asked once more within the same budget. The Attacks window then says
   how far back it read and keeps following the log, and the collector's log line carries Windows' own words for the failure,
   which the stored code `query-failed` never did.
+- A firewall rule scoped to a service counts only for the process that hosts it. Windows' FTP passive rule names `svchost.exe`
+  and every port from 1024, so it was listed under Remote Desktop's port and the dynamic RPC ports, which other services in
+  other `svchost.exe` processes own. `listening_ports` now reads which running services each process hosts, read-only, and
+  keeps the rule when it cannot; a block rule for a service decides a verdict only when the services are known.
+- `wpshield network-monitor --owners` (or `--port-hints`) without `--listeners` says what it goes with, instead of the
+  capture mode's list of unknown options.
 - `listening_ports` names the program behind a listener whose process refuses to be opened, as some service processes do
   even to an elevated collector, from the kernel's own image name, which needs no access to the process. Such a listener
   read `unknown`, so every program and app-container rule on any port was listed beside the port rule that really opens it.

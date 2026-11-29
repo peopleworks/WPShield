@@ -90,6 +90,12 @@ limitada a un programa se toma como aplicable, y una que bloquea y está limitad
 es `blocked` por una regla que quizá no aplica. Una lista de direcciones remotas es "restringida" salvo
 que sea `*` o `Internet`.
 
+Una regla limitada a un servicio solo aplica al proceso que lo ejecuta. La regla de FTP pasivo de Windows nombra
+`svchost.exe`, el servicio de FTP y todos los puertos desde el 1024; un mismo `svchost.exe` ejecuta muchos servicios, así
+que WPShield lee qué servicios corre cada proceso y no cuenta la regla en los puertos de los demás, como el del escritorio
+remoto. Si no puede leer los servicios, la regla se mantiene, y una regla de bloqueo limitada a un servicio no decide el
+veredicto.
+
 Una regla de usuario (las que instalan las apps de la tienda) y una de contenedor de aplicación admiten
 tráfico solo para su propia app: no abren un puerto que es del kernel (`System`), como el 139 y el 445. Un
 propietario que nadie pudo leer conserva todas las reglas.

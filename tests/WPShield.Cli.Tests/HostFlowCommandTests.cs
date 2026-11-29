@@ -48,6 +48,18 @@ public sealed class HostFlowCommandTests
             CliOptions.Parse(arguments.Split(' ')), TextWriter.Null));
     }
 
+    [Theory]
+    [InlineData("--owners")]
+    [InlineData("--port-hints")]
+    [InlineData("--owners --ports 3306")]
+    public void ListenerOptionsWithoutListenersSayWhatTheyGoWith(string arguments)
+    {
+        var exception = Assert.Throws<CliArgumentException>(() => NetworkMonitorCommand.Run(
+            CliOptions.Parse(arguments.Split(' ')), TextWriter.Null));
+        Assert.Contains("go with --listeners", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("network-monitor --listeners --owners", exception.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void InventoryShowsSelectableDeviceIdAndAddressFamiliesInBothFormats()
     {
