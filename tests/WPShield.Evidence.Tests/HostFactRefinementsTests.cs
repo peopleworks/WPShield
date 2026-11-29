@@ -72,16 +72,16 @@ public sealed class HostFactRefinementsTests
         const string SvcHost = @"C:\Windows\System32\svchost.exe";
         var ftpPassive = new FirewallRule(true, true, true, ExposureVerdicts.ProtocolTcp, "1024-65535", "*", 7, SvcHost,
             "Synthetic FTP passive", Service: "ftpsvc");
-        var policy = Policy(ftpPassive, Allow("3770", "198.51.100.20", app: SvcHost, name: "Synthetic RDP (operator only)"));
+        var policy = Policy(ftpPassive, Allow("3389", "198.51.100.20", app: SvcHost, name: "Synthetic RDP (operator only)"));
         IReadOnlySet<string> remoteDesktop = new HashSet<string> { "TermService" }, ftp = new HashSet<string> { "FTPSVC" };
 
-        Assert.Equal(ExposureVerdicts.Restricted, ExposureVerdicts.Classify("TCP", 3770, "any", SvcHost, policy, remoteDesktop));
-        Assert.Empty(ExposureVerdicts.OpenedBy("TCP", 3770, "any", SvcHost, policy, remoteDesktop));
+        Assert.Equal(ExposureVerdicts.Restricted, ExposureVerdicts.Classify("TCP", 3389, "any", SvcHost, policy, remoteDesktop));
+        Assert.Empty(ExposureVerdicts.OpenedBy("TCP", 3389, "any", SvcHost, policy, remoteDesktop));
         Assert.Equal(ExposureVerdicts.Blocked, ExposureVerdicts.Classify("TCP", 49666, "any", SvcHost, policy, new HashSet<string> { "EventLog" }));
         // The FTP service's own passive ports are opened by it, whatever the case of the service name.
         Assert.Equal(["Synthetic FTP passive"], ExposureVerdicts.OpenedBy("TCP", 50000, "any", SvcHost, policy, ftp));
         // Services unknown: the rule is kept, the open direction.
-        Assert.Equal(ExposureVerdicts.OpenToAny, ExposureVerdicts.Classify("TCP", 3770, "any", SvcHost, policy, null));
+        Assert.Equal(ExposureVerdicts.OpenToAny, ExposureVerdicts.Classify("TCP", 3389, "any", SvcHost, policy, null));
     }
 
     [Fact]
