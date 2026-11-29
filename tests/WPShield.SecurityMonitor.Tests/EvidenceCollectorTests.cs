@@ -122,6 +122,57 @@ public sealed class EvidenceCollectorTests : IDisposable
         Assert.Equal(Now.AddHours(-2), limited.To);
     }
 
+    /// <summary>
+    /// A catch-up that failed part-way keeps what it read and says why it stopped: the coverage carries the failure's
+    /// code, the log line carries Windows' own words, and the session goes on following the log instead of treating it
+    /// as unreadable for 15 minutes.
+    /// </summary>
+    [Fact]
+    public void ACatchUpThatFailedPartWayIsLimitedByItsFailureAndKeepsCollecting()
+    {
+        feed.Snapshot = (end, window) => new AuthFailureSnapshot(end - window, end, [Failure(-60, "203.0.113.1")],
+        [
+            new ChannelCoverage(AuthFailureFeed.SecurityChannel, "limited", "query-failed", Now.AddHours(-2), Now.AddDays(-30), 3_000)
+            {
+                Detail = "EventLogException 0x80131500: The event log file has changed between read operations."
+            },
+            new ChannelCoverage(AuthFailureFeed.RdpCoreChannel, "read", null, null, null, 0)
+        ]);
+
+        var session = Session();
+        Assert.True(session.SecurityReadable);
+        Assert.True(session.Tick(Now.AddMinutes(16)), "A log that was read in part is followed, not retried in 15 minutes.");
+        session.Stop(Now.AddMinutes(16));
+
+        var coverage = Coverage();
+        var limited = Assert.Single(coverage, c => c.Status == "limited");
+        Assert.Equal("security-4625: query-failed", limited.Reason);
+        Assert.Equal(Now.AddHours(-2), limited.To);
+        Assert.Equal(Now.AddHours(-2), Assert.Single(coverage, c => c.Status == "collected").From);
+        var warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Contains("changed between read operations", warning.Message, StringComparison.Ordinal);
+        Assert.Contains("3000", warning.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnUnreadableSecurityLogNamesWhatWindowsSaid()
+    {
+        feed.Snapshot = (end, window) => new AuthFailureSnapshot(end - window, end, [],
+        [
+            new ChannelCoverage(AuthFailureFeed.SecurityChannel, "unavailable", "query-failed", null, null, 0)
+            {
+                Detail = "EventLogException 0x80131500: The handle is invalid."
+            },
+            new ChannelCoverage(AuthFailureFeed.RdpCoreChannel, "read", null, null, null, 0)
+        ]);
+
+        Session().Stop(Now);
+
+        var warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Contains("query-failed; EventLogException 0x80131500: The handle is invalid.", warning.Message, StringComparison.Ordinal);
+        Assert.Equal("security-4625: query-failed", Assert.Single(Coverage()).Reason);
+    }
+
     [Fact]
     public void ALogThatStartsAfterTheWindowIsRecordedAsUnavailableBeforeIt()
     {

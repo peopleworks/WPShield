@@ -269,6 +269,11 @@ must complete first.
 
 ### Fixed
 
+- A read of the Security log that fails part-way - the log wrapping under brute force, which Windows reports as a failed
+  query - keeps the records it read and is `limited` by that failure, instead of turning the whole read into "the Security
+  log could not be read". A query that read nothing is asked once more within the same budget. The Attacks window then says
+  how far back it read and keeps following the log, and the collector's log line carries Windows' own words for the failure,
+  which the stored code `query-failed` never did.
 - `listening_ports` names the program behind a listener whose process refuses to be opened, as some service processes do
   even to an elevated collector, from the kernel's own image name, which needs no access to the process. Such a listener
   read `unknown`, so every program and app-container rule on any port was listed beside the port rule that really opens it.

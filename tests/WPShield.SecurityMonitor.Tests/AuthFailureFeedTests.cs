@@ -13,6 +13,124 @@ public sealed class AuthFailureFeedTests
     private static object?[] Values(string user, uint status, uint subStatus, uint logonType, string ip, string port) =>
         [user, status, subStatus, logonType, ip, port];
 
+    // ---------------------------------------------------------------------------------------------
+    //  A read that fails part-way (the Security log wrapping under brute force)
+    // ---------------------------------------------------------------------------------------------
+
+    private static readonly DateTimeOffset LogStart = new(2026, 11, 23, 0, 0, 0, TimeSpan.Zero);
+
+    private sealed class FakeReader(int records, Exception? failure) : AuthFailureFeed.IChannelReader
+    {
+        private int read;
+
+        public DateTimeOffset? OldestInLog() => LogStart;
+
+        public (bool End, AuthFailure? Failure) Next(TimeSpan timeout)
+        {
+            if (read == records)
+            {
+                if (failure is not null) throw failure;
+                return (true, null);
+            }
+            read++;
+            return (false, new AuthFailure(new DateTimeOffset(When).AddMinutes(-read), "security-4625", IPAddress.Parse("203.0.113.7"),
+                null, "admin", "unknown-account", 3, 5000 - read));
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+
+    /// <summary>How Windows raises a failed read: an error code, whose message is the system's own text.</summary>
+    private sealed class WindowsEventLogError(int code) : System.Diagnostics.Eventing.Reader.EventLogException(code);
+
+    /// <summary>ERROR_EVT_QUERY_RESULT_STALE: the log changed between read operations.</summary>
+    private const int QueryResultStale = 15011;
+
+    private static ChannelCoverage Drain(Func<AuthFailureFeed.IChannelReader> open, List<AuthFailure> into) =>
+        AuthFailureFeed.Drain(AuthFailureFeed.SecurityChannel, open, 20_000, TimeSpan.FromMinutes(1),
+            System.Diagnostics.Stopwatch.StartNew(), into);
+
+    [Fact]
+    public void AQueryThatFailsAfterSomeRecordsKeepsThemAndIsLimitedByTheFailure()
+    {
+        var into = new List<AuthFailure>();
+        var coverage = Drain(() => new FakeReader(3, new WindowsEventLogError(QueryResultStale)), into);
+
+        Assert.Equal("limited", coverage.Status);
+        Assert.Equal("query-failed", coverage.Reason);
+        Assert.Equal(3, coverage.Count);
+        Assert.Equal(3, into.Count);
+        Assert.Equal(new DateTimeOffset(When).AddMinutes(-3), coverage.OldestRead);
+        Assert.Equal(LogStart, coverage.LogStartsAt);
+        Assert.StartsWith("WindowsEventLogError 0x", coverage.Detail, StringComparison.Ordinal);
+        Assert.EndsWith(new System.ComponentModel.Win32Exception(QueryResultStale).Message, coverage.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AQueryThatFailsBeforeAnyRecordIsUnavailable()
+    {
+        var into = new List<AuthFailure>();
+        var failed = Drain(() => new FakeReader(0, new WindowsEventLogError(QueryResultStale)), into);
+        var refused = Drain(() => throw new WindowsEventLogError(6), into);
+
+        Assert.Equal(("unavailable", "query-failed", 0), (failed.Status, failed.Reason, failed.Count));
+        Assert.Null(failed.LogStartsAt);
+        Assert.Equal(("unavailable", "query-failed"), (refused.Status, refused.Reason));
+        Assert.Empty(into);
+    }
+
+    [Fact]
+    public void AccessRefusedPartWayStaysUnavailable()
+    {
+        var coverage = Drain(() => new FakeReader(2, new UnauthorizedAccessException()), []);
+
+        Assert.Equal(("unavailable", "access-denied"), (coverage.Status, coverage.Reason));
+    }
+
+    [Fact]
+    public void AReadThatGotNothingFromAFailedQueryIsAskedOnceMore()
+    {
+        var calls = 0;
+        ChannelCoverage Failed() { calls++; return new(AuthFailureFeed.SecurityChannel, "unavailable", "query-failed", null, null, 0); }
+        ChannelCoverage Read() { calls++; return new(AuthFailureFeed.SecurityChannel, "read", null, null, LogStart, 12); }
+
+        var first = true;
+        var coverage = AuthFailureFeed.OnceMore(() => { if (!first) return Read(); first = false; return Failed(); }, () => true);
+        Assert.Equal(("read", 2), (coverage.Status, calls));
+
+        calls = 0;
+        Assert.Equal("unavailable", AuthFailureFeed.OnceMore(Failed, () => true).Status);
+        Assert.Equal(2, calls);
+
+        calls = 0;
+        AuthFailureFeed.OnceMore(Failed, () => false);
+        Assert.Equal(1, calls);
+    }
+
+    [Theory]
+    [InlineData("unavailable", "access-denied", 0)]
+    [InlineData("unavailable", "channel-missing", 0)]
+    [InlineData("limited", "query-failed", 3)]
+    [InlineData("read", null, 5)]
+    public void OnlyAFailedQueryThatReadNothingIsAskedAgain(string status, string? reason, int count)
+    {
+        var calls = 0;
+        AuthFailureFeed.OnceMore(() => { calls++; return new(AuthFailureFeed.SecurityChannel, status, reason, null, null, count); }, () => true);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public void TheDetailIsBoundedAndClean()
+    {
+        var detail = AuthFailureFeed.Describe(new InvalidOperationException("bad\u001b[31m\r\n" + new string('x', 500)));
+
+        Assert.StartsWith("InvalidOperationException 0x", detail, StringComparison.Ordinal);
+        Assert.DoesNotContain(detail, char.IsControl);
+        Assert.True(detail.Length < 220);
+    }
+
     [Fact]
     public void ReadsAnRdpFailureWithItsAddressAndAccount()
     {
