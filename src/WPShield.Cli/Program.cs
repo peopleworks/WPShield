@@ -334,8 +334,8 @@ internal static class ProgramMain
 
               web         What the IIS logs showed (ADR 0011): coverage per site, totals, the
                           addresses rules and observations flagged, recent findings. Reads only;
-                          needs an elevated prompt.
-                          [--range 1h|6h|24h|7d|30d] [--site <id|name>] [--source <ip>] [--store <path>] [--json]
+                          needs an elevated prompt. Use --site with --markdown for a shareable report.
+                          [--range 1h|6h|24h|7d|30d] [--site <id|name>] [--source <ip>] [--store <path>] [--json|--markdown]
 
               host        What this server is (ADR 0013): health and unexpected restarts, IIS sites,
                           posture, listening ports with their exposure by the Windows Firewall rules,

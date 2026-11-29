@@ -25,7 +25,7 @@ internal static class WebCommand
     public const string Help = """
         wpshield web - what the IIS logs of this host showed, from the evidence store (ADR 0011). Reads only.
 
-        Usage: wpshield web [--range 1h|6h|24h|7d|30d] [--site <id|name>] [--source <ip>] [--store PATH] [--json]
+        Usage: wpshield web [--range 1h|6h|24h|7d|30d] [--site <id|name>] [--source <ip>] [--store PATH] [--json|--markdown]
 
           --range <r>     How far back. Default: 24h. Ranges from 24h up start on a whole hour.
           --site <s>      One IIS site, by ID (the number in its W3SVC log folder) or by name.
@@ -33,6 +33,8 @@ internal static class WebCommand
           --store <path>  The evidence store.
                           Default: %ProgramData%\WPShield\evidence\wpshield-evidence.db
           --json          One JSON document on stdout. Errors go to stderr.
+          --markdown      One site report on stdout, without source addresses. Requires --site;
+                          cannot be combined with --json or --source.
 
         EVIDENCE ONLY. Nothing is decided from web evidence in this version and nothing is blocked.
 
@@ -56,7 +58,7 @@ internal static class WebCommand
 
     internal const int TopShown = 20;
     internal const int FindingsShown = 25;
-    private static readonly string[] Known = ["--range", "--site", "--source", "--store", "--json"];
+    private static readonly string[] Known = ["--range", "--site", "--source", "--store", "--json", "--markdown"];
 
     public static int Run(CliOptions arguments, TextWriter output, TextWriter error) =>
         Run(arguments, output, error, EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, () => DateTimeOffset.UtcNow);
@@ -71,6 +73,11 @@ internal static class WebCommand
         arguments.RejectUnknown(Known);
         arguments.RejectRepeated();
         if (arguments.Get("--json") is not null) throw new CliArgumentException("--json takes no value.");
+        if (arguments.Get("--markdown") is not null) throw new CliArgumentException("--markdown takes no value.");
+        var markdown = arguments.Has("--markdown");
+        if (markdown && !arguments.Has("--site")) throw new CliArgumentException("--markdown requires --site.");
+        if (markdown && (arguments.Has("--json") || arguments.Has("--source")))
+            throw new CliArgumentException("--markdown cannot be combined with --json or --source.");
         var range = "24h";
         if (arguments.Has("--range"))
         {
@@ -124,7 +131,10 @@ internal static class WebCommand
                         return 1;
                     }
                 }
-                return Answer(output, path, queries, sites, site, source, EvidenceRanges.Window(range, now()), json);
+                var window = EvidenceRanges.Window(range, now());
+                return markdown && site is not null
+                    ? WebMarkdownReport.Write(output, queries, site, window)
+                    : Answer(output, path, queries, sites, site, source, window, json);
             }
             catch (Exception ex) when (ex is SqliteException or InvalidOperationException or InvalidCastException or FormatException)
             {

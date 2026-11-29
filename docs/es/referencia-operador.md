@@ -13,7 +13,7 @@
 | ¿Quién intenta acceder al servidor? | Abre **Ataques** en el escritorio | Fallos de RDP, SMB y de red de las últimas 24 horas, con actualizaciones en vivo, totales, cronología y detalle por origen. **7 d** y **30 d** usan el almacén de evidencia. Requiere permisos de administrador y avisa si faltan. [Ataques](diseno-sensor-red.md#ataques) |
 | ¿Qué registró IIS por sitio y dirección? | Abre **Ataques → Web** en el escritorio | Revisa la cobertura y los remedios, y filtra por periodo o sitio. Selecciona una dirección para ver reglas, observaciones y rutas depuradas. [Pestaña Web del escritorio](#pestaña-web-del-escritorio) |
 | ¿Quién intentó acceder la semana pasada? | `wpshield attacks --range 7d` | Totales y orígenes principales desde el almacén, o historial de un origen con `--source`. Identifica agregados por hora y muestra periodos sin cobertura como «sin datos». Ejecuta con elevación y usa `--json` para scripts. [Historial](diseno-sensor-red.md#historial-de-ataques-desde-la-línea-de-comandos) |
-| ¿Qué mostraron los logs web: quién sondeó mis sitios, y respondió un PHP que no debía? | `wpshield web --range 24h` | Leído del log W3C de IIS de cada sitio por `wpshield evidence collect`: primero la cobertura por sitio (un sitio que nadie pudo leer dice por qué, con el remedio), después las peticiones por hora, las mismas reglas de ruta que ejecuta el gateway y las observaciones `WEB-OBS-001` a `-003` (PHP que responde fuera de los puntos de entrada de WordPress, POST de inicio de sesión y XML-RPC). Solo evidencia: no se decide nada con ella. Nunca lee la consulta, el referer ni el nombre de usuario. Ejecuta con elevación; `--site`, `--source`, `--json`. [Evidencia web](diseno-sensor-red.md#evidencia-web-desde-los-logs-de-iis) |
+| ¿Qué mostraron los logs web: quién sondeó mis sitios, y respondió un PHP que no debía? | `wpshield web --range 24h` | Leído del log W3C de IIS de cada sitio por `wpshield evidence collect`: primero cobertura y remedios; después, totales por hora, reglas de ruta y observaciones. Solo evidencia. Ejecuta con elevación; `--site`, `--source`, `--json`. Usa [`--site` con `--markdown`](#wpshield-web) para un informe que omite las direcciones de origen. [Evidencia web](diseno-sensor-red.md#evidencia-web-desde-los-logs-de-iis) |
 | ¿Qué pools de aplicaciones se ejecutan como administrador, qué sitios web ejecutan PHP y qué raíces web tienen permisos amplios de escritura o se solapan con carpetas FTP? | `wpshield audit` (elevado) | Enumera los sitios WordPress que deben conservar PHP y advierte cuando otros sitios web lo ejecutan, incluso mediante asignaciones a nivel de sitio. Cambia la contraseña de una cuenta solo después de migrar todos los pools que la usan. Aplica los remedios a mano. [Auditoría](auditoria.md) |
 | ¿Cómo está este servidor: reinicios, postura, exposición, sesiones, qué ejecuta? | `wpshield host` (elevado) | Los datos del host que fotografía el recolector (ADR 0013): salud con los reinicios inesperados y su código de pantallazo y el nivel de parches (compilación, versión del kernel, última actualización acumulativa y los días transcurridos), sitios de IIS, la postura del audit ("grupos como administrador: N de M"), puertos en escucha con su exposición *según las reglas del Firewall de Windows* (rojo para SMB, RPC, SQL Server, MySQL, PostgreSQL, VNC y WinRM abiertos a cualquier dirección, cada uno con las reglas que lo abren), hasta dónde llegan los logs de Sistema, Seguridad y Aplicación y qué los llena, sesiones RDP con su dirección de origen, y las cuentas, servicios (marcados cuando están atascados en un bucle de arranque) y tareas que no son de Microsoft, con lo que cambió. Los argumentos nunca se guardan, solo marcas; los nombres completos de las cuentas solo se comparan, nunca se guardan. Cada dato muestra su antigüedad y estado; `--live` lee ahora y no escribe nada; `--all` añade las reglas detrás de todo puerto abierto (`ports`) o las tareas tranquilas de Microsoft (`inventory tasks`). Solo lectura: nada del servidor cambia. [Datos del host](datos-del-host.md) |
 | ¿Qué bloquearía WPShield y por qué? | `wpshield decisions --active` | Los registros del motor de decisiones en Monitor: no se bloquea nada. `would-block`, `protected`, `refused`, `report` y `expire`, con la regla, los recuentos y el vencimiento; sin `--active`, los de un rango con su cobertura. Los umbrales y la lista de permitidas son ajustes `defense.*`. Ejecuta con elevación y usa `--json` para scripts. [Decisiones](diseno-sensor-red.md#decisiones-monitor) |
@@ -75,6 +75,33 @@ Selecciona una dirección para ver la hora, el sitio, el método, la ruta normal
 los identificadores registrados. **Etiquetar…** y **Permitir…** usan el mismo editor de ajustes
 elevado y auditado que **Ataques**. La evidencia web sirve para revisión y no genera decisiones
 ni bloqueos.
+
+### `wpshield web`
+
+En PowerShell con elevación, exporta a Markdown la evidencia registrada para un solo sitio. Este
+ejemplo usa el sitio sintético `shop.example`:
+
+```powershell
+wpshield web --site shop.example --markdown --range 7d | Out-File -Encoding utf8 -FilePath .\shop-web.md
+```
+
+`--site` acepta el ID o el nombre del sitio en IIS. El periodo predeterminado es `24h`; se aceptan
+`1h`, `6h`, `24h`, `7d` y `30d`. No combines `--markdown` con `--json` ni `--source`. El comando
+solo lee el almacén de evidencia y no modifica IIS ni los ajustes de protección.
+
+Lee **Coverage** (cobertura) antes de **Totals** (totales): cero solicitudes registradas no
+significa que no hubiera solicitudes en un periodo sin lectura. Los totales abarcan horas UTC
+completas. **What answered** muestra hasta 50 grupos de respuestas 2xx registradas, ordenados
+por frecuencia y luego por la última vez que se vieron. Una respuesta 2xx no demuestra una
+exposición. Cada identificador muestra hasta 10 rutas con sus códigos de estado y recomendaciones
+fijas de revisión. Los POST de inicio de sesión y XML-RPC se cuentan por hora, sin guardar rutas
+ni estados individuales. La clasificación de rutas usa hasta los 50 000 hallazgos conservados
+más recientes; el informe avisa si se superó ese límite o se eliminaron detalles antiguos.
+
+El informe cuenta las direcciones de origen distintas conservadas sin enumerarlas. También
+omite los agentes de usuario, cadenas de consulta, referers y nombres de usuario. Las rutas y
+los métodos en bloques de código son datos no confiables de las solicitudes, no instrucciones.
+Revisa el informe antes de compartirlo con un desarrollador o un asistente de IA.
 
 La tabla por dirección abre con la dirección más activa primero: más peticiones, luego más
 hallazgos, luego por dirección.

@@ -14,6 +14,10 @@ must complete first.
 
 ### Added
 
+- `wpshield web --site <id|name> --markdown` exports a read-only, per-site IIS evidence report.
+  Coverage comes first, then UTC-hour totals, recorded 2xx responses and fixed review guidance by
+  rule or observation. The report omits source addresses and user agents and confines request
+  paths and methods to bounded code blocks.
 - A source-only tool generates a synthetic evidence store and renders the six desktop views in
   English and Spanish at a fixed size and DPI. The README and landing page use those captures.
 - Host facts refined after the first real `wpshield host` run (ADR 0013, as built), all read-only and bounded:
