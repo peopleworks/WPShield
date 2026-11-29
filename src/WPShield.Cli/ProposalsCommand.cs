@@ -33,7 +33,9 @@ internal static class ProposalsCommand
           --json          One JSON document on stdout. Errors go to stderr.
 
         States:
-          proposed    observed for proposals.observe_days and still active: run its command if you agree
+          proposed    the engine decided against it and it attacked on proposals.return_days distinct days,
+                      active or not; or it was observed for proposals.observe_days and is still active.
+                      Run its command if you agree
           candidate   the engine would block it; observed until it has persisted long enough
           quiet       no decision within proposals.still_active_hours
           blocked     one of your rules (group WPShield, or a name starting with WPShield) covers it
@@ -130,7 +132,7 @@ internal static class ProposalsCommand
         output.WriteLine("WPShield proposals (ADR 0014) - from the evidence store. Nothing on this server is changed, and WPShield");
         output.WriteLine("never runs a command: it proposes, you block.");
         output.WriteLine($"Evidence store   {NetworkMonitorCommand.ConsoleLabel(path)} (read-only)    now {Minute(set.Now)} UTC");
-        output.WriteLine(Invariant($"Lookback {o.LookbackDays} d · observe {o.ObserveDays} d · still active {o.StillActiveHours} h · network roll-up {o.NetworkRollup} · review {o.ReviewDays} d"));
+        output.WriteLine(Invariant($"Lookback {o.LookbackDays} d · observe {o.ObserveDays} d · still active {o.StillActiveHours} h · network roll-up {o.NetworkRollup} · returner {o.ReturnDays} days with attempts · review {o.ReviewDays} d"));
         output.WriteLine();
         output.WriteLine("  " + string.Join(" · ", ProposalStates.Order.Select(state => $"{state} {set.InState(state).Count()}")) +
             $"      failed logons in the lookback: {Number(set.Attempts)} (whole hours)");
@@ -140,9 +142,9 @@ internal static class ProposalsCommand
         if (gaps > 0) output.WriteLine($"  The collector did not record all of the lookback ({gaps} gap(s)): 'quiet' may mean unrecorded.");
         if (set.Truncated) output.WriteLine("  A bound stopped a scan: the list may be missing targets.");
 
-        Section(output, set, ProposalStates.Proposed, "PROPOSED (persisted and still active)", t => Members(t));
+        Section(output, set, ProposalStates.Proposed, "PROPOSED (came back on several days, or persisted and still active)", t => Members(t));
         Section(output, set, ProposalStates.Candidate, "CANDIDATES (observing)",
-            t => Invariant($"proposed from {Minute(t.FirstDecision.AddDays(o.ObserveDays))} UTC if still active"));
+            t => Invariant($"proposed from {Minute(t.FirstDecision.AddDays(o.ObserveDays))} UTC if still active, or as soon as it attacks on {o.ReturnDays} days"));
         Section(output, set, ProposalStates.Quiet, "QUIET (no decision lately)", _ => null);
         Section(output, set, ProposalStates.Blocked, "BLOCKED BY YOUR RULES", t => t.Reason);
         Section(output, set, ProposalStates.Refused, "REFUSED (never proposed)", t => t.Reason);
@@ -160,10 +162,10 @@ internal static class ProposalsCommand
         if (targets.Length == 0) return;
         output.WriteLine();
         output.WriteLine(title);
-        output.WriteLine("  TARGET                         ATTEMPTS   SHARE   DAYS  FIRST DECISION (UTC)  LAST DECISION (UTC)   RULES");
+        output.WriteLine("  TARGET                         ATTEMPTS   SHARE  ATTACK DAYS  DECISION DAYS  FIRST DECISION (UTC)  LAST DECISION (UTC)   RULES");
         foreach (var target in targets.Take(200))
         {
-            output.WriteLine(Invariant($"  {target.Target,-30} {Number(target.Attempts),9} {Percent(target.Share),7} {target.DecisionDays,5}  ") +
+            output.WriteLine(Invariant($"  {target.Target,-30} {Number(target.Attempts),9} {Percent(target.Share),7} {target.AttackDays,12} {target.DecisionDays,14}  ") +
                 $"{Minute(target.FirstDecision),-20}  {Minute(target.LastDecision),-20}  {string.Join(", ", target.Rules)}");
             if (note(target) is { Length: > 0 } text) output.WriteLine("     " + NetworkMonitorCommand.ConsoleLabel(text));
         }

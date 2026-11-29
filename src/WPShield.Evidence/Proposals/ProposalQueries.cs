@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Json;
 using WPShield.Evidence.Decisions;
 
 namespace WPShield.Evidence.Proposals;
@@ -52,16 +53,32 @@ public sealed class ProposalQueries(EvidenceStore store)
 
         var active = TimeSpan.FromHours(options.StillActiveHours);
         var observe = TimeSpan.FromDays(options.ObserveDays);
+        var attackDays = AttackDays(decided.Select(row => AddressRanges.Text(row.Network)), from, now);
         var targets = new List<ProposalTarget>();
         foreach (var row in decided)
         {
-            var state = now - row.Last > active ? ProposalStates.Quiet
-                : now - row.First >= observe ? ProposalStates.Proposed
-                : ProposalStates.Candidate;
-            targets.Add(Target(row.Network, state, null, row.First, row.Last, row.Days, row.Count, row.Rules, attempts, total, []));
+            var text = AddressRanges.Text(row.Network);
+            var days = attackDays.GetValueOrDefault(text);
+            var stillActive = now - row.Last <= active;
+            // Amendment 1: a target the engine decided against that attacked on enough distinct days is a returner,
+            // proposed whether or not it is active now. The observation path stays for the one that persists in one run.
+            var (state, reason) = days >= options.ReturnDays
+                ? (ProposalStates.Proposed, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"came back: attempts on {days} days"))
+                : stillActive && now - row.First >= observe ? (ProposalStates.Proposed, (string?)null)
+                : stillActive ? (ProposalStates.Candidate, null)
+                : (ProposalStates.Quiet, null);
+            targets.Add(Target(row.Network, state, reason, row.First, row.Last, row.Days, row.Count, row.Rules, attempts, total, [])
+                with
+            { AttackDays = days });
         }
 
         targets = RollUp(targets, options.NetworkRollup, attempts, total);
+        var rolled = targets.Where(t => t.Network && t.AttackDays == 0).Select(t => t.Target).ToArray();
+        if (rolled.Length > 0)
+        {
+            var networkDays = AttackDays(rolled, from, now);
+            targets = [.. targets.Select(t => t.Network && t.AttackDays == 0 ? t with { AttackDays = networkDays.GetValueOrDefault(t.Target) } : t)];
+        }
 
         var judged = targets.Select(target =>
         {
@@ -120,6 +137,43 @@ public sealed class ProposalQueries(EvidenceStore store)
                 (int)Math.Min(int.MaxValue, reader.GetInt64(3)), reader.GetInt64(4), rules));
         }
         return (rows, truncated);
+    }
+
+    /// <summary>
+    /// Distinct UTC days with failed logons for each target - an address, or a /24 or /64 as the engine names one - over
+    /// the whole hours of the lookback, from the hourly aggregates. Bounded by <see cref="MaxTargets"/> targets.
+    /// </summary>
+    private Dictionary<string, int> AttackDays(IEnumerable<string> targets, DateTimeOffset from, DateTimeOffset now)
+    {
+        var fromHour = EvidenceStore.ToMs(from) / 3_600_000;
+        var toHour = (EvidenceStore.ToMs(now) + 3_599_999) / 3_600_000;
+        var list = targets.Distinct(StringComparer.Ordinal).Take(MaxTargets).ToArray();
+        var addresses = list.Where(t => !t.Contains('/', StringComparison.Ordinal)).ToArray();
+        var networks = list.Where(t => t.Contains('/', StringComparison.Ordinal)).ToArray();
+        var days = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (addresses.Length > 0)
+        {
+            using var command = store.Command("""
+                SELECT address, COUNT(DISTINCT hour / 24) FROM hourly_sources
+                WHERE hour >= $f AND hour < $t AND address IN (SELECT value FROM json_each($targets))
+                GROUP BY address;
+                """, null, ("$f", fromHour), ("$t", toHour), ("$targets", JsonSerializer.Serialize(addresses)));
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) days[reader.GetString(0)] = (int)Math.Min(int.MaxValue, reader.GetInt64(1));
+        }
+        if (networks.Length > 0)
+        {
+            EvidenceQueries.RegisterNetworkFunction(store);
+            using var command = store.Command("""
+                SELECT wpshield_network(address) AS network, COUNT(DISTINCT hour / 24) FROM hourly_sources
+                WHERE hour >= $f AND hour < $t AND address <> ''
+                  AND wpshield_network(address) IN (SELECT value FROM json_each($targets))
+                GROUP BY network;
+                """, null, ("$f", fromHour), ("$t", toHour), ("$targets", JsonSerializer.Serialize(networks)));
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) days[reader.GetString(0)] = (int)Math.Min(int.MaxValue, reader.GetInt64(1));
+        }
+        return days;
     }
 
     /// <summary>Failed logons per address within the lookback, over whole hours, and the total with or without one.</summary>

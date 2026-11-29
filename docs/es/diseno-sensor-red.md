@@ -349,6 +349,7 @@ wpshield settings history
 | `proposals.network_rollup` | `2` | próximo uso | Direcciones propuestas de una /24 o /64 que convierten a la red en la propuesta |
 | `proposals.max_commands` | `50` | próximo uso | Máximo de comandos o entradas de lista que imprime una ejecución |
 | `proposals.review_days` | `90` | próximo uso | Días hasta la fecha de revisión escrita en cada regla generada |
+| `proposals.return_days` | `2` | próximo uso | Días con intentos que convierten a un objetivo decidido en reincidente, propuesto esté activo o no |
 
 `list`, `get` y `history` abren el almacén en solo lectura y, si no pueden abrirlo, fallan en lugar
 de mostrar los valores por defecto. `set` y `reset` necesitan una consola elevada y un `--reason`.
