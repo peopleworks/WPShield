@@ -80,13 +80,9 @@ the gateway in the traffic path.
    .\wpshield.exe audit
    ```
 
-4. Start foreground collection only if the WPShield service is stopped or absent and the [restricted evidence directory](docs/en/deployment.md#the-evidence-collector-and-event-log-readers) already exists. If the service is collecting, do not start a second writer.
+4. Install and start the Windows service in [collector-only mode](docs/en/deployment.md#collect-without-a-traffic-route) for continuous logon, IIS and host evidence. Use elevated `wpshield evidence collect` with the service stopped to [validate the same collector](docs/en/deployment.md#validate-collection-in-the-foreground).
 
-   ```powershell
-   .\wpshield.exe evidence collect
-   ```
-
-5. In a second elevated prompt, review recorded evidence and coverage. The foreground collector supplies the host and IIS snapshots.
+5. In an elevated prompt, review recorded evidence and coverage.
 
    ```powershell
    .\wpshield.exe attacks --range 24h

@@ -51,8 +51,7 @@ public enum EvidenceCollectorExit
 /// <para>
 /// <b>It can also read the IIS logs</b> (ADR 0011), when it is given a reader of the IIS configuration:
 /// the sensor runs on this loop and this store, writes evidence only, and nothing it reads reaches the
-/// engine. A failure in it is logged and retried, and never stops the failed-logon collection. The
-/// gateway's hosted collector is not given one yet; <c>wpshield evidence collect</c> is.
+/// engine. A failure in it is logged and retried, and never stops the failed-logon collection.
 /// </para>
 /// </remarks>
 public sealed class EvidenceCollector
@@ -88,8 +87,7 @@ public sealed class EvidenceCollector
 
     /// <summary>
     /// A collector that also reads the IIS logs (ADR 0011). <paramref name="webSites"/> reads the sites and
-    /// their log folders from the IIS configuration, read-only; the caller supplies it because reading IIS
-    /// is the CLI's, not this library's. <see langword="null"/> reads failed logons only.
+    /// their log folders from the IIS configuration, read-only. <see langword="null"/> reads failed logons only.
     /// </summary>
     public EvidenceCollector(string storePath, ILogger logger, Func<IisLogConfiguration>? webSites)
         : this(storePath, logger, webSites, hostFacts: null)
@@ -98,8 +96,7 @@ public sealed class EvidenceCollector
 
     /// <summary>
     /// A collector that also takes the host-fact snapshots of ADR 0013. <paramref name="hostFacts"/> reads them;
-    /// the caller supplies it because reading IIS, the firewall and the inventory is the CLI's. Nothing it reads
-    /// changes the host, and nothing it reads reaches the decision engine.
+    /// its readings are stored as evidence and stay outside the decision engine.
     /// </summary>
     public EvidenceCollector(string storePath, ILogger logger, Func<IisLogConfiguration>? webSites, IHostFactSource? hostFacts)
         : this(storePath, logger, TimeProvider.System, (end, window) => AuthFailureFeed.ReadRecent(end, window), AuthFailureFeed.Watch,
@@ -181,7 +178,7 @@ public sealed class EvidenceCollector
         if (!Directory.Exists(StoreDirectory))
         {
             logger.LogWarning(
-                "The evidence directory {Directory} does not exist, so failed logons are not being recorded. " +
+                "The evidence directory {Directory} does not exist, so evidence is not being recorded. " +
                 "Run 'wpshield install', which creates it with replaced permissions. The collector never creates it: a " +
                 "directory it created would inherit ProgramData's permissions, which let every local user read it. " +
                 "It stays idle until the service restarts.",

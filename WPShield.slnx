@@ -12,6 +12,7 @@
     <Project Path="src/WPShield.Desktop/WPShield.Desktop.csproj" />
     <Project Path="src/WPShield.NetworkFilter/WPShield.NetworkFilter.csproj" />
     <Project Path="src/WPShield.SecurityMonitor/WPShield.SecurityMonitor.csproj" />
+    <Project Path="src/WPShield.Host/WPShield.Host.csproj" />
     <Project Path="src/WPShield.Integration/WPShield.Integration.csproj" />
     <Project Path="src/WPShield.Evidence/WPShield.Evidence.csproj" />
     <Project Path="src/WPShield.Analyst/WPShield.Analyst.csproj" />

@@ -1,12 +1,12 @@
 using System.Runtime.Versioning;
 using WPShield.Evidence;
+using WPShield.Host;
 using WPShield.SecurityMonitor;
 
 namespace WPShield.Gateway;
 
 /// <summary>
-/// The <c>Evidence</c> section: whether the service records failed Windows logons into the local
-/// evidence store (ADR 0007), and where that store is.
+/// The <c>Evidence</c> section configures the Windows collector and its local evidence store.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -27,6 +27,9 @@ public sealed class EvidenceCollectionOptions
 
     public bool Enabled { get; init; }
 
+    /// <summary>Runs the collector with no traffic routes, including any site entries inherited from shipped configuration.</summary>
+    public bool CollectorOnly { get; init; }
+
     /// <summary>
     /// The database file. The default is the one <c>wpshield install</c> creates the directory for;
     /// a different path must point into a directory with the same replaced permissions, because the
@@ -38,6 +41,11 @@ public sealed class EvidenceCollectionOptions
     public static void Validate(EvidenceCollectionOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+
+        if (options.CollectorOnly && !options.Enabled)
+        {
+            throw new InvalidOperationException("Evidence:CollectorOnly requires Evidence:Enabled.");
+        }
 
         if (string.IsNullOrWhiteSpace(options.Path) || !System.IO.Path.IsPathFullyQualified(options.Path))
         {
@@ -68,14 +76,18 @@ public sealed class EvidenceCollectionOptions
 [SupportedOSPlatform("windows")]
 internal sealed class EvidenceCollectorService(EvidenceCollectionOptions options, ILoggerFactory loggerFactory) : BackgroundService
 {
+    private readonly ILogger logger = loggerFactory.CreateLogger(EvidenceCollector.LoggerCategory);
+
+    internal EvidenceCollector CreateCollector() =>
+        WindowsEvidenceCollector.Create(options.Path, logger);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Host start must not wait for the catch-up read.
         await Task.Yield();
-        var logger = loggerFactory.CreateLogger(EvidenceCollector.LoggerCategory);
         try
         {
-            await new EvidenceCollector(options.Path, logger).RunAsync(stoppingToken);
+            await CreateCollector().RunAsync(stoppingToken);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -83,7 +95,7 @@ internal sealed class EvidenceCollectorService(EvidenceCollectionOptions options
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             logger.LogError(exception,
-                "The evidence collector stopped unexpectedly. The gateway keeps serving; failed logons are not recorded until the service restarts.");
+                "The evidence collector stopped unexpectedly. The gateway keeps serving; evidence is not recorded until the service restarts.");
         }
     }
 }

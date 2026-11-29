@@ -33,6 +33,8 @@ internal static class InstallCommand
           needs to read the Security log. That is a server setting; it prints the by-SID command,
           and 'wpshield preflight' reports it as PRE-020. It does create the evidence store's
           directory, %ProgramData%\WPShield\evidence, with replaced permissions.
+          The optional IIS configuration and per-site W3C log read grants are printed by SID.
+          Use Evidence:CollectorOnly in the local configuration to collect with zero traffic routes.
 
           It does not write appsettings.Local.json. That file carries real hostnames and topology; it
           belongs to the operator, and 'wpshield preflight' prints its contents to be pasted.

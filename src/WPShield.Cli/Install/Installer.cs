@@ -186,7 +186,7 @@ internal sealed class Installer(IInstallEnvironment environment, InstallOptions 
         }
         else if (!configurationInstalled)
         {
-            Say($"not started: there is no {OverlayFileName}, so the gateway has no real site to resolve.");
+            Say($"not started: add {OverlayFileName} with site settings or Evidence:CollectorOnly enabled.");
         }
         else
         {
@@ -302,13 +302,15 @@ internal sealed class Installer(IInstallEnvironment environment, InstallOptions 
         // The notes must not tell an operator to do what this tool just did.
         _environment.Report(configurationInstalled
             ? $"  1. Read back the site table the gateway resolves at startup. The configuration is in place:"
-            : $"  1. Put {OverlayFileName} in place. 'wpshield preflight' prints one.");
+            : $"  1. For collection alone, set Evidence:Enabled=true and Evidence:CollectorOnly=true in {OverlayFileName}. For site routing, 'wpshield preflight' prints a configuration.");
         _environment.Report($"     {Path.Combine(_options.InstallPath, OverlayFileName)}");
         _environment.Report("  2. Let the service read the Security log, so it can record failed logons. This");
         _environment.Report("     is a server setting, so it is yours to make; preflight reports it as PRE-020:");
         _environment.Report($"     {EvidenceCollector.EventLogReadersRemedy}");
         _environment.Report("     A service reads its group memberships when it starts: restart it afterwards.");
+        WriteOptionalIisReadGrants();
         _environment.Report("  3. Start the service and confirm it listens, before any IIS change.");
+        _environment.Report("     For collection alone, this completes setup. The remaining steps are for a lab traffic path.");
         _environment.Report("  4. Add the private loopback binding to each site.");
         _environment.Report("  5. Add the rewrite rule, ordered BEFORE any catch-all the site already has,");
         _environment.Report("     with its serverVariables block, and translate the header in wp-config.php.");
@@ -319,6 +321,18 @@ internal sealed class Installer(IInstallEnvironment environment, InstallOptions 
         _environment.Report("stopping this service DOES NOT bypass WPShield - it takes the site down, because");
         _environment.Report("IIS keeps forwarding to a port with nothing behind it. The bypass is disabling");
         _environment.Report("the rewrite rule.");
+    }
+
+    private void WriteOptionalIisReadGrants()
+    {
+        Say("     Optional IIS read grants. Run only the grants for files or a site log folder you choose.");
+        Say("""     $wpshieldServiceSid = ([System.Security.Principal.NTAccount]'NT SERVICE\WPShield').Translate([System.Security.Principal.SecurityIdentifier]).Value""");
+        Say("     The IIS configuration read grant can unlock site discovery and the site inventory.");
+        Say("""     icacls "$env:windir\System32\inetsrv\config\applicationHost.config" /grant ("*{0}:R" -f $wpshieldServiceSid)""");
+        Say("""     icacls "$env:windir\System32\inetsrv\config\redirection.config" /grant ("*{0}:R" -f $wpshieldServiceSid)""");
+        Say("     The log folder grant unlocks W3C log collection for the chosen site. Replace the example path.");
+        Say("""     $wpshieldSiteLogFolder = 'C:\IISLogs\W3SVC123'""");
+        Say("""     icacls $wpshieldSiteLogFolder /grant ("*{0}:(OI)(CI)RX" -f $wpshieldServiceSid)""");
     }
 
     private void Step(string title)

@@ -4,8 +4,10 @@ Cómo WPShield llega a un servidor Windows y se pone delante de un sitio en prod
 quitarlo. Tres scripts y cuatro pasos manuales en IIS.
 
 > **WPShield es una vista previa de investigación y no está aprobado para tráfico de producción.**
-> Todo lo de abajo supone un sitio que se puede permitir romper, en modo `Monitor`, con una marcha
-> atrás que ya ensayó.
+> Los pasos de enrutamiento suponen un sitio de laboratorio en modo `Monitor` y una marcha atrás ensayada.
+
+Para recopilar evidencia, instala el servicio y usa el [modo de solo recolección](#recolectar-sin-ruta-de-tráfico).
+El gateway permanece en loopback durante M1 y M2. Configurar el tráfico de IIS es un paso manual de laboratorio.
 
 ## La forma del asunto
 
@@ -70,7 +72,7 @@ el `appsettings.Local.json` a usar, rellenado con los sitios que encontró.
 
 ## 4. Instalar
 
-Primero en seco. `-WhatIf` imprime cada paso sin hacer ninguno, y no exige elevación:
+Primero en seco. `--dry-run` imprime los pasos sin aplicar cambios y funciona sin elevación.
 
 ```powershell
 wpshield install --path C:\staging\wpshield --dry-run
@@ -84,7 +86,7 @@ wpshield install --path C:\staging\wpshield --config C:\staging\appsettings.Loca
 
 Lo que hace:
 
-- **Se niega a correr si `-InstallPath` o `-LogPath` está dentro de un directorio que IIS sirve**, antes
+- **Se niega a correr si `--install-path` o `--log-path` está dentro de un directorio que IIS sirve**, antes
   de haber creado, copiado o registrado nada. `--allow-web-root-paths` lo permite con advertencia.
 - Crea `C:\Program Files\WPShield`, `C:\ProgramData\WPShield\logs` y
   `C:\ProgramData\WPShield\evidence`, el directorio del almacén de evidencia (vea
@@ -107,8 +109,8 @@ Los principales se conceden por SID conocido, no por nombre. `BUILTIN\Administra
 `BUILTIN\Administradores` en un Windows en español, y un script que concede por nombre allí no concede
 nada, en silencio.
 
-El servicio **no se inicia** salvo que pase `-Start`. Un gateway sin configuración de sitios no
-resuelve ningún host, y arrancarlo antes de que la configuración esté en su sitio no demuestra nada.
+El instalador arranca el servicio solo con `--start` y una configuración local instalada. Esa
+configuración puede seleccionar el modo de solo recolección o nombrar los sitios de laboratorio.
 
 ### Por qué importan los permisos del directorio de registros
 
@@ -137,8 +139,8 @@ el mismo directorio, y ejercita la edición contra una copia real del archivo pu
 
 ### El recolector de evidencia y Event Log Readers
 
-El servicio también registra los **inicios de sesión fallidos de Windows** — el evento 4625 de
-Seguridad, de cualquier tipo de inicio de sesión, y el evento 140 de RdpCoreTS de Escritorio remoto —
+El servicio registra continuamente los **inicios de sesión fallidos de Windows**, la **evidencia W3C
+de IIS** y los **datos del host**
 en el almacén local de evidencia de la [ADR 0007](adr/0007-almacen-local-de-evidencia.md),
 `C:\ProgramData\WPShield\evidence\wpshield-evidence.db`. Corre dentro del proceso del gateway,
 porque hay un solo servicio de WPShield. Al arrancar se pone al día desde los registros de Windows a
@@ -148,12 +150,11 @@ se concede el acceso —, luego los sigue en vivo, escribe cada dos segundos, po
 periodos leyó, cuáles no pudo leer y por qué. Un periodo tranquilo y uno sin registrar nunca se ven
 iguales.
 
-Es historia. No bloquea nada, y nada de lo que guarda alimenta una decisión ni restaura un bloqueo.
+El historial guardado nunca restaura un bloqueo. El motor de decisiones de accesos en vivo permanece
+en Monitor. Los lectores de IIS y de datos del host solo registran evidencia.
 
-**Hace falta un paso manual, y nada en WPShield lo hace por usted.** La cuenta del servicio tiene que
-ser miembro del grupo integrado **Event Log Readers** para leer el registro de Seguridad. Añádala por
-SID, porque el nombre del grupo está traducido («Lectores del registro de eventos» en un Windows en
-español), desde un PowerShell elevado:
+Para leer el evento 4625 de Seguridad, añade la cuenta del servicio a **Lectores del registro de
+eventos** desde PowerShell elevado. El SID funciona en cualquier idioma de Windows.
 
 ```powershell
 Add-LocalGroupMember -SID S-1-5-32-573 -Member 'NT SERVICE\WPShield'
@@ -171,11 +172,57 @@ advertencia que nombra `wpshield install` y se queda inactivo hasta que el servi
 fallo del almacén o de una suscripción a un registro se registra y se reintenta con espera creciente;
 nunca detiene el gateway.
 
-`Evidence:Enabled` (activado en el `appsettings.json` publicado) lo apaga; `Evidence:Path` mueve la
-base de datos. Vea [configuración del operador](configuracion-operador.md#almacén-de-evidencia).
+Define `Evidence:Enabled` como `false` para desactivar la recolección. `Evidence:Path` cambia la
+ubicación de la base de datos. [Configuración del operador](configuracion-operador.md#almacén-de-evidencia)
 
-Para validar la recolección en un servidor antes de confiársela al servicio, ejecute el mismo
-recolector en primer plano, elevado, con el servicio detenido:
+#### Permisos de lectura opcionales para IIS
+
+`wpshield install` imprime estas concesiones. Un administrador las aplica solo a los recursos
+elegidos para el servicio. En una configuración local de IIS, la lectura de los archivos indicados
+puede habilitar el descubrimiento de sitios, sus ajustes de logs y parte del inventario. Revisa
+primero el contenido y los permisos de los archivos. Una configuración compartida o redirigida puede
+requerir acceso a otros archivos. El permiso de lectura y acceso por sitio permite leer los logs W3C
+existentes y los que se creen para ese sitio. Sustituye la carpeta de ejemplo por la carpeta
+`W3SVC<id>` del sitio. Los comandos usan el SID del servicio.
+
+```powershell
+$wpshieldServiceSid = ([System.Security.Principal.NTAccount]'NT SERVICE\WPShield').Translate([System.Security.Principal.SecurityIdentifier]).Value
+icacls "$env:windir\System32\inetsrv\config\applicationHost.config" /grant ("*{0}:R" -f $wpshieldServiceSid)
+icacls "$env:windir\System32\inetsrv\config\redirection.config" /grant ("*{0}:R" -f $wpshieldServiceSid)
+$wpshieldSiteLogFolder = 'C:\IISLogs\W3SVC123'
+icacls $wpshieldSiteLogFolder /grant ("*{0}:(OI)(CI)RX" -f $wpshieldServiceSid)
+```
+
+El servicio registra los logs sin cobertura y los datos que no pudo leer con su motivo. Comprueba
+el efecto de cada concesión en los estados registrados. Los datos que requieren más acceso, como una
+auditoría completa de postura de IIS, pueden leerse durante la validación elevada. [Acceso esperado por dato y sensor](adr/0013-datos-del-host-y-centro-de-mando.md#enmienda-1-el-servicio-recolecta-todo)
+
+### Recolectar sin ruta de tráfico
+
+En una nueva instalación dedicada a recolectar evidencia, añade esto al `appsettings.Local.json`
+instalado. Si una instalación de laboratorio ya reenvía a WPShield, desactiva las reglas de
+reescritura de WPShield en IIS y verifica que los sitios respondan directamente antes de cambiar de modo.
+
+```json
+{
+  "Evidence": {
+    "Enabled": true,
+    "CollectorOnly": true
+  }
+}
+```
+
+Inicia el servicio o reinícialo para cargar el ajuste. Conserva el listener en loopback y
+`/_wpshield/health/ready` indica `sites: 0`. El modo de solo recolección desactiva todas las rutas
+de tráfico, incluidas las de los sitios de ejemplo. Usa `wpshield attacks`, `wpshield web` y
+`wpshield host` desde una consola elevada para consultar la evidencia y la cobertura registradas.
+Omite los pasos manuales de enlaces y reescritura cuando solo necesites recolectar.
+
+### Validar la recolección en primer plano
+
+Usa el mismo recolector desde una consola elevada para validar las lecturas o diagnosticar fallos.
+Mantén detenido el servicio durante esa validación. Si IIS ya reenvía tráfico a WPShield, desactiva
+sus reglas de reescritura y verifica el servicio directo antes de detener WPShield.
 
 ```powershell
 wpshield evidence collect
@@ -187,14 +234,14 @@ servicio `WPShield` está en marcha, porque el servicio es quien escribe la evid
 el directorio del almacén no existe. Un `--store` en otro sitio debe estar en un directorio restringido
 de la misma forma; nunca se crea.
 
-## 5. Confirmar que escucha, antes de tocar IIS
+## 5. Confirmar que escucha antes de cambiar el enrutamiento de IIS
 
 ```powershell
 Start-Service WPShield
 Invoke-WebRequest http://127.0.0.1:10000/_wpshield/health/ready -UseBasicParsing
 ```
 
-Si eso no responde, deténgase aquí. Nada en IIS ha cambiado todavía, así que nada está roto todavía.
+Si el endpoint de salud no responde, diagnostica el servicio antes de cambiar el enrutamiento.
 
 ## 6. Los pasos de IIS, a mano
 

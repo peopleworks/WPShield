@@ -27,6 +27,10 @@ must complete first.
   not. The days come from the stored hourly attempts, which reach back further than the engine's decisions; on the first
   real host every attacker had decisions on one day only, so the 7-day observation proposed nothing. Every row now shows
   its days with attempts beside its days with decisions.
+- The WPShield Windows service continuously collects failed logons, IIS W3C evidence and host
+  facts. `Evidence:CollectorOnly` starts the service on loopback with zero traffic routes. The
+  installer prints optional IIS read grants by SID, and access failures show coverage gaps or
+  unavailable snapshots with remedies.
 - The desktop **Networks** tab adds **Web** and **Both** alongside **Logons**. Web ranks IIS attack
   signals and counts protected addresses separately. Both ranks networks seen in the two channels
   by the sum of their two shares. The sortable **Channel** column identifies gaps in the other

@@ -25,8 +25,8 @@ internal sealed class CommandCenterTiles(bool spanish)
     private string L(string en, string es) => spanish ? es : en;
     private string Unknown => L("Unknown", "Desconocido");
     private string NoData => L("No data", "Sin datos");
-    private string StartCollector => L("Run 'wpshield evidence collect' on the IIS host as administrator.",
-        "Ejecute 'wpshield evidence collect' como administrador en el servidor IIS.");
+    private string StartCollector => L("Start the WPShield service with evidence collection enabled.",
+        "Inicie el servicio WPShield con la recolección de evidencia activada.");
     private string Firewall => L(ExposureVerdicts.Source, "según las reglas del Firewall de Windows");
 
     internal IReadOnlyList<CommandTile> Build(CommandCenterRead? read) =>

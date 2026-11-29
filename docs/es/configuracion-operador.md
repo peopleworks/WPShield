@@ -441,7 +441,7 @@ donde un operador lo va a encontrar.
 
 ## Almacén de evidencia
 
-La sección `Evidence` controla el recolector que registra los inicios de sesión fallidos de Windows en
+La sección `Evidence` controla el recolector que registra los inicios de sesión fallidos de Windows, la evidencia W3C de IIS y los datos del host en
 el almacén local de evidencia ([ADR 0007](adr/0007-almacen-local-de-evidencia.md); qué registra y cómo
 informa de los huecos está en [despliegue](despliegue.md#el-recolector-de-evidencia-y-event-log-readers)).
 
@@ -455,6 +455,7 @@ informa de los huecos está en [despliegue](despliegue.md#el-recolector-de-evide
 | Clave | Por omisión | Significado |
 | --- | --- | --- |
 | `Enabled` | `false` en el código, `true` en el `appsettings.json` publicado | Si el servicio recolecta o no. |
+| `CollectorOnly` | `false` | Recolecta en Windows con cero rutas de tráfico. Requiere `Enabled: true`. Omite todas las entradas de sitios, incluidas las heredadas. |
 | `Path` | `%ProgramData%\WPShield\evidence\wpshield-evidence.db` | El archivo de la base de datos. Debe ser absoluto y nombrar un archivo. |
 
 `Enabled` sigue la misma división que `Logging:File:Enabled`, por la misma razón: un despliegue lee el
@@ -472,8 +473,8 @@ un directorio impide el arranque como cualquier otro ajuste inválido.
 La retención no se configura aquí. Es un ajuste guardado en la propia base de evidencia
 (`retention.*`, validado contra su catálogo y auditado), que se vuelve a leer en cada poda horaria.
 
-La recolección sólo corre en Windows. En otra plataforma, una sección habilitada se informa al
-arrancar y no se recolecta nada.
+La recolección solo funciona en Windows. El modo de solo recolección impide el arranque en
+otra plataforma. Si arranca como gateway en otra plataforma, indica que la recolección no está disponible.
 
 ## La configuración no se recarga en caliente
 

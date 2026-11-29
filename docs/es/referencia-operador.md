@@ -14,7 +14,7 @@
 | ¿Qué registró IIS por sitio y dirección? | Abre **Ataques → Web** en el escritorio | Revisa la cobertura y los remedios, y filtra por periodo o sitio. Selecciona una dirección para ver reglas, observaciones y rutas depuradas. [Pestaña Web del escritorio](#pestaña-web-del-escritorio) |
 | ¿Qué redes concentran más accesos fallidos o señales de ataque web? | Abre **Ataques → Redes** en el escritorio | Compara **Accesos**, **Web** y las redes observadas en **Ambos** canales. [Pestaña Redes del escritorio](#pestaña-redes-del-escritorio) |
 | ¿Quién intentó acceder la semana pasada? | `wpshield attacks --range 7d` | Totales y orígenes principales desde el almacén, o historial de un origen con `--source`. Identifica agregados por hora y muestra periodos sin cobertura como «sin datos». Ejecuta con elevación y usa `--json` para scripts. [Historial](diseno-sensor-red.md#historial-de-ataques-desde-la-línea-de-comandos) |
-| ¿Qué mostraron los logs web: quién sondeó mis sitios, y respondió un PHP que no debía? | `wpshield web --range 24h` | Leído del log W3C de IIS de cada sitio por `wpshield evidence collect`: primero cobertura y remedios; después, totales por hora, reglas de ruta y observaciones. Solo evidencia. Ejecuta con elevación; `--site`, `--source`, `--json`. Usa [`--site` con `--markdown`](#wpshield-web) para un informe que omite las direcciones de origen. [Evidencia web](diseno-sensor-red.md#evidencia-web-desde-los-logs-de-iis) |
+| ¿Qué mostraron los logs web: quién sondeó mis sitios, y respondió un PHP que no debía? | `wpshield web --range 24h` | El servicio WPShield recolecta los logs W3C de IIS que puede leer. El comando muestra cobertura, remedios, totales por hora, reglas de ruta y observaciones. Usa una consola elevada con `--site`, `--source` o `--json` si los necesitas. Usa [`--site` con `--markdown`](#wpshield-web) para un informe que omite las direcciones de origen. [Evidencia web](diseno-sensor-red.md#evidencia-web-desde-los-logs-de-iis) |
 | ¿Qué pools de aplicaciones se ejecutan como administrador, qué sitios web ejecutan PHP y qué raíces web tienen permisos amplios de escritura o se solapan con carpetas FTP? | `wpshield audit` (elevado) | Enumera los sitios WordPress que deben conservar PHP y advierte cuando otros sitios web lo ejecutan, incluso mediante asignaciones a nivel de sitio. Cambia la contraseña de una cuenta solo después de migrar todos los pools que la usan. Aplica los remedios a mano. [Auditoría](auditoria.md) |
 | ¿Cómo está este servidor: reinicios, postura, exposición, sesiones, qué ejecuta? | `wpshield host` (elevado) | Los datos del host que fotografía el recolector (ADR 0013): salud con los reinicios inesperados y su código de pantallazo y el nivel de parches (compilación, versión del kernel, última actualización acumulativa y los días transcurridos), sitios de IIS, la postura del audit ("grupos como administrador: N de M"), puertos en escucha con su exposición *según las reglas del Firewall de Windows* (rojo para SMB, RPC, SQL Server, MySQL, PostgreSQL, VNC y WinRM abiertos a cualquier dirección, cada uno con las reglas que lo abren), hasta dónde llegan los logs de Sistema, Seguridad y Aplicación y qué los llena, sesiones RDP con su dirección de origen, y las cuentas, servicios (marcados cuando están atascados en un bucle de arranque) y tareas que no son de Microsoft, con lo que cambió. Los argumentos nunca se guardan, solo marcas; los nombres completos de las cuentas solo se comparan, nunca se guardan. Cada dato muestra su antigüedad y estado; `--live` lee ahora y no escribe nada; `--all` añade las reglas detrás de todo puerto abierto (`ports`) o las tareas tranquilas de Microsoft (`inventory tasks`). Solo lectura: nada del servidor cambia. [Datos del host](datos-del-host.md) |
 | ¿Qué bloquearía WPShield y por qué? | `wpshield decisions --active` | Los registros del motor de decisiones en Monitor: no se bloquea nada. `would-block`, `protected`, `refused`, `report` y `expire`, con la regla, los recuentos y el vencimiento; sin `--active`, los de un rango con su cobertura. Los umbrales y la lista de permitidas son ajustes `defense.*`. Ejecuta con elevación y usa `--json` para scripts. [Decisiones](diseno-sensor-red.md#decisiones-monitor) |
@@ -35,9 +35,10 @@ Un acceso SQL puede verificarse por instancia aunque el flujo TCP asociado perma
 ### Centro de mando del escritorio
 
 El escritorio abre el **Centro de mando**. **Puertos locales** en la barra lateral abre el inventario
-de sockets. Ejecuta `wpshield evidence collect` como administrador en el servidor IIS para recoger
-evidencia web y datos del host. La vista inicial lee el almacén cada 30 segundos mientras está
-visible y se pausa al minimizar.
+de sockets. El servicio WPShield recolecta continuamente los accesos fallidos, la evidencia de IIS
+y los datos del host. La vista inicial lee el almacén cada 30 segundos mientras está visible y se
+pausa al minimizar. Para validar en primer plano, ejecuta `wpshield evidence collect` con elevación
+y con el servicio detenido. [Modo de solo recolección y permisos](despliegue.md#recolectar-sin-ruta-de-tráfico)
 
 - **WPShield, Ataques RDP / SMB y Web** muestran el estado de los sensores y la actividad registrada.
   La media de intentos usa las horas completas registradas de los últimos siete días. La tasa web
@@ -62,7 +63,7 @@ registrada. [Datos del host](datos-del-host.md)
 
 ### Pestaña Web del escritorio
 
-Ejecuta `wpshield evidence collect` con elevación en el servidor IIS para llenar el almacén.
+Inicia el servicio WPShield en el servidor IIS y revisa su cobertura por sitio.
 En el escritorio, abre **Ataques → Web** o inicia el ejecutable con `--web`. La pestaña abre
 el almacén de evidencia en modo de solo lectura. Si el almacén es anterior al esquema 2, el
 recolector actual lo migra al abrirlo para escritura. Después, actualiza la pestaña.

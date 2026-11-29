@@ -52,7 +52,7 @@ internal static class HostIisFacts
     public static HostFactReading Posture(AuditReport report, AuditFacts facts, string source, DateTimeOffset at)
     {
         var findings = report.Findings.Select(f => new HostPostureFinding(f.Id, f.Severity.ToString().ToLowerInvariant(),
-            HostFacts.Clean(AuditCommand.Printable(f.Title)), f.Items?.Count ?? 0)).Take(100).ToArray();
+            HostFacts.Clean(AuditText.Printable(f.Title)), f.Items?.Count ?? 0)).Take(100).ToArray();
         int? CountOf(string id, string key)
         {
             var finding = report.Findings.FirstOrDefault(f => f.Id == id);
@@ -82,5 +82,6 @@ internal static class HostIisFacts
     private static HostFactReading Unreadable(string fact, DateTimeOffset now, AuditFacts facts) =>
         HostFactReading.Failed(fact, null, now, facts.IsElevated ? HostFactStatus.Unreadable : HostFactStatus.NeedsElevation,
             facts.IsElevated ? "iis-unreadable" : "not-elevated",
-            facts.IsElevated ? "IIS could not be read; 'wpshield audit' says why." : "Run the collector elevated: IIS is readable by administrators only.");
+            facts.IsElevated ? "IIS could not be read; 'wpshield audit' says why."
+                : "See the optional IIS configuration read grant in the deployment guide, or run 'wpshield host sites --live' elevated.");
 }

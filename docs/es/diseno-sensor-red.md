@@ -502,7 +502,7 @@ solo la detecta si sus direcciones comparten una /24 o /64.
 ## Evidencia web desde los logs de IIS
 
 [ADR 0011](adr/0011-evidencia-http-desde-los-logs-de-iis.md). Además del log de seguridad,
-`wpshield evidence collect` lee el log W3C de IIS de cada sitio a medida que se escribe, y aplica dos
+El servicio WPShield lee el log W3C de IIS de cada sitio a medida que se escribe y aplica dos
 cosas a cada petición registrada:
 
 - **Las reglas de ruta,** el mismo catálogo que ejecuta el gateway (`WP-PATH-001`, `IIS-PATH-001`, la
@@ -535,11 +535,11 @@ como se registró; el agente de usuario, limpio y acotado a 256 caracteres.
 cada 10 segundos más o menos y detecta un sitio nuevo en 15 minutos como mucho. HTTP.sys vacía su
 búfer aproximadamente una vez por minuto, así que la evidencia llega con hasta un minuto de retraso.
 
-**Cobertura, por sitio.** `evidence collect` escribe una línea por cada sitio que no puede leer, con el
+**Cobertura, por sitio.** El recolector escribe una línea por cada sitio que no puede leer, con el
 motivo y el remedio, y el almacén guarda el estado de cada sitio. Por ejemplo:
 
 ```text
-The IIS log of site 7 is not read (access-denied). From an elevated prompt: icacls "C:\inetpub\logs\LogFiles" /grant "NT SERVICE\WPShield:(OI)(CI)RX" - then restart the service. A server setting, so WPShield does not make it.
+The IIS log of site 7 is not read (access-denied). Grant the NT SERVICE\WPShield SID read access to the site log folder "C:\IISLogs\W3SVC7". The deployment guide lists the optional grant.
 ```
 
 | Motivo | Qué significa |
@@ -552,7 +552,7 @@ The IIS log of site 7 is not read (access-denied). From an elevated prompt: icac
 | `central-logging-mode` | IIS escribe un único archivo para todos los sitios, que esta versión no lee. |
 | `iis-configuration-unreadable` | Ejecute con elevación; la configuración de IIS se lee y nunca se escribe. |
 
-Cada pocos minutos `evidence collect` registra los recuentos, nunca una ruta, una dirección ni un
+Cada pocos minutos el recolector registra los recuentos, nunca una ruta, una dirección ni un
 agente:
 
 ```text

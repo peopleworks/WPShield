@@ -36,6 +36,7 @@
       behind OperatingSystem.IsWindows(), which the platform analyzer checks.
     -->
     <ProjectReference Include="../WPShield.SecurityMonitor/WPShield.SecurityMonitor.csproj" />
+    <ProjectReference Include="../WPShield.Host/WPShield.Host.csproj" />
     <!--
       The reference that makes WPShield a security gateway rather than a reverse proxy with a size
       limit. Until M2 the Gateway could not see a single rule: the rule set executed only from the

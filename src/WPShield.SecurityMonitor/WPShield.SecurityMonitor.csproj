@@ -34,6 +34,8 @@
     <PackageReference Include="System.Diagnostics.EventLog" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <InternalsVisibleTo Include="WPShield.SecurityMonitor.Tests" />
+    <InternalsVisibleTo Include="WPShield.Gateway.Tests" />
+    <InternalsVisibleTo Include="WPShield.Cli.Tests" />
   </ItemGroup>
 
 </Project>

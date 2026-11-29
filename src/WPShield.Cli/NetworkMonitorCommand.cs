@@ -116,7 +116,7 @@ internal static class NetworkMonitorCommand
             throw new CliArgumentException("--owners and --port-hints go with --listeners, for example: " +
                 "wpshield network-monitor --listeners --owners --ports 3306");
         if (arguments.Has("--listeners"))
-            return LocalListenerInventory.Run(arguments, output,
+            return LocalListenerCommand.Run(arguments, output,
                 LocalListenerInventory.ReadTcp, LocalListenerInventory.ReadUdp);
         if (arguments.Has("--list-interfaces"))
             return ListInterfaces(arguments, output, Console.Error, HostFlowMonitor.ListInterfaces);
