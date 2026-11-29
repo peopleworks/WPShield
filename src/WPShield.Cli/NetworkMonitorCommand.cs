@@ -111,6 +111,10 @@ internal static class NetworkMonitorCommand
         ArgumentNullException.ThrowIfNull(arguments);
         ArgumentNullException.ThrowIfNull(output);
 
+        // Without --listeners these fall through to capture's unknown-option message, which lists everything but them.
+        if (!arguments.Has("--listeners") && (arguments.Has("--owners") || arguments.Has("--port-hints")))
+            throw new CliArgumentException("--owners and --port-hints go with --listeners, for example: " +
+                "wpshield network-monitor --listeners --owners --ports 3306");
         if (arguments.Has("--listeners"))
             return LocalListenerInventory.Run(arguments, output,
                 LocalListenerInventory.ReadTcp, LocalListenerInventory.ReadUdp);

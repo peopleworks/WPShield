@@ -35,6 +35,9 @@ internal static class HostPortsReader
         if (firewallProblem is not null) problems.Add(firewallProblem);
         if (tables.Any(t => t.Status != "read")) problems.Add("listener-table-limited");
         if (tables.Any(t => t.OwnerReadFailed)) problems.Add("owners-unreadable");
+        // Read after the listener tables: a service started in between owns no listener in them yet.
+        var (hosted, serviceProblem) = ServiceProcesses.Read();
+        if (serviceProblem is not null) problems.Add(serviceProblem);
 
         foreach (var (protocol, endpoint) in tables.SelectMany(t => t.Endpoints.Select(e => (t.Protocol, e))))
         {
@@ -48,8 +51,11 @@ internal static class HostPortsReader
             string? path = null;
             if (endpoint.Owner?.ProcessId is uint pid && !paths.TryGetValue(pid, out path))
                 paths[pid] = path = ProcessImagePath.Read(pid, () => devices.Value);
-            var verdict = ExposureVerdicts.Classify(protocol, endpoint.Port, binding, path, policy);
-            var openedBy = verdict == ExposureVerdicts.OpenToAny ? ExposureVerdicts.OpenedBy(protocol, endpoint.Port, binding, path, policy) : null;
+            var services = Services(endpoint.Owner?.ProcessId, hosted);
+            var verdict = ExposureVerdicts.Classify(protocol, endpoint.Port, binding, path, policy, services);
+            var openedBy = verdict == ExposureVerdicts.OpenToAny
+                ? ExposureVerdicts.OpenedBy(protocol, endpoint.Port, binding, path, policy, services)
+                : null;
             listeners.Add(new HostListener(protocol, endpoint.Port, binding,
                 binding == "any" ? null : HostFacts.Clean(endpoint.Address),
                 path is null ? null : HostFacts.Clean(Path.GetFileName(path)), path is null ? null : HostFacts.Clean(path),
@@ -85,7 +91,7 @@ internal static class HostPortsReader
                 rules.Add(new FirewallRule(ComLateBound.GetBool(rule, "Enabled"), true, ComLateBound.GetInt(rule, "Action") == 1,
                     ComLateBound.GetInt(rule, "Protocol"), ComLateBound.GetString(rule, "LocalPorts"), ComLateBound.GetString(rule, "RemoteAddresses"),
                     ComLateBound.GetInt(rule, "Profiles"), ComLateBound.GetString(rule, "ApplicationName"), ComLateBound.GetString(rule, "Name"),
-                    Optional(rule, "LocalAppPackageId"), Optional(rule, "LocalUserOwner")));
+                    Optional(rule, "LocalAppPackageId"), Optional(rule, "LocalUserOwner"), Optional(rule, "ServiceName")));
             }
             return (new FirewallPolicy(active, disabled, allow, rules), null);
         }
@@ -95,6 +101,16 @@ internal static class HostPortsReader
             return (null, "firewall-unreadable: " + exception.GetType().Name);
         }
     }
+
+    private static readonly IReadOnlySet<string> NoService = new HashSet<string>();
+
+    /// <summary>
+    /// The services a listener's process hosts: none when it hosts no running service, <see langword="null"/> (unknown) when
+    /// the owner or the service list is unknown, and for the kernel, whose listeners (SMB, HTTP.sys) are not a service
+    /// process WPShield can see into.
+    /// </summary>
+    internal static IReadOnlySet<string>? Services(uint? processId, IReadOnlyDictionary<uint, IReadOnlySet<string>>? hosted) =>
+        processId is not uint pid || pid == 4 || hosted is null ? null : hosted.GetValueOrDefault(pid, NoService);
 
     /// <summary>
     /// A property only newer rule interfaces carry (<c>LocalAppPackageId</c> is INetFwRule3's). Missing reads as

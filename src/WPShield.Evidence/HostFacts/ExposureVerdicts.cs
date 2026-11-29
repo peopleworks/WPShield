@@ -17,8 +17,13 @@ namespace WPShield.Evidence;
 /// The user the rule belongs to (<c>LocalUserOwner</c>), or <see langword="null"/>. Per-user rules - the ones store apps
 /// install, whose program the firewall's COM interface does not even report - admit that user's processes only.
 /// </param>
+/// <param name="Service">
+/// The service the rule is scoped to (<c>ServiceName</c>), <c>*</c> for any service, or <see langword="null"/> for any process.
+/// Windows' own FTP passive rule names <c>svchost.exe</c> and the FTP service: it admits that service's traffic only, not every
+/// other service <c>svchost.exe</c> hosts.
+/// </param>
 public sealed record FirewallRule(bool Enabled, bool Inbound, bool Allow, int Protocol, string? LocalPorts, string? RemoteAddresses,
-    int Profiles, string? Application, string? Name = null, string? AppPackage = null, string? UserOwner = null);
+    int Profiles, string? Application, string? Name = null, string? AppPackage = null, string? UserOwner = null, string? Service = null);
 
 /// <summary>The firewall state that decides a verdict.</summary>
 /// <param name="ActiveProfiles">The mask of the profiles in force now.</param>
@@ -74,7 +79,9 @@ public static class ExposureVerdicts
     /// <param name="binding"><c>any</c>, <c>specific</c> or <c>loopback</c>.</param>
     /// <param name="processPath">The owning executable, or <see langword="null"/> when unknown.</param>
     /// <param name="policy">The firewall policy, or <see langword="null"/> when it could not be read.</param>
-    public static string Classify(string protocol, int port, string binding, string? processPath, FirewallPolicy? policy)
+    /// <param name="services">The services the owning process hosts (empty for none), or <see langword="null"/> when unknown.</param>
+    public static string Classify(string protocol, int port, string binding, string? processPath, FirewallPolicy? policy,
+        IReadOnlySet<string>? services = null)
     {
         if (binding == "loopback") return LocalOnly;
         if (policy is null) return Unknown;
@@ -83,11 +90,13 @@ public static class ExposureVerdicts
         // A profile in force with its firewall turned off admits everything on its interfaces.
         if ((policy.Disabled & active) != 0) return OpenToAny;
 
-        var applicable = Applicable(protocol, port, processPath, policy, active);
+        var applicable = Applicable(protocol, port, processPath, policy, active, services);
 
         // Block wins over allow in the Windows Firewall - but only a block rule certain to apply. With the owner unknown,
-        // a block rule for a program, an app container or a user may well not; taking it to apply hid an open port.
-        if (applicable.Any(rule => !rule.Allow && IsAnyRemote(rule.RemoteAddresses) && (processPath is not null || !IsScoped(rule))))
+        // a block rule for a program, an app container or a user may well not; taking it to apply hid an open port. The
+        // same holds for a rule scoped to a service when the services the process hosts are unknown.
+        if (applicable.Any(rule => !rule.Allow && IsAnyRemote(rule.RemoteAddresses) &&
+                (processPath is not null || !IsScoped(rule)) && (services is not null || !IsServiceScoped(rule))))
             return Blocked;
         var allows = applicable.Where(rule => rule.Allow).ToArray();
         if (allows.Any(rule => IsAnyRemote(rule.RemoteAddresses))) return OpenToAny;
@@ -118,12 +127,13 @@ public static class ExposureVerdicts
     /// although the port rule an operator had restricted by address looked like the whole story. In the Windows
     /// Firewall one allow rule is enough, so the remedy is to restrict every rule listed, not only the obvious one.
     /// </remarks>
-    public static IReadOnlyList<string> OpenedBy(string protocol, int port, string binding, string? processPath, FirewallPolicy? policy)
+    public static IReadOnlyList<string> OpenedBy(string protocol, int port, string binding, string? processPath, FirewallPolicy? policy,
+        IReadOnlySet<string>? services = null)
     {
-        if (policy is null || Classify(protocol, port, binding, processPath, policy) != OpenToAny) return [];
+        if (policy is null || Classify(protocol, port, binding, processPath, policy, services) != OpenToAny) return [];
         var active = policy.ActiveProfiles & 7;
         if ((policy.Disabled & active) != 0) return [FirewallTurnedOff];
-        var names = Applicable(protocol, port, processPath, policy, active)
+        var names = Applicable(protocol, port, processPath, policy, active, services)
             .Where(rule => rule.Allow && IsAnyRemote(rule.RemoteAddresses))
             .Select(RuleLabel)
             .Distinct(StringComparer.Ordinal)
@@ -132,7 +142,8 @@ public static class ExposureVerdicts
         return names.Length > 0 ? names : [DefaultInboundAllow];
     }
 
-    private static FirewallRule[] Applicable(string protocol, int port, string? processPath, FirewallPolicy policy, int active)
+    private static FirewallRule[] Applicable(string protocol, int port, string? processPath, FirewallPolicy policy, int active,
+        IReadOnlySet<string>? services)
     {
         var number = string.Equals(protocol, "TCP", StringComparison.OrdinalIgnoreCase) ? ProtocolTcp
             : string.Equals(protocol, "UDP", StringComparison.OrdinalIgnoreCase) ? ProtocolUdp : -1;
@@ -140,7 +151,8 @@ public static class ExposureVerdicts
             && (rule.Protocol == ProtocolAny || rule.Protocol == number)
             && PortMatches(rule.LocalPorts, port)
             && ApplicationMatches(rule.Application, processPath)
-            && ScopeMatches(rule, processPath)).ToArray();
+            && ScopeMatches(rule, processPath)
+            && ServiceMatches(rule.Service, services)).ToArray();
     }
 
     /// <summary>
@@ -157,6 +169,21 @@ public static class ExposureVerdicts
             return false;
         return string.IsNullOrWhiteSpace(rule.UserOwner) || !string.Equals(processPath, "System", StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// A rule scoped to a service applies to a process that hosts it; <c>*</c>, to a process that hosts any service. With the
+    /// services unknown the rule is kept: the open direction.
+    /// </summary>
+    private static bool ServiceMatches(string? service, IReadOnlySet<string>? services)
+    {
+        if (!IsServiceScoped(service) || services is null) return true;
+        var name = service!.Trim();
+        return name == "*" ? services.Count > 0 : services.Any(s => string.Equals(s, name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsServiceScoped(FirewallRule rule) => IsServiceScoped(rule.Service);
+
+    private static bool IsServiceScoped(string? service) => !string.IsNullOrWhiteSpace(service);
 
     /// <summary>Whether a rule applies to some processes only: a program, an app container or a user.</summary>
     private static bool IsScoped(FirewallRule rule) =>
