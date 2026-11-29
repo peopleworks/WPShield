@@ -100,7 +100,7 @@ public sealed partial class EvidenceQueries
         var (f, t) = Range(from, to);
         limit = Math.Clamp(limit, 1, MaxSources);
         var detailed = Detailed(from);
-        if (network is not null) RegisterNetworkFunction();
+        if (network is not null) RegisterNetworkFunction(store);
         var filter = network is null ? "" : " HAVING wpshield_network(address) = $network";
         var count = network is null ? "NULL" : "COUNT(*) OVER ()";
         using var command = detailed
@@ -208,7 +208,7 @@ public sealed partial class EvidenceQueries
 
     public IReadOnlyList<EvidenceCoverage> Coverage(DateTimeOffset from, DateTimeOffset to) => Coverage(from, to, null);
 
-    private IReadOnlyList<EvidenceCoverage> Coverage(DateTimeOffset from, DateTimeOffset to, SqliteTransaction? transaction)
+    internal IReadOnlyList<EvidenceCoverage> Coverage(DateTimeOffset from, DateTimeOffset to, SqliteTransaction? transaction)
     {
         var (f, t) = Range(from, to);
         using var command = store.Command("""

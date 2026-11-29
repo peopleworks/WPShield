@@ -205,7 +205,7 @@ public sealed class GridRefreshTests
             {
                 (GridExport.ChooseFile, GridExport.Notify) = (choose, notify);
                 window.Close();
-                directory.Delete(recursive: true);
+                DesktopDispatcher.DeleteFixture(directory);
             }
             return Task.CompletedTask;
         });
@@ -258,7 +258,7 @@ public sealed class GridRefreshTests
             finally
             {
                 (GridExport.ChooseFile, GridExport.Notify) = (choose, notify);
-                directory.Delete(recursive: true);
+                DesktopDispatcher.DeleteFixture(directory);
             }
             return Task.CompletedTask;
         });

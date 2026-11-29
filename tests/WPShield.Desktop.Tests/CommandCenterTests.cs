@@ -257,7 +257,8 @@ public sealed class CommandCenterTests
             finally
             {
                 owner.Close();
-                directory.Delete(recursive: true);
+                await view.PendingReads;
+                DesktopDispatcher.DeleteFixture(directory);
             }
         });
 }

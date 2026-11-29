@@ -28,9 +28,7 @@ internal sealed class EvidenceWebStore(string path, Func<bool> elevated, Func<Da
 
         // In the all-sites view the sensor can be running even though it could not read a single log.
         // Use the union of log coverage as well as sensor coverage for the dashboard and its gaps.
-        var logIntervals = siteId is not null ? [] : intervals
-            .Where(row => row.Source != WebEvidenceWriter.SensorSource && row.Status == "collected")
-            .Select(row => row with { Source = source }).OrderBy(row => row.From).ToArray();
+        var logIntervals = siteId is not null ? [] : LogIntervals(intervals);
         var logCoverage = siteId is null ? CoverageReport.Analyse(logIntervals, window.From, window.To, source) : null;
         var summary = queries.Summary(window.From, window.To, siteId);
         var hasData = (logCoverage ?? coverage).State != CoverageReport.None || summary.Requests > 0 ||
@@ -63,5 +61,26 @@ internal sealed class EvidenceWebStore(string path, Func<bool> elevated, Func<Da
         var (from, to) = (snapshot.Window.From, snapshot.Window.To);
         return new(queries.RuleCounts(from, to, snapshot.SiteId, address),
             queries.Findings(from, to, snapshot.SiteId, address, DetailLimit + 1));
+    }
+
+    private static EvidenceCoverage[] LogIntervals(IReadOnlyList<EvidenceCoverage> intervals) => intervals
+        .Where(row => row.Source != WebEvidenceWriter.SensorSource && row.Status == "collected")
+        .Select(row => row with { Source = WebEvidenceWriter.SensorSource }).OrderBy(row => row.From).ToArray();
+
+    /// <summary>An absence of signals is known only when the sensor and every site's log cover the range.</summary>
+    internal static string AllSiteCoverage(EvidenceWindow window, IReadOnlyList<EvidenceCoverage> intervals, IReadOnlyList<WebSiteCoverage> sites)
+    {
+        var (from, to) = (window.From, window.To);
+        var sensor = WebEvidenceWriter.SensorSource;
+        var logs = CoverageReport.Analyse(LogIntervals(intervals), from, to, sensor);
+        if (logs.State == CoverageReport.None) return CoverageReport.None;
+        var bySource = intervals.ToLookup(row => row.Source, StringComparer.Ordinal);
+        return logs.State == CoverageReport.Full && sites.Count > 0 &&
+            CoverageReport.Analyse(bySource[sensor].ToArray(), from, to, sensor).State == CoverageReport.Full &&
+            sites.All(site =>
+            {
+                var source = WebEvidenceWriter.SiteSource(site.SiteId);
+                return CoverageReport.Analyse(bySource[source].ToArray(), from, to, source).State == CoverageReport.Full;
+            }) ? CoverageReport.Full : CoverageReport.Partial;
     }
 }

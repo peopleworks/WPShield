@@ -22,12 +22,18 @@ public sealed partial class EvidenceQueries
     /// <summary>Ranks failed logons by /24 or /64. Shares are fractions of the range's recorded attempts.</summary>
     public EvidenceNetworks TopNetworks(DateTimeOffset from, DateTimeOffset to, int limit = 100)
     {
-        var (f, t) = Range(from, to);
-        limit = Math.Clamp(limit, 1, MaxSources);
         // Pin pruning, counts, active days and coverage to the same read snapshot.
         using var transaction = store.Connection.BeginTransaction(deferred: true);
+        return TopNetworks(from, to, limit, transaction, out _);
+    }
+
+    internal EvidenceNetworks TopNetworks(DateTimeOffset from, DateTimeOffset to, int limit, SqliteTransaction transaction,
+        out Dictionary<string, NetworkCountsByAddress> networks)
+    {
+        var (f, t) = Range(from, to);
+        limit = Math.Clamp(limit, 1, MaxSources);
         var detailed = Detailed(from, transaction);
-        var networks = new Dictionary<string, NetworkCountsByAddress>(StringComparer.Ordinal);
+        networks = new Dictionary<string, NetworkCountsByAddress>(StringComparer.Ordinal);
         long attempts = 0, withoutAddress = 0;
         var scanned = 0;
         var scanTruncated = false;
@@ -88,7 +94,7 @@ public sealed partial class EvidenceQueries
     {
         var days = new Dictionary<string, long>(StringComparer.Ordinal);
         if (networks.Length == 0) return days;
-        RegisterNetworkFunction();
+        RegisterNetworkFunction(store);
         // For a detailed range, ignore rows wholly outside the range in either of the edge hours.
         using var command = store.Command("""
             SELECT wpshield_network(address) AS network, COUNT(DISTINCT hour / 24)
@@ -103,10 +109,10 @@ public sealed partial class EvidenceQueries
         return days;
     }
 
-    private void RegisterNetworkFunction() =>
+    internal static void RegisterNetworkFunction(EvidenceStore store) =>
         store.Connection.CreateFunction<string, string>("wpshield_network", Network, isDeterministic: true);
 
-    private sealed class NetworkCountsByAddress
+    internal sealed class NetworkCountsByAddress
     {
         internal long Attempts { get; private set; }
         internal long Unknown { get; private set; }

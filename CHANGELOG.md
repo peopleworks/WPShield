@@ -14,6 +14,10 @@ must complete first.
 
 ### Added
 
+- The desktop **Networks** tab adds **Web** and **Both** alongside **Logons**. Web ranks IIS attack
+  signals and counts protected addresses separately. Both ranks networks seen in the two channels
+  by the sum of their two shares. The sortable **Channel** column identifies gaps in the other
+  channel, and the address detail shows both measures.
 - **Networks** in the desktop **Attacks** window ranks recorded failed logons by IPv4 /24 or IPv6
   /64. Its Pareto chart shows the top 20, the rest together and the 80% reference. The table shows
   exact CIDR labels, decisions in force and the historical share of selected networks. It opens a

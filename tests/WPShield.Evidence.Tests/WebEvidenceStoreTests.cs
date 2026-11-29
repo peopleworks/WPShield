@@ -158,6 +158,141 @@ public sealed class WebEvidenceStoreTests : IDisposable
     }
 
     [Fact]
+    public void NetworksRankSignalsGroupBothFamiliesAndKeepWebCoverageAndWholeHours()
+    {
+        using var store = EvidenceStore.OpenForWriting(DbPath);
+        var start = Now.AddMinutes(-40);
+        var end = Now.AddMinutes(-4);
+        var writer = new WebEvidenceWriter(store);
+        writer.RecordSites([new(4, "blog.example", "collected", null, null, false, Now),
+            new(7, "shop.example", "unavailable", "access-denied", null, false, Now)], Now);
+        var observation = new WebFinding(Now.AddMinutes(-20), 4, "198.51.100.7", "GET", "/sample.php", 200,
+            [new(WebObservationIds.PhpOutsideEntryPoints, 0)], "sample-agent", true, false, null);
+        writer.Write(new WebBatch([observation], [],
+        [
+            Source("203.0.113.7", findings: 2) with { LoginPosts = 3, XmlrpcPosts = 1 },
+            Source("203.0.113.7", findings: 0, site: 7) with { ClientErrors = 4 },
+            Source("203.0.113.20", findings: 0) with { LoginPosts = 2 },
+            Source("203.0.113.21", findings: 0) with { Requests = 200, ClientErrors = 180 },
+            Source("2001:db8:1::1", findings: 0) with { XmlrpcPosts = 2 },
+            Source("2001:db8:1::7", findings: 0) with { LoginPosts = 2 },
+            Source("198.51.100.7", findings: 0) with { Observations = 9_000, Requests = 9_000, ClientErrors = 500 }
+        ], []));
+        var coverage = new EvidenceWriter(store);
+        coverage.BeginCoverage(WebEvidenceWriter.SensorSource, start, end);
+        coverage.BeginCoverage(WebEvidenceWriter.SiteSource(4), start, end);
+        coverage.BeginCoverage(WebEvidenceWriter.SiteSource(7), start, end, "unavailable", "access-denied");
+        var queries = new WebEvidenceQueries(store);
+
+        var result = queries.TopNetworks(start, end);
+
+        Assert.Equal(Now.AddHours(-1), result.HoursFrom);
+        Assert.Equal(Now, result.HoursTo);
+        Assert.Equal(12, result.Signals);
+        Assert.Equal(12, result.RankedSignals);
+        Assert.Equal(2, result.NetworksFor80Percent);
+        Assert.False(result.Truncated);
+        Assert.Equal(["203.0.113.0/24", "2001:db8:1::/64"], result.Rows.Select(row => row.Network));
+        var ipv4 = result.Rows[0];
+        Assert.Equal(230, ipv4.Requests);
+        Assert.Equal(188, ipv4.ClientErrors);
+        Assert.Equal(2, ipv4.Findings);
+        Assert.Equal(5, ipv4.LoginPosts);
+        Assert.Equal(1, ipv4.XmlrpcPosts);
+        Assert.Equal(3, ipv4.Addresses);
+        Assert.Equal(2, ipv4.Sites);
+        Assert.Equal(Now.AddMinutes(-50), ipv4.First);
+        Assert.Equal(Now.AddMinutes(-10), ipv4.Last);
+        Assert.Equal(8.0 / 12, ipv4.Share);
+        Assert.Equal(ipv4.Share, ipv4.CumulativeShare);
+        Assert.Equal(2, result.Rows[1].Addresses);
+        Assert.Equal(1, result.Rows[1].CumulativeShare);
+        Assert.Equal(queries.Coverage(start, end), result.Coverage);
+        Assert.Equal(queries.Sites(), result.Sites);
+
+        var limited = queries.TopNetworks(start, end, 1);
+        Assert.True(limited.Truncated);
+        Assert.False(limited.ScanTruncated);
+        Assert.Equal(result.Signals, limited.Signals);
+        Assert.Equal(result.NetworksFor80Percent, limited.NetworksFor80Percent);
+    }
+
+    [Fact]
+    public void ProtectedWebAddressesStayOutOfRankingDenominatorsAndDetail()
+    {
+        using var store = EvidenceStore.OpenForWriting(DbPath);
+        new WebEvidenceWriter(store).Write(new WebBatch([], [],
+        [
+            Source("192.0.2.7", 40, "this host"),
+            Source("198.51.100.7", 50, "allow-list", site: 7),
+            Source("198.51.100.7", 30, site: 4),
+            Source("203.0.113.7", 60, "a private range"),
+            Source("203.0.113.20", 2)
+        ], []));
+        var queries = new WebEvidenceQueries(store);
+
+        var result = queries.TopNetworks(Now.AddHours(-2), Now);
+
+        Assert.Equal(3, result.ProtectedSources);
+        Assert.Equal(180, result.ProtectedSignals);
+        Assert.Equal(2, result.Signals);
+        var network = Assert.Single(result.Rows);
+        Assert.Equal("203.0.113.0/24", network.Network);
+        Assert.Equal(1, network.Addresses);
+        Assert.Equal(1, network.Share);
+        var detail = queries.TopNetworkSources(Now.AddHours(-2), Now, network.Network);
+        Assert.Equal(1, detail.AddressCount);
+        Assert.Equal(new WebNetworkAddress("203.0.113.20", 2), Assert.Single(detail.Rows));
+    }
+
+    [Fact]
+    public void WebAddressScanDisclosesItsLimitWithoutReplacingTheSignalTotal()
+    {
+        using var store = EvidenceStore.OpenForWriting(DbPath);
+        const int bound = 200_000;
+        var seen = EvidenceStore.ToMs(Now.AddMinutes(-10));
+        store.Execute("""
+            WITH RECURSIVE addresses(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM addresses WHERE n < $bound)
+            INSERT INTO web_hourly_sources(hour, site_id, address, requests, client_errors, findings, observations, login_posts,
+                xmlrpc_posts, first_ts, last_ts)
+            SELECT $hour, 4, printf('2001:db8:%x:%x::1', n / 65536, n % 65536), 1, 0, 1, 0, 0, 0, $seen, $seen FROM addresses;
+            """, null, ("$bound", bound), ("$seen", seen), ("$hour", seen / 3_600_000));
+
+        var result = new WebEvidenceQueries(store).TopNetworks(Now.AddHours(-1), Now, 1);
+
+        Assert.True(result.Truncated);
+        Assert.True(result.ScanTruncated);
+        Assert.Equal(bound + 1, result.Signals);
+        Assert.Equal(bound, result.RankedSignals);
+        Assert.Null(result.NetworksFor80Percent);
+        Assert.Equal(1.0 / (bound + 1), Assert.Single(result.Rows).Share);
+    }
+
+    [Fact]
+    public void TheCrossChannelIntersectionIncludesMatchesOutsideEitherDisplayLimit()
+    {
+        using var store = EvidenceStore.OpenForWriting(DbPath);
+        var shared = System.Net.IPAddress.Parse("2001:db8:1::7");
+        var logonsOnly = System.Net.IPAddress.Parse("192.0.2.7");
+        new EvidenceWriter(store).Append(Enumerable.Range(1, 5).Select(id => new AuthFailure(Now.AddMinutes(-10),
+            AttemptPairing.SecurityChannel, id == 1 ? shared : logonsOnly, null, "sample-user", "bad-password", 10, id)));
+        new WebEvidenceWriter(store).Write(new WebBatch([], [], [Source("198.51.100.7", 3), Source("2001:db8:1::7")], []));
+
+        var result = new WebEvidenceQueries(store).CompareNetworks(Now.AddHours(-1), Now, 1);
+
+        Assert.Equal("192.0.2.0/24", Assert.Single(result.Logons.Rows).Network);
+        Assert.Equal("198.51.100.0/24", Assert.Single(result.Web.Rows).Network);
+        var match = Assert.Single(result.Matches);
+        Assert.Equal("2001:db8:1::/64", match.Network);
+        Assert.Equal(0.2, match.LogonShare);
+        Assert.Equal(0.25, match.WebShare);
+        Assert.Equal(0.45, match.CombinedShare);
+        Assert.Contains(match.Network, result.InBoth);
+        Assert.Equal(match.CombinedShare, result.MatchedShare);
+        Assert.Equal(1, result.MatchCount);
+    }
+
+    [Fact]
     public void AttackerTextIsCleanedAndBoundedBeforeItIsStored()
     {
         using var store = EvidenceStore.OpenForWriting(DbPath);
