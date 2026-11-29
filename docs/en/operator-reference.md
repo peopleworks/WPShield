@@ -24,7 +24,7 @@
 | How do I name my office's address? | Open **Settings** in the desktop monitor, or `wpshield settings set labels.addresses --value-file labels.json --reason "..."` | Labels appear next to matching addresses in `wpshield attacks` and the Attacks view; they never allow or block. The window edits every setting without a JSON file; **My current connection** adds the address this server sees for your Remote Desktop session. Changing a setting needs elevation and a reason, is recorded with who and why, and says when it takes effect. [Settings window](network-sensor-design.md#settings-window) · [Settings](network-sensor-design.md#settings) |
 | Who is trying to log in to this server? | Open **Attacks** in the desktop monitor | Failed Remote Desktop, SMB and network logons from the last 24 hours, then live: totals, a timeline, one row per source address and a slide-in detail with the accounts tried and other attackers in the same network. Needs administrator rights to read the Security log, and says so instead of showing an empty board. [Attacks view](network-sensor-design.md#attacks) |
 | Can I ask an assistant who attacked this server? | `wpshield mcp`, started by Claude Desktop or Claude Code | A read-only MCP server over the evidence store: totals, top sources, one address's history, a timeline, coverage and block decisions, the IIS log evidence, and the host facts (health and unexpected restarts, IIS sites and posture, listening ports, RDP sessions, accounts, services and tasks) from the collector's snapshots. Opens no port and changes nothing. The assistant must run elevated on the server, and its answers go to its model provider; account names only if you allow them (`mcp.detailed_records`), and this server's own names only if you allow them (`mcp.host_details`). [MCP server](mcp-server.md) |
-| Can WPShield itself write me a digest of the attacks? | `wpshield analyst digest`, after `wpshield analyst status` | An optional AI analyst, off by default, with your own Anthropic or PeopleWorks Relay key from your account's environment. It reads the evidence through the MCP server's read-only tools and writes a report that is an opinion, not evidence; it never blocks or changes anything. Evidence goes to the provider you choose. Bounded per run and per UTC day; `investigate <ip>` and `ask "..."` too. Elevated prompt. [AI analyst](analyst.md) |
+| Can WPShield itself write me a digest of the attacks? | Open **Analyst** in the desktop, or run `wpshield analyst digest` after `wpshield analyst status` | An optional AI analyst, off by default, with your own Anthropic or PeopleWorks Relay key from your account's environment. The desktop previews guided questions before you choose to send them. Evidence goes to the provider you choose. It never blocks or changes anything, and each report is an opinion, not evidence. Requires elevation. [AI analyst](analyst.md) |
 | How busy is one network adapter? | Open **Adapter traffic** in the desktop monitor | Compare received and sent bytes per second for one Windows interface. Works without Npcap. [Adapter traffic](network-sensor-design.md#adapter-traffic) |
 | How much traffic involves selected TCP or UDP ports? | Open **Port traffic** in the desktop monitor | Type ports or add them from the port list, then select a capture adapter. The chart shows observed IP bytes per second and coverage for each interval. Requires Npcap and administrator privileges. [Traffic history](network-sensor-design.md#traffic-history) |
 | How do I copy one record from a saved audit? | Open **Audit references** in the desktop monitor | Open one WPShield JSON snapshot, select the row with the arrow keys and press Ctrl+C to copy its reference. [Selected audit reference](network-sensor-design.md#selected-audit-reference) |
@@ -49,9 +49,12 @@ facts. The home view reads the store every 30 seconds while visible and pauses w
   moved off administrator identities. Exposure reports the verdict **by the Windows Firewall rules**.
   Missing and unreadable facts show their status, and snapshots past their next scheduled read show
   **STALE** with their age.
-- **AI analyst** shows its configuration state and opens the relevant setting. Usage and the latest
-  digest are available through `wpshield analyst status` and `wpshield analyst reports`. Outbound
-  connections from web processes are marked **Not measured yet**.
+- **AI analyst** opens the same window as the main navigation. Check the provider, today's budget
+  and what leaves the host before running a guided question. **Analyze with AI…** on an Attacks,
+  Networks or Web row fills in its source without sending anything. Saved reports are shared with
+  the CLI; the list keeps its sort, selection and scroll on refresh and can be exported to CSV.
+  [From the desktop](analyst.md#from-the-desktop).
+- Outbound connections from web processes are marked **Not measured yet**.
 
 Select a tile to open its detailed view. All host and web facts shown here come from recorded
 evidence. [Host facts](host-facts.md)
@@ -236,7 +239,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 3,108 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 790 for the CLI, 316 for the desktop monitor, 492 for the gateway, 58 for the network sensor, 14 for the network filter, 115 for the security monitor, 281 for the evidence store, 67 for the IIS log sensor, 69 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 3,127 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 790 for the CLI, 328 for the desktop monitor, 492 for the gateway, 58 for the network sensor, 14 for the network filter, 115 for the security monitor, 281 for the evidence store, 67 for the IIS log sensor, 76 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

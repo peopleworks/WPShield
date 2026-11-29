@@ -138,7 +138,7 @@ public sealed class AnalystRunnerTests : IDisposable
         var report = store.Get(await Runner(provider).RunAsync(Digest(), cancel.Token))!;
 
         Assert.Equal(ReportStatus.Cancelled, report.Status);
-        Assert.Contains("Ctrl+C", report.Error, StringComparison.Ordinal);
+        Assert.Equal("Cancelled by the operator.", report.Error);
     }
 
     [Fact]

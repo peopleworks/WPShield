@@ -16,8 +16,7 @@ server. The decision behind it is [ADR 0010](adr/0010-an-optional-ai-analyst.md)
 > [What leaves the host](#what-leaves-the-host) before you turn it on. A report is **an opinion, not
 > evidence**: every printed report says so on its first line.
 
-This is phase 1: the command line, with the Anthropic API and the Relay. The desktop's reports view
-and **Ask** box, OpenAI, and the `tune` role come later.
+The CLI and desktop use the same providers, read-only tools, report store and budgets.
 
 ## What it does
 
@@ -92,6 +91,40 @@ processes. If your elevated prompt runs as a different administrator account, se
 that account. To remove it:
 `[Environment]::SetEnvironmentVariable('ANTHROPIC_API_KEY', $null, 'User')`.
 
+## From the desktop
+
+Open **Analyst** from the main navigation or **AI analyst** from the command center. The window shows the
+provider and model, whether the key is present, today's usage and the last report time. When it
+cannot run, it shows why and gives copyable steps; it does not change settings. There is no key
+field. After setting the user environment variable as above, **close and reopen the desktop under
+the same account** so the new process sees it.
+
+**Test connection** makes the same provider check as `wpshield analyst test`. For the Relay, verify
+that the returned project is the one you intend to use. To run an analysis, review what leaves the
+host, confirm it once per window session, read the exact opening message, and click **Run**.
+Changing the provider, Relay URL or disclosure settings requires fresh confirmation. Nothing runs
+when the window opens or when you select a row or template.
+
+| Guided analysis | Inputs and question |
+| --- | --- |
+| Digest | Range; what happened, what changed, and what the operator should review |
+| Concentration by source | Range; which networks and addresses account for most failed logons and web attack signals, which appear in both, and what gaps affect the ranking |
+| Investigate a source | IP address, IPv4 `/24` or IPv6 `/64` network with no host bits; the source's history and recorded decisions |
+| Attacks on an IIS site | Numeric IIS site ID and range; what was probed, what received `2xx`, and what the maintainer should check |
+| Host health and exposure | No inputs; host health, what the firewall leaves open to any address, and changes to accounts, services and tasks |
+| Review Monitor decisions | Range; which sources return after decisions expire and which protected sources deserve review |
+| Your own question | Free text up to 2,000 characters; do not include credentials or other secrets |
+
+Ranges are `1h`, `6h`, `24h`, `7d` and `30d`. Guided questions follow `analyst.language`. The site
+template includes the ID only, never the site name; the tools still apply both privacy settings to
+their results. Right-click a row in **Attacks**, **Networks** or **Web** and choose **Analyze with
+AI…** to prefill the source without starting a run.
+
+Only one analysis runs at a time in the window. **Cancel** or closing the window stops it. A saved
+report opens in the pane; you can also select one of the 20 most recent reports and export the list
+with **Export CSV…**. The report pane shows untrusted plain text, highlights recommendations that
+would loosen protection, and never opens a link or applies a change.
+
 ## What leaves the host
 
 Each provider receives the analyst's instructions, your question and every tool result the model asks
@@ -121,7 +154,7 @@ address reads `"withheld"`; with it, those names reach the provider too, each ma
 | --- | --- | --- |
 | Tool calls per run | 12 | The run is **stopped** and named; nothing the model wrote is kept |
 | Output per turn | 16,000 tokens | The answer is kept and marked **cut off** |
-| Time per run | 5 minutes | The run is stopped as **timeout**. Ctrl+C cancels it at any moment |
+| Time per run | 5 minutes | The run is stopped as **timeout**. Use **Cancel** in the desktop or Ctrl+C in the CLI to stop it early |
 | Runs per UTC day | `analyst.daily_runs`, default 10 | The next run is **refused** before anything is sent |
 | Input tokens per UTC day | `analyst.daily_input_tokens`, default 2,000,000 | The next run is **refused**; a run that reaches it halfway is **stopped** |
 
@@ -132,7 +165,7 @@ providers you pay: Relay tokens are recorded in the report and counted as zero. 
 counted in the report store, by the UTC day.
 
 **Nothing starts a run by itself.** No detection, decision or attack volume ever calls the analyst; an
-attacker must not be able to run up your bill. A run starts when you type a command, or when a
+attacker must not be able to run up your bill. A run starts when you click **Run**, type a command, or when a
 scheduled task **you create by hand** runs `wpshield analyst digest`. Such a task has to run elevated,
 as the account whose environment holds the key.
 
@@ -230,4 +263,4 @@ remove them.
 - WPShield cannot see which mode a Relay runs in. It only calls the `/v1/messages` lane, but whether
   that lane forwards to Anthropic, answers from a terminal or translates to another provider is the
   Relay's configuration.
-- The desktop has no analyst view yet, and there is no OpenAI provider and no `tune` role.
+- There is no OpenAI provider or `tune` role.

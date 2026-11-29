@@ -112,6 +112,7 @@ public partial class AttacksWindow
             new SortDescription("Source.Findings", ListSortDirection.Descending),
             new SortDescription(nameof(WebRow.AddressSortKey), ListSortDirection.Ascending));
         GridExport.Attach(WebRows, "web", spanish);
+        AttachAnalystAction<WebRow>(WebRows, row => row.Source.Address);
         BindWebSites([]);
         RenderWebUnread(L("Reading the evidence store…", "Leyendo el almacén de evidencia…"));
         evidenceLive.Tick += (_, _) =>

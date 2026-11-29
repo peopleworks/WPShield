@@ -15,7 +15,7 @@ internal static class ProviderDisclosure
         _ => null
     };
 
-    public static IReadOnlyList<string> Lines(string provider, Uri? relayUrl, bool detailedRecords, bool spanish)
+    public static IReadOnlyList<string> Lines(string provider, Uri? relayUrl, bool detailedRecords, bool spanish, bool hostDetails = false)
     {
         if (provider is not ("anthropic" or "relay"))
             return [spanish
@@ -35,11 +35,18 @@ internal static class ProviderDisclosure
                 : "  - in those results: counts, source addresses and their networks, coverage, block decisions, settings, and your address labels, which name your own addresses;",
             detailedRecords
                 ? spanish
-                    ? "  - los nombres de cuenta probados (entre ellos cuentas reales de este servidor), quién pidió cada decisión y quién cambió cada ajuste, porque mcp.detailed_records es true."
-                    : "  - the account names tried (real accounts on this server among them), who requested each decision and who changed each setting, because mcp.detailed_records is true."
+                    ? "  - los nombres de cuenta probados (entre ellos cuentas reales de este servidor), los intentos y eventos sueltos, quién pidió cada decisión y quién cambió cada ajuste, porque mcp.detailed_records es true."
+                    : "  - the account names tried (real accounts on this server among them), individual attempts and events, who requested each decision and who changed each setting, because mcp.detailed_records is true."
                 : spanish
                     ? "  - ni nombres de cuenta ni registros sueltos: mcp.detailed_records es false."
-                    : "  - no account names and no single records: mcp.detailed_records is false."
+                    : "  - no account names and no single records: mcp.detailed_records is false.",
+            hostDetails
+                ? spanish
+                    ? "  - también los nombres, rutas y direcciones del host y los orígenes de RDP, porque mcp.host_details es true."
+                    : "  - also host names, paths and addresses and RDP sources, because mcp.host_details is true."
+                : spanish
+                    ? "  - los datos del host incluyen conteos, veredictos y puertos; se ocultan los nombres, rutas y direcciones de detalle (mcp.host_details es false)."
+                    : "  - host facts include counts, verdicts and ports; the detailed names, paths and addresses are withheld (mcp.host_details is false)."
         };
 
         if (provider == "anthropic")

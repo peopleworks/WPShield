@@ -16,8 +16,8 @@ decisión que lo respalda es la [ADR 0010](adr/0010-un-analista-de-ia-opcional.m
 > [Qué sale del servidor](#qué-sale-del-servidor) antes de encenderlo. Un informe es **una opinión, no
 > evidencia**: cada informe impreso lo dice en su primera línea.
 
-Esta es la fase 1: la línea de comandos, con la API de Anthropic y el Relay. La vista de informes y la
-caja **Preguntar** del escritorio, OpenAI y el rol `tune` llegan después.
+La CLI y el escritorio comparten los proveedores, las herramientas de solo lectura, el almacén de
+informes y los presupuestos.
 
 ## Qué hace
 
@@ -93,6 +93,42 @@ misma cuenta. Si su consola elevada corre con otra cuenta de administrador, defi
 cuenta. Para quitarla:
 `[Environment]::SetEnvironmentVariable('ANTHROPIC_API_KEY', $null, 'User')`.
 
+## Desde el escritorio
+
+Abra **Analista** desde la navegación principal o **Analista de IA** desde el centro de mando. La ventana
+muestra el proveedor y el modelo, si la clave está presente, el uso de hoy y la hora del último
+informe. Si no puede ejecutar un análisis, indica el motivo y ofrece pasos que puede copiar; no
+cambia ajustes. No hay un campo para la clave. Tras definir la variable de entorno de usuario
+como se indica arriba, **cierre y vuelva a abrir el escritorio con la misma cuenta** para que el
+nuevo proceso la vea.
+
+**Probar conexión** hace la misma comprobación del proveedor que `wpshield analyst test`. Con el
+Relay, compruebe que el proyecto devuelto sea el que quiere usar. Para ejecutar un análisis,
+revise qué sale del servidor, confírmelo una vez por sesión de la ventana, lea el mensaje inicial
+exacto y pulse **Ejecutar**. Si cambia el proveedor, la URL del Relay o los ajustes que controlan
+qué datos salen, deberá confirmar de nuevo. Abrir la ventana o elegir una fila o plantilla no inicia
+un análisis.
+
+| Análisis guiado | Datos y pregunta |
+| --- | --- |
+| Resumen | Periodo; qué pasó, qué cambió y qué debería revisar el operador |
+| Concentración por origen | Periodo; qué redes y direcciones concentran más inicios de sesión fallidos y señales de ataque web, cuáles aparecen en ambos grupos y qué huecos afectan la clasificación |
+| Investigar un origen | Dirección IP, red IPv4 `/24` o IPv6 `/64` sin bits de host; historial y decisiones registradas sobre el origen |
+| Ataques a un sitio de IIS | ID numérico del sitio de IIS y periodo; qué se sondeó, qué recibió `2xx` y qué debería revisar el responsable |
+| Salud y exposición del host | Sin datos de entrada; salud del host, qué deja abierto el firewall a cualquier dirección y cambios en cuentas, servicios y tareas |
+| Revisar decisiones en Monitor | Periodo; qué orígenes vuelven al caducar sus decisiones y cuáles de los protegidos merecen revisión |
+| Tu propia pregunta | Texto libre de hasta 2.000 caracteres; no incluya credenciales ni otros secretos |
+
+Los periodos son `1h`, `6h`, `24h`, `7d` y `30d`. Las preguntas guiadas siguen `analyst.language`.
+La plantilla de sitio incluye solo el ID, nunca el nombre; las herramientas siguen aplicando los dos
+ajustes de privacidad a sus resultados. Haga clic derecho en una fila de **Ataques**, **Redes** o
+**Web** y elija **Analizar con IA…** para rellenar el origen sin iniciar un análisis.
+
+La ventana ejecuta un solo análisis a la vez. Puede detenerlo con **Cancelar** o al cerrar la
+ventana. Al guardarse un informe se abre en el panel; también puede elegir uno de los 20 más
+recientes y exportar la lista con **Exportar CSV…**. El panel muestra texto plano no confiable,
+resalta las recomendaciones que aflojarían la protección y nunca abre enlaces ni aplica cambios.
+
 ## Qué sale del servidor
 
 Cada proveedor recibe las instrucciones del analista, su pregunta y cada resultado de herramienta que
@@ -124,7 +160,7 @@ esos nombres también llegan al proveedor, cada uno marcado como no confiable
 | --- | --- | --- |
 | Llamadas a herramientas por ejecución | 12 | La ejecución se **detiene** y lo dice; no se guarda nada de lo que escribió el modelo |
 | Salida por turno | 16.000 tokens | La respuesta se guarda marcada como **cortada** |
-| Tiempo por ejecución | 5 minutos | La ejecución se detiene como **timeout**. Ctrl+C la cancela en cualquier momento |
+| Tiempo por ejecución | 5 minutos | La ejecución se detiene como **timeout**. Use **Cancelar** en el escritorio o Ctrl+C en la CLI para detenerla antes |
 | Ejecuciones por día UTC | `analyst.daily_runs`, 10 por defecto | La siguiente ejecución se **rechaza** antes de enviar nada |
 | Tokens de entrada por día UTC | `analyst.daily_input_tokens`, 2.000.000 por defecto | La siguiente ejecución se **rechaza**; una que lo alcanza a mitad se **detiene** |
 
@@ -135,9 +171,10 @@ entrada cuenta los proveedores que usted paga: los tokens del Relay se guardan e
 como cero. Los presupuestos se cuentan en el almacén de informes, por día UTC.
 
 **Nada inicia una ejecución por sí solo.** Ninguna detección, decisión ni volumen de ataque llama nunca
-al analista: un atacante no debe poder inflarle la factura. Una ejecución empieza cuando usted escribe un
-comando, o cuando una tarea programada **que usted crea a mano** ejecuta `wpshield analyst digest`. Esa
-tarea tiene que correr elevada, con la cuenta cuyo entorno tiene la clave.
+al analista: un atacante no debe poder inflarle la factura. Una ejecución empieza al pulsar
+**Ejecutar**, al escribir un comando o cuando una tarea programada **que usted crea a mano** ejecuta
+`wpshield analyst digest`. Esa tarea tiene que correr elevada, con la cuenta cuyo entorno tiene la
+clave.
 
 ## Informes
 
@@ -239,4 +276,4 @@ No hay nada más que deshacer. Los informes guardados se quedan hasta que caduca
 - WPShield no puede ver en qué modo corre un Relay. Solo llama al carril `/v1/messages`, pero si ese
   carril reenvía a Anthropic, contesta desde una terminal o traduce a otro proveedor lo decide la
   configuración del Relay.
-- El escritorio aún no tiene vista del analista, y no hay proveedor OpenAI ni rol `tune`.
+- No hay proveedor OpenAI ni rol `tune`.

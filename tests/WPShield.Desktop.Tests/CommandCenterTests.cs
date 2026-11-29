@@ -190,7 +190,7 @@ public sealed class CommandCenterTests
         });
 
     [Fact]
-    public Task ConfiguredAnalystMarksReportUsageUnavailable() =>
+    public Task ConfiguredAnalystPointsToItsUsageAndReports() =>
         Verify(store =>
         {
             var settings = new EvidenceSettings(store);
@@ -200,7 +200,7 @@ public sealed class CommandCenterTests
         {
             var tile = Tile(view, CommandSection.Analyst);
             Assert.Equal(CommandTone.Grey, tile.Tone);
-            Assert.Contains("not available in this view yet", tile.Status, StringComparison.Ordinal);
+            Assert.Contains("open analyst for usage and reports", tile.Status, StringComparison.Ordinal);
         });
 
     private static HostHealth Health() => new(Now.AddDays(-2), 172_800, 42, 1000, 420, [new("X:", 1000, 600, true)], 200,
