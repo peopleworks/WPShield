@@ -80,9 +80,9 @@ public sealed class ProposalTests : IDisposable
         var set = Build(writer =>
         {
             writer.RecordDecision(Decision(4, "203.0.113.7"));
-            writer.Append([Failure(24 * 4 + 1, "203.0.113.7"), Failure(24 * 6 + 1, "203.0.113.7"), Failure(24 * 6 + 2, "203.0.113.7")]);
+            writer.Append([Failure(24.0 * 4 + 1, "203.0.113.7"), Failure(24.0 * 6 + 1, "203.0.113.7"), Failure(24.0 * 6 + 2, "203.0.113.7")]);
             writer.RecordDecision(Decision(4, "198.51.100.4"));
-            writer.Append([Failure(24 * 4 + 1, "198.51.100.4"), Failure(24 * 4 + 2, "198.51.100.4")]);
+            writer.Append([Failure(24.0 * 4 + 1, "198.51.100.4"), Failure(24.0 * 4 + 2, "198.51.100.4")]);
         });
 
         var returner = Only(set, "203.0.113.7");
@@ -102,7 +102,7 @@ public sealed class ProposalTests : IDisposable
             foreach (var (address, days) in new[] { ("203.0.113.74", new[] { 1, 3 }), ("203.0.113.75", new[] { 3, 5 }) })
             {
                 writer.RecordDecision(Decision(3, address));
-                writer.Append([.. days.Select(d => Failure(24 * d + 1, address))]);
+                writer.Append([.. days.Select(d => Failure(24.0 * d + 1, address))]);
             }
         });
 
@@ -118,7 +118,7 @@ public sealed class ProposalTests : IDisposable
         var set = Build(writer =>
         {
             writer.RecordDecision(Decision(4, "203.0.113.7"));
-            writer.Append([Failure(24 * 4 + 1, "203.0.113.7"), Failure(24 * 6 + 1, "203.0.113.7")]);
+            writer.Append([Failure(24.0 * 4 + 1, "203.0.113.7"), Failure(24.0 * 6 + 1, "203.0.113.7")]);
         }, ProposalOptions.Default with { ReturnDays = 3 });
 
         Assert.Equal(ProposalStates.Quiet, Only(set, "203.0.113.7").State);

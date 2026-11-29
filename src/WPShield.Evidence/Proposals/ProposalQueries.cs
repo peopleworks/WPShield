@@ -62,11 +62,17 @@ public sealed class ProposalQueries(EvidenceStore store)
             var stillActive = now - row.Last <= active;
             // Amendment 1: a target the engine decided against that attacked on enough distinct days is a returner,
             // proposed whether or not it is active now. The observation path stays for the one that persists in one run.
-            var (state, reason) = days >= options.ReturnDays
-                ? (ProposalStates.Proposed, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"came back: attempts on {days} days"))
-                : stillActive && now - row.First >= observe ? (ProposalStates.Proposed, (string?)null)
-                : stillActive ? (ProposalStates.Candidate, null)
-                : (ProposalStates.Quiet, null);
+            string state;
+            string? reason = null;
+            if (days >= options.ReturnDays)
+            {
+                state = ProposalStates.Proposed;
+                reason = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"came back: attempts on {days} days");
+            }
+            else if (stillActive)
+                state = now - row.First >= observe ? ProposalStates.Proposed : ProposalStates.Candidate;
+            else
+                state = ProposalStates.Quiet;
             targets.Add(Target(row.Network, state, reason, row.First, row.Last, row.Days, row.Count, row.Rules, attempts, total, [])
                 with
             { AttackDays = days });
