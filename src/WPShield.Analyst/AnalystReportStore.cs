@@ -293,6 +293,12 @@ internal sealed class AnalystReportStore : IDisposable
 
     public int Count() => (int)Scalar<long>("SELECT COUNT(*) FROM reports;");
 
+    public DateTimeOffset? LatestStarted()
+    {
+        using var command = Command("SELECT started_ts FROM reports ORDER BY started_ts DESC, id DESC LIMIT 1;", null);
+        return command.ExecuteScalar() is long timestamp ? FromMs(timestamp) : null;
+    }
+
     public AnalystReport? Get(long id)
     {
         var calls = new List<AnalystReportToolCall>();

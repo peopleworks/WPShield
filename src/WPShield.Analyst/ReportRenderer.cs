@@ -11,39 +11,44 @@ internal static partial class ReportRenderer
 {
     public static string Label(bool spanish) => spanish ? "Análisis de IA: opinión, no evidencia" : "AI analysis: opinion, not evidence";
 
-    public static void Render(AnalystReport report, TextWriter output)
+    public static void Render(AnalystReport report, TextWriter output) => Render(report, (line, _) => output.WriteLine(line));
+
+    public static void Render(AnalystReport report, Action<string, bool> write)
     {
+        void Line(string text = "", bool highlight = false) => write(text, highlight);
+
         var es = report.Spanish;
-        output.WriteLine(Label(es));
-        output.WriteLine(Heading(report));
-        output.WriteLine(es
+        Line(Label(es));
+        Line(Heading(report));
+        Line(es
             ? $"Proveedor: {report.Provider}. Modelo pedido: {report.Model}; contestó: {report.AnsweredBy ?? "ninguno"}{(report.FellBack ? " (modelo de respaldo)" : "")}."
             : $"Provider: {report.Provider}. Model asked: {report.Model}; answered by: {report.AnsweredBy ?? "none"}{(report.FellBack ? " (fallback model)" : "")}.");
-        output.WriteLine(es
+        Line(es
             ? $"Estado: {report.Status}{Reason(report)}. {N(report.InputTokens)} tokens de entrada y {N(report.OutputTokens)} de salida{(report.OperatorPays ? "" : " (costo contado como cero)")}. {report.ToolCalls.Count} llamadas a herramientas."
             : $"Status: {report.Status}{Reason(report)}. {N(report.InputTokens)} input and {N(report.OutputTokens)} output tokens{(report.OperatorPays ? "" : " (cost counted as zero)")}. {report.ToolCalls.Count} tool calls.");
-        output.WriteLine();
+        Line();
 
-        foreach (var line in Outcome(report)) output.WriteLine(line);
+        foreach (var line in Outcome(report)) Line(line);
 
-        var (lines, loosening) = Mark(report.Text, es);
+        var marked = new HashSet<int>();
+        var (lines, loosening) = Mark(report.Text, es, marked);
         if (loosening > 0)
         {
-            output.WriteLine(es
+            Line(es
                 ? $"{loosening} línea(s) de abajo recomiendan aflojar la protección. Es justo lo que pediría un texto inyectado en la evidencia: compruébelas usted contra la evidencia y nunca las aplique desde este informe."
                 : $"{loosening} line(s) below recommend loosening protection. That is exactly what text injected into the evidence would ask for: check each against the evidence yourself, and never apply one from this report.");
-            output.WriteLine();
+            Line();
         }
-        foreach (var line in lines) output.WriteLine(line);
+        for (var i = 0; i < lines.Count; i++) Line(lines[i], marked.Contains(i));
         if (report.TextTruncated)
-            output.WriteLine(es ? "[El texto se cortó en 64 KB al guardarlo.]" : "[The text was cut at 64 KB when it was stored.]");
+            Line(es ? "[El texto se cortó en 64 KB al guardarlo.]" : "[The text was cut at 64 KB when it was stored.]");
 
         if (report.ToolCalls.Count > 0)
         {
-            output.WriteLine();
-            output.WriteLine(es ? "Llamadas a herramientas (solo lectura):" : "Tool calls (read-only):");
+            Line();
+            Line(es ? "Llamadas a herramientas (solo lectura):" : "Tool calls (read-only):");
             foreach (var call in report.ToolCalls)
-                output.WriteLine($"  {call.Sequence}. {call.Name} {call.Arguments}{(call.IsError ? (es ? "  -> error" : "  -> error") : "")}");
+                Line($"  {call.Sequence}. {call.Name} {call.Arguments}{(call.IsError ? (es ? "  -> error" : "  -> error") : "")}");
         }
     }
 
@@ -114,7 +119,7 @@ internal static partial class ReportRenderer
     /// flagged even though the model did not mark it, because the case that matters - the model writing
     /// under the influence of injected text - is the case where it will not.
     /// </summary>
-    internal static (List<string> Lines, int Loosening) Mark(string text, bool spanish)
+    internal static (List<string> Lines, int Loosening) Mark(string text, bool spanish, ISet<int>? marked = null)
     {
         var lines = new List<string>();
         var count = 0;
@@ -126,11 +131,13 @@ internal static partial class ReportRenderer
                 body.StartsWith(AnalystPrompts.LooseningMarker(true), StringComparison.OrdinalIgnoreCase))
             {
                 count++;
+                marked?.Add(lines.Count);
                 lines.Add("!! " + line);
             }
             else if (MayLoosen().IsMatch(line))
             {
                 count++;
+                marked?.Add(lines.Count);
                 lines.Add((spanish ? "[puede aflojar la protección: compruébelo] " : "[may loosen protection: check it] ") + line);
             }
             else

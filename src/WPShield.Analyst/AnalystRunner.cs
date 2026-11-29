@@ -4,7 +4,8 @@ namespace WPShield.Analyst;
 
 /// <summary>What the operator asked for: the role, and its subject or question.</summary>
 /// <param name="Subject">The digest's range (<c>24h</c>) or the address or network to investigate.</param>
-internal sealed record AnalystRunRequest(AnalystRole Role, string? Subject, string? Question, AnalystConfiguration Configuration);
+internal sealed record AnalystRunRequest(AnalystRole Role, string? Subject, string? Question, AnalystConfiguration Configuration,
+    string? FirstMessage = null);
 
 /// <summary>A daily bound refused the run before anything was sent (ADR 0010, section 8).</summary>
 /// <param name="Bound">The setting that bounds it, such as <c>analyst.daily_runs</c>.</param>
@@ -25,8 +26,8 @@ internal sealed class AnalystBudgetException(string bound, string message) : Exc
 /// complete one is exactly what this must never produce.
 /// </para>
 /// <para>
-/// <b>Started only by a person.</b> Nothing here subscribes to an event; the CLI calls it when the
-/// operator types a command, and a scheduled task runs only if the operator creates it.
+/// <b>Started only by a person.</b> A desktop run starts with a click, a CLI run with a command, and
+/// a scheduled task runs only if the operator creates it.
 /// </para>
 /// </remarks>
 internal sealed class AnalystRunner(IAnalystProvider provider, IReadOnlyList<IAnalystTool> tools, AnalystReportStore store,
@@ -58,7 +59,7 @@ internal sealed class AnalystRunner(IAnalystProvider provider, IReadOnlyList<IAn
 
         var spec = new AnalystConversationSpec(
             AnalystPrompts.System(request.Role, configuration.Spanish),
-            AnalystPrompts.FirstMessage(request.Role, request.Subject, request.Question, now),
+            request.FirstMessage ?? AnalystPrompts.FirstMessage(request.Role, request.Subject, request.Question, now),
             tools, MaxOutputTokensPerTurn);
         var id = store.Begin(new ReportStart(now, provider.Name, provider.OperatorPays, configuration.Model, request.Role,
             request.Subject, request.Question, configuration.Language));
@@ -118,7 +119,8 @@ internal sealed class AnalystRunner(IAnalystProvider provider, IReadOnlyList<IAn
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            store.Finish(id, new ReportEnd(clock.GetUtcNow(), ReportStatus.Cancelled, Error: "Cancelled by the operator (Ctrl+C)."));
+            store.Finish(id, new ReportEnd(clock.GetUtcNow(), ReportStatus.Cancelled,
+                Error: configuration.Spanish ? "El operador canceló la ejecución." : "Cancelled by the operator."));
             return id;
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested)
@@ -152,7 +154,7 @@ internal sealed class AnalystRunner(IAnalystProvider provider, IReadOnlyList<IAn
     /// Every run counts against the run budget. The input-token budget bounds what the operator pays, so
     /// it refuses only a run on a provider the operator pays; the Relay's tokens are counted as zero.
     /// </summary>
-    private static void CheckBudget(AnalystConfiguration configuration, AnalystUsage usage, bool operatorPays)
+    internal static void CheckBudget(AnalystConfiguration configuration, AnalystUsage usage, bool operatorPays)
     {
         if (usage.Runs >= configuration.DailyRuns)
             throw new AnalystBudgetException("analyst.daily_runs",

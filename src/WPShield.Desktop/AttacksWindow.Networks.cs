@@ -97,6 +97,7 @@ public partial class AttacksWindow
         UpdateNetworkColumns();
         GridRefresh.SetDefaultSort(NetworkRows, DefaultNetworkSort(networkMode));
         GridExport.Attach(NetworkRows, "networks", spanish);
+        AttachAnalystAction<NetworkRow>(NetworkRows, row => row.Network);
         NetworkLogonsMode.IsChecked = true;
 
         AddNetworkColumn(NetworkDetailRows, L("Address", "Dirección"), L("Address", "Dirección"), nameof(NetworkAddressRow.Address),

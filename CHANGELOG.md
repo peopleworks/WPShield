@@ -14,6 +14,11 @@ must complete first.
 
 ### Added
 
+- **AI analyst** in the desktop shares the CLI's read-only tools, provider checks, UTC budgets and
+  saved reports. Seven bilingual guided analyses preview the message and require consent before
+  the first run in each window. **Analyze with AI…** opens a source investigation from Attacks,
+  Networks or Web without sending anything. Reports are read-only plain text and highlight
+  recommendations that would loosen protection.
 - The desktop **Networks** tab adds **Web** and **Both** alongside **Logons**. Web ranks IIS attack
   signals and counts protected addresses separately. Both ranks networks seen in the two channels
   by the sum of their two shares. The sortable **Channel** column identifies gaps in the other

@@ -4,7 +4,7 @@
     functions, which the CLI hands it in-process, and writes reports to its own SQLite file. It never
     acts: nothing here blocks, unblocks, allows or changes a setting.
 
-    The CLI references this assembly; WPShield.Gateway never does, so the service never opens a
+    The CLI and desktop use this assembly; WPShield.Gateway never does, so the service never opens a
     connection to a model provider, and a test asserts it. It is not one of the portable projects
     either: it carries a provider SDK the rule packages have no reason to see.
   -->
@@ -24,5 +24,7 @@
     <!-- The CLI's assembly is named wpshield. -->
     <InternalsVisibleTo Include="wpshield" />
     <InternalsVisibleTo Include="WPShield.Cli.Tests" />
+    <InternalsVisibleTo Include="WPShield.Desktop" />
+    <InternalsVisibleTo Include="WPShield.Desktop.Tests" />
   </ItemGroup>
 </Project>

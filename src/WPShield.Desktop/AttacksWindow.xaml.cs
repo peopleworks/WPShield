@@ -163,6 +163,7 @@ public partial class AttacksWindow : Window
         DetailDecisionsLabel.Text = L("Decisions, last 30 days (Monitor: nothing is blocked)", "Decisiones, últimos 30 días (Monitor: no se bloquea nada)");
         for (var i = 0; i < headers.Length; i++) Rows.Columns[i].Header = headers[i];
         GridExport.Attach(Rows, "attacks", spanish);
+        AttachAnalystAction<AttackSource>(Rows, row => row.Address);
         RangeWeek.ToolTip = RangeMonth.ToolTip = L("Checking the WPShield evidence store…", "Comprobando el almacén de evidencia de WPShield…");
         RangeDay.IsChecked = true;
         flush.Tick += OnFlush;
@@ -171,6 +172,25 @@ public partial class AttacksWindow : Window
     }
 
     private string L(string english, string es) => spanish ? es : english;
+
+    private void AttachAnalystAction<T>(DataGrid grid, Func<T, string> target)
+    {
+        var item = new MenuItem { Header = L("Analyze with AI…", "Analizar con IA…") };
+        string? selectedTarget = null;
+        grid.ContextMenuOpening += (_, e) =>
+        {
+            var row = e.CursorLeft < 0 && e.CursorTop < 0 ? grid.SelectedItem
+                : e.OriginalSource is DependencyObject origin && ItemsControl.ContainerFromElement(grid, origin) is DataGridRow source
+                    ? source.Item : null;
+            selectedTarget = row is T value ? target(value) : null;
+            item.IsEnabled = selectedTarget is not null;
+        };
+        item.Click += (_, _) =>
+        {
+            if (selectedTarget is not null) AnalystWindow.Open(Owner ?? this, spanish, selectedTarget);
+        };
+        grid.ContextMenu.Items.Add(item);
+    }
 
     internal AttackBoard Board => board;
 

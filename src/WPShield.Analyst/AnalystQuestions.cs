@@ -1,0 +1,91 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+
+namespace WPShield.Analyst;
+
+[Flags]
+internal enum QuestionParameter { None = 0, Range = 1, Target = 2, SiteId = 4, FreeText = 8 }
+
+internal sealed record AnalystQuestionInput(string? Range, string Target, string SiteId, string FreeText);
+
+internal sealed record AnalystQuestion(AnalystRole Role, string? Subject, string Text);
+
+internal sealed record AnalystQuestionTemplate(string Id, string TitleEn, string TitleEs, AnalystRole Role,
+    QuestionParameter Parameters, string QuestionEn, string QuestionEs)
+{
+    public AnalystQuestion? Compose(AnalystQuestionInput input, bool spanish)
+    {
+        var target = "";
+        var site = 0u;
+        if (Parameters.HasFlag(QuestionParameter.Range) && !AnalystQuestions.Ranges.Contains(input.Range, StringComparer.Ordinal))
+            return null;
+        if (Parameters.HasFlag(QuestionParameter.Target) && !AnalystQuestions.TryTarget(input.Target, out target, guided: true))
+            return null;
+        if (Parameters.HasFlag(QuestionParameter.SiteId) &&
+            (!uint.TryParse(input.SiteId.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out site) || site == 0))
+            return null;
+        if (Parameters.HasFlag(QuestionParameter.FreeText))
+        {
+            var text = input.FreeText.Trim();
+            return text.Length is > 0 and <= AnalystLimits.MaxQuestionChars
+                ? new(Role, null, ReportText.Line(text, AnalystLimits.MaxQuestionChars)) : null;
+        }
+
+        var question = (spanish ? QuestionEs : QuestionEn)
+            .Replace("{range}", input.Range ?? "", StringComparison.Ordinal)
+            .Replace("{target}", target, StringComparison.Ordinal)
+            .Replace("{siteId}", site.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        return new(Role, Role switch
+        {
+            AnalystRole.Digest => input.Range,
+            AnalystRole.Investigate => target,
+            _ => null
+        }, question);
+    }
+}
+
+internal static class AnalystQuestions
+{
+    public static IReadOnlyList<string> Ranges { get; } = Array.AsReadOnly<string>(["1h", "6h", "24h", "7d", "30d"]);
+
+    public static IReadOnlyList<AnalystQuestionTemplate> Catalog { get; } = Array.AsReadOnly<AnalystQuestionTemplate>(
+    [
+        new("digest", "Digest", "Resumen", AnalystRole.Digest, QuestionParameter.Range,
+            "Write the digest for the last {range}.", "Escribe el resumen de las últimas {range}."),
+        new("who-concentrates", "Concentration by source", "Concentración por origen", AnalystRole.Ask, QuestionParameter.Range,
+            "Over the last {range}, which networks and addresses account for most failed logons and web attack signals? Rank them, say which appear in both, say where coverage gaps make the picture incomplete, and what the operator could do by hand.",
+            "En las últimas {range}, ¿qué redes y direcciones concentran la mayoría de los inicios de sesión fallidos y las señales de ataque web? Ordénalas, indica cuáles aparecen en ambos grupos, qué huecos de cobertura dejan incompleto el análisis y qué podría hacer el operador a mano."),
+        new("investigate-target", "Investigate a source", "Investigar un origen", AnalystRole.Investigate, QuestionParameter.Target,
+            "Investigate {target}.", "Investiga {target}."),
+        new("site-attacks", "Attacks on an IIS site", "Ataques a un sitio de IIS", AnalystRole.Ask, QuestionParameter.Range | QuestionParameter.SiteId,
+            "For IIS site {siteId}, over the last {range}: what did attackers probe, did anything answer with a 2xx status, and what should the site's maintainer check?",
+            "Para el sitio de IIS {siteId}, en las últimas {range}: ¿qué sondearon los atacantes, qué obtuvo una respuesta 2xx y qué debería revisar el responsable del sitio?"),
+        new("host-health", "Host health and exposure", "Salud y exposición del host", AnalystRole.Ask, QuestionParameter.None,
+            "Using the host facts: is this server healthy, what do the Windows Firewall rules leave open to any address, and what changed in its accounts, services and tasks? Order by risk.",
+            "Con los datos del host: ¿está sano el servidor, qué dejan abierto a cualquier dirección las reglas del Firewall de Windows y qué cambió en sus cuentas, servicios y tareas? Ordena los hallazgos por riesgo."),
+        new("decisions-review", "Review Monitor decisions", "Revisar decisiones en Monitor", AnalystRole.Ask, QuestionParameter.Range,
+            "Over the last {range}, compare the would-block and protected decisions with the attacks recorded. Which targets come back after their decisions expire, and which protected ones deserve a look?",
+            "En las últimas {range}, compara las decisiones would-block y protected con los ataques registrados. ¿Qué orígenes vuelven cuando caducan sus decisiones y cuáles de los protegidos merecen revisión?"),
+        new("free", "Your own question", "Tu propia pregunta", AnalystRole.Ask, QuestionParameter.FreeText, "", "")
+    ]);
+
+    public static bool TryTarget(string text, out string canonical, bool guided = false)
+    {
+        var value = text.Trim();
+        canonical = "";
+        if (value.Length > 64) return false;
+        var slash = value.IndexOf('/', StringComparison.Ordinal);
+        if (slash < 0 && IPAddress.TryParse(value, out var ip))
+        {
+            canonical = (ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip).ToString();
+            return true;
+        }
+        if (slash <= 0 || !IPAddress.TryParse(value[..slash], out var host) ||
+            !IPNetwork.TryParse(value, out var network) || !network.BaseAddress.Equals(host) ||
+            (guided && network.PrefixLength != (host.AddressFamily == AddressFamily.InterNetwork ? 24 : 64)))
+            return false;
+        canonical = network.ToString();
+        return true;
+    }
+}

@@ -245,7 +245,7 @@ internal sealed class CommandCenterTiles(bool spanish)
     private CommandTile Analyst(CommandCenterRead? read)
     {
         var status = read is null ? NoData : !read.AnalystConfigured ? L("Not configured", "Sin configurar")
-            : L("Report usage is not available in this view yet", "El uso del analista aún no está disponible en esta vista");
+            : L("Configured · open analyst for usage and reports", "Configurado · abre el analista para ver el uso y los informes");
         return new(CommandSection.Analyst, L("AI analyst", "Analista de IA"), status, CommandTone.Grey, []);
     }
 

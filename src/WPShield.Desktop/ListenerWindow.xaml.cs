@@ -45,6 +45,7 @@ public partial class ListenerWindow : Window
         PortTrafficButton.Content = L("Port traffic", "Tráfico por puertos");
         AuditButton.Content = L("Audit references", "Referencias de auditoría");
         AttacksButton.Content = L("Attacks", "Ataques");
+        AnalystButton.Content = L("Analyst", "Analista");
         SettingsButton.Content = L("Settings", "Ajustes");
         ProtectionButton.Content = L("Protection", "Protección");
         AllProtocols.Content = L("All protocols", "Todos los protocolos");
@@ -134,7 +135,7 @@ public partial class ListenerWindow : Window
             case CommandSection.Protection: OpenProtection(this, new RoutedEventArgs()); break;
             case CommandSection.Attacks: ShowAttacks(web: false); break;
             case CommandSection.Web: ShowAttacks(web: true); break;
-            case CommandSection.Analyst: OpenSettings(WPShield.Evidence.AnalystSettings.Enabled); break;
+            case CommandSection.Analyst: AnalystWindow.Open(this, spanish); break;
             case CommandSection.Exposure: Home.ShowDetails(tile, () => OpenListeners(this, new RoutedEventArgs())); break;
             default: Home.ShowDetails(tile); break;
         }
@@ -159,6 +160,8 @@ public partial class ListenerWindow : Window
     }
 
     private void OpenAttacks(object sender, RoutedEventArgs e) => ShowAttacks(web: false);
+
+    private void OpenAnalyst(object sender, RoutedEventArgs e) => AnalystWindow.Open(this, spanish);
 
     private void ShowAttacks(bool web)
     {
