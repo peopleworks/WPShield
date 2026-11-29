@@ -230,7 +230,7 @@ public sealed class EvidenceCollector
     }
 
     /// <summary>Logs an unreadable Security log once per reason, with the remedy, then quietly.</summary>
-    internal void ReportSecurityUnavailable(string reason)
+    internal void ReportSecurityUnavailable(string reason, string? detail = null)
     {
         if (reason == lastUnavailableReason)
         {
@@ -250,9 +250,9 @@ public sealed class EvidenceCollector
         else
         {
             logger.LogWarning(
-                "The Security log could not be read ({Reason}), so failed logons are not being recorded and the period is " +
+                "The Security log could not be read ({Reason}; {Detail}), so failed logons are not being recorded and the period is " +
                 "stored as unavailable. Retrying every {RetryMinutes} minutes.",
-                reason, (int)UnavailableRetryInterval.TotalMinutes);
+                reason, detail ?? "no detail", (int)UnavailableRetryInterval.TotalMinutes);
         }
     }
 
@@ -558,7 +558,8 @@ internal sealed class CollectorSession
                 owner.UnavailableInterval = (id, reason);
             }
 
-            owner.ReportSecurityUnavailable(securityReason);
+            owner.ReportSecurityUnavailable(securityReason,
+                snapshot.Coverage.FirstOrDefault(c => c.Channel == AuthFailureFeed.SecurityChannel)?.Detail);
             return;
         }
 
@@ -579,7 +580,13 @@ internal sealed class CollectorSession
             if (reached > now) reached = now;
             if (reached > snapshot.WindowStart)
                 writer.BeginCoverage(EvidenceWriter.RawSource, snapshot.WindowStart, reached, limited ? "limited" : "unavailable",
-                    $"{id}: {(limited ? "read-bound" : "log-starts-later")}");
+                    $"{id}: {(limited ? channel.Reason ?? "read-bound" : "log-starts-later")}");
+            // A read that failed part-way is limited, not unreadable: what it read stands. Say why it stopped.
+            if (limited && channel.Reason is not null)
+                owner.Logger.LogWarning(
+                    "The catch-up read of {Channel} stopped early ({Reason}: {Detail}). The {Count} newest records were stored; " +
+                    "the time before {OldestRead:O} is marked limited.",
+                    id, channel.Reason, channel.Detail ?? "no detail", channel.Count, reached);
             if (reached > from) from = reached;
         }
 

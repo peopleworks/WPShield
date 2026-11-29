@@ -14,7 +14,14 @@ namespace WPShield.SecurityMonitor;
 /// <param name="OldestRead">The oldest record read. Before it, this read knows nothing.</param>
 /// <param name="LogStartsAt">The oldest record still in the log. A window that starts earlier is not covered.</param>
 public sealed record ChannelCoverage(string Channel, string Status, string? Reason, DateTimeOffset? OldestRead,
-    DateTimeOffset? LogStartsAt, int Count);
+    DateTimeOffset? LogStartsAt, int Count)
+{
+    /// <summary>
+    /// What Windows said when the read failed - the exception type, its HRESULT and its message - for a log line.
+    /// Never stored and never matched on: <see cref="Reason"/> is the code readers act on.
+    /// </summary>
+    public string? Detail { get; init; }
+}
 
 public sealed record AuthFailureSnapshot(DateTimeOffset WindowStart, DateTimeOffset WindowEnd,
     IReadOnlyList<AuthFailure> Failures, IReadOnlyList<ChannelCoverage> Coverage);
@@ -72,23 +79,45 @@ public static class AuthFailureFeed
         TimeSpan budget, List<AuthFailure> into)
     {
         var timer = Stopwatch.StartNew();
-        var since = start.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
-        var filter = $"*[System[(EventID={eventId}) and TimeCreated[@SystemTime >= '{since}']]]";
+        return OnceMore(() => Drain(channel, () => new EventLogChannelReader(channel, eventId, start), max, budget, timer, into),
+            () => timer.Elapsed < budget);
+    }
+
+    /// <summary>
+    /// A query that failed before it read anything is asked once more, within the same budget. Under brute force the
+    /// Security log can wrap between opening a query and reading from it, and Windows reports that as a failed query;
+    /// the second query starts from the log as it is now. Access refused, or a channel that is not there, is not retried.
+    /// </summary>
+    internal static ChannelCoverage OnceMore(Func<ChannelCoverage> read, Func<bool> timeLeft)
+    {
+        var first = read();
+        return first is { Status: "unavailable", Reason: "query-failed", Count: 0 } && timeLeft() ? read() : first;
+    }
+
+    /// <summary>One read of a channel, newest first, bounded by <paramref name="max"/> records and the budget.</summary>
+    /// <remarks>
+    /// Read newest first, everything from the oldest record read to the end of the window has been read. A query that
+    /// fails part-way therefore bounds how far back the read reached, like the budget does: it is <c>limited</c>, with
+    /// the failure as its reason, and what was read stands. Only a read that got nothing is <c>unavailable</c>. Before,
+    /// a failure after thousands of records threw them all into "the log could not be read", and the window stopped
+    /// following the log.
+    /// </remarks>
+    internal static ChannelCoverage Drain(string channel, Func<IChannelReader> open, int max, TimeSpan budget, Stopwatch timer,
+        List<AuthFailure> into)
+    {
         var count = 0;
-        DateTimeOffset? oldest = null;
+        DateTimeOffset? oldest = null, logStart = null;
         try
         {
-            var logStart = OldestInLog(channel);
-            var query = new EventLogQuery(channel, PathType.LogName, filter) { ReverseDirection = true };
-            using var reader = new EventLogReader(query) { BatchSize = 64 };
-            using var selector = eventId == 4625 ? Selector() : null;
+            using var reader = open();
+            logStart = reader.OldestInLog();
             while (true)
             {
                 var remaining = budget - timer.Elapsed;
                 if (remaining <= TimeSpan.Zero || count >= max) return new(channel, "limited", null, oldest, logStart, count);
-                using var record = reader.ReadEvent(remaining);
-                if (record is null) return new(channel, "read", null, oldest, logStart, count);
-                if (Project(record, eventId, selector) is not { } failure) continue;
+                var (end, failure) = reader.Next(remaining);
+                if (end) return new(channel, "read", null, oldest, logStart, count);
+                if (failure is null) continue;
                 into.Add(failure);
                 count++;
                 oldest = failure.Timestamp;
@@ -96,15 +125,71 @@ public static class AuthFailureFeed
         }
         catch (Exception ex) when (UnavailableReason(ex) is string reason)
         {
-            return new(channel, "unavailable", reason, oldest, null, count);
+            var partial = count > 0 && reason == "query-failed";
+            return new ChannelCoverage(channel, partial ? "limited" : "unavailable", reason, oldest, partial ? logStart : null, count)
+            {
+                Detail = Describe(ex)
+            };
         }
     }
 
-    private static DateTimeOffset? OldestInLog(string channel)
+    /// <summary>Exception type, HRESULT and message, cleaned and bounded: the message is Windows' own text.</summary>
+    internal static string Describe(Exception error) =>
+        $"{error.GetType().Name} 0x{error.HResult:X8}: {EvidenceText.Clean(error.Message, 160)}";
+
+    /// <summary>A channel's records, newest first. Separate from the event log so a failure part-way can be tested.</summary>
+    internal interface IChannelReader : IDisposable
     {
-        using var reader = new EventLogReader(new EventLogQuery(channel, PathType.LogName));
-        using var first = reader.ReadEvent(TimeSpan.FromSeconds(2));
-        return first?.TimeCreated is DateTime time ? new DateTimeOffset(time.ToUniversalTime(), TimeSpan.Zero) : null;
+        /// <summary>The oldest record still in the log, or <see langword="null"/> when it is empty.</summary>
+        DateTimeOffset? OldestInLog();
+
+        /// <summary>The next record: <c>End</c> at the end of the log; a <see langword="null"/> failure for a record that is not one.</summary>
+        (bool End, AuthFailure? Failure) Next(TimeSpan timeout);
+    }
+
+    private sealed class EventLogChannelReader : IChannelReader
+    {
+        private readonly string channel;
+        private readonly int eventId;
+        private readonly EventLogReader reader;
+        private readonly EventLogPropertySelector? selector;
+
+        internal EventLogChannelReader(string channel, int eventId, DateTimeOffset start)
+        {
+            this.channel = channel;
+            this.eventId = eventId;
+            var since = start.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
+            var filter = $"*[System[(EventID={eventId}) and TimeCreated[@SystemTime >= '{since}']]]";
+            reader = new EventLogReader(new EventLogQuery(channel, PathType.LogName, filter) { ReverseDirection = true }) { BatchSize = 64 };
+            try
+            {
+                selector = eventId == 4625 ? Selector() : null;
+            }
+            catch
+            {
+                reader.Dispose();
+                throw;
+            }
+        }
+
+        public DateTimeOffset? OldestInLog()
+        {
+            using var first = new EventLogReader(new EventLogQuery(channel, PathType.LogName));
+            using var record = first.ReadEvent(TimeSpan.FromSeconds(2));
+            return record?.TimeCreated is DateTime time ? new DateTimeOffset(time.ToUniversalTime(), TimeSpan.Zero) : null;
+        }
+
+        public (bool End, AuthFailure? Failure) Next(TimeSpan timeout)
+        {
+            using var record = reader.ReadEvent(timeout);
+            return record is null ? (true, null) : (false, Project(record, eventId, selector));
+        }
+
+        public void Dispose()
+        {
+            selector?.Dispose();
+            reader.Dispose();
+        }
     }
 
     private static EventLogPropertySelector Selector() =>
