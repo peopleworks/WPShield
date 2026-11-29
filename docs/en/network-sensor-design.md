@@ -469,7 +469,7 @@ when its addresses share a /24 or /64.
 
 ## Web evidence from the IIS logs
 
-[ADR 0011](adr/0011-http-evidence-from-iis-logs.md). `wpshield evidence collect` reads each site's IIS
+[ADR 0011](adr/0011-http-evidence-from-iis-logs.md). The WPShield service reads each site's IIS
 W3C log as it is written, besides the Security log, and runs two things on every logged request:
 
 - **The request-path rules,** the same catalog the gateway runs (`WP-PATH-001`, `IIS-PATH-001`, the
@@ -501,11 +501,11 @@ agent cleaned and bounded at 256 characters.
 about every 10 seconds, and picks up a new site within 15 minutes. HTTP.sys flushes its buffer about
 once a minute, so evidence is up to a minute late.
 
-**Coverage, per site.** `evidence collect` logs one line per site it cannot read, with the reason and
+**Coverage, per site.** The collector logs one line per site it cannot read, with the reason and
 the remedy, and the store keeps each site's state. For example:
 
 ```text
-The IIS log of site 7 is not read (access-denied). From an elevated prompt: icacls "C:\inetpub\logs\LogFiles" /grant "NT SERVICE\WPShield:(OI)(CI)RX" - then restart the service. A server setting, so WPShield does not make it.
+The IIS log of site 7 is not read (access-denied). Grant the NT SERVICE\WPShield SID read access to the site log folder "C:\IISLogs\W3SVC7". The deployment guide lists the optional grant.
 ```
 
 | Reason | Meaning |
@@ -518,7 +518,7 @@ The IIS log of site 7 is not read (access-denied). From an elevated prompt: icac
 | `central-logging-mode` | IIS writes one file for every site, which this version does not read. |
 | `iis-configuration-unreadable` | Run elevated; the IIS configuration is read, never written. |
 
-Every few minutes `evidence collect` logs the counts, never a path, an address or an agent:
+Every few minutes the collector logs counts. The summary carries no paths, addresses or user agents.
 
 ```text
 Web evidence recorded (evidence only - nothing is decided from it). Requests=18234 Findings=12 Observations=40 LoginPosts=310 XmlrpcPosts=95 Malformed=0 LongLinesSkipped=0

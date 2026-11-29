@@ -473,13 +473,44 @@ del texto anterior en estos puntos:
     las carpetas de `PATH`, nunca en la carpeta desde la que se arrancó el recolector, que en el servidor
     real marcaba cada nombre sin carpeta. Un nombre que no se encuentra no se juzga.
 
+## Enmienda 1: el servicio recolecta todo
+
+El servicio de Windows y `wpshield evidence collect` elevado usan la misma fábrica en
+`WPShield.Host`, con la fuente de accesos fallidos, el sensor W3C de IIS y los datos del host.
+El servicio recolecta continuamente como `NT SERVICE\WPShield`. Mientras está en ejecución
+es el escritor de evidencia. `Evidence:CollectorOnly` lo inicia en loopback con cero rutas de
+sitios. El comando en primer plano valida los mismos lectores con el servicio detenido.
+
+La tabla recoge lecturas **esperadas** según el código y los permisos predeterminados de Windows.
+Las ACL de cada canal y archivo y las directivas del host pueden cambiar el resultado. Una
+lectura denegada deja su estado, motivo y remedio. Confirma cada fila con los estados registrados
+por el servicio y anota los resultados con fecha. [Permisos predeterminados de IIS](https://learn.microsoft.com/es-es/troubleshoot/developer/webapps/iis/www-administration-management/default-permissions-user-rights) · [SID conocidos de Windows](https://learn.microsoft.com/es-es/windows/win32/secauthz/well-known-sids) · [Permisos del administrador de servicios](https://learn.microsoft.com/es-es/windows/win32/services/service-security-and-access-rights) · [Permisos de sesiones de Escritorio remoto](https://learn.microsoft.com/es-es/windows/win32/termserv/terminal-services-permissions)
+
+| Dato o sensor y acceso predeterminado del servicio | Qué habilita una concesión manual | Validación elevada |
+| --- | --- | --- |
+| Accesos fallidos de Seguridad 4625 — **esperado** sin acceso antes de pertenecer a Lectores del registro de eventos | La pertenencia por SID `S-1-5-32-573` permite leer Seguridad. Reinicia WPShield para cargar el grupo en el token. | Verifica eventos y acceso al canal con `evidence collect` si la directiva restringe el servicio. |
+| RdpCoreTS 140 — **esperado** acceso si el canal operativo está habilitado y es legible | Lectores del registro de eventos puede ampliar el acceso según la ACL del canal. | Un canal operativo restringido puede requerir `evidence collect` elevado. |
+| Sensor W3C de IIS — **esperado** acceso según los archivos de configuración y la ACL de los logs de cada sitio | La lectura de los archivos indicados permite descubrir los ajustes. Una concesión separada en la carpeta W3C de un sitio permite seguir sus logs. | Los ajustes y las carpetas restringidos o redirigidos pueden requerir `evidence collect` elevado. |
+| `host_health` — **esperado** acceso a tiempo de actividad, CPU, memoria, volúmenes y almacén. El alcance de los logs y los parches depende de los canales y WMI. | Lectores del registro de eventos añade el alcance de Seguridad. Leer la configuración de IIS puede identificar el volumen de sus logs. | Canales, parches por WMI y volúmenes restringidos pueden requerir `host health --live` o `evidence collect` elevado. |
+| Reinicios inesperados (eventos de Sistema) — **esperado** acceso si se puede leer el canal Sistema | Lectores del registro de eventos puede habilitar la lectura si la ACL del canal lo permite. | Un canal Sistema denegado puede requerir `host health --live` o `evidence collect` elevado. |
+| `iis_sites` — **esperado** acceso parcial o no disponible según los permisos de configuración y de las API de estado de IIS | Leer la configuración puede habilitar sitios, enlaces, grupos de aplicaciones y ajustes de logs. | Una instantánea completa con estados o identidades protegidas puede requerir `host sites --live` o `evidence collect` elevado. |
+| `iis_posture` — **esperado** `needs-elevation` para la auditoría completa | La lectura de la configuración puede aportar evidencia parcial de postura. | La postura completa requiere `host posture --live`, `evidence collect` o `wpshield audit` elevados. |
+| `listening_ports` — **esperado** acceso a las tablas. Los ejecutables propietarios, la atribución de servicios y el firewall pueden ser parciales. | Los permisos de IIS y Lectores del registro de eventos documentados no cambian los permisos de puertos ni del firewall. | Los propietarios y las reglas protegidos pueden requerir `host ports --live` o `evidence collect` elevado. |
+| `rdp_sessions` — **esperado** acceso parcial si Windows limita las consultas de sesiones de otros usuarios o del canal LocalSessionManager | Lectores del registro de eventos puede habilitar el historial de accesos y reconexiones si la ACL del canal lo permite. | Enumerar todas las sesiones y consultar sus identidades puede requerir `host sessions --live` o `evidence collect` elevado. |
+| `host_inventory/accounts` — **esperado** acceso parcial a cuentas locales según la directiva. La pertenencia a grupos puede quedar desconocida. | Las concesiones documentadas no cambian la enumeración de cuentas ni de grupos. | Las cuentas y los grupos restringidos pueden requerir `host inventory accounts --live` o `evidence collect` elevado. |
+| `host_inventory/services` — **esperado** enumeración de servicios y acceso a los estados y entradas de registro legibles | Lectores del registro de eventos puede habilitar los eventos de Sistema que detectan bucles de arranque. | Las entradas protegidas pueden requerir `host inventory services --live` o `evidence collect` elevado. |
+| `host_inventory/tasks` — **esperado** acceso únicamente a las carpetas y tareas que el servicio pueda leer | Las concesiones documentadas no cambian los permisos del Programador de tareas. | Las carpetas y definiciones protegidas pueden requerir `host inventory tasks --live` o `evidence collect` elevado. |
+
+El instalador imprime los [permisos de lectura opcionales por SID](../despliegue.md#permisos-de-lectura-opcionales-para-iis).
+El operador aplica las concesiones que elija. La evidencia web y las instantáneas del host quedan
+fuera del motor de decisiones.
+
 ## Cuándo revisar esta decisión
 
 - Tras dos semanas en el servidor del incidente: la CPU y el tiempo del recolector por instantánea,
   el crecimiento del almacén, y cuántas veces se agota el presupuesto de verificación de firmas.
 - Cuando se escriba el ADR del sensor de conexiones salientes: conectar aquí su panel y su
   herramienta.
-- Cuando el recolector del servicio lea los logs de IIS: añadirle los datos del host, con la tabla de
-  permisos por dato.
+- Confirmar las expectativas de acceso de la enmienda con los estados registrados por el servicio.
 - Cuando exista el grupo lector dedicado del ADR 0007: reconsiderar qué datos puede leer un
   escritorio sin elevación.

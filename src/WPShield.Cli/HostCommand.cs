@@ -51,7 +51,7 @@ internal static class HostCommand
           --json         One JSON document on stdout. Errors go to stderr.
           --store PATH   The evidence store. Default: %ProgramData%\WPShield\evidence\wpshield-evidence.db
 
-        The collector ('wpshield evidence collect') takes the snapshots: health every 5 minutes,
+        The WPShield service takes the snapshots: health every 5 minutes,
         sites, ports and sessions every 15, posture and inventory every 6 hours.
 
         Exit codes:
@@ -68,7 +68,7 @@ internal static class HostCommand
 
     public static int Run(IReadOnlyList<string> args, TextWriter output, TextWriter error) =>
         Run(args, output, error, EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, () => DateTimeOffset.UtcNow,
-            () => new Host.CliHostFactSource());
+            () => new Host.WindowsHostFactSource());
 
     internal static int Run(IReadOnlyList<string> args, TextWriter output, TextWriter error, string defaultStore, Func<bool> elevated,
         Func<DateTimeOffset> now, Func<IHostFactSource> source)
@@ -281,7 +281,7 @@ internal static class HostCommand
                 var label = (inventoryKind ?? fact).PadRight(16);
                 if (snapshot is null)
                 {
-                    output.WriteLine($"  {label} no snapshot yet - the collector has not read it. Start 'wpshield evidence collect' elevated, or use --live.");
+                    output.WriteLine($"  {label} no snapshot yet - the collector has not read it. Check that the WPShield service is running with evidence collection enabled, or use --live.");
                     continue;
                 }
                 output.WriteLine($"  {label} {Status(snapshot, at, live)}  {Summary(snapshot, restarts, at)}");
@@ -295,7 +295,7 @@ internal static class HostCommand
         var reading = snapshots.FirstOrDefault();
         if (reading is null)
         {
-            output.WriteLine($"  No snapshot of {(kind ?? FactOf(section))} yet - the collector has not read it. Start 'wpshield evidence collect' elevated, or use --live.");
+            output.WriteLine($"  No snapshot of {(kind ?? FactOf(section))} yet - the collector has not read it. Check that the WPShield service is running with evidence collection enabled, or use --live.");
             if (section == "health" && restarts.Count > 0) Restarts(output, restarts);
             return;
         }
@@ -644,7 +644,7 @@ internal static class HostCommand
     //  Formatting
     // ---------------------------------------------------------------------------------------------
 
-    private static string Text(string text) => AuditCommand.Printable(NetworkMonitorCommand.ConsoleLabel(text));
+    private static string Text(string text) => Audit.AuditText.Printable(NetworkMonitorCommand.ConsoleLabel(text));
 
     private static string Time(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC";
 

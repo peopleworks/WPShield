@@ -1,9 +1,9 @@
 using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using WPShield.Cli.Audit;
 using WPShield.Evidence;
+using static WPShield.Cli.Audit.AuditText;
 
 namespace WPShield.Cli;
 
@@ -215,29 +215,6 @@ internal static class AuditCommand
         {
             output.WriteLine($"             ... and {items.Count - AuditRunner.ListLimit} more (all of them are in the --output report).");
         }
-    }
-
-    /// <summary>
-    /// One line, with nothing a terminal would interpret.
-    /// </summary>
-    /// <remarks>
-    /// Site names, paths and exception messages come from a server that may be compromised, and a
-    /// control character or an escape sequence in one of them would reach the terminal intact. The
-    /// same rule as the gateway's evidence and the triage report. Line breaks become spaces rather than
-    /// question marks, because an exception message is the usual source of those.
-    /// </remarks>
-    internal static string Printable(string text)
-    {
-        ArgumentNullException.ThrowIfNull(text);
-
-        var builder = new StringBuilder(text.Length);
-
-        foreach (var character in text.ReplaceLineEndings(" "))
-        {
-            builder.Append(char.IsControl(character) ? '?' : character);
-        }
-
-        return builder.ToString().Trim();
     }
 
     /// <summary>

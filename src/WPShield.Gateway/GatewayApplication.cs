@@ -69,12 +69,16 @@ public static class GatewayApplication
         // instance would create two objects that are equal today and could differ after any future
         // edit, and the one that got validated would not provably be the one that runs.
         var multipartOptions = gatewayOptions.Multipart;
-        var sites = builder.Configuration.GetSection("Sites").Get<SiteOptions[]>() ?? [];
-        GatewayConfigurationValidator.Validate(gatewayOptions, multipartOptions, sites);
         var evidenceIdentity = new EvidenceIdentity();
         var evidenceCollection = builder.Configuration.GetSection(EvidenceCollectionOptions.SectionName)
             .Get<EvidenceCollectionOptions>() ?? new EvidenceCollectionOptions();
         EvidenceCollectionOptions.Validate(evidenceCollection);
+        if (evidenceCollection.CollectorOnly && !OperatingSystem.IsWindows())
+        {
+            throw new InvalidOperationException("Evidence:CollectorOnly requires Windows.");
+        }
+        var sites = evidenceCollection.CollectorOnly ? [] : builder.Configuration.GetSection("Sites").Get<SiteOptions[]>() ?? [];
+        GatewayConfigurationValidator.Validate(gatewayOptions, multipartOptions, sites, evidenceCollection.CollectorOnly);
 
         builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
         builder.Logging.AddFilter("Yarp.ReverseProxy", LogLevel.Warning);
@@ -645,7 +649,7 @@ public static class GatewayApplication
         }
     }
 
-    /// <summary>Says at startup whether failed logons are being recorded, in both states.</summary>
+    /// <summary>Reports which evidence and traffic modes were activated at startup.</summary>
     private static void LogEvidenceCollection(ILoggerFactory loggerFactory, EvidenceCollectionOptions options)
     {
         var logger = loggerFactory.CreateLogger("WPShield.Gateway.Configuration");
@@ -653,7 +657,7 @@ public static class GatewayApplication
         if (!options.Enabled)
         {
             logger.LogInformation(
-                "Evidence collection is off (Evidence:Enabled is false). Failed Windows logons are not recorded in the evidence store.");
+                "Evidence collection is off (Evidence:Enabled is false). The evidence store is not updated by the service.");
             return;
         }
 
@@ -664,7 +668,11 @@ public static class GatewayApplication
             return;
         }
 
-        logger.LogInformation("Evidence collection enabled. Store={Store}", options.Path);
+        logger.LogInformation("Evidence collection enabled for failed Windows logons, IIS logs and host facts. Store={Store}", options.Path);
+        if (options.CollectorOnly)
+        {
+            logger.LogInformation("Collector-only mode is active (Evidence:CollectorOnly is true). Site routing is disabled.");
+        }
     }
 
     private static void LogResolvedSites(ILoggerFactory loggerFactory, IReadOnlyList<SiteOptions> sites)

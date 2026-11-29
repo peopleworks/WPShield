@@ -38,7 +38,7 @@ internal static class WebCommand
 
         EVIDENCE ONLY. Nothing is decided from web evidence in this version and nothing is blocked.
 
-        What is recorded ('wpshield evidence collect' or the service reads each site's W3C log):
+        What is recorded (the service or foreground validation reads each site's W3C log):
           findings       requests a request-path rule flagged, the same rules the gateway runs
                          (WP-PATH-001 ...), with the normalized path - never the logged one
           WEB-OBS-001    a 2xx answer to a .php file that is not a WordPress entry point: how a
@@ -184,7 +184,7 @@ internal static class WebCommand
             output.WriteLine("Requests         no data");
             output.WriteLine();
             output.WriteLine("No data: the IIS log sensor recorded nothing for this range - which is not the same as no requests.");
-            output.WriteLine("Run 'wpshield evidence collect' (or the service) on the IIS host, elevated, and look again.");
+            output.WriteLine("Check the WPShield service and its IIS read grants. With the service stopped, use 'wpshield evidence collect' elevated to validate.");
             return 2;
         }
 

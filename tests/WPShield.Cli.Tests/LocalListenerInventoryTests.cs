@@ -10,7 +10,7 @@ public sealed class LocalListenerInventoryTests
     private static (int Code, JsonElement Report) Inventory(Func<IPEndPoint[]> tcp, Func<IPEndPoint[]> udp, params string[] options)
     {
         using var output = new StringWriter();
-        var code = LocalListenerInventory.Run(CliOptions.Parse(["--listeners", "--json", .. options]), output, tcp, udp);
+        var code = LocalListenerCommand.Run(CliOptions.Parse(["--listeners", "--json", .. options]), output, tcp, udp);
         using var document = JsonDocument.Parse(output.ToString());
         return (code, document.RootElement.Clone());
     }
@@ -117,7 +117,7 @@ public sealed class LocalListenerInventoryTests
         IPEndPoint[] sockets = [.. Enumerable.Range(1, 4097).Select(port => new IPEndPoint(IPAddress.Any, port)), selected];
         var args = CliOptions.Parse(["--listeners", "--protocol", "TCP", "--local-address", "127.0.0.1", "--owners"]);
         using var output = new StringWriter();
-        var code = LocalListenerInventory.Run(args, output, () => sockets, () => throw new InvalidOperationException(),
+        var code = LocalListenerCommand.Run(args, output, () => sockets, () => throw new InvalidOperationException(),
             (protocol, _, endpoints) =>
             {
                 Assert.Equal("TCP", protocol);
@@ -135,7 +135,7 @@ public sealed class LocalListenerInventoryTests
     {
         var args = CliOptions.Parse(["--listeners", "--protocol", "tCp", "--local-address", "127.0.0.1"]);
         using var output = new StringWriter();
-        var code = LocalListenerInventory.Run(args, output,
+        var code = LocalListenerCommand.Run(args, output,
             () => denied ? throw new UnauthorizedAccessException() : [new(IPAddress.Any, 80)], () => throw new InvalidOperationException());
         Assert.Equal(expected, code);
         Assert.Contains("Local address: 127.0.0.1", output.ToString());
@@ -188,7 +188,7 @@ public sealed class LocalListenerInventoryTests
         var shared = new IPEndPoint(IPAddress.Any, 1433);
         using var output = new StringWriter();
         var args = CliOptions.Parse(["--listeners", "--port-hints", "--owners", "--json"]);
-        Assert.Equal(0, LocalListenerInventory.Run(args, output, () => [shared], () => [],
+        Assert.Equal(0, LocalListenerCommand.Run(args, output, () => [shared], () => [],
             (_, _, _) => new(DateTimeOffset.UnixEpoch, null, new() { [shared] = null })));
         using var doc = JsonDocument.Parse(output.ToString());
         var row = doc.RootElement.GetProperty("Tables")[0].GetProperty("Endpoints")[0];
@@ -203,7 +203,7 @@ public sealed class LocalListenerInventoryTests
         using var output = new StringWriter();
         var args = CliOptions.Parse(["--listeners", "--port-hints", "--ports", "143"]);
         IPEndPoint[] sockets = [new(IPAddress.IPv6Any, 143)];
-        Assert.Equal(0, LocalListenerInventory.Run(args, output, () => sockets, () => sockets));
+        Assert.Equal(0, LocalListenerCommand.Run(args, output, () => sockets, () => sockets));
         Assert.Contains("wpshield-iana-v1 (registry names only)", output.ToString());
         Assert.Contains("Port hints: imap", output.ToString());
         Assert.Contains("Port hints: unknown", output.ToString());
@@ -213,7 +213,7 @@ public sealed class LocalListenerInventoryTests
     public void ConsoleNamesProtocolScopeAndReadStatusEvenWithNoRows()
     {
         using var output = new StringWriter();
-        var code = LocalListenerInventory.Run(CliOptions.Parse(["--listeners", "--ports", "443"]),
+        var code = LocalListenerCommand.Run(CliOptions.Parse(["--listeners", "--ports", "443"]),
             output, () => [new(IPAddress.IPv6Loopback, 443)], () => []);
         Assert.Equal(0, code);
         Assert.Contains("Ports: 443", output.ToString());

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
@@ -84,24 +83,6 @@ internal sealed record IisSite(
     string PhysicalPath,
     IReadOnlyList<IisBinding> Bindings,
     IReadOnlyList<IisRewriteRule> RewriteRules);
-
-/// <param name="BindingInformation">The raw <c>address:port:hostname</c> triple, as IIS stores it.</param>
-internal sealed record IisBinding(string Protocol, string BindingInformation)
-{
-    public string Address => Parts.Length > 0 ? Parts[0] : string.Empty;
-
-    public int Port =>
-        Parts.Length > 1 && int.TryParse(Parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var port)
-            ? port
-            : 0;
-
-    /// <summary>The host header. Joined back with ':' because an IPv6 literal contains them.</summary>
-    public string HostHeader => Parts.Length > 2 ? string.Join(':', Parts[2..]) : string.Empty;
-
-    public bool IsLoopback => Address is "127.0.0.1" or "::1";
-
-    private string[] Parts => field ??= BindingInformation.Split(':');
-}
 
 internal sealed record IisRewriteRule(
     string Name,
@@ -305,34 +286,6 @@ internal sealed class HostFacts : IHostFacts
         catch (NetworkInformationException)
         {
             return [];
-        }
-    }
-}
-
-internal static class WellKnownSids
-{
-    /// <summary>
-    /// Granted by SID rather than matched by name. <c>BUILTIN\Administrators</c> is
-    /// <c>BUILTIN\Administradores</c> on a Spanish Windows, and a check that compares names silently
-    /// finds nothing there.
-    /// </summary>
-    public static readonly string[] BroadGroups =
-    [
-        "S-1-5-32-545", // BUILTIN\Users
-        "S-1-1-0",      // Everyone
-        "S-1-5-11",     // NT AUTHORITY\Authenticated Users
-        "S-1-5-32-568"  // BUILTIN\IIS_IUSRS
-    ];
-
-    public static string Describe(string sid)
-    {
-        try
-        {
-            return new SecurityIdentifier(sid).Translate(typeof(NTAccount)).Value;
-        }
-        catch (Exception exception) when (exception is IdentityNotMappedException or SystemException)
-        {
-            return "unresolved";
         }
     }
 }

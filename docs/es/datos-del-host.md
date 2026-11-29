@@ -13,7 +13,8 @@ reconfigura nada del servidor. Cada remedio es un texto para que una persona lo 
 
 ## De dónde salen
 
-`wpshield evidence collect`, elevado, toma las fotos y las guarda en el almacén de evidencias (esquema 3).
+El servicio de Windows `WPShield` toma instantáneas continuamente y las guarda en el almacén de
+evidencias (esquema 3). `wpshield evidence collect` elevado valida los mismos lectores con el servicio detenido.
 `wpshield host` las lee. Un modelo nunca hace que WPShield sondee el servidor: las herramientas MCP de la
 siguiente fase solo leerán fotos guardadas.
 
@@ -178,7 +179,7 @@ reciente de cada dato; las de postura, 400 días; las demás, 7 días; la salud 
 
 La migración es aditiva y de un solo sentido: en cuanto una versión con esquema 3 abre el almacén, las
 versiones anteriores lo rechazan. Actualiza la CLI y el escritorio juntos, y ejecuta
-`wpshield evidence collect` una vez antes de abrir el escritorio.
+el servicio WPShield antes de abrir el escritorio.
 
 ## Qué sale del servidor
 

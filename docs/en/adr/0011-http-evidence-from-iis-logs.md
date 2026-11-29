@@ -210,10 +210,10 @@ nothing. The first week measures how much legitimate traffic it catches.
 - **Protection.** A finding from a protected address is recorded with the reason, and the address is
   never listed against. Protected addresses are this host, the allow-list, loopback, link-local and
   private ranges. An address of a site in `http.proxied_sites` (IIS site names) is treated the same.
-- **Not wired into the service yet.** `wpshield evidence collect` reads the IIS logs. The collector the
-  gateway hosts as a service does not yet. The IIS configuration reader is the CLI's, and the service
-  account would first need the manual read grant on the log folders, which is printed as the remedy of
-  an `access-denied` site.
+- **Continuous collection in the service.** The service shares the IIS reader and the W3C sensor with
+  `wpshield evidence collect`, which provides elevated foreground validation. IIS configuration or site
+  logs that the service cannot read are reported as gaps. The optional grants are applied by an
+  administrator. [Deployment and IIS read grants](../deployment.md#optional-iis-read-grants)
 - **No web record reaches the decision engine**, live or catch-up, and a test asserts it. The `live`
   flag on a finding is kept for the ADR 0009 amendment that may one day use it.
 - **The desktop Web tab** reads through `WebEvidenceQueries`.

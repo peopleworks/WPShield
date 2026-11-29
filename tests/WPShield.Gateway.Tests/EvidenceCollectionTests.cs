@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -33,6 +34,7 @@ public sealed class EvidenceCollectionTests : IDisposable
     public void Enabled_IsOffInCodeAndOnInTheShippedConfiguration()
     {
         Assert.False(new EvidenceCollectionOptions().Enabled);
+        Assert.False(new EvidenceCollectionOptions().CollectorOnly);
 
         var shipped = new ConfigurationBuilder()
             .SetBasePath(AppContext.BaseDirectory)
@@ -66,6 +68,15 @@ public sealed class EvidenceCollectionTests : IDisposable
             () => Build(new() { ["Evidence:Enabled"] = "true", ["Evidence:Path"] = "relative.db" }, new Logs()));
 
         Assert.Contains("Evidence:Path", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CollectorOnlyRequiresEvidenceCollection()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => Build(new() { ["Evidence:CollectorOnly"] = "true" }, new Logs(), configureSite: false));
+
+        Assert.Contains("Evidence:CollectorOnly requires Evidence:Enabled", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -111,20 +122,66 @@ public sealed class EvidenceCollectionTests : IDisposable
         await app.StopAsync();
     }
 
-    private static WebApplication Build(Dictionary<string, string?> settings, Logs logs)
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CollectorOnlyStartsTheFullWindowsCollectorAndHasNoRoutes(bool configureSite)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var path = Path.Combine(root, "missing", EvidenceStore.FileName);
+        var logs = new Logs();
+        await using var app = Build(new()
+        {
+            ["Evidence:CollectorOnly"] = "true",
+            ["Evidence:Enabled"] = "true",
+            ["Evidence:Path"] = path
+        }, logs, configureSite);
+        var hosted = Assert.Single(app.Services.GetServices<IHostedService>().OfType<EvidenceCollectorService>());
+        var collector = hosted.CreateCollector();
+        Assert.Equal(path, collector.StorePath);
+        Assert.NotNull(collector.Web);
+        Assert.NotNull(collector.HostFacts);
+        Assert.Empty(app.Services.GetRequiredService<IReadOnlyList<WPShield.Core.SiteOptions>>());
+
+        await app.StartAsync();
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (!logs.Messages.Any(message => message.Contains("does not exist", StringComparison.Ordinal)))
+        {
+            Assert.True(DateTime.UtcNow < deadline, "The collector did not start in collector-only mode.");
+            await Task.Delay(20);
+        }
+
+        Assert.False(Directory.Exists(root));
+        Assert.Contains(logs.Messages, message => message.StartsWith("Collector-only mode is active", StringComparison.Ordinal));
+        using var client = app.GetTestClient();
+        using var ready = await client.GetAsync("/_wpshield/health/ready");
+        Assert.Equal(HttpStatusCode.OK, ready.StatusCode);
+        Assert.Contains("\"sites\":0", await ready.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/") { Headers = { Host = "one.example" } };
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.MisdirectedRequest, response.StatusCode);
+        await app.StopAsync();
+    }
+
+    private static WebApplication Build(Dictionary<string, string?> settings, Logs logs, bool configureSite = true)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.WebHost.UseTestServer();
         builder.Configuration.Sources.Clear();
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        var configuration = new Dictionary<string, string?>
         {
             ["Gateway:Urls:0"] = "http://127.0.0.1:0",
-            ["Gateway:AllowRemoteHealthChecks"] = "true",
-            ["Sites:0:Id"] = "one",
-            ["Sites:0:Hosts:0"] = "one.example",
-            ["Sites:0:Destination"] = "http://127.0.0.1:51001",
-            ["Sites:0:Mode"] = "Monitor"
-        });
+            ["Gateway:AllowRemoteHealthChecks"] = "true"
+        };
+        if (configureSite)
+        {
+            configuration["Sites:0:Id"] = "one";
+            configuration["Sites:0:Hosts:0"] = "one.example";
+            configuration["Sites:0:Destination"] = "http://127.0.0.1:51001";
+            configuration["Sites:0:Mode"] = "Monitor";
+        }
+        builder.Configuration.AddInMemoryCollection(configuration);
         builder.Configuration.AddInMemoryCollection(settings);
         builder.Logging.AddProvider(logs);
         return GatewayApplication.Build(builder);

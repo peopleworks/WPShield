@@ -407,7 +407,7 @@ operator did not intend:
 | Condition | Behaviour |
 | --- | --- |
 | A listener that is not a loopback IP, or not `http`/`https` | Startup failure |
-| No configured site | Startup failure |
+| No configured site in gateway mode | Startup failure. The explicit collector-only mode runs on loopback with no traffic routes. |
 | A hostname assigned to more than one site, or an empty hostname | Startup failure |
 | A destination that is not an absolute loopback `http`/`https` URI | Startup failure |
 | A destination whose port is a WPShield listener port | Startup failure — a proxy loop |

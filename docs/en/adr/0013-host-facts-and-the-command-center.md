@@ -441,11 +441,42 @@ above in these points:
     folders of `PATH`, never in the folder the collector was started from, which marked every bare name
     on the real host. A name found nowhere is not judged.
 
+## Amendment 1: the service collects everything
+
+The Windows service and elevated `wpshield evidence collect` use the same factory in
+`WPShield.Host`, with the failed-logon feed, the IIS W3C sensor and the host-fact source. The
+service runs continuously as `NT SERVICE\WPShield`. It remains the evidence writer while running.
+`Evidence:CollectorOnly` starts it on loopback with zero site routes. The foreground verb validates
+the same readers when the service is stopped.
+
+This table describes **expected** readings inferred from the readers and Windows ACL defaults.
+Custom channel ACLs, file ACLs and host policy can change the result. A denied read is recorded
+with its status, reason and remedy. Confirm these rows from the service's recorded statuses on
+the target host and record the results in a dated note. [IIS default permissions](https://learn.microsoft.com/en-us/troubleshoot/developer/webapps/iis/www-administration-management/default-permissions-user-rights) · [Windows well-known SIDs](https://learn.microsoft.com/en-us/windows/win32/secauthz/well-known-sids) · [SCM access rights](https://learn.microsoft.com/en-us/windows/win32/services/service-security-and-access-rights) · [Remote Desktop session permissions](https://learn.microsoft.com/en-us/windows/win32/termserv/terminal-services-permissions)
+
+| Fact or sensor and default service access | What a manual grant unlocks | Elevated validation |
+| --- | --- | --- |
+| Security 4625 failed logons — **expected** unavailable before Event Log Readers | Membership by SID `S-1-5-32-573` permits Security reads. Restart WPShield to pick up the new group token. | Verify events and channel access with `evidence collect` if policy restricts the service. |
+| RdpCoreTS 140 — **expected** readable when its operational channel is enabled and accessible | Event Log Readers can extend access subject to that channel's ACL. | A restricted operational channel can require elevated `evidence collect`. |
+| IIS W3C sensor — **expected** configuration and log access depend on the IIS configuration files and each site's log ACL | Read the named local configuration files to discover logging settings. A separate read grant to a site's W3C folder lets the service tail that site's logs. | Restricted or redirected configuration and log folders can require elevated `evidence collect`. |
+| `host_health` — **expected** basic uptime, CPU, memory, volume and store readings. Event log horizons and patch details depend on channel or WMI access. | Event Log Readers adds the Security log horizon. IIS configuration read access can identify the IIS log volume. | Restricted event channels, WMI patch details and protected volumes may need elevated `host health --live` or `evidence collect`. |
+| Unexpected restarts (System events) — **expected** when the System channel is accessible | Event Log Readers can unlock a restricted System channel where its ACL permits. | A denied System channel can require elevated `host health --live` or `evidence collect`. |
+| `iis_sites` — **expected** unavailable or partial according to the IIS configuration and site-state APIs | Configuration file reads can unlock the site list, bindings, pools and log settings. | A full site snapshot, including protected status or identity information, can require elevated `host sites --live` or `evidence collect`. |
+| `iis_posture` — **expected** `needs-elevation` for the complete audit | IIS configuration file reads can supply partial posture evidence. | Complete posture requires elevated `host posture --live`, `evidence collect` or `wpshield audit`. |
+| `listening_ports` — **expected** listener tables. Owner images, service attribution and firewall details can be partial. | The documented IIS and Event Log Readers grants leave listener and firewall permissions as they are. | Complete ownership and firewall reads can require elevated `host ports --live` or `evidence collect`. |
+| `rdp_sessions` — **expected** partial where Windows limits queries of other users' sessions or the LocalSessionManager channel | Event Log Readers can unlock the logon and reconnection history where the channel ACL permits. | Full session enumeration and identity queries can require elevated `host sessions --live` or `evidence collect`. |
+| `host_inventory/accounts` — **expected** partial local account enumeration where policy permits. Group membership may be unknown. | Account and group enumeration keep their existing permissions. | Restricted account details and group membership can require elevated `host inventory accounts --live` or `evidence collect`. |
+| `host_inventory/services` — **expected** service enumeration and readable states and registry entries | Event Log Readers can provide System log records used for service start-loop flags. | Protected service entries can require elevated `host inventory services --live` or `evidence collect`. |
+| `host_inventory/tasks` — **expected** only the Scheduler folders and tasks readable by the service | The documented grants leave Task Scheduler permissions alone. | Protected folders and task definitions can require elevated `host inventory tasks --live` or `evidence collect`. |
+
+The installer prints the optional [read grants by SID](../deployment.md#optional-iis-read-grants).
+An operator applies the grants they choose. Web evidence and host snapshots stay outside the
+decision engine.
+
 ## Revisiting this decision
 
 - After two weeks on the incident host: the collector's CPU and time per snapshot, the store's
   growth, and how often signature checks run out of budget.
 - When the outbound sensor's ADR is written: wire its panel and its tool here.
-- When the service-hosted collector reads the IIS logs: add host facts to it, with the permission
-  table per fact.
+- Confirm the amendment's access expectations from the service's recorded statuses.
 - When ADR 0007's dedicated reader group exists: reconsider which facts an unelevated desktop may read.
