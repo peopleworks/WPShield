@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using Microsoft.Data.Sqlite;
 using WPShield.Evidence.Decisions;
 
 namespace WPShield.Evidence;
@@ -44,7 +45,7 @@ public sealed record ActiveDecisions(DateTimeOffset At, DateTimeOffset? EngineSt
 /// period older than the detailed rows answers from the aggregates and says so with
 /// <c>Detailed = false</c>: the counts are exact, but account names and single attempts are gone.
 /// </remarks>
-public sealed class EvidenceQueries
+public sealed partial class EvidenceQueries
 {
     public const int MaxSources = 1000;
     public const int MaxRecent = 500;
@@ -91,32 +92,40 @@ public sealed class EvidenceQueries
     }
 
     public IReadOnlyList<EvidenceSource> TopSources(DateTimeOffset from, DateTimeOffset to, int limit = 100)
+        => TopSources(from, to, limit, null);
+
+    /// <summary>Ranks addresses in the specified network before applying the result limit.</summary>
+    public IReadOnlyList<EvidenceSource> TopSources(DateTimeOffset from, DateTimeOffset to, int limit, string? network)
     {
         var (f, t) = Range(from, to);
         limit = Math.Clamp(limit, 1, MaxSources);
         var detailed = Detailed(from);
+        if (network is not null) RegisterNetworkFunction();
+        var filter = network is null ? "" : " HAVING wpshield_network(address) = $network";
+        var count = network is null ? "NULL" : "COUNT(*) OVER ()";
         using var command = detailed
-            ? store.Command("""
-                SELECT address, COUNT(*), SUM(reason = 'unknown-account'), MIN(ts), MAX(ts), COUNT(DISTINCT account)
+            ? store.Command($"""
+                SELECT address, COUNT(*), SUM(reason = 'unknown-account'), MIN(ts), MAX(ts), COUNT(DISTINCT account), {count}
                 FROM auth_failures WHERE ts >= $f AND ts < $t AND address IS NOT NULL
-                GROUP BY address ORDER BY COUNT(*) DESC, MAX(ts) DESC LIMIT $n;
-                """, null, ("$f", f), ("$t", t), ("$n", limit))
-            : store.Command("""
-                SELECT address, SUM(attempts), SUM(unknown_account), MIN(first_ts), MAX(last_ts), NULL
+                GROUP BY address{filter} ORDER BY COUNT(*) DESC, MAX(ts) DESC, address LIMIT $n;
+                """, null, ("$f", f), ("$t", t), ("$n", limit), ("$network", network))
+            : store.Command($"""
+                SELECT address, SUM(attempts), SUM(unknown_account), MIN(first_ts), MAX(last_ts), NULL, {count}
                 FROM hourly_sources WHERE hour >= $f AND hour < $t AND address <> ''
-                GROUP BY address ORDER BY SUM(attempts) DESC, MAX(last_ts) DESC LIMIT $n;
-                """, null, ("$f", f / 3_600_000), ("$t", CeilHour(t)), ("$n", limit));
-        var rows = new List<(string Address, long Attempts, long Unknown, long First, long Last, long? Accounts)>();
+                GROUP BY address{filter} ORDER BY SUM(attempts) DESC, MAX(last_ts) DESC, address LIMIT $n;
+                """, null, ("$f", f / 3_600_000), ("$t", CeilHour(t)), ("$n", limit), ("$network", network));
+        var rows = new List<(string Address, long Attempts, long Unknown, long First, long Last, long? Accounts, long? Addresses)>();
         using (var reader = command.ExecuteReader())
             while (reader.Read())
                 rows.Add((reader.GetString(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3), reader.GetInt64(4),
-                    reader.IsDBNull(5) ? null : reader.GetInt64(5)));
-        var networks = NetworkCounts(f, t, detailed);
+                    reader.IsDBNull(5) ? null : reader.GetInt64(5), reader.IsDBNull(6) ? null : reader.GetInt64(6)));
+        var networks = network is null ? NetworkCounts(f, t, detailed) : null;
         return rows.Select(r =>
         {
-            var network = Network(r.Address);
+            var sourceNetwork = network ?? Network(r.Address);
+            var addresses = r.Addresses ?? networks?.GetValueOrDefault(sourceNetwork) ?? 0;
             return new EvidenceSource(r.Address, r.Attempts, r.Unknown, EvidenceStore.FromMs(r.First), EvidenceStore.FromMs(r.Last),
-                r.Accounts, network, Math.Max(0, networks.GetValueOrDefault(network) - 1));
+                r.Accounts, sourceNetwork, Math.Max(0, addresses - 1));
         }).ToArray();
     }
 
@@ -197,13 +206,15 @@ public sealed class EvidenceQueries
         }).ToArray();
     }
 
-    public IReadOnlyList<EvidenceCoverage> Coverage(DateTimeOffset from, DateTimeOffset to)
+    public IReadOnlyList<EvidenceCoverage> Coverage(DateTimeOffset from, DateTimeOffset to) => Coverage(from, to, null);
+
+    private IReadOnlyList<EvidenceCoverage> Coverage(DateTimeOffset from, DateTimeOffset to, SqliteTransaction? transaction)
     {
         var (f, t) = Range(from, to);
         using var command = store.Command("""
             SELECT source, from_ts, to_ts, status, reason FROM coverage WHERE to_ts >= $f AND from_ts <= $t
             ORDER BY from_ts LIMIT 5000;
-            """, null, ("$f", f), ("$t", t));
+            """, transaction, ("$f", f), ("$t", t));
         using var reader = command.ExecuteReader();
         var result = new List<EvidenceCoverage>();
         while (reader.Read())
@@ -321,9 +332,9 @@ public sealed class EvidenceQueries
         return new IPAddress(bytes) + "/64";
     }
 
-    internal static DateTimeOffset? RawPrunedBefore(EvidenceStore store)
+    internal static DateTimeOffset? RawPrunedBefore(EvidenceStore store, SqliteTransaction? transaction = null)
     {
-        var value = store.Scalar<string?>("SELECT value FROM meta WHERE key = 'raw_pruned_before';");
+        var value = store.Scalar<string?>("SELECT value FROM meta WHERE key = 'raw_pruned_before';", transaction);
         return long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ms) ? EvidenceStore.FromMs(ms) : null;
     }
 
@@ -363,9 +374,9 @@ public sealed class EvidenceQueries
         return merged;
     }
 
-    private bool Detailed(DateTimeOffset from)
+    private bool Detailed(DateTimeOffset from, SqliteTransaction? transaction = null)
     {
-        var pruned = RawPrunedBefore(store);
+        var pruned = RawPrunedBefore(store, transaction);
         return pruned is null || from >= pruned.Value;
     }
 

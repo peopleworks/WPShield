@@ -131,7 +131,7 @@ public partial class AttacksWindow : Window
         this.webStore = webStore;
         this.clock = clock ?? TimeProvider.System;
         InitializeComponent();
-        SetViewHeading(false);
+        SetViewHeading();
         Live.Content = L("Live", "En vivo");
         Live.IsChecked = true;
         RefreshButton.Content = L("Refresh", "Actualizar");
@@ -166,6 +166,7 @@ public partial class AttacksWindow : Window
         RangeDay.IsChecked = true;
         flush.Tick += OnFlush;
         InitializeWeb();
+        InitializeNetworks();
     }
 
     private string L(string english, string es) => spanish ? es : english;
@@ -179,7 +180,7 @@ public partial class AttacksWindow : Window
     {
         if (reading || closed) return;
         reading = true;
-        if (!showingWeb) RefreshButton.IsEnabled = false;
+        if (showingAttacks) RefreshButton.IsEnabled = false;
         Footer.Text = L("Reading the last 24 hours of the Security log…", "Leyendo las últimas 24 horas del registro de seguridad…");
         // The store is asked at the same time; it decides the 7 d / 30 d chips and the labels.
         var probe = ProbeStoreAsync();
@@ -192,7 +193,7 @@ public partial class AttacksWindow : Window
             securityReadable = snapshot.Coverage.Any(c => c.Channel == AuthFailureFeed.SecurityChannel && c.Status != "unavailable");
             ShowCoverage(snapshot);
             // Following a log this process cannot read would only fail again; the banner already says why.
-            if (!showingWeb && Live.IsChecked == true && securityReadable) StartLive();
+            if (showingAttacks && Live.IsChecked == true && securityReadable) StartLive();
             Render();
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -264,7 +265,7 @@ public partial class AttacksWindow : Window
     {
         storeProblem = problem;
         if (problem is not null) decisions = null;
-        if (!showingWeb) UpdateAttackRangeChips();
+        if (showingAttacks) UpdateAttackRangeChips();
         if (problem is not null && StoredAttackBoard.IsStored(range)) SelectRange(AttackRange.Day);
     }
 
@@ -290,7 +291,7 @@ public partial class AttacksWindow : Window
 
     private void SelectRange(AttackRange wanted)
     {
-        if (showingWeb) range = wanted;
+        if (!showingAttacks) range = wanted;
         else CheckRangeChip(wanted);
     }
 
@@ -427,7 +428,7 @@ public partial class AttacksWindow : Window
 
     private void Render()
     {
-        if (showingWeb) return;
+        if (!showingAttacks) return;
         var isStored = StoredAttackBoard.IsStored(range);
         var data = isStored && stored.TryGetValue(range, out var cached) ? cached : null;
         view = isStored
@@ -601,7 +602,7 @@ public partial class AttacksWindow : Window
 
     private void OnRowSelected(object sender, SelectionChangedEventArgs e)
     {
-        if (showingWeb || Rows.SelectedItem is not AttackSource source || source.Address == selected) return;
+        if (!showingAttacks || Rows.SelectedItem is not AttackSource source || source.Address == selected) return;
         selected = source.Address;
         RenderDetail(source.Address);
         Slide(DetailWidth);
@@ -1095,6 +1096,10 @@ public partial class AttacksWindow : Window
             webSelected = null;
             WebRows.SelectedItem = null;
         }
+        else if (showingNetworks)
+        {
+            networkDetail = null;
+        }
         else
         {
             selected = null;
@@ -1105,7 +1110,7 @@ public partial class AttacksWindow : Window
 
     private void OnKey(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && SelectedAddress is not null)
+        if (e.Key == Key.Escape && (SelectedAddress is not null || networkDetail is not null))
         {
             HideDetail();
             e.Handled = true;
@@ -1139,6 +1144,12 @@ public partial class AttacksWindow : Window
             ResetWebFilter();
             return;
         }
+        if (showingNetworks)
+        {
+            networkRange = wanted;
+            ResetNetworkRange();
+            return;
+        }
         range = wanted;
         if (!IsLoaded) return;
         if (StoredAttackBoard.IsStored(range) && !stored.ContainsKey(range)) _ = LoadStoredAsync();
@@ -1153,9 +1164,9 @@ public partial class AttacksWindow : Window
     private void OnLive(object sender, RoutedEventArgs e)
     {
         if (!IsLoaded) return;
-        if (showingWeb)
+        if (!showingAttacks)
         {
-            UpdateWebLive();
+            UpdateEvidenceLive();
             return;
         }
         if (Live.IsChecked == true && securityReadable) StartLive(); else StopLive();
@@ -1167,6 +1178,7 @@ public partial class AttacksWindow : Window
     private async void OnRefresh(object sender, RoutedEventArgs e)
     {
         if (showingWeb) await LoadWebAsync();
+        else if (showingNetworks) await LoadNetworksAsync();
         else await RefreshAttacksAsync();
     }
 
@@ -1201,7 +1213,7 @@ public partial class AttacksWindow : Window
     {
         closed = true;
         StopLive();
-        webLive.Stop();
+        evidenceLive.Stop();
     }
 
     private static Brush Frozen(string color)

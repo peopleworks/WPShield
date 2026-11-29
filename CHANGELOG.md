@@ -14,6 +14,10 @@ must complete first.
 
 ### Added
 
+- **Networks** in the desktop **Attacks** window ranks recorded failed logons by IPv4 /24 or IPv6
+  /64. Its Pareto chart shows the top 20, the rest together and the 80% reference. The table shows
+  exact CIDR labels, decisions in force and the historical share of selected networks. It opens a
+  network's sources in the shared detail panel and reports coverage gaps and scan limits.
 - `wpshield web --site <id|name> --markdown` exports a read-only, per-site IIS evidence report.
   Coverage comes first, then UTC-hour totals, recorded 2xx responses and fixed review guidance by
   rule or observation. The report omits source addresses and user agents and confines request

@@ -47,7 +47,7 @@ internal static class GridRefresh
 
     /// <summary>
     /// Shows <paramref name="rows"/> in <paramref name="grid"/>, keeping the sort and the scroll position, and
-    /// the selected row when <paramref name="key"/> is given and a row with the same key is still there. A grid
+    /// selected rows when <paramref name="key"/> is given and rows with the same keys are still there. A grid
     /// whose window restores its own selection passes no key.
     /// </summary>
     internal static void Replace(DataGrid grid, IEnumerable? rows, Func<object, object?>? key = null)
@@ -55,15 +55,25 @@ internal static class GridRefresh
         ArgumentNullException.ThrowIfNull(grid);
         var state = States.GetOrCreateValue(grid);
         Remember(grid);
-        var selected = key is not null && grid.SelectedItem is { } item ? key(item) : null;
+        var selected = key is null ? [] : grid.SelectedItems.Cast<object>().Select(key).OfType<object>().ToArray();
         var scroll = ScrollViewerOf(grid);
         var offset = scroll?.VerticalOffset ?? 0;
 
         grid.ItemsSource = rows;
         Apply(grid, state);
 
-        if (selected is not null && rows is not null)
-            grid.SelectedItem = rows.Cast<object>().FirstOrDefault(row => Equals(key!(row), selected));
+        if (key is not null && selected.Length > 0 && rows is not null)
+        {
+            var matches = new Dictionary<object, object>();
+            foreach (var row in rows)
+                if (key(row) is { } rowKey) matches.TryAdd(rowKey, row);
+            foreach (var selectedKey in selected)
+            {
+                if (!matches.TryGetValue(selectedKey, out var row)) continue;
+                if (grid.SelectionMode == DataGridSelectionMode.Single) grid.SelectedItem = row;
+                else grid.SelectedItems.Add(row);
+            }
+        }
         if (scroll is not null && offset > 0) scroll.ScrollToVerticalOffset(offset);
     }
 

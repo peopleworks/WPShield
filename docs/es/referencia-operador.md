@@ -12,6 +12,7 @@
 | ¿Puedo ver los puertos en una ventana? | `dotnet run --project src/WPShield.Desktop -c Release` | Ventana para TCP y UDP con el nombre del proceso si su hora de inicio confirma el PID. Busca dirección, puerto, PID, proceso o nombre de puerto. [Monitor de escritorio](diseno-sensor-red.md#monitor-de-escritorio) |
 | ¿Quién intenta acceder al servidor? | Abre **Ataques** en el escritorio | Fallos de RDP, SMB y de red de las últimas 24 horas, con actualizaciones en vivo, totales, cronología y detalle por origen. **7 d** y **30 d** usan el almacén de evidencia. Requiere permisos de administrador y avisa si faltan. [Ataques](diseno-sensor-red.md#ataques) |
 | ¿Qué registró IIS por sitio y dirección? | Abre **Ataques → Web** en el escritorio | Revisa la cobertura y los remedios, y filtra por periodo o sitio. Selecciona una dirección para ver reglas, observaciones y rutas depuradas. [Pestaña Web del escritorio](#pestaña-web-del-escritorio) |
+| ¿Qué redes concentran la mayoría de los intentos fallidos? | Abre **Ataques → Redes** en el escritorio | Consulta el umbral del 80 %, la proporción de las diez primeras redes y la de las redes que selecciones. [Pestaña Redes del escritorio](#pestaña-redes-del-escritorio) |
 | ¿Quién intentó acceder la semana pasada? | `wpshield attacks --range 7d` | Totales y orígenes principales desde el almacén, o historial de un origen con `--source`. Identifica agregados por hora y muestra periodos sin cobertura como «sin datos». Ejecuta con elevación y usa `--json` para scripts. [Historial](diseno-sensor-red.md#historial-de-ataques-desde-la-línea-de-comandos) |
 | ¿Qué mostraron los logs web: quién sondeó mis sitios, y respondió un PHP que no debía? | `wpshield web --range 24h` | Leído del log W3C de IIS de cada sitio por `wpshield evidence collect`: primero cobertura y remedios; después, totales por hora, reglas de ruta y observaciones. Solo evidencia. Ejecuta con elevación; `--site`, `--source`, `--json`. Usa [`--site` con `--markdown`](#wpshield-web) para un informe que omite las direcciones de origen. [Evidencia web](diseno-sensor-red.md#evidencia-web-desde-los-logs-de-iis) |
 | ¿Qué pools de aplicaciones se ejecutan como administrador, qué sitios web ejecutan PHP y qué raíces web tienen permisos amplios de escritura o se solapan con carpetas FTP? | `wpshield audit` (elevado) | Enumera los sitios WordPress que deben conservar PHP y advierte cuando otros sitios web lo ejecutan, incluso mediante asignaciones a nivel de sitio. Cambia la contraseña de una cuenta solo después de migrar todos los pools que la usan. Aplica los remedios a mano. [Auditoría](auditoria.md) |
@@ -106,6 +107,28 @@ Revisa el informe antes de compartirlo con un desarrollador o un asistente de IA
 La tabla por dirección abre con la dirección más activa primero: más peticiones, luego más
 hallazgos, luego por dirección.
 
+### Pestaña Redes del escritorio
+
+Abre **Ataques → Redes** para consultar el almacén de inicios de sesión fallidos. Selecciona
+**1 h**, **6 h**, **24 h**, **7 d** o **30 d**. **En vivo** lee el almacén cada 10 segundos mientras
+la pestaña está abierta. **Actualizar** lo lee bajo demanda. La gráfica muestra el periodo en UTC,
+la cobertura y si los recuentos provienen de registros detallados o agregados por hora. Pasa el
+puntero sobre la línea de cobertura para ver los huecos de registro.
+
+La gráfica ordena las redes IPv4 /24 e IPv6 /64 por intentos. Muestra las primeras 20 y agrupa el
+resto en **Otras redes**. La línea muestra la proporción acumulada en una escala de 0 a 100 %. El
+encabezado indica cuántas redes hacen falta para llegar al 80 % y la proporción de las diez
+primeras, cuando se pueden calcular. Todas las proporciones usan el total del periodo, incluidos
+los intentos sin dirección de origen. La tabla avisa si se alcanza el límite de filas o el de
+lectura de direcciones.
+
+La tabla muestra intentos, proporciones, direcciones distintas, la proporción de intentos con
+cuentas inexistentes, días con intentos en UTC y la primera y última observación. La etiqueta
+coincide con el texto CIDR exacto de la red. La columna de decisión muestra la decisión vigente
+registrada para esa red. Haz doble clic en una fila o pulsa **Intro** para ver sus direcciones.
+Selecciona filas para consultar cuántos intentos registrados provinieron de esas redes y qué
+proporción representaron. La pestaña mide actividad pasada y es de solo lectura.
+
 ### Tablas del escritorio: orden y exportación a CSV
 
 Todas las tablas del escritorio se ordenan por cualquier columna. Haz clic en el encabezado, y
@@ -115,7 +138,8 @@ modo que `203.0.113.7` va antes que `203.0.113.20` e IPv4 antes que IPv6.
 Al actualizar se conservan tu orden, la flecha del encabezado, la fila seleccionada y la posición
 de desplazamiento. Esto vale para un ciclo de **En vivo**, **Actualizar**, un periodo nuevo y una
 recarga después de "sin lectura". Las tablas afectadas son **Ataques**, **Web**, **Protección**,
-**Puertos locales**, **Tráfico por puertos** y el historial de **Ajustes**.
+**Puertos locales**, **Tráfico por puertos** y el historial de **Ajustes**. **Redes** conserva el
+orden, las filas seleccionadas y la posición de desplazamiento al actualizar el mismo periodo.
 
 Haz clic derecho en una tabla y elige **Exportar CSV…** para guardar exactamente lo que muestra: las
 columnas visibles, las filas en su orden actual y los encabezados en el idioma de la ventana. Lo

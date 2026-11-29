@@ -14,8 +14,11 @@ public partial class AttacksWindow
 {
     private const int DisplayedPathLength = 200;
     private readonly EvidenceWebStore? webStore;
-    private readonly DispatcherTimer webLive = new() { Interval = TimeSpan.FromSeconds(10) };
-    private bool showingWeb;
+    private readonly DispatcherTimer evidenceLive = new() { Interval = TimeSpan.FromSeconds(10) };
+    private AttacksTab activeTab;
+    private bool showingWeb => activeTab == AttacksTab.Web;
+    private bool showingNetworks => activeTab == AttacksTab.Networks;
+    private bool showingAttacks => activeTab == AttacksTab.Logons;
     private bool restoringRange;
     private bool bindingWeb;
     private bool webReload;
@@ -28,6 +31,8 @@ public partial class AttacksWindow
     private StoredWebEvidence? webSnapshot;
 
     private string? SelectedAddress => showingWeb ? webSelected : selected;
+
+    private enum AttacksTab { Logons, Web, Networks }
 
     internal sealed record WebSiteChoice(long? Id, string Name);
     internal sealed record WebCard(string Title, string Value, string? Note = null, bool Alert = false);
@@ -109,9 +114,10 @@ public partial class AttacksWindow
         GridExport.Attach(WebRows, "web", spanish);
         BindWebSites([]);
         RenderWebUnread(L("Reading the evidence store…", "Leyendo el almacén de evidencia…"));
-        webLive.Tick += (_, _) =>
+        evidenceLive.Tick += (_, _) =>
         {
-            if (webRead is not { IsCompleted: false }) _ = LoadWebAsync();
+            if (showingWeb && webRead is not { IsCompleted: false }) _ = LoadWebAsync();
+            if (showingNetworks && networkRead is not { IsCompleted: false }) _ = LoadNetworksAsync();
         };
     }
 
@@ -122,32 +128,37 @@ public partial class AttacksWindow
     private void OnViewChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!IsLoaded || e.Source != Views) return;
-        var web = Views.SelectedItem == WebTab;
-        if (web == showingWeb) return;
+        var tab = Views.SelectedItem == WebTab ? AttacksTab.Web
+            : Views.SelectedItem == NetworksTab ? AttacksTab.Networks
+            : AttacksTab.Logons;
+        if (tab == activeTab) return;
 
         HideDetail();
-        showingWeb = web;
-        AttackDetailContent.Visibility = web ? Visibility.Collapsed : Visibility.Visible;
-        WebDetailContent.Visibility = web ? Visibility.Visible : Visibility.Collapsed;
-        SetViewHeading(web);
+        activeTab = tab;
+        SourceActions.Visibility = showingNetworks ? Visibility.Collapsed : Visibility.Visible;
+        DetailCaption.Text = showingNetworks ? L("Network", "Red") : L("Source", "Origen");
+        AttackDetailContent.Visibility = showingAttacks ? Visibility.Visible : Visibility.Collapsed;
+        WebDetailContent.Visibility = showingWeb ? Visibility.Visible : Visibility.Collapsed;
+        NetworkDetailContent.Visibility = showingNetworks ? Visibility.Visible : Visibility.Collapsed;
+        SetViewHeading();
 
-        RefreshButton.IsEnabled = web || !reading;
+        RefreshButton.IsEnabled = !showingAttacks || !reading;
         restoringRange = true;
-        if (web)
+        if (showingAttacks) UpdateAttackRangeChips();
+        else
         {
             RangeWeek.IsEnabled = RangeMonth.IsEnabled = true;
-            RangeWeek.ToolTip = RangeMonth.ToolTip = L("IIS log evidence from the store.", "Evidencia de los logs de IIS guardada en el almacén.");
+            RangeWeek.ToolTip = RangeMonth.ToolTip = showingWeb
+                ? L("IIS log evidence from the store.", "Evidencia de los logs de IIS guardada en el almacén.")
+                : L("Failed logons from the evidence store.", "Inicios de sesión fallidos del almacén de evidencia.");
         }
-        else UpdateAttackRangeChips();
-        CheckRangeChip(web ? webRange : range);
+        CheckRangeChip(showingWeb ? webRange : showingNetworks ? networkRange : range);
         restoringRange = false;
 
-        UpdateWebLive();
-        if (web)
-        {
-            StopLive();
-            _ = LoadWebAsync();
-        }
+        UpdateEvidenceLive();
+        if (!showingAttacks) StopLive();
+        if (showingWeb) _ = LoadWebAsync();
+        else if (showingNetworks) _ = LoadNetworksAsync();
         else
         {
             Render();
@@ -155,21 +166,26 @@ public partial class AttacksWindow
         }
     }
 
-    private void SetViewHeading(bool web)
+    private void SetViewHeading()
     {
-        Heading.Text = web ? "Web" : L("Attacks", "Ataques");
+        Heading.Text = showingWeb ? "Web" : showingNetworks ? L("Networks", "Redes") : L("Attacks", "Ataques");
         Title = "WPShield | " + Heading.Text;
-        SourceLabel.Text = web ? L("IIS logs  /  HTTP and HTTPS", "Logs de IIS  /  HTTP y HTTPS") : L("Security  /  Windows", "Seguridad  /  Windows");
-        Subtitle.Text = web
-            ? L("Requests and findings from the IIS logs.", "Peticiones y hallazgos de los logs de IIS.")
-            : L("Failed Windows logons: Remote Desktop, SMB and network logons (Security 4625, RdpCoreTS 140).",
-                "Inicios de sesión fallidos de Windows: Escritorio remoto, SMB e inicios de red (Seguridad 4625, RdpCoreTS 140).");
+        (SourceLabel.Text, Subtitle.Text) = activeTab switch
+        {
+            AttacksTab.Web => (L("IIS logs  /  HTTP and HTTPS", "Logs de IIS  /  HTTP y HTTPS"),
+                L("Requests and findings from the IIS logs.", "Peticiones y hallazgos de los logs de IIS.")),
+            AttacksTab.Networks => (L("Evidence store  /  Windows", "Almacén de evidencia  /  Windows"),
+                L("Recorded failed logons grouped by source network.", "Inicios de sesión fallidos registrados por red de origen.")),
+            _ => (L("Security  /  Windows", "Seguridad  /  Windows"),
+                L("Failed Windows logons: Remote Desktop, SMB and network logons (Security 4625, RdpCoreTS 140).",
+                    "Inicios de sesión fallidos de Windows: Escritorio remoto, SMB e inicios de red (Seguridad 4625, RdpCoreTS 140)."))
+        };
     }
 
-    private void UpdateWebLive()
+    private void UpdateEvidenceLive()
     {
-        if (showingWeb && Live.IsChecked == true) webLive.Start();
-        else webLive.Stop();
+        if (!showingAttacks && Live.IsChecked == true) evidenceLive.Start();
+        else evidenceLive.Stop();
     }
 
     private void OnWebSiteChanged(object sender, SelectionChangedEventArgs e)
@@ -238,8 +254,8 @@ public partial class AttacksWindow
 
     private string StoreMessage(EvidenceProblem problem) => problem switch
     {
-        EvidenceProblem.Missing => L("No data. The evidence store is missing. Install WPShield and start 'wpshield evidence collect' on the IIS host.",
-            "Sin datos. Falta el almacén de evidencia. Instale WPShield e inicie 'wpshield evidence collect' en el servidor IIS."),
+        EvidenceProblem.Missing => L("No data. The evidence store is missing. Install WPShield and start 'wpshield evidence collect' on the host.",
+            "Sin datos. Falta el almacén de evidencia. Instale WPShield e inicie 'wpshield evidence collect' en el servidor."),
         EvidenceProblem.NotElevated => L("No data. Open WPShield as administrator to read the evidence store.",
             "Sin datos. Abra WPShield como administrador para leer el almacén de evidencia."),
         EvidenceProblem.AccessDenied => L("No data. Access to the evidence store was denied. Check the folder permissions.",

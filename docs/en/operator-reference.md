@@ -12,6 +12,7 @@
 | Can I see local ports in a window? | `dotnet run --project src/WPShield.Desktop -c Release` | Browse TCP listeners and bound UDP sockets in a Windows desktop window, with the process name when its start time confirms the observed PID. Search by address, port, PID, process or port name. [Desktop monitor](network-sensor-design.md#desktop-monitor) |
 | Who is trying to log in to this server? | Open **Attacks** in the desktop monitor | Failed Remote Desktop, SMB and network logons from the last 24 hours, then live: totals, a timeline, one row per source address and a slide-in detail with the accounts tried and other attackers in the same network. **7 d** and **30 d** read the WPShield service's evidence store. Needs administrator rights, and says so instead of showing an empty board. [Attacks view](network-sensor-design.md#attacks) |
 | What did IIS record for each site and address? | Open **Attacks → Web** in the desktop monitor | Check coverage and remedies, then filter by period or site. Select an address to see rules, observations and cleaned paths. [Desktop Web tab](#desktop-web-tab) |
+| Which networks account for most failed logons? | Open **Attacks → Networks** in the desktop monitor | See the 80% threshold, the top-ten share and the recorded share for any selection. [Desktop Networks tab](#desktop-networks-tab) |
 | Who attacked this server last week? | `wpshield attacks --range 7d` | Totals and top source addresses from the evidence store, or one address's history with `--source`. Says when an answer comes from hourly aggregates and lists unrecorded time as "no data", never zero. Elevated prompt; `--json` for scripts. [Attack history](network-sensor-design.md#attack-history-from-the-command-line) |
 | What did the web logs show: who probed my sites, and did a PHP file answer that should not? | `wpshield web --range 24h` | Read from each site's IIS W3C log by `wpshield evidence collect`: coverage and remedies first, then hourly totals, path rules and observations. Evidence only. Elevated prompt; `--site`, `--source`, `--json`. Use [`--site` with `--markdown`](#wpshield-web) for a report that omits source addresses. [Web evidence](network-sensor-design.md#web-evidence-from-the-iis-logs) |
 | Which pools run as an administrator, which web sites run PHP, and which web roots are broadly writable or overlap FTP folders? | `wpshield audit` (elevated) | Lists which WordPress sites should keep PHP and warns when other web sites run it, including through site-level mappings. For pools that use a named account, move every pool off the account before changing its password. Apply the remedies by hand. [Audit](audit.md) |
@@ -101,6 +102,26 @@ data, not instructions. Review the report before sharing it with a developer or 
 The address table opens with the busiest address first: most requests, then most findings, then by
 address.
 
+### Desktop Networks tab
+
+Open **Attacks → Networks** to read the failed-logon evidence store. Choose **1 h**, **6 h**,
+**24 h**, **7 d** or **30 d**. **Live** reads the store every 10 seconds while the tab is open.
+**Refresh** reads it on demand. The chart shows the UTC range, coverage and whether counts come
+from detailed records or hourly aggregates. Hover over the coverage line for gaps in recording.
+
+The chart ranks IPv4 /24 and IPv6 /64 networks by attempts. It plots the first 20 and groups the
+rest in **Other networks**. The line shows cumulative share on a 0–100% scale. The headline gives
+the number of networks needed to reach 80% and the top ten's share when available. All shares use
+the range total, including attempts without a source address. The table reports when its row limit
+or the address scan limit is reached.
+
+The table shows attempts, shares, distinct addresses, the share of attempts with nonexistent
+accounts, UTC days with attempts and first and last observations. A label matches the network's
+exact CIDR text. The decision column shows the recorded decision in force for that network.
+Double-click a row or press **Enter** to see its addresses. Select rows to see how many recorded
+attempts came from those networks and what share they made up. This tab measures past activity
+and is read-only.
+
 ### Desktop tables: sorting and CSV export
 
 Every table in the desktop sorts by any column. Click a header, and click it again to reverse the
@@ -110,7 +131,8 @@ before IPv6.
 A refresh keeps your sort, the header arrow, the selected row and the scroll position. This applies
 to a **Live** tick, **Refresh**, a new range and a reload after "not read". The tables involved are
 **Attacks**, **Web**, **Protection**, **Local ports**, **Port traffic** and the history in
-**Settings**.
+**Settings**. **Networks** keeps the sort, selected rows and scroll position when the same range
+refreshes.
 
 Right-click a table and choose **Export CSV…** to save exactly what it shows: the visible columns,
 the rows in their current sort, and the headers in the window's language. The same applies to the
@@ -201,7 +223,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 3,030 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 771 for the CLI, 294 for the desktop monitor, 492 for the gateway, 58 for the network sensor, 14 for the network filter, 115 for the security monitor, 244 for the evidence store, 67 for the IIS log sensor, 69 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 3,045 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 771 for the CLI, 305 for the desktop monitor, 492 for the gateway, 58 for the network sensor, 14 for the network filter, 115 for the security monitor, 248 for the evidence store, 67 for the IIS log sensor, 69 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 
