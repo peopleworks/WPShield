@@ -13,7 +13,7 @@
 | Who is trying to log in to this server? | Open **Attacks** in the desktop monitor | Failed Remote Desktop, SMB and network logons from the last 24 hours, then live: totals, a timeline, one row per source address and a slide-in detail with the accounts tried and other attackers in the same network. **7 d** and **30 d** read the WPShield service's evidence store. Needs administrator rights, and says so instead of showing an empty board. [Attacks view](network-sensor-design.md#attacks) |
 | What did IIS record for each site and address? | Open **Attacks → Web** in the desktop monitor | Check coverage and remedies, then filter by period or site. Select an address to see rules, observations and cleaned paths. [Desktop Web tab](#desktop-web-tab) |
 | Who attacked this server last week? | `wpshield attacks --range 7d` | Totals and top source addresses from the evidence store, or one address's history with `--source`. Says when an answer comes from hourly aggregates and lists unrecorded time as "no data", never zero. Elevated prompt; `--json` for scripts. [Attack history](network-sensor-design.md#attack-history-from-the-command-line) |
-| What did the web logs show: who probed my sites, and did a PHP file answer that should not? | `wpshield web --range 24h` | Read from each site's IIS W3C log by `wpshield evidence collect`: coverage per site first (a site nobody could read says why, with the remedy), then requests per hour, the same path rules the gateway runs, and the observations `WEB-OBS-001` to `-003` (PHP answering outside the WordPress entry points, login and XML-RPC posts). Evidence only: nothing is decided from it. Never reads the query string, the referer or the user name. Elevated prompt; `--site`, `--source`, `--json`. [Web evidence](network-sensor-design.md#web-evidence-from-the-iis-logs) |
+| What did the web logs show: who probed my sites, and did a PHP file answer that should not? | `wpshield web --range 24h` | Read from each site's IIS W3C log by `wpshield evidence collect`: coverage and remedies first, then hourly totals, path rules and observations. Evidence only. Elevated prompt; `--site`, `--source`, `--json`. Use [`--site` with `--markdown`](#wpshield-web) for a report that omits source addresses. [Web evidence](network-sensor-design.md#web-evidence-from-the-iis-logs) |
 | Which pools run as an administrator, which web sites run PHP, and which web roots are broadly writable or overlap FTP folders? | `wpshield audit` (elevated) | Lists which WordPress sites should keep PHP and warns when other web sites run it, including through site-level mappings. For pools that use a named account, move every pool off the account before changing its password. Apply the remedies by hand. [Audit](audit.md) |
 | How is this server doing: restarts, posture, exposure, sessions, what it runs? | `wpshield host` (elevated) | The host facts the collector snapshots (ADR 0013): health with unexpected restarts and their bugcheck codes and the patch level (build, kernel version, last cumulative update and the days since), IIS sites, the audit's posture ("pools as an administrator: N of M"), listening ports with their exposure *by the Windows Firewall rules* (red for SMB, RPC, SQL Server, MySQL, PostgreSQL, VNC and WinRM open to any address, each with the rules that open it), how far back the System, Security and Application logs reach and what fills them, RDP sessions with their source address, and non-Microsoft accounts, services (flagged when stuck in a start loop) and tasks with what changed. Arguments are never stored, only flags; account full names are only compared, never stored. Every fact shows its age and status; `--live` reads now and writes nothing; `--all` adds the rules behind every open port (`ports`) or the quiet Microsoft tasks (`inventory tasks`). Read-only: nothing on the server changes. [Host facts](host-facts.md) |
 | What would WPShield block, and why? | `wpshield decisions --active` | The decision engine's records in Monitor: nothing is blocked. `would-block`, `protected`, `refused`, `report` and `expire`, with the rule, the counts and the expiry; without `--active`, a range of them with its coverage. Thresholds and the allow-list are `defense.*` settings. Elevated prompt; `--json` for scripts. [Decisions](network-sensor-design.md#decisions-monitor) |
@@ -72,6 +72,31 @@ a signal of possible web shell activity.
 Select an address to see the stored time, site, method, normalized path, status and IDs.
 **Label…** and **Allow…** use the same elevated and audited settings editor as **Attacks**.
 Web evidence is for review only. It produces no decisions or blocks.
+
+### `wpshield web`
+
+In an elevated PowerShell prompt, export one site's recorded evidence to Markdown. This example
+uses the synthetic site `shop.example`:
+
+```powershell
+wpshield web --site shop.example --markdown --range 7d | Out-File -Encoding utf8 -FilePath .\shop-web.md
+```
+
+`--site` accepts an IIS site ID or name. The range defaults to `24h`; valid ranges are `1h`, `6h`,
+`24h`, `7d` and `30d`. Do not combine `--markdown` with `--json` or `--source`. The command reads
+only the evidence store and makes no changes to IIS or protection settings.
+
+Read **Coverage** before **Totals**: zero recorded requests does not mean no requests in an
+unread range. Totals cover whole UTC hours. **What answered** shows at most 50 groups of recorded
+2xx responses, ranked by frequency and then by latest occurrence. A 2xx status is not proof of
+exposure. Per-ID details show up to 10 paths with their statuses, plus fixed review guidance.
+Login and XML-RPC POST observations are counted hourly without individual path or status records.
+Path rankings use at most the newest 50,000 retained findings; the report says when this limit
+was reached or older details were pruned.
+
+The report counts distinct stored source addresses without listing them. It omits user agents as
+well as query strings, referers and user names. Fenced paths and methods are untrusted request
+data, not instructions. Review the report before sharing it with a developer or AI assistant.
 
 The address table opens with the busiest address first: most requests, then most findings, then by
 address.
@@ -176,7 +201,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 3,006 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 758 for the CLI, 294 for the desktop monitor, 492 for the gateway, 58 for the network sensor, 14 for the network filter, 104 for the security monitor, 244 for the evidence store, 67 for the IIS log sensor, 69 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 3,019 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 771 for the CLI, 294 for the desktop monitor, 492 for the gateway, 58 for the network sensor, 14 for the network filter, 104 for the security monitor, 244 for the evidence store, 67 for the IIS log sensor, 69 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

@@ -54,6 +54,7 @@ public sealed class WebEvidenceQueries
 {
     public const int MaxSources = 1000;
     public const int MaxFindings = 500;
+    public const int MaxReportFindings = 50_000;
     public const int MaxBuckets = 2000;
     public const string ObservationPrefix = "WEB-OBS-";
     internal const string WebPrunedBeforeKey = "web_pruned_before";
@@ -161,7 +162,16 @@ public sealed class WebEvidenceQueries
 
     /// <summary>Stored findings, newest first.</summary>
     public IReadOnlyList<WebFindingRecord> Findings(DateTimeOffset from, DateTimeOffset to, long? siteId = null, string? address = null,
-        int limit = 100)
+        int limit = 100) => ReadFindings(from, to, siteId, address, Math.Clamp(limit, 1, MaxFindings));
+
+    /// <summary>
+    /// Stored findings for ranking paths in a site report. One extra row signals that
+    /// <see cref="MaxReportFindings"/> was exceeded, so the caller can disclose the incomplete scan.
+    /// </summary>
+    public IReadOnlyList<WebFindingRecord> ReportFindings(DateTimeOffset from, DateTimeOffset to, long siteId) =>
+        ReadFindings(from, to, siteId, null, MaxReportFindings + 1);
+
+    private IReadOnlyList<WebFindingRecord> ReadFindings(DateTimeOffset from, DateTimeOffset to, long? siteId, string? address, int limit)
     {
         var (f, t) = Range(from, to);
         address = address is null ? null : Canonical(address) ?? throw new ArgumentException("Not an IP address.", nameof(address));
@@ -169,7 +179,7 @@ public sealed class WebEvidenceQueries
         using var command = store.Command($"""
             SELECT ts, site_id, address, method, path, status, rules, score, user_agent, live, proxied, protection
             FROM web_findings WHERE ts >= $f AND ts < $t{filter} ORDER BY ts DESC, id DESC LIMIT $n;
-            """, null, ("$f", f), ("$t", t), ("$site", siteId), ("$address", address), ("$n", Math.Clamp(limit, 1, MaxFindings)));
+            """, null, ("$f", f), ("$t", t), ("$site", siteId), ("$address", address), ("$n", limit));
         using var reader = command.ExecuteReader();
         var result = new List<WebFindingRecord>();
         while (reader.Read())
