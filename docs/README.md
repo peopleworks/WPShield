@@ -16,6 +16,7 @@ Usa este índice para encontrar las guías del operador y las referencias técni
 
 | Topic · Tema | English | Español |
 | --- | --- | --- |
+| First week on a server · Primera semana en un servidor | [From preflight to reviewing Monitor decisions](en/first-week.md) | [De la verificación previa a la revisión de decisiones en Monitor](es/primera-semana.md) |
 | Operator experience research | [NETworkManager evaluation](en/networkmanager-evaluation.md) | [Evaluación de NETworkManager](es/evaluacion-networkmanager.md) |
 | Windows service protection | [RdpGuard comparison and benchmark plan](en/host-protection-benchmark.md) | [Comparación con RdpGuard y plan de evaluación](es/evaluacion-proteccion-servidor.md) |
 | Offline IIS login evidence | [Read a W3C log by site](en/iis-login-evidence.md) | [Verificar accesos IIS por sitio](es/evidencia-accesos-iis.md) |

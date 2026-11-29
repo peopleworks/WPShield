@@ -472,6 +472,7 @@ tr.is-fp td { background: color-mix(in srgb, var(--warn) 9%, transparent); }
 .note strong { color: var(--ink-muted); }
 
 .guide-link { padding-block: 2.5rem; }
+#status table { min-width: 0; }
 
 .links { display: grid; gap: 1.6rem 2.4rem; margin-top: 2.3rem; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); }
 .links h3 { color: var(--ink); }
@@ -1482,17 +1483,98 @@ footer p { max-width: 46rem; }
   </section>
 
   <section id="status" class="reveal guide-link">
-    <h2 lang="en">Current limits</h2>
-    <h2 lang="es">Límites actuales</h2>
-    <p class="wide" lang="en">Host-level blocking is unavailable on <code>main</code>. ADR 0006 is accepted and the enforcer is under review in <a href="https://github.com/peopleworks/WPShield/pull/86">PR #86</a>. See the <a href="https://github.com/peopleworks/WPShield/blob/main/ROADMAP.md">roadmap</a> for validation milestones and production activation criteria.</p>
-    <p class="wide" lang="es">El bloqueo a nivel del servidor no está disponible en <code>main</code>. Se aceptó el ADR 0006 y la implementación está en revisión en el <a href="https://github.com/peopleworks/WPShield/pull/86">PR #86</a>. Consulta el <a href="https://github.com/peopleworks/WPShield/blob/main/ROADMAP.md">plan publicado</a> para los hitos de validación y los criterios de activación en producción.</p>
+    <h2 lang="en">Status on main</h2>
+    <h2 lang="es">Estado en main</h2>
+    <p class="wide" lang="en">Monitor is the default. Host-level blocking is unavailable on <code>main</code>. ADR 0006 is accepted; the enforcer is in <a href="https://github.com/peopleworks/WPShield/pull/86">draft PR #86</a>. See the <a href="https://github.com/peopleworks/WPShield/blob/main/ROADMAP.md">roadmap</a> for the remaining validation and production activation criteria.</p>
+    <p class="wide" lang="es">Monitor es el modo predeterminado. El bloqueo a nivel del servidor no está disponible en <code>main</code>. El ADR 0006 está aceptado; su implementación está en el <a href="https://github.com/peopleworks/WPShield/pull/86">PR #86 en borrador</a>. Consulta el <a href="https://github.com/peopleworks/WPShield/blob/main/ROADMAP.md">plan publicado</a> para ver la validación pendiente y los criterios de activación en producción.</p>
+
+    <div class="table-scroll">
+      <table lang="en">
+        <thead>
+          <tr><th scope="col">Capability</th><th scope="col">Status</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Host observation</th>
+            <td>Desktop Attacks and Networks Pareto, with CLI history (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/en/adr/0007-local-evidence-store.md">ADR 0007</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">IIS web evidence</th>
+            <td>Per-site W3C log coverage, findings and Markdown reports (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/en/adr/0011-http-evidence-from-iis-logs.md">ADR 0011</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Host facts and command center</th>
+            <td>Recorded health, IIS posture and firewall exposure (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/en/adr/0013-host-facts-and-the-command-center.md">ADR 0013</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Decisions in Monitor</th>
+            <td>Records <code>would-block</code> decisions; no enforcement (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/en/adr/0009-deciding-what-to-block.md">ADR 0009</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">MCP server</th>
+            <td>Read-only queries over the local evidence store (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/en/adr/0008-read-only-mcp-server.md">ADR 0008</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Optional AI analyst</th>
+            <td>Off by default; reads evidence and offers advice, never acts (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/en/adr/0010-an-optional-ai-analyst.md">ADR 0010</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Proposals</th>
+            <td>Accepted, being built; not available on <code>main</code> (<a href="https://github.com/peopleworks/WPShield/blob/033fcb4e836e5036b8dd7b962b3f0645088a4bae/docs/en/adr/0014-analysis-and-proposals.md">ADR 0014</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Validation</th>
+            <td>Windows build and tests; portable projects also tested on Linux (<a href="https://github.com/peopleworks/WPShield/blob/main/.github/workflows/build.yml">CI</a>).</td>
+          </tr>
+        </tbody>
+      </table>
+      <table lang="es">
+        <thead>
+          <tr><th scope="col">Capacidad</th><th scope="col">Estado</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Observación del host</th>
+            <td>Ataques y Pareto de Redes en el escritorio, con historial en la CLI (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/adr/0007-almacen-local-de-evidencia.md">ADR 0007</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Evidencia web de IIS</th>
+            <td>Cobertura de logs W3C, hallazgos e informes Markdown por sitio (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/adr/0011-evidencia-http-desde-los-logs-de-iis.md">ADR 0011</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Datos del host y centro de mando</th>
+            <td>Estado del servidor, postura de IIS y exposición según el firewall, todo registrado (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/adr/0013-datos-del-host-y-centro-de-mando.md">ADR 0013</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Decisiones en Monitor</th>
+            <td>Registra decisiones <code>would-block</code> (bloquearía) sin aplicarlas (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/adr/0009-decidir-que-bloquear.md">ADR 0009</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Servidor MCP</th>
+            <td>Consultas de solo lectura sobre el almacén local de evidencia (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/adr/0008-servidor-mcp-de-solo-lectura.md">ADR 0008</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Analista de IA opcional</th>
+            <td>Desactivado por defecto; lee evidencia y da recomendaciones, nunca actúa (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/adr/0010-un-analista-de-ia-opcional.md">ADR 0010</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Propuestas</th>
+            <td>Aceptadas y en desarrollo; no disponibles en <code>main</code> (<a href="https://github.com/peopleworks/WPShield/blob/033fcb4e836e5036b8dd7b962b3f0645088a4bae/docs/es/adr/0014-analisis-y-propuestas.md">ADR 0014</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Validación</th>
+            <td>Compilación y pruebas en Windows; los proyectos portables también se prueban en Linux (<a href="https://github.com/peopleworks/WPShield/blob/main/.github/workflows/build.yml">CI</a>).</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </section>
 
   <section id="deploy" class="reveal guide-link">
     <h2 lang="en">Evaluate in a lab</h2>
     <h2 lang="es">Evalúa en un laboratorio</h2>
-    <p class="wide" lang="en">Follow the <a href="https://github.com/peopleworks/WPShield/blob/main/README.md#quick-start">quick start</a> to obtain and verify the preview and run preflight. The <a href="https://github.com/peopleworks/WPShield/blob/main/docs/en/m1-lab-gateway.md">M1 lab guide</a> covers the loopback gateway.</p>
-    <p class="wide" lang="es">Consulta la <a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/referencia-operador.md#primeros-pasos">guía de inicio</a> para compilar y verificar la vista previa y ejecutar la comprobación previa. La <a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/m1-gateway-laboratorio.md">guía de laboratorio M1</a> describe el gateway en loopback.</p>
+    <p class="wide" lang="en">Follow the <a href="https://github.com/peopleworks/WPShield/blob/main/docs/en/first-week.md">first-week guide</a> from verifying the preview to reviewing Monitor decisions. The <a href="https://github.com/peopleworks/WPShield/blob/main/docs/en/m1-lab-gateway.md">M1 lab guide</a> covers the loopback gateway.</p>
+    <p class="wide" lang="es">Sigue la <a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/primera-semana.md">guía de la primera semana</a>, desde verificar la vista previa hasta revisar las decisiones en Monitor. La <a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/m1-gateway-laboratorio.md">guía de laboratorio M1</a> describe el gateway en loopback.</p>
   </section>
 
   <section id="cli" class="reveal guide-link">
@@ -1588,16 +1670,16 @@ footer p { max-width: 46rem; }
     </div>
 
     <div class="note" lang="en">
-      Contributions are most useful right now in bounded multipart parsing, false-positive research
-      against real WordPress and plugin traffic, Elementor and Google Site Kit compatibility
+      Contributions are most useful right now in local IIS lab validation, false-positive research
+      with sanitized WordPress and plugin traffic, Elementor and Google Site Kit compatibility
       testing, and Spanish documentation. Read
       <a href="https://github.com/peopleworks/WPShield/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>,
       <a href="https://github.com/peopleworks/WPShield/blob/main/SECURITY.md">SECURITY.md</a> and
       <a href="https://github.com/peopleworks/WPShield/blob/main/AGENTS.md">AGENTS.md</a> first.
     </div>
     <div class="note" lang="es">
-      Ahora mismo las contribuciones más útiles están en el análisis acotado de multipart, la
-      investigación de falsos positivos contra tráfico real de WordPress y de plugins, las pruebas de
+      Ahora mismo las contribuciones más útiles están en la validación local de IIS en laboratorio, la
+      investigación de falsos positivos con tráfico saneado de WordPress y de plugins, las pruebas de
       compatibilidad con Elementor y Google Site Kit, y la documentación en español. Lee primero
       <a href="https://github.com/peopleworks/WPShield/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>,
       <a href="https://github.com/peopleworks/WPShield/blob/main/SECURITY.md">SECURITY.md</a> y
@@ -1612,11 +1694,15 @@ footer p { max-width: 46rem; }
     Built by <a href="https://github.com/peopleworks">Pedro Hernández</a> at PeopleWorks Services,
     for people running WordPress on Windows Server. Available under the
     <a href="https://github.com/peopleworks/WPShield/blob/main/LICENSE">MIT License</a>.
+    <a href="https://sf.peopleworksservices.com/">Security Factor 365</a> is a separate application
+    security platform from PeopleWorks Services.
   </p>
   <p lang="es">
     Construido por <a href="https://github.com/peopleworks">Pedro Hernández</a> en PeopleWorks
     Services, para quienes ejecutan WordPress sobre Windows Server. Disponible bajo la
     <a href="https://github.com/peopleworks/WPShield/blob/main/LICENSE">licencia MIT</a>.
+    <a href="https://sf.peopleworksservices.com/">Security Factor 365</a> es una plataforma
+    independiente de seguridad de aplicaciones de PeopleWorks Services.
   </p>
 
   <p class="footer__note" lang="en"><a href="https://github.com/peopleworks/WPShield/blob/main/NOTICE.md">Third-party notices</a></p>
