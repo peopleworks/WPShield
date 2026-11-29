@@ -68,6 +68,62 @@ public sealed class ProposalTests : IDisposable
         Assert.Equal(2, Only(set, "203.0.113.7").DecisionDays);
     }
 
+    // ---------------------------------------------------------------------------------------------
+    //  Amendment 1: returners, measured over the attempts
+    // ---------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void ADecidedTargetThatAttackedOnSeveralDaysIsProposedEvenWhenQuiet()
+    {
+        // On the real host the engine is younger than the evidence, and attackers come in one-day bursts: what came
+        // back shows in the stored attempts, not in the decisions.
+        var set = Build(writer =>
+        {
+            writer.RecordDecision(Decision(4, "203.0.113.7"));
+            writer.Append([Failure(24.0 * 4 + 1, "203.0.113.7"), Failure(24.0 * 6 + 1, "203.0.113.7"), Failure(24.0 * 6 + 2, "203.0.113.7")]);
+            writer.RecordDecision(Decision(4, "198.51.100.4"));
+            writer.Append([Failure(24.0 * 4 + 1, "198.51.100.4"), Failure(24.0 * 4 + 2, "198.51.100.4")]);
+        });
+
+        var returner = Only(set, "203.0.113.7");
+        Assert.Equal(ProposalStates.Proposed, returner.State);
+        Assert.Equal(2, returner.AttackDays);
+        Assert.Equal("came back: attempts on 2 days", returner.Reason);
+        // One burst on one day, and nothing since: quiet.
+        Assert.Equal(ProposalStates.Quiet, Only(set, "198.51.100.4").State);
+        Assert.Equal(1, Only(set, "198.51.100.4").AttackDays);
+    }
+
+    [Fact]
+    public void AReturningNetworkIsProposedAsOneRuleWithTheDaysOfAllItsAddresses()
+    {
+        var set = Build(writer =>
+        {
+            foreach (var (address, days) in new[] { ("203.0.113.74", new[] { 1, 3 }), ("203.0.113.75", new[] { 3, 5 }) })
+            {
+                writer.RecordDecision(Decision(3, address));
+                writer.Append([.. days.Select(d => Failure(24.0 * d + 1, address))]);
+            }
+        });
+
+        var network = Only(set, "203.0.113.0/24");
+        Assert.Equal(ProposalStates.Proposed, network.State);
+        Assert.Equal(["203.0.113.74", "203.0.113.75"], network.Members);
+        Assert.Equal(3, network.AttackDays);
+    }
+
+    [Fact]
+    public void TheReturnThresholdIsASetting()
+    {
+        var set = Build(writer =>
+        {
+            writer.RecordDecision(Decision(4, "203.0.113.7"));
+            writer.Append([Failure(24.0 * 4 + 1, "203.0.113.7"), Failure(24.0 * 6 + 1, "203.0.113.7")]);
+        }, ProposalOptions.Default with { ReturnDays = 3 });
+
+        Assert.Equal(ProposalStates.Quiet, Only(set, "203.0.113.7").State);
+    }
+
     [Fact]
     public void OnlyWouldBlockDecisionsOfTheBlockingRulesCount()
     {

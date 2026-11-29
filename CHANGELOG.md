@@ -19,6 +19,11 @@ must complete first.
   the first run in each window. **Analyze with AI…** opens a source investigation from Attacks,
   Networks or Web without sending anything. Reports are read-only plain text and highlight
   recommendations that would loosen protection.
+- `wpshield proposals` also proposes **returners** (ADR 0014, amendment 1): a target the engine decided against that had
+  failed logons on `proposals.return_days` (2) distinct days within the lookback is proposed whether it is active now or
+  not. The days come from the stored hourly attempts, which reach back further than the engine's decisions; on the first
+  real host every attacker had decisions on one day only, so the 7-day observation proposed nothing. Every row now shows
+  its days with attempts beside its days with decisions.
 - The desktop **Networks** tab adds **Web** and **Both** alongside **Logons**. Web ranks IIS attack
   signals and counts protected addresses separately. Both ranks networks seen in the two channels
   by the sum of their two shares. The sortable **Channel** column identifies gaps in the other

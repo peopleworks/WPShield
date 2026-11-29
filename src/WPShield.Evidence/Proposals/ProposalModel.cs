@@ -29,10 +29,14 @@ public static class ProposalStates
 }
 
 /// <summary>The settings of ADR 0014, section 9, as one read.</summary>
+/// <param name="ReturnDays">
+/// Distinct UTC days with attempts that make a decided target a returner, proposed whether or not it is active now
+/// (ADR 0014, amendment 1).
+/// </param>
 public sealed record ProposalOptions(int LookbackDays, int ObserveDays, int StillActiveHours, int NetworkRollup, int MaxCommands,
-    int ReviewDays)
+    int ReviewDays, int ReturnDays = 2)
 {
-    public static ProposalOptions Default { get; } = new(7, 7, 48, 2, 50, 90);
+    public static ProposalOptions Default { get; } = new(7, 7, 48, 2, 50, 90, 2);
 }
 
 /// <summary>One target - an address, or a /24 or /64 - and where it stands.</summary>
@@ -44,9 +48,13 @@ public sealed record ProposalOptions(int LookbackDays, int ObserveDays, int Stil
 /// <param name="Attempts">Failed logons from it within the lookback, over whole hours.</param>
 /// <param name="Share">Its share of all failed logons within the lookback.</param>
 /// <param name="Members">For a network proposed in place of its addresses: those addresses.</param>
+/// <param name="AttackDays">
+/// Distinct UTC days with failed logons from it within the lookback, from the stored hourly aggregates - which reach back
+/// further than the engine's decisions do (ADR 0014, amendment 1).
+/// </param>
 public sealed record ProposalTarget(string Target, bool Network, string State, string? Reason, DateTimeOffset FirstDecision,
     DateTimeOffset LastDecision, int DecisionDays, long Decisions, IReadOnlyList<string> Rules, long Attempts, double Share,
-    IReadOnlyList<string> Members);
+    IReadOnlyList<string> Members, int AttackDays = 0);
 
 /// <summary>Everything one evaluation found, with the coverage its "quiet" depends on.</summary>
 /// <param name="Attempts">All failed logons within the lookback, with or without an address.</param>
@@ -66,6 +74,7 @@ public static class ProposalSettings
     public const string NetworkRollup = "proposals.network_rollup";
     public const string MaxCommands = "proposals.max_commands";
     public const string ReviewDays = "proposals.review_days";
+    public const string ReturnDays = "proposals.return_days";
 
     internal static IEnumerable<SettingDefinition> Definitions() =>
     [
@@ -75,6 +84,7 @@ public static class ProposalSettings
         Int(NetworkRollup, "Proposed addresses of one /24 or /64 that make WPShield propose the network instead.", 2, 2, 64),
         Int(MaxCommands, "Most commands or list entries printed in one run, ranked by share of attempts.", 50, 1, 200),
         Int(ReviewDays, "Days from today to the review date written into every generated rule.", 90, 7, 365),
+        Int(ReturnDays, "Days with attempts within the lookback that make a decided target a returner, proposed whether active or not.", 2, 2, 30),
     ];
 
     /// <summary>
@@ -92,7 +102,7 @@ public static class ProposalSettings
             return value.GetValue<int>();
         }
         return new(Value(LookbackDays), Value(ObserveDays), Value(StillActiveHours), Value(NetworkRollup), Value(MaxCommands),
-            Value(ReviewDays));
+            Value(ReviewDays), Value(ReturnDays));
     }
 
     private static SettingDefinition Int(string key, string description, int value, int min, int max) =>

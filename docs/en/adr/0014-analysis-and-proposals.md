@@ -276,6 +276,32 @@ Pedro Hernández accepted all eight decisions as recommended:
   `IPAddress.TryParse("24")` reads `24` as the address `0.0.0.24`, so a prefix length must never be read as a
   mask.
 
+## Amendment 1 - returners, measured over the attempts (2026-11-29, accepted by Pedro Hernández)
+
+**What the first real run measured.** On the first real host, every target had a decision on exactly one day: attackers
+came in one-day bursts and left. With `observe_days` at 7, nothing was ever proposed. Widening the lookback to 30 days
+changed nothing either, for two reasons:
+- the engine is younger than the evidence: it started recording decisions on 2026-11-25;
+- it decides only while the collector runs, and the store showed dozens of coverage gaps.
+
+The stored attempts reach further back. Three addresses of one /24 had attempts from before the engine existed, so they
+had come back, and a view built on decisions alone could not see it.
+
+**Decision.** Persistence is measured over the attempts; the decision stays the way in.
+
+- **The decision is still the gate.** A target is considered only if the engine decided against it within the lookback.
+  That keeps the engine's thresholds and its protected list.
+- **A new way to `proposed`.** A target that had attempts on at least `proposals.return_days` distinct UTC days within
+  the lookback is a **returner**, proposed whether it is active now or not. The days come from the hourly aggregates,
+  which reach back as far as the store does. A returner that is quiet today is what a standing rule is for. Its reason
+  reads *came back: attempts on N days*.
+- **The observation path of section 2 stays:** first decision at least `observe_days` old, and a decision within
+  `still_active_hours`.
+- **The roll-up, the refusals and `blocked` are unchanged.** A network rolled up from returners counts the distinct days
+  of all its addresses.
+- **New setting:** `proposals.return_days`, default 2, from 2 to 30, `NextUse`.
+- **Every surface shows both measures:** days with attempts and days with decisions.
+
 ## Revisiting this decision
 
 - After the first month of proposals on the real host: compare what was proposed with what the

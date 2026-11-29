@@ -289,6 +289,32 @@ Primero se publica `wpshield proposals`, con los seis ajustes. Estas son las dif
   `IPAddress.TryParse("24")` lee `24` como la dirección `0.0.0.24`, así que una longitud de prefijo nunca debe leerse
   como máscara.
 
+## Enmienda 1 - reincidentes, medidos con los intentos (2026-11-29, aceptada por Pedro Hernández)
+
+**Lo que midió la primera ejecución real.** En el primer servidor real, cada objetivo tuvo decisiones en un solo día: los
+atacantes llegaban en ráfagas de un día y se iban. Con `observe_days` en 7, nunca se propuso nada. Ampliar el período a
+30 días tampoco cambió nada, por dos motivos:
+- el motor es más joven que la evidencia: empezó a registrar decisiones el 2026-11-25;
+- solo decide mientras corre el recolector, y el almacén mostraba decenas de huecos de cobertura.
+
+Los intentos guardados llegan más atrás. Tres direcciones de una misma /24 tenían intentos de antes de que existiera el
+motor, así que habían vuelto, y una vista construida solo con decisiones no podía verlo.
+
+**Decisión.** La persistencia se mide con los intentos; la decisión sigue siendo la puerta de entrada.
+
+- **La decisión sigue siendo la puerta.** Solo se considera un objetivo si el motor decidió contra él dentro del período
+  mirado. Así se conservan los umbrales del motor y su lista de protegidos.
+- **Un camino nuevo a `proposed`.** Un objetivo con intentos en al menos `proposals.return_days` días UTC distintos dentro
+  del período es un **reincidente**, y se propone esté activo ahora o no. Los días salen de los agregados por hora, que
+  llegan tan atrás como el almacén. Un reincidente que hoy está quieto es justo para lo que sirve una regla permanente. Su
+  motivo dice *came back: attempts on N days*.
+- **El camino de observación de la sección 2 se mantiene:** primera decisión con al menos `observe_days` de antigüedad, y
+  una decisión en las últimas `still_active_hours`.
+- **La agrupación por red, los rechazos y `blocked` no cambian.** Una red agrupada a partir de reincidentes cuenta los
+  días distintos de todas sus direcciones.
+- **Ajuste nuevo:** `proposals.return_days`, 2 por defecto, de 2 a 30, `NextUse`.
+- **Cada superficie muestra las dos medidas:** días con intentos y días con decisiones.
+
 ## Revisar esta decisión
 
 - Tras el primer mes de propuestas en el servidor real: comparar lo propuesto con lo que el operador

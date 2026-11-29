@@ -327,6 +327,7 @@ wpshield settings history
 | `proposals.network_rollup` | `2` | next use | Proposed addresses of one /24 or /64 that make the network the proposal |
 | `proposals.max_commands` | `50` | next use | Most commands or list entries one run prints |
 | `proposals.review_days` | `90` | next use | Days to the review date written into every generated rule |
+| `proposals.return_days` | `2` | next use | Days with attempts that make a decided target a returner, proposed whether active or not |
 
 `list`, `get` and `history` open the store read-only and fail, rather than print the defaults, when
 it cannot be opened. `set` and `reset` need an elevated prompt and a `--reason`. They refuse a key
