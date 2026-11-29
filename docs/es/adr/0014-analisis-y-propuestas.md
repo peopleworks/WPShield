@@ -1,6 +1,6 @@
 # ADR 0014 — Análisis y propuestas: WPShield propone, el operador bloquea
 
-- **Estado:** Propuesto (2026-11-29)
+- **Estado:** Aceptado (2026-11-29, Pedro Hernández), con las ocho decisiones registradas al final
 - **Decisores:** Pedro Hernández (mantenedor)
 - **Afecta a:**
   - `WPShield.Evidence`: una API de lectura de propuestas;
@@ -250,9 +250,9 @@ Entradas nuevas del catálogo, auditadas, todas `NextUse`:
 - **Listas de bloqueo compartidas o fuentes de reputación.** Rechazadas, como las rechazó el ADR 0009:
   son la observación de otro, no la evidencia de este servidor.
 
-## Decisiones solicitadas
+## Decisiones al aceptarlo (2026-11-29)
 
-Se recomiendan tal como están. Cada una se puede aceptar, cambiar o rechazar por número.
+Pedro Hernández aceptó las ocho decisiones tal como se recomendaron:
 
 1. Las propuestas se construyen sobre las decisiones del motor, con los estados y los valores por
    defecto sin medir de la sección 2.
@@ -274,3 +274,7 @@ Se recomiendan tal como están. Cada una se puede aceptar, cambiar o rechazar po
   bloqueó, y ajustar los valores por defecto en una enmienda fechada.
 - Cuando se construya la lectura del registro de descartes del firewall, que es el "después" honesto.
 - Cuando el aplicador del ADR 0006 pase su validación.
+- Cuando la pestaña Redes muestre las redes que atacan tanto por inicios de sesión como por la web. Al
+  aceptarlo, el operador pidió ver ambas cosas en una sola vista. Una red vista en las dos es una señal más
+  fuerte que cada una por separado, pero las propuestas se construyen solo sobre decisiones de inicios de
+  sesión (sección 2). Darle peso al lado web requiere una enmienda, y aun así nunca llega al motor (ADR 0011).

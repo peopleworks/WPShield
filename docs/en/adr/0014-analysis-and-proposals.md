@@ -1,6 +1,6 @@
 # ADR 0014 — Analysis and proposals: WPShield proposes, the operator blocks
 
-- **Status:** Proposed (2026-11-29)
+- **Status:** Accepted (2026-11-29, Pedro Hernández), with the eight decisions recorded at the end
 - **Deciders:** Pedro Hernández (maintainer)
 - **Affects:**
   - `WPShield.Evidence`: a proposals read API;
@@ -238,9 +238,9 @@ New catalog entries, audited, all `NextUse`:
 - **Shared block lists or reputation feeds.** Rejected, as ADR 0009 rejected them: somebody else's
   observation, not this host's evidence.
 
-## Decisions requested
+## Decisions on acceptance (2026-11-29)
 
-Recommended as written. Each can be accepted, changed or rejected by number.
+Pedro Hernández accepted all eight decisions as recommended:
 
 1. Proposals are built over the engine's decisions, with the states and unmeasured defaults of
    section 2.
@@ -261,3 +261,7 @@ Recommended as written. Each can be accepted, changed or rejected by number.
   operator blocked, and tune the defaults in a dated amendment.
 - When reading the firewall drop log is built, which is the honest "after".
 - When the enforcer of ADR 0006 passes its validation.
+- When the Networks tab shows networks that attack through both the logons and the web. On acceptance,
+  the operator asked for both in one view. A network seen in both is a stronger signal than either alone,
+  but proposals are built over logon decisions only (section 2). Weighing the web side needs an amendment,
+  and it still never reaches the engine (ADR 0011).
