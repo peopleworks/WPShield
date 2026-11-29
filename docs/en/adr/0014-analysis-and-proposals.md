@@ -255,6 +255,27 @@ Pedro Hernández accepted all eight decisions as recommended:
 7. The provider list is plain CIDRs, at most 50, with no provider API.
 8. No new MCP tool now.
 
+## As built (2026-11-29)
+
+`wpshield proposals` ships first, with the six settings. These are the departures from the text above:
+
+- **The read-back as a fact comes next.** The `firewall_blocks` fact, `wpshield host blocks` and the impact view
+  (section 6) arrive in the following change. Until then, `blocked` comes from a read-only read of the firewall at the
+  moment the verb runs.
+- **The web cross-check (section 4) is narrower than written, and comes with the read-back.** The web evidence keeps a
+  row per address only for addresses it counts against: findings, observations or many client errors (ADR 0011).
+  Ordinary visitors from a network are counted per site and hour, never per address. The warning will say what the
+  web evidence kept for the target and that ordinary visitors are not counted, rather than imply a measurement it
+  cannot make.
+- **The operator's current connection (section 3)** is checked where the surface can know it: the desktop, when it
+  shows proposals. The CLI relies on the Remote Desktop check, which protects an operator connected over Remote Desktop
+  and refuses every target when the session table cannot be read.
+- **A network the engine decided against, still only observed,** is proposed as soon as `network_rollup` of its
+  addresses are proposed. Its addresses are listed as its members.
+- **A mask in a rule's remote addresses is read only when it is dotted** (`203.0.113.0/255.255.255.0`).
+  `IPAddress.TryParse("24")` reads `24` as the address `0.0.0.24`, so a prefix length must never be read as a
+  mask.
+
 ## Revisiting this decision
 
 - After the first month of proposals on the real host: compare what was proposed with what the

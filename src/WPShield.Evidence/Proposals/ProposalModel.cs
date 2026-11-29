@@ -1,0 +1,102 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+
+namespace WPShield.Evidence.Proposals;
+
+/// <summary>
+/// Where a target stands (ADR 0014, section 2). Stable and untranslated: the JSON output and every reader match on
+/// them.
+/// </summary>
+public static class ProposalStates
+{
+    /// <summary>At least one would-block decision about it within the lookback; under observation.</summary>
+    public const string Candidate = "candidate";
+
+    /// <summary>Observed long enough and still active: WPShield proposes a block the operator makes.</summary>
+    public const string Proposed = "proposed";
+
+    /// <summary>Was a candidate, and has had no decision for the still-active window.</summary>
+    public const string Quiet = "quiet";
+
+    /// <summary>A rule the operator made already covers it.</summary>
+    public const string Blocked = "blocked";
+
+    /// <summary>Proposing it could lock the operator out, or a fact needed to check could not be read.</summary>
+    public const string Refused = "refused";
+
+    /// <summary>The order every surface lists them in.</summary>
+    public static readonly IReadOnlyList<string> Order = [Proposed, Candidate, Quiet, Blocked, Refused];
+}
+
+/// <summary>The settings of ADR 0014, section 9, as one read.</summary>
+public sealed record ProposalOptions(int LookbackDays, int ObserveDays, int StillActiveHours, int NetworkRollup, int MaxCommands,
+    int ReviewDays)
+{
+    public static ProposalOptions Default { get; } = new(7, 7, 48, 2, 50, 90);
+}
+
+/// <summary>One target - an address, or a /24 or /64 - and where it stands.</summary>
+/// <param name="Target">Canonical text: an address, or a network as the engine names one (<c>203.0.113.0/24</c>).</param>
+/// <param name="Reason">Why it is refused or blocked, or what it was rolled up from. Never attacker text.</param>
+/// <param name="FirstDecision">The start of its observation: its first would-block decision still stored.</param>
+/// <param name="DecisionDays">Distinct UTC days with a would-block decision about it.</param>
+/// <param name="Rules">The engine rules that decided about it, from the fixed vocabulary only.</param>
+/// <param name="Attempts">Failed logons from it within the lookback, over whole hours.</param>
+/// <param name="Share">Its share of all failed logons within the lookback.</param>
+/// <param name="Members">For a network proposed in place of its addresses: those addresses.</param>
+public sealed record ProposalTarget(string Target, bool Network, string State, string? Reason, DateTimeOffset FirstDecision,
+    DateTimeOffset LastDecision, int DecisionDays, long Decisions, IReadOnlyList<string> Rules, long Attempts, double Share,
+    IReadOnlyList<string> Members);
+
+/// <summary>Everything one evaluation found, with the coverage its "quiet" depends on.</summary>
+/// <param name="Attempts">All failed logons within the lookback, with or without an address.</param>
+/// <param name="Truncated">A bound stopped a scan: the list may miss targets, and says so.</param>
+public sealed record ProposalSet(DateTimeOffset Now, DateTimeOffset From, ProposalOptions Options, long Attempts,
+    IReadOnlyList<ProposalTarget> Targets, IReadOnlyList<EvidenceCoverage> Coverage, bool Truncated)
+{
+    public IEnumerable<ProposalTarget> InState(string state) => Targets.Where(target => target.State == state);
+}
+
+/// <summary>The catalog entries of ADR 0014, section 9. Every one takes effect at the next evaluation.</summary>
+public static class ProposalSettings
+{
+    public const string LookbackDays = "proposals.lookback_days";
+    public const string ObserveDays = "proposals.observe_days";
+    public const string StillActiveHours = "proposals.still_active_hours";
+    public const string NetworkRollup = "proposals.network_rollup";
+    public const string MaxCommands = "proposals.max_commands";
+    public const string ReviewDays = "proposals.review_days";
+
+    internal static IEnumerable<SettingDefinition> Definitions() =>
+    [
+        Int(LookbackDays, "Days of engine decisions a proposal looks at.", 7, 1, 30),
+        Int(ObserveDays, "Days a target is observed, from its first decision, before it is proposed. 0 proposes at the first decision.", 7, 0, 30),
+        Int(StillActiveHours, "Hours within which a target must have had a decision to be proposed; older is 'quiet'.", 48, 1, 336),
+        Int(NetworkRollup, "Proposed addresses of one /24 or /64 that make WPShield propose the network instead.", 2, 2, 64),
+        Int(MaxCommands, "Most commands or list entries printed in one run, ranked by share of attempts.", 50, 1, 200),
+        Int(ReviewDays, "Days from today to the review date written into every generated rule.", 90, 7, 365),
+    ];
+
+    /// <summary>
+    /// The current values. A stored value the catalog would refuse - which the operator tool cannot write - falls back
+    /// to that key's default, as the engine's settings do.
+    /// </summary>
+    public static ProposalOptions Read(EvidenceSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var values = settings.List().ToDictionary(v => v.Key, v => v.Value, StringComparer.Ordinal);
+        int Value(string key)
+        {
+            var definition = SettingCatalog.All[key];
+            var value = values.TryGetValue(key, out var stored) && definition.Validate(stored) is null ? stored : definition.Default;
+            return value.GetValue<int>();
+        }
+        return new(Value(LookbackDays), Value(ObserveDays), Value(StillActiveHours), Value(NetworkRollup), Value(MaxCommands),
+            Value(ReviewDays));
+    }
+
+    private static SettingDefinition Int(string key, string description, int value, int min, int max) =>
+        new(key, description, JsonValue.Create(value), SettingEffect.NextUse,
+            node => node is JsonValue v && v.TryGetValue<int>(out var n) && n >= min && n <= max
+                ? null : string.Create(CultureInfo.InvariantCulture, $"a whole number from {min} to {max}"));
+}

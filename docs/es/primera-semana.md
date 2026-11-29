@@ -78,6 +78,6 @@ primero en un servidor de producción.
    apareció. Solo los inicios de sesión fallidos en vivo alimentan el motor; ni el historial
    recuperado al inicio ni la evidencia de IIS lo alimentan. Mantén Monitor y no conviertas estos
    registros en cambios del firewall. Haz esta revisión antes de considerar
-   las [propuestas del ADR 0014](https://github.com/peopleworks/WPShield/blob/033fcb4e836e5036b8dd7b962b3f0645088a4bae/docs/es/adr/0014-analisis-y-propuestas.md),
-   aceptadas y en desarrollo, aún no disponibles en `main`. Consulta
+   las [propuestas del ADR 0014](adr/0014-analisis-y-propuestas.md): `wpshield proposals` lista lo que
+   podrías bloquear tú mismo, con cada comando y cómo deshacerlo, y WPShield nunca los ejecuta. Consulta
    [Decisiones en Monitor](diseno-sensor-red.md#decisiones-monitor).

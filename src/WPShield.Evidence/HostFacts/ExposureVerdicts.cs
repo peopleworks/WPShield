@@ -22,8 +22,10 @@ namespace WPShield.Evidence;
 /// Windows' own FTP passive rule names <c>svchost.exe</c> and the FTP service: it admits that service's traffic only, not every
 /// other service <c>svchost.exe</c> hosts.
 /// </param>
+/// <param name="Group">The rule's group (<c>Grouping</c>), which marks the operator's own block rules (ADR 0014, section 5).</param>
 public sealed record FirewallRule(bool Enabled, bool Inbound, bool Allow, int Protocol, string? LocalPorts, string? RemoteAddresses,
-    int Profiles, string? Application, string? Name = null, string? AppPackage = null, string? UserOwner = null, string? Service = null);
+    int Profiles, string? Application, string? Name = null, string? AppPackage = null, string? UserOwner = null, string? Service = null,
+    string? Group = null);
 
 /// <summary>The firewall state that decides a verdict.</summary>
 /// <param name="ActiveProfiles">The mask of the profiles in force now.</param>

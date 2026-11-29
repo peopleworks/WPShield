@@ -321,6 +321,12 @@ wpshield settings history
 | `defense.allow` | `[]` | next use | Addresses and networks the engine never decides against |
 | `defense.include_private` | `false` | next use | Whether private ranges may be decided against |
 | `defense.<rule>.*` | see [Decisions](#decisions-monitor) | next use | Each rule's count, window and duration |
+| `proposals.lookback_days` | `7` | next use | Days of engine decisions `wpshield proposals` looks at (ADR 0014) |
+| `proposals.observe_days` | `7` | next use | Days a target is observed before it is proposed; `0` proposes at its first decision |
+| `proposals.still_active_hours` | `48` | next use | Hours within which a target must have had a decision to be proposed; older is `quiet` |
+| `proposals.network_rollup` | `2` | next use | Proposed addresses of one /24 or /64 that make the network the proposal |
+| `proposals.max_commands` | `50` | next use | Most commands or list entries one run prints |
+| `proposals.review_days` | `90` | next use | Days to the review date written into every generated rule |
 
 `list`, `get` and `history` open the store read-only and fail, rather than print the defaults, when
 it cannot be opened. `set` and `reset` need an elevated prompt and a `--reason`. They refuse a key

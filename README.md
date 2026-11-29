@@ -115,7 +115,7 @@ the gateway in the traffic path.
 | Decisions in Monitor | Records `would-block` decisions; no enforcement ([ADR 0009](docs/en/adr/0009-deciding-what-to-block.md)). |
 | MCP server | Read-only queries over the local evidence store ([ADR 0008](docs/en/adr/0008-read-only-mcp-server.md)). |
 | Optional AI analyst | Off by default; reads evidence and offers advice, never acts ([ADR 0010](docs/en/adr/0010-an-optional-ai-analyst.md)). |
-| Proposals | Accepted, being built; not available on `main` ([ADR 0014](https://github.com/peopleworks/WPShield/blob/033fcb4e836e5036b8dd7b962b3f0645088a4bae/docs/en/adr/0014-analysis-and-proposals.md)). |
+| Proposals | `wpshield proposals` lists what to block yourself, with each command and its undo; WPShield never runs them. The read-back of your rules and the desktop view are being built ([ADR 0014](docs/en/adr/0014-analysis-and-proposals.md)). |
 | Validation | Windows build and tests; portable projects also tested on Linux ([CI](.github/workflows/build.yml)). |
 
 See the [roadmap](ROADMAP.md) for milestones, validation and production activation criteria.

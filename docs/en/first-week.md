@@ -69,6 +69,6 @@ ports, DNS or certificates. Never test blocking first on a production host.
    Review coverage, `would-block` and `protected` records and anything you expected to see but
    did not. Only live failed logons feed the engine; catch-up and IIS evidence do not. Keep
    Monitor on and do not turn these records into firewall changes. Do this before considering
-   the [ADR 0014 proposals](https://github.com/peopleworks/WPShield/blob/033fcb4e836e5036b8dd7b962b3f0645088a4bae/docs/en/adr/0014-analysis-and-proposals.md),
-   accepted and being built, not available on `main`. See
+   the [ADR 0014 proposals](adr/0014-analysis-and-proposals.md): `wpshield proposals` lists what you
+   might block yourself, with each command and its undo, and WPShield never runs them. See
    [Decisions in Monitor](network-sensor-design.md#decisions-monitor).

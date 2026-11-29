@@ -80,6 +80,7 @@ internal static class ProgramMain
                 "evidence" => EvidenceCommand.Run(options, Console.Out, rest.FirstOrDefault() ?? string.Empty),
                 "attacks" => AttacksCommand.Run(options, Console.Out, Console.Error),
                 "decisions" => DecisionsCommand.Run(options, Console.Out, Console.Error),
+                "proposals" => ProposalsCommand.Run(options, Console.Out, Console.Error),
                 "web" => WebCommand.Run(options, Console.Out, Console.Error),
                 // 'host' takes a section word and an inventory kind; it parses its own arguments.
                 "host" => HostCommand.Run(rest, Console.Out, Console.Error),
@@ -199,6 +200,10 @@ internal static class ProgramMain
 
             case "attacks":
                 Console.WriteLine(AttacksCommand.Help);
+                return 0;
+
+            case "proposals":
+                Console.WriteLine(ProposalsCommand.Help);
                 return 0;
 
             case "decisions":
@@ -331,6 +336,11 @@ internal static class ProgramMain
               decisions   What the decision engine decided (Monitor: nothing is blocked), or what is
                           in force now. Reads only; needs an elevated prompt.
                           [--range 1h|6h|24h|7d|30d] [--active] [--target <ip>] [--store <path>] [--json]
+
+              proposals   What WPShield proposes you block (ADR 0014), from the engine's decisions over
+                          days, with the commands to run yourself and their undo. Reads only; never
+                          changes the firewall. Needs an elevated prompt.
+                          [--commands powershell|netsh] [--ports <list>] [--export cidr|csv] [--store <path>] [--json]
 
               web         What the IIS logs showed (ADR 0011): coverage per site, totals, the
                           addresses rules and observations flagged, recent findings. Reads only;
