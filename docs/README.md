@@ -55,6 +55,7 @@ Usa este índice para encontrar las guías del operador y las referencias técni
 | ADR 0011 — HTTP evidence from the IIS logs · Evidencia HTTP desde los logs de IIS | [HTTP evidence from the IIS logs](en/adr/0011-http-evidence-from-iis-logs.md) | [Evidencia HTTP desde los logs de IIS](es/adr/0011-evidencia-http-desde-los-logs-de-iis.md) |
 | ADR 0012 — WPShield Packs · WPShield Packs | [WPShield Packs: data, never code](en/adr/0012-wpshield-packs.md) | [WPShield Packs: datos, nunca código](es/adr/0012-wpshield-packs.md) |
 | ADR 0013 — host facts and the command center · Datos del host y centro de mando | [Host facts and the command center](en/adr/0013-host-facts-and-the-command-center.md) | [Datos del host y centro de mando](es/adr/0013-datos-del-host-y-centro-de-mando.md) |
+| ADR 0014 — analysis and proposals (proposed) · Análisis y propuestas (propuesto) | [WPShield proposes, the operator blocks](en/adr/0014-analysis-and-proposals.md) | [WPShield propone, el operador bloquea](es/adr/0014-analisis-y-propuestas.md) |
 
 The threat model's English original sits at the repository root, because `README.md`, `SECURITY.md`
 and `AGENTS.md` all point readers there; its Spanish translation lives here with the other pairs.

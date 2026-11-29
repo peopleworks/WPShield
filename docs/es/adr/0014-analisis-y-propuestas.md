@@ -1,0 +1,276 @@
+# ADR 0014 — Análisis y propuestas: WPShield propone, el operador bloquea
+
+- **Estado:** Propuesto (2026-11-29)
+- **Decisores:** Pedro Hernández (mantenedor)
+- **Afecta a:**
+  - `WPShield.Evidence`: una API de lectura de propuestas;
+  - `wpshield`: un verbo nuevo, `proposals`, y una vista `host blocks`;
+  - la pestaña Redes del escritorio;
+  - el catálogo de ajustes.
+
+  **No afecta** al motor de decisiones del ADR 0009, al aplicador del ADR 0006 ni a las herramientas
+  MCP.
+
+## Contexto
+
+En el primer servidor real, bloquear 10 direcciones a mano quitó cerca del 95 % de los intentos de
+Escritorio remoto.
+
+- **Cómo las encontró el operador:** exportó tablas y las ordenó en una hoja de cálculo.
+- **Cómo las bloqueó:** con reglas de `netsh` escritas por él mismo.
+- **Lo que no tiene:** registro de qué bloqueó, cuándo ni por qué, ni de si cada bloqueo sigue
+  importando.
+
+Lo que pide ahora:
+- el análisis dentro de la herramienta;
+- el comando de bloqueo escrito por ella;
+- los bloqueos reunidos en un grupo, y leídos de vuelta como lista;
+- estadísticas de lo que cambió cada bloqueo;
+- una regla de candidatos propia: una dirección que prueba cuentas que no existen cuatro veces es
+  candidata, se observa siete días y luego se bloquea;
+- una lista para pegar en el firewall de red del proveedor, que corta el tráfico antes de que llegue
+  al servidor.
+
+Lo que ya existe:
+
+- **Análisis.** La pestaña Redes (#166) ordena las redes atacantes y dibuja su Pareto. "N redes hacen
+  el 80 % de los intentos" ya tiene respuesta.
+- **Decisiones.** El motor del ADR 0009 convierte inicios de sesión fallidos en vivo en decisiones: una
+  regla, un objetivo, un motivo y un vencimiento. Se registran como "bloquearía" en Monitor. Viven en el
+  proceso y nunca se restauran del historial: un bloqueo que nadie decidió no debe sobrevivir al proceso
+  que lo hizo.
+- **Firewall.** Todo cambio en el firewall es manual (AGENTS.md, ADR 0005). WPShield lee las reglas
+  del firewall, en solo lectura, para el veredicto de exposición (ADR 0013).
+
+Falta el paso que el operador ya da a mano, cada día y sin registro: de lo que la evidencia mostró
+durante días a un bloqueo que hace él mismo. Este ADR le da a ese paso un método, un registro y una
+medición. No cambia ninguna de las dos garantías anteriores.
+
+## Decisión
+
+**WPShield propone; el operador bloquea.**
+- Una propuesta se calcula a partir de las decisiones que el motor ya registró, a lo largo de días.
+- Nunca se escribe en `decisions`, nunca llega al motor, y WPShield nunca ejecuta nada.
+- WPShield imprime el comando y cómo deshacerlo, y el operador lo ejecuta.
+- Después, WPShield lee de vuelta las reglas del operador, en solo lectura, e informa qué cambiaron.
+
+### 1. Una propuesta no es una decisión
+
+"El historial nunca es la fuente de un bloqueo" (AGENTS.md) y el rechazo del ADR 0009 a los bloqueos
+persistidos protegen el camino *automático*. Allí nadie decide, así que nada puede sobrevivir al
+proceso. Aquí una persona decide cada bloqueo al ejecutar un comando, y la parte de WPShield termina en
+el texto.
+
+La regla que resulta es tan permanente como cualquiera que escriba un administrador. Para que no
+convierta un error pasado en uno permanente, cada regla generada lleva una fecha de revisión. La
+relectura marca las reglas cuya fecha ya pasó (sección 6). Quitar una regla es decisión del operador.
+
+Cuando exista el aplicador del ADR 0006:
+- sus bloqueos seguirán siendo del motor y durarán lo que dure el proceso;
+- nunca creará, cambiará ni quitará una regla que la sección 5 considera del operador;
+- las propuestas nunca lo alimentarán.
+
+### 2. Candidatos y propuestas, a partir de las decisiones del propio motor
+
+No hay un segundo vocabulario de umbrales. Una propuesta se construye sobre las decisiones de
+"bloquearía" que el motor ya registra (`HOST-AUTH-001`, `-002` y `-003`). Llegan con los umbrales del
+motor, su lista de protegidos y su ajuste en Monitor. La regla del operador es `HOST-AUTH-002` (cuatro
+nombres de cuenta inexistentes en 10 minutos) más la persistencia a lo largo de días. La persistencia
+es lo que añade este ADR.
+
+Cada objetivo es una dirección, o una red /24 (IPv4) o /64 (IPv6), y está en un solo estado:
+
+| Estado | Cuándo | Valor por defecto (sin medir) |
+| --- | --- | --- |
+| `candidate` | Al menos una decisión de "bloquearía" sobre él dentro del período mirado | período: 7 días |
+| `proposed` | Su primera decisión tiene al menos `observe_days` de antigüedad, y tuvo una decisión en las últimas `still_active_hours` | 7 días, 48 horas |
+| `quiet` | Fue candidato y no tuvo decisiones en las últimas `still_active_hours` | — |
+| `blocked` | Lo cubre una regla del operador (sección 5) | — |
+| `refused` | La sección 3 prohíbe proponerlo; se muestra el motivo | — |
+
+- **Agrupación por red.** Se propone la red en lugar de sus direcciones en dos casos: cuando
+  `network_rollup` de sus direcciones están propuestas (2 por defecto), o cuando `HOST-AUTH-003` decidió
+  contra la red misma. Eso significa menos reglas, y coincide con cómo los atacantes alquilan rangos.
+- **`observe_days = 0`** propone con la primera decisión, para el operador que prefiere rapidez a
+  certeza.
+- **Ningún valor por defecto está medido.** Los ajustan las semanas de decisiones de Monitor que ya
+  guarda el servidor real, en una enmienda fechada.
+- **Cobertura.** Un objetivo cuya ventana de observación tiene un hueco de cobertura lo dice. "Quieto"
+  durante un período que nadie registró no es quieto.
+
+### 3. Nunca contra el operador
+
+**En el Firewall de Windows, una regla que bloquea gana a una que permite.** Así, una /24 propuesta que
+contenga la dirección del operador vencería a su propia regla que permite el Escritorio remoto. Por eso
+un objetivo queda `refused`, y nunca se imprime un comando para él, cuando es o contiene:
+
+- una dirección o red de `defense.allow`, o una dirección del propio servidor;
+- una dirección privada, de loopback, de enlace local o no especificada (ADR 0009, sección 4);
+- una dirección que tiene ahora una sesión de Escritorio remoto. Si la tabla de sesiones no se puede
+  leer, se rechazan todos los objetivos: "nadie pudo mirar" no es "nadie está conectado";
+- la dirección de la conexión actual del operador, cuando la superficie puede saberla. El escritorio
+  puede, igual que en su ventana de Ajustes.
+
+Dos límites más:
+- **Nunca se propone nada más ancho que una /24 o una /64.**
+- **Una etiqueta describe una dirección y nunca la permite ni la bloquea** (AGENTS.md). Un objetivo
+  etiquetado se muestra con su etiqueta, pero no se trata distinto. El operador protege sus propias
+  direcciones con la lista permitida, que ya escribe la acción **Permitir…** del escritorio.
+
+### 4. El comando, construido solo con valores interpretados
+
+Una regla por objetivo. La forma por defecto es PowerShell:
+
+```powershell
+New-NetFirewallRule -DisplayName "WPShield block 203.0.113.0/24" -Group "WPShield" -Direction Inbound -Action Block `
+  -RemoteAddress 203.0.113.0/24 -Profile Any `
+  -Description "WPShield proposal: 1284 attempts 2026-11-20..2026-11-29 (HOST-AUTH-002); review by 2027-02-27"
+# Para deshacerlo:
+Remove-NetFirewallRule -DisplayName "WPShield block 203.0.113.0/24"
+```
+
+`netsh` no puede asignar un grupo. Su forma es la misma regla con el mismo nombre, y el prefijo del
+nombre es lo que la hace del operador (sección 5).
+
+- **A un comando solo llegan valores generados.** La dirección se interpreta y se vuelve a escribir en
+  forma canónica. Números y fechas se escriben sin depender del idioma. Ningún nombre de cuenta, ruta,
+  agente de usuario ni otro texto guardado llega a un comando: texto elegido por un atacante dentro de
+  un comando es una inyección en una consola elevada.
+- **Alcance.** Por defecto la regla bloquea todo el tráfico entrante del objetivo, porque los inicios de
+  sesión fallidos llegan por más de un servicio; el Escritorio remoto con autenticación a nivel de red
+  registra un inicio de sesión de red. `--ports` limita la regla a los puertos que nombre el operador.
+- **Cruce con la evidencia web (ADR 0011).** Si el objetivo también envió peticiones web normales en el
+  período mirado, la propuesta lo dice antes del comando: *"esta red también visitó tus sitios: N
+  peticiones en M sitios; un bloqueo de todos los puertos también las bloquea."*
+- **Límite.** Como máximo `max_commands` por ejecución (50 por defecto), ordenados por proporción de
+  intentos.
+- **WPShield nunca los ejecuta.** El código de propuestas no inicia procesos ni llama a ninguna API que
+  escriba en el firewall. Una prueba revisa el ensamblado por ambas cosas, como la prueba del límite de
+  escritura en IIS.
+
+### 5. Leer de vuelta las reglas del operador
+
+- **Qué reglas son del operador.** Una regla es del operador cuando su grupo es `WPShield` o su nombre
+  empieza por `WPShield`, sin distinguir mayúsculas. Eso incluye reglas escritas antes de este ADR,
+  como una regla de `netsh` llamada `WPShield_RDP_Block`.
+- **Cómo se leen.** Con la misma lectura del firewall, en solo lectura, que usa `listening_ports`
+  (ADR 0013), cada 15 minutos. Forman un dato nuevo, `firewall_blocks`, con:
+  - nombre, grupo, si está habilitada, dirección y acción;
+  - las direcciones remotas, interpretadas; lo que no se puede interpretar dice `unknown`;
+  - los puertos;
+  - la fecha de revisión, cuando la descripción la lleva en la forma generada.
+- **Nombres y descripciones son texto que el operador puede editar.** Se limpian y se acotan, y nunca
+  se confía en ellos. Una fecha de revisión que no se puede interpretar es una regla sin fecha de
+  revisión.
+- **Windows no guarda la fecha de creación de una regla.** WPShield anota cuándo la vieron por primera
+  vez sus fotos.
+- **Una regla del operador que permite tráfico, está deshabilitada o es de salida** se lista como lo
+  que es, nunca como un bloqueo.
+
+### 6. El impacto, con honestidad
+
+- **Antes: medido.** Para cada regla del operador, los intentos que hicieron sus direcciones en los 7
+  días anteriores a que WPShield la viera por primera vez, y su proporción del total de entonces.
+- **Después: no visible en la evidencia de inicios de sesión.** Un bloqueo del firewall corta el tráfico
+  antes de que Windows registre un inicio de sesión, así que la evidencia no puede ver lo que siguen
+  intentando las direcciones bloqueadas. Dice "no visible", nunca 0.
+- **En conjunto.** Intentos por día en el período, con una marca donde apareció cada regla. Es la
+  tendencia que el operador vio a ojo.
+- **Fase posterior.** Si el operador activa en el Firewall de Windows el registro de paquetes
+  descartados, WPShield lee ese registro, en solo lectura, y cuenta los descartes por regla del
+  operador. Es el único "después" honesto, y requiere un paso manual cuyo comando imprime WPShield.
+- **Revisión.** Se marca *revisar* una regla cuya fecha de revisión ya pasó. También una regla cuyas
+  direcciones no hicieron ningún intento en los 30 días anteriores a que se viera.
+
+### 7. Una lista para el firewall de red del proveedor
+
+- **Contenido.** Un CIDR canónico por línea, ordenado por proporción, como máximo `max_commands`. Al
+  lado, un CSV con proporción, intentos, primera y última vez vistos. Se aplican los rechazos de la
+  sección 3.
+- **Sin API del proveedor ni credenciales.** Se aplican los límites de reglas del propio proveedor. La
+  lista va ordenada para que, al llegar al límite, lo que quede fuera sea lo que menos importaba.
+
+### 8. Superficies
+
+- **`wpshield proposals`** lee el almacén:
+  - `[--range 7d] [--json]`;
+  - `[--commands powershell|netsh] [--ports <lista>]` imprime cada comando con cómo deshacerlo, bajo
+    un encabezado que dice *"ejecútalos tú, elevado; WPShield nunca los ejecuta"*;
+  - `[--export cidr|csv]` imprime la lista para el proveedor.
+- **`wpshield host blocks`** muestra el dato `firewall_blocks` con su impacto.
+- **Escritorio.**
+  - La pestaña Redes muestra el estado de cada fila.
+  - **Copiar comando** pone el comando en el portapapeles; no se ejecuta nada.
+  - La lista **Bloqueadas por ti** muestra el gráfico de impacto.
+- **MCP y el analista.** Ninguna herramienta nueva, porque el presupuesto de esquema estricto del
+  analista está lleno. Cuando una enmienda posterior libere espacio, el analista podrá explicar
+  propuestas en prosa. Nunca crea una propuesta, una regla ni un comando. Una regla de detección que
+  sugiera una IA es texto en un informe, revisado por una persona y publicado mediante un pull request,
+  como cualquier otra regla.
+
+### 9. Ajustes
+
+Entradas nuevas del catálogo, auditadas, todas `NextUse`:
+
+| Ajuste | Valor por defecto |
+| --- | --- |
+| `proposals.lookback_days` | 7 |
+| `proposals.observe_days` | 7 |
+| `proposals.still_active_hours` | 48 |
+| `proposals.network_rollup` | 2 |
+| `proposals.max_commands` | 50 |
+| `proposals.review_days` | 90 |
+
+## Consecuencias
+
+- **El operador tiene un registro que puede leer:** qué bloqueó, cuándo, por qué y si sigue importando.
+- **Las reglas hechas a mano son permanentes hasta que se quitan.** La respuesta son las fechas de
+  revisión y la marca *revisar*. Quitarlas sigue siendo decisión de una persona.
+- **Después de un bloqueo, sus intentos son invisibles para la evidencia de inicios de sesión** hasta
+  que se lea el registro de descartes. WPShield lo dice en vez de dibujar un cero.
+- **Un bloqueo de todos los puertos a una /24 puede bloquear visitantes legítimos de esa red.** El cruce
+  con la evidencia web muestra cuándo es probable, y `--ports` limita la regla.
+- **El firewall crece.** Ese crecimiento está acotado en cada ejecución, y la agrupación por red lo
+  limita.
+
+## Alternativas consideradas
+
+- **Que WPShield escriba las reglas.** Rechazada. AGENTS.md y el ADR 0005 mantienen el firewall manual.
+  Una herramienta elevada que escribe reglas de firewall es una palanca que un atacante quiere, y una
+  regla equivocada deja fuera al operador. Un ADR posterior puede revisarlo, con una confirmación fuera
+  del modelo (ADR 0008, sección 2).
+- **Umbrales contados directamente sobre los inicios de sesión fallidos.** Rechazada: sería un segundo
+  vocabulario junto al del motor, ajustado por separado y en desacuerdo en los bordes.
+- **Una lista de países permitidos para el Escritorio remoto.** Aplazada.
+  - Necesita datos de dirección a país, que traerá un ADR posterior del mapa, sin conexión.
+  - Es tosca: los ataques automáticos también salen de rangos en la nube dentro de los países
+    permitidos.
+  - Para el Escritorio remoto, el acceso bajo pedido es la respuesta más fuerte, y tendrá su propio ADR.
+- **La API del firewall del proveedor.** Aplazada. Necesita credenciales guardadas en el servidor.
+- **Listas de bloqueo compartidas o fuentes de reputación.** Rechazadas, como las rechazó el ADR 0009:
+  son la observación de otro, no la evidencia de este servidor.
+
+## Decisiones solicitadas
+
+Se recomiendan tal como están. Cada una se puede aceptar, cambiar o rechazar por número.
+
+1. Las propuestas se construyen sobre las decisiones del motor, con los estados y los valores por
+   defecto sin medir de la sección 2.
+2. Los rechazos de la sección 3, incluida la conexión actual del operador y nada más ancho que /24 o
+   /64.
+3. El alcance por defecto es todo el tráfico entrante; `--ports` lo limita; el cruce con la evidencia
+   web avisa.
+4. Una regla es del operador por el grupo `WPShield` o por el prefijo `WPShield` en el nombre; se lee
+   de vuelta como el dato `firewall_blocks` cada 15 minutos.
+5. Una fecha de revisión a 90 días en cada regla generada, y la marca *revisar*.
+6. Impacto: el "antes" se mide y el "después" dice "no visible"; leer el registro de descartes del
+   firewall es una fase posterior.
+7. La lista para el proveedor son CIDR simples, como máximo 50, sin API del proveedor.
+8. Ninguna herramienta MCP nueva por ahora.
+
+## Revisar esta decisión
+
+- Tras el primer mes de propuestas en el servidor real: comparar lo propuesto con lo que el operador
+  bloqueó, y ajustar los valores por defecto en una enmienda fechada.
+- Cuando se construya la lectura del registro de descartes del firewall, que es el "después" honesto.
+- Cuando el aplicador del ADR 0006 pase su validación.
