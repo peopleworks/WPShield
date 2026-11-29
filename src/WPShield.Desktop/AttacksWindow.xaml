@@ -44,6 +44,14 @@
       <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
       <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
     </Style>
+    <Style x:Key="NetworkChannelText" TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding InBoth}" Value="True">
+          <Setter Property="Foreground" Value="#146662"/>
+          <Setter Property="FontWeight" Value="SemiBold"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
     <Style x:Key="Kpi" TargetType="TextBlock">
       <Setter Property="FontSize" Value="28"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
@@ -270,7 +278,14 @@
             <Grid.RowDefinitions>
               <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <TextBlock x:Name="NetworksHeadline" Margin="0,10,0,8" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <DockPanel Margin="0,10,0,8" LastChildFill="True">
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                <RadioButton x:Name="NetworkLogonsMode" Style="{StaticResource Range}" GroupName="NetworkMode" Checked="OnNetworkMode"/>
+                <RadioButton x:Name="NetworkWebMode" Style="{StaticResource Range}" GroupName="NetworkMode" Checked="OnNetworkMode"/>
+                <RadioButton x:Name="NetworkBothMode" Style="{StaticResource Range}" GroupName="NetworkMode" Checked="OnNetworkMode"/>
+              </StackPanel>
+              <TextBlock x:Name="NetworksHeadline" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            </DockPanel>
             <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,0,10">
               <StackPanel>
                 <TextBlock x:Name="NetworksChartCaption" Style="{StaticResource Small}"/>

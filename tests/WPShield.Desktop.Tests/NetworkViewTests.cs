@@ -4,6 +4,7 @@ using System.Net;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Shapes;
 using WPShield.Evidence;
 using WPShield.Evidence.Decisions;
@@ -22,10 +23,20 @@ public sealed class NetworkViewTests
     public Task AnEmptyStoreShowsNoDataWhileAQuietRangeShowsNoFailures() =>
         Verify(_ => { }, async (window, path) =>
         {
+            Assert.True(window.NetworkLogonsMode.IsChecked);
             Assert.Contains("No data", window.NetworksHeadline.Text, StringComparison.Ordinal);
             Assert.Contains("No coverage recorded", window.NetworksChartCaption.Text, StringComparison.Ordinal);
             Assert.Empty(window.NetworkRows.Items);
             Assert.Empty(window.NetworkBars);
+            window.NetworkWebMode.IsChecked = true;
+            Assert.Contains("No data", window.NetworksHeadline.Text, StringComparison.Ordinal);
+            Assert.Empty(window.NetworkRows.Items);
+            Assert.Empty(window.NetworkBars);
+            window.NetworkBothMode.IsChecked = true;
+            Assert.Contains("No cross-channel data", window.NetworksHeadline.Text, StringComparison.Ordinal);
+            Assert.Empty(window.NetworkRows.Items);
+            Assert.Empty(window.NetworkBars);
+            window.NetworkLogonsMode.IsChecked = true;
 
             using (var store = EvidenceStore.OpenForWriting(path))
                 new EvidenceWriter(store).BeginCoverage(EvidenceWriter.RawSource, Now.AddDays(-2), Now);
@@ -50,6 +61,7 @@ public sealed class NetworkViewTests
             Assert.Equal(5, window.NetworkRows.Items.Count);
             Assert.Equal(active, Row(window, Leading).Decision);
             Assert.Equal(none, Row(window, Second).Decision);
+            Assert.Equal(spanish ? "Accesos · web sin leer" : "Logons · web not read", Row(window, Leading).Channel);
             Assert.Contains(spanish ? "Solo evidencia" : "Evidence only", window.NetworksFooter.Text, StringComparison.Ordinal);
             return Task.CompletedTask;
         }, spanish);
@@ -64,7 +76,7 @@ public sealed class NetworkViewTests
             var other = Assert.Single(window.NetworkBars, bar => bar.Other);
             Assert.Same(window.NetworkBars[^1], other);
             Assert.Equal("Other networks", other.Name);
-            Assert.Equal(3, other.Attempts);
+            Assert.Equal(3, other.Value);
             Assert.Equal(28.0 / 29, other.CumulativeShare);
             Assert.Equal(23, window.NetworkRows.Items.Count);
             Assert.Contains("Attempts without an address included in the range total · 1", window.NetworksNote.Text, StringComparison.Ordinal);
@@ -96,10 +108,10 @@ public sealed class NetworkViewTests
             var grid = window.NetworkRows;
             await GridRefreshTests.ClickHeader(grid, 0);
             Assert.Equal(ListSortDirection.Ascending, grid.Columns[0].SortDirection);
-            Assert.Equal("2001:db8:2::/64", ((AttacksWindow.NetworkRow)grid.Items[1]).Evidence.Network);
+            Assert.Equal("2001:db8:2::/64", ((AttacksWindow.NetworkRow)grid.Items[1]).Network);
             grid.SelectedItems.Add(grid.Items[25]);
             grid.SelectedItems.Add(grid.Items[28]);
-            var selected = grid.SelectedItems.OfType<AttacksWindow.NetworkRow>().Select(row => row.Evidence.Network).ToArray();
+            var selected = grid.SelectedItems.OfType<AttacksWindow.NetworkRow>().Select(row => row.Network).ToArray();
             var scroll = Assert.IsType<ScrollViewer>(grid.Template.FindName("DG_ScrollViewer", grid));
             scroll.ScrollToVerticalOffset(23);
             grid.UpdateLayout();
@@ -110,8 +122,8 @@ public sealed class NetworkViewTests
             grid.UpdateLayout();
 
             Assert.Equal(ListSortDirection.Ascending, grid.Columns[0].SortDirection);
-            Assert.Equal("2001:db8:2::/64", ((AttacksWindow.NetworkRow)grid.Items[1]).Evidence.Network);
-            Assert.Equal(selected, grid.SelectedItems.OfType<AttacksWindow.NetworkRow>().Select(row => row.Evidence.Network));
+            Assert.Equal("2001:db8:2::/64", ((AttacksWindow.NetworkRow)grid.Items[1]).Network);
+            Assert.Equal(selected, grid.SelectedItems.OfType<AttacksWindow.NetworkRow>().Select(row => row.Network));
             Assert.Equal(offset, scroll.VerticalOffset);
         });
 
@@ -133,12 +145,14 @@ public sealed class NetworkViewTests
                 Assert.Equal(path, GridExport.Export(window.NetworkRows, "networks", spanish: false));
                 var lines = File.ReadAllLines(path, Encoding.UTF8);
                 Assert.StartsWith("\"Network\",\"Label\",\"Attempts\"", lines[0], StringComparison.Ordinal);
+                Assert.EndsWith(",\"Channel\"", lines[0], StringComparison.Ordinal);
                 Assert.StartsWith($"\"{Leading}\",\"'{label}\",4,0.4,", lines[1], StringComparison.Ordinal);
+                Assert.EndsWith(",\"Logons · web not read\"", lines[1], StringComparison.Ordinal);
             }
             finally
             {
                 (GridExport.ChooseFile, GridExport.Notify) = (choose, notify);
-                directory.Delete(recursive: true);
+                DesktopDispatcher.DeleteFixture(directory);
             }
             return Task.CompletedTask;
         });
@@ -160,7 +174,7 @@ public sealed class NetworkViewTests
 
             window.RangeHour.IsChecked = true;
             await window.LoadNetworksAsync();
-            Assert.Equal(3, Row(window, Leading).Evidence.Attempts);
+            Assert.Equal(3, Row(window, Leading).LogonAttempts);
             window.OpenAttacksView();
             Assert.True(window.RangeDay.IsChecked);
             window.Views.SelectedItem = window.NetworksTab;
@@ -170,11 +184,17 @@ public sealed class NetworkViewTests
         });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task TheNetworksTabFitsWhenLaidOutAtTheDesignSize(bool spanish) =>
-        Verify(SeedPareto, (window, _) =>
+    [InlineData(false, "logons")]
+    [InlineData(true, "logons")]
+    [InlineData(false, "web")]
+    [InlineData(true, "web")]
+    [InlineData(false, "both")]
+    [InlineData(true, "both")]
+    public Task TheNetworksTabFitsWhenLaidOutAtTheDesignSize(bool spanish, string mode) =>
+        Verify(SeedBothChannels, (window, _) =>
         {
+            if (mode == "web") window.NetworkWebMode.IsChecked = true;
+            if (mode == "both") window.NetworkBothMode.IsChecked = true;
             window.UpdateLayout();
             var root = Assert.IsAssignableFrom<FrameworkElement>(window.Content);
             var design = new Size(1280 - (window.ActualWidth - root.ActualWidth), 820 - (window.ActualHeight - root.ActualHeight));
@@ -191,8 +211,155 @@ public sealed class NetworkViewTests
             return Task.CompletedTask;
         }, spanish);
 
+    [Fact]
+    public Task BothUsesIndependentChannelTotalsAndAccentsTheChannelInEveryMode() =>
+        Verify(SeedBothChannels, (window, _) =>
+        {
+            var leading = Row(window, Leading);
+            Assert.Equal("Both", leading.Channel);
+            Assert.Equal("Logons", Row(window, "192.0.2.0/24").Channel);
+            var column = Assert.Single(window.NetworkRows.Columns, c => c.SortMemberPath == nameof(AttacksWindow.NetworkRow.Channel));
+            window.NetworkRows.ScrollIntoView(leading, column);
+            window.UpdateLayout();
+            var text = Assert.IsType<TextBlock>(column.GetCellContent(leading));
+            Assert.Equal(FontWeights.SemiBold, text.FontWeight);
+            Assert.Equal(Color.FromRgb(20, 102, 98), Assert.IsType<SolidColorBrush>(text.Foreground).Color);
+
+            window.NetworkWebMode.IsChecked = true;
+            Assert.Equal("Both", Row(window, Leading).Channel);
+            Assert.Equal("Web", Row(window, "2001:db8:5::/64").Channel);
+            Assert.Contains("2 networks make 80%", window.NetworksHeadline.Text, StringComparison.Ordinal);
+            Assert.Equal(3, window.NetworkBars.Count);
+
+            window.NetworkBothMode.IsChecked = true;
+            var rows = window.NetworkRows.Items.OfType<AttacksWindow.NetworkRow>().ToArray();
+            Assert.Equal([Second, Leading], rows.Select(row => row.Network));
+            Assert.All(rows, row => Assert.Equal("Both", row.Channel));
+            Assert.Equal(0.2, rows[0].LogonShare);
+            Assert.Equal(0.6, rows[0].WebShare);
+            Assert.Equal(0.8, rows[0].CombinedShare);
+            Assert.Equal(0.5, rows[1].CombinedShare);
+            Assert.Contains("2 networks attack through both logons and the web", window.NetworksHeadline.Text, StringComparison.Ordinal);
+            window.UpdateLayout();
+            Assert.Contains(window.NetworkPlot.Children.OfType<TextBlock>(), element => element.Text == "Sum of two shares");
+            Assert.Contains(window.NetworkPlot.Children.OfType<TextBlock>(), element => element.Text == "200%");
+            return Task.CompletedTask;
+        });
+
+    [Fact]
+    public Task APartiallyReadChannelIsNotRenderedAsASingleChannelHit() =>
+        Verify(store =>
+        {
+            SeedPareto(store);
+            SeedWeb(store, partial: true);
+        }, (window, _) =>
+        {
+            Assert.Equal("Logons · web not read", Row(window, "192.0.2.0/24").Channel);
+            Assert.Equal("Both", Row(window, Leading).Channel);
+            Assert.Contains("Web · Partial coverage", window.NetworksChartCaption.Text, StringComparison.Ordinal);
+            Assert.Contains("shop.example", (string)window.NetworksChartCaption.ToolTip, StringComparison.Ordinal);
+            window.NetworkWebMode.IsChecked = true;
+            Assert.Equal("Web · logons not read", Row(window, "2001:db8:5::/64").Channel);
+            return Task.CompletedTask;
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task SwitchingModesKeepsNumericSortAndSelectionAndReportsEachHistoricalMeasure(bool spanish) =>
+        Verify(SeedBothChannels, async (window, _) =>
+        {
+            var grid = window.NetworkRows;
+            await GridRefreshTests.ClickHeader(grid, 0);
+            grid.SelectedItems.Add(Row(window, Leading));
+            grid.SelectedItems.Add(Row(window, "2001:db8:10::/64"));
+            Assert.Contains(spanish ? "5 intentos" : "5 attempts", window.NetworksSelection.Text, StringComparison.Ordinal);
+
+            window.NetworkWebMode.IsChecked = true;
+            Assert.Equal(ListSortDirection.Ascending, grid.Columns[0].SortDirection);
+            Assert.Same(Row(window, Leading), Assert.Single(grid.SelectedItems));
+            Assert.Contains(spanish ? "2 señales de ataque web" : "2 web attack signals", window.NetworksSelection.Text, StringComparison.Ordinal);
+
+            window.NetworkBothMode.IsChecked = true;
+            await window.LoadNetworksAsync();
+            Assert.Equal(ListSortDirection.Ascending, grid.Columns[0].SortDirection);
+            Assert.Same(Row(window, Leading), Assert.Single(grid.SelectedItems));
+            Assert.Equal(spanish
+                ? $"Las redes seleccionadas acumularon 4 accesos fallidos ({0.4:P1}) y 2 señales de ataque web ({0.1:P1}) en este periodo."
+                : $"The selected networks made 4 failed logons ({0.4:P1}) and 2 web attack signals ({0.1:P1}) in this range.", window.NetworksSelection.Text);
+            window.NetworkLogonsMode.IsChecked = true;
+            Assert.Equal(2, grid.SelectedItems.Count);
+            Assert.Equal(ListSortDirection.Ascending, grid.Columns[0].SortDirection);
+        }, spanish);
+
+    [Fact]
+    public Task AddressDetailJoinsBothMeasuresAndDisplaysTheChannelInCsv() =>
+        Verify(SeedBothChannels, async (window, _) =>
+        {
+            window.NetworkBothMode.IsChecked = true;
+            var csv = GridExport.Table(window.NetworkRows);
+            Assert.Equal("Channel", csv.Headers[^1]);
+            Assert.All(csv.Rows, row => Assert.Equal("Both", row[^1]));
+            await window.OpenNetworkDetailAsync(Row(window, Leading));
+            var rows = window.NetworkDetailRows.Items.OfType<AttacksWindow.NetworkAddressRow>().ToDictionary(row => row.Address);
+            Assert.Equal(new AttacksWindow.NetworkAddressRow("203.0.113.7", 1, 1), rows["203.0.113.7"]);
+            Assert.Equal(new AttacksWindow.NetworkAddressRow("203.0.113.20", 3, 0), rows["203.0.113.20"]);
+            Assert.Equal(new AttacksWindow.NetworkAddressRow("203.0.113.30", 0, 1), rows["203.0.113.30"]);
+            Assert.Equal("=1+1�office�", window.DetailLabel.Text);
+        });
+
+    [Fact]
+    public Task TheWebParetoFoldsNetworksPastTwentyAndUsesAnEightyPercentReference() =>
+        Verify(store =>
+        {
+            var writer = new WebEvidenceWriter(store);
+            writer.Write(new WebBatch([], [], Enumerable.Range(1, 23).Select(i => WebAddress($"2001:db8:{i:x}::7", 1)).ToArray(), []));
+            RecordWebCoverage(store, partial: false);
+        }, (window, _) =>
+        {
+            window.NetworkWebMode.IsChecked = true;
+            window.UpdateLayout();
+            var other = Assert.Single(window.NetworkBars, bar => bar.Other);
+            Assert.Equal(21, window.NetworkBars.Count);
+            Assert.Equal(3, other.Value);
+            Assert.Equal(1, other.CumulativeShare);
+            Assert.Contains(window.NetworkPlot.Children.OfType<TextBlock>(), element => element.Text == "80%");
+            Assert.Contains(window.NetworkPlot.Children.OfType<TextBlock>(), element => element.Text == "Web attack signals");
+            return Task.CompletedTask;
+        });
+
+    [Fact]
+    public Task PendingReadsStillTrackAWorkerAfterWindowClose() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var window = new AttacksWindow(false, end =>
+            {
+                entered.SetResult();
+                release.Task.GetAwaiter().GetResult();
+                return new AuthFailureSnapshot(end.AddDays(-1), end, [], []);
+            }, (_, _) => new NoWatch());
+            window.Show();
+            try
+            {
+                await entered.Task;
+                window.Close();
+                var pending = window.WaitForPendingReadsAsync();
+                Assert.False(pending.IsCompleted);
+                release.SetResult();
+                await pending;
+            }
+            finally
+            {
+                release.TrySetResult();
+                if (window.IsVisible) window.Close();
+                await window.WaitForPendingReadsAsync();
+            }
+        });
+
     private static AttacksWindow.NetworkRow Row(AttacksWindow window, string network) =>
-        Assert.Single(window.NetworkRows.Items.OfType<AttacksWindow.NetworkRow>(), row => row.Evidence.Network == network);
+        Assert.Single(window.NetworkRows.Items.OfType<AttacksWindow.NetworkRow>(), row => row.Network == network);
 
     private static Task Verify(Action<EvidenceStore> seed, Func<AttacksWindow, string, Task> verify, bool spanish = false) =>
         DesktopDispatcher.RunAsync(async () =>
@@ -214,9 +381,13 @@ public sealed class NetworkViewTests
                     await window.LoadNetworksAsync();
                     await verify(window, path);
                 }
-                finally { window.Close(); }
+                finally
+                {
+                    window.Close();
+                    await window.WaitForPendingReadsAsync();
+                }
             }
-            finally { directory.Delete(recursive: true); }
+            finally { DesktopDispatcher.DeleteFixture(directory); }
         });
 
     private static void SeedPareto(EvidenceStore store)
@@ -245,6 +416,35 @@ public sealed class NetworkViewTests
         writer.Append(attempts);
         writer.BeginCoverage(EvidenceWriter.RawSource, Now.AddDays(-2), Now);
     }
+
+    private static void SeedBothChannels(EvidenceStore store)
+    {
+        SeedPareto(store);
+        SeedWeb(store, partial: false);
+        new EvidenceWriter(store).BeginCoverage(EvidenceWriter.RawSource, Now.AddDays(-2), Now);
+    }
+
+    private static void SeedWeb(EvidenceStore store, bool partial)
+    {
+        new WebEvidenceWriter(store).Write(new WebBatch([], [],
+            [WebAddress("203.0.113.7", 1), WebAddress("203.0.113.30", 1), WebAddress("198.51.100.7", 12), WebAddress("2001:db8:5::7", 6)], []));
+        RecordWebCoverage(store, partial);
+    }
+
+    private static void RecordWebCoverage(EvidenceStore store, bool partial)
+    {
+        var writer = new WebEvidenceWriter(store);
+        writer.RecordSites([new(4, "blog.example", "collected", null, null, false, Now),
+            new(7, "shop.example", partial ? "unavailable" : "collected", partial ? "access-denied" : null, null, false, Now)], Now);
+        var coverage = new EvidenceWriter(store);
+        var start = Now.AddDays(-2);
+        coverage.BeginCoverage(WebEvidenceWriter.SensorSource, start, Now);
+        coverage.BeginCoverage(WebEvidenceWriter.SiteSource(4), start, Now);
+        coverage.BeginCoverage(WebEvidenceWriter.SiteSource(7), start, Now, partial ? "unavailable" : "collected", partial ? "access-denied" : null);
+    }
+
+    private static WebSourceCounts WebAddress(string address, int signals) =>
+        new(4, Now.AddMinutes(-30), address, signals, 0, 0, 0, signals, 0, Now.AddMinutes(-20), Now.AddMinutes(-10), null);
 
     private static AuthFailure Failure(long id, string? address, int minutesAgo = 20) =>
         new(Now.AddMinutes(-minutesAgo), AttemptPairing.SecurityChannel, address is null ? null : IPAddress.Parse(address),

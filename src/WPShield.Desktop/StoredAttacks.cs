@@ -13,8 +13,10 @@ internal sealed record StoredAttacks(AttackRange Range, EvidenceWindow Window, E
     IReadOnlyList<EvidenceSource> Sources, IReadOnlyList<EvidenceBucket> Timeline, long? LastHour, CoverageReport Coverage,
     AddressLabels Labels);
 
-internal sealed record StoredNetworks(EvidenceWindow Window, EvidenceNetworks Evidence, CoverageReport Coverage,
-    AddressLabels Labels, ActiveDecisions Decisions);
+internal sealed record StoredNetworks(EvidenceWindow Window, NetworkChannelComparison Channels, CoverageReport LogonCoverage,
+    string WebCoverage, AddressLabels Labels, ActiveDecisions Decisions);
+
+internal sealed record StoredNetworkAddresses(IReadOnlyList<EvidenceSource> Logons, WebNetworkAddresses Web);
 
 /// <summary>
 /// The evidence store, as the attacks view asks it. Every call opens the store read-only, asks through
@@ -35,7 +37,7 @@ internal interface IAttackStore
 
     StoredNetworks Networks(AttackRange range, DateTimeOffset now);
 
-    IReadOnlyList<EvidenceSource> NetworkSources(EvidenceWindow window, string network);
+    StoredNetworkAddresses NetworkSources(EvidenceWindow window, string network);
 }
 
 internal sealed class EvidenceAttackStore(string path, Func<bool> elevated) : IAttackStore
@@ -80,15 +82,17 @@ internal sealed class EvidenceAttackStore(string path, Func<bool> elevated) : IA
         using var store = EvidenceAccess.OpenReadOnly(path, elevated());
         var window = EvidenceRanges.Window(StoredAttackBoard.Name(range), now);
         var queries = new EvidenceQueries(store);
-        var evidence = queries.TopNetworks(window.From, window.To, EvidenceQueries.MaxSources);
-        return new(window, evidence, CoverageReport.Analyse(evidence.Coverage, window.From, window.To),
+        var channels = new WebEvidenceQueries(store).CompareNetworks(window.From, window.To, EvidenceQueries.MaxSources);
+        return new(window, channels, CoverageReport.Analyse(channels.Logons.Coverage, window.From, window.To),
+            EvidenceWebStore.AllSiteCoverage(window, channels.Web.Coverage, channels.Web.Sites),
             AddressLabels.Read(store), queries.ActiveDecisions(now));
     }
 
-    public IReadOnlyList<EvidenceSource> NetworkSources(EvidenceWindow window, string network)
+    public StoredNetworkAddresses NetworkSources(EvidenceWindow window, string network)
     {
         using var store = EvidenceAccess.OpenReadOnly(path, elevated());
-        return new EvidenceQueries(store).TopSources(window.From, window.To, EvidenceQueries.MaxSources, network);
+        return new(new EvidenceQueries(store).TopSources(window.From, window.To, EvidenceQueries.MaxSources, network),
+            new WebEvidenceQueries(store).TopNetworkSources(window.From, window.To, network, WebEvidenceQueries.MaxSources));
     }
 }
 

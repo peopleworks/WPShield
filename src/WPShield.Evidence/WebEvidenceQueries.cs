@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using Microsoft.Data.Sqlite;
 
 namespace WPShield.Evidence;
 
@@ -50,7 +51,7 @@ public sealed record WebBucket(DateTimeOffset Start, DateTimeOffset End, long? R
 /// bounded before they were stored; a reader that shows them must still present them as untrusted text.
 /// </para>
 /// </remarks>
-public sealed class WebEvidenceQueries
+public sealed partial class WebEvidenceQueries
 {
     public const int MaxSources = 1000;
     public const int MaxFindings = 500;
@@ -190,11 +191,13 @@ public sealed class WebEvidenceQueries
     }
 
     /// <summary>Every site the sensor knows, by site ID, with the state of its log.</summary>
-    public IReadOnlyList<WebSiteCoverage> Sites()
+    public IReadOnlyList<WebSiteCoverage> Sites() => Sites(null);
+
+    private IReadOnlyList<WebSiteCoverage> Sites(SqliteTransaction? transaction)
     {
         using var command = store.Command("""
             SELECT site_id, name, status, reason, remedy, proxied, updated_ts FROM web_sites ORDER BY site_id LIMIT 5000;
-            """, null);
+            """, transaction);
         using var reader = command.ExecuteReader();
         var result = new List<WebSiteCoverage>();
         while (reader.Read())
@@ -207,8 +210,10 @@ public sealed class WebEvidenceQueries
     /// The sensor's coverage intervals in a range: <see cref="WebEvidenceWriter.SensorSource"/> for the sensor
     /// as a whole and one source per site log.
     /// </summary>
-    public IReadOnlyList<EvidenceCoverage> Coverage(DateTimeOffset from, DateTimeOffset to) =>
-        new EvidenceQueries(store).Coverage(from, to)
+    public IReadOnlyList<EvidenceCoverage> Coverage(DateTimeOffset from, DateTimeOffset to) => Coverage(from, to, null);
+
+    private IReadOnlyList<EvidenceCoverage> Coverage(DateTimeOffset from, DateTimeOffset to, SqliteTransaction? transaction) =>
+        new EvidenceQueries(store).Coverage(from, to, transaction)
             .Where(c => c.Source == WebEvidenceWriter.SensorSource || c.Source.StartsWith("iis-w3svc", StringComparison.Ordinal))
             .ToArray();
 

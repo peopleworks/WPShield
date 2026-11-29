@@ -40,6 +40,7 @@ public partial class CommandCenterView : UserControl
 
     internal Action<CommandTile>? OpenTile { get; set; }
     internal bool Live => timer.IsEnabled;
+    internal Task PendingReads => loading ?? Task.CompletedTask;
 
     private string L(string en, string es) => spanish ? es : en;
 

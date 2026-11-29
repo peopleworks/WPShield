@@ -1,9 +1,19 @@
+using System.IO;
 using System.Windows.Threading;
+using Microsoft.Data.Sqlite;
 
 namespace WPShield.Desktop.Tests;
 
 internal static class DesktopDispatcher
 {
+    internal static void DeleteFixture(DirectoryInfo directory)
+    {
+        SqliteConnection.ClearAllPools();
+        try { directory.Delete(recursive: true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
     /// <summary>
     /// How long a window test may run before it is called hung. It guards against a hang, it does not
     /// measure speed: a window test takes well under a second alone. A failed assertion still fails at once.

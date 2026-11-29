@@ -150,7 +150,7 @@ public partial class AttacksWindow
             RangeWeek.IsEnabled = RangeMonth.IsEnabled = true;
             RangeWeek.ToolTip = RangeMonth.ToolTip = showingWeb
                 ? L("IIS log evidence from the store.", "Evidencia de los logs de IIS guardada en el almacén.")
-                : L("Failed logons from the evidence store.", "Inicios de sesión fallidos del almacén de evidencia.");
+                : L("Logons and IIS evidence from the store.", "Inicios de sesión y evidencia de IIS del almacén.");
         }
         CheckRangeChip(showingWeb ? webRange : showingNetworks ? networkRange : range);
         restoringRange = false;
@@ -175,7 +175,7 @@ public partial class AttacksWindow
             AttacksTab.Web => (L("IIS logs  /  HTTP and HTTPS", "Logs de IIS  /  HTTP y HTTPS"),
                 L("Requests and findings from the IIS logs.", "Peticiones y hallazgos de los logs de IIS.")),
             AttacksTab.Networks => (L("Evidence store  /  Windows", "Almacén de evidencia  /  Windows"),
-                L("Recorded failed logons grouped by source network.", "Inicios de sesión fallidos registrados por red de origen.")),
+                L("Failed logons and web attack signals by source network.", "Inicios de sesión fallidos y señales de ataque web por red de origen.")),
             _ => (L("Security  /  Windows", "Seguridad  /  Windows"),
                 L("Failed Windows logons: Remote Desktop, SMB and network logons (Security 4625, RdpCoreTS 140).",
                     "Inicios de sesión fallidos de Windows: Escritorio remoto, SMB e inicios de red (Seguridad 4625, RdpCoreTS 140)."))
@@ -226,7 +226,7 @@ public partial class AttacksWindow
             var access = ReadSettingsAsync();
             try
             {
-                var data = await Task.Run(() => webStore.Read(wanted.Range, wanted.Site));
+                var data = await ReadInBackground(() => webStore.Read(wanted.Range, wanted.Site));
                 await access;
                 if (closed || !showingWeb || wanted != (webRange, webSiteId)) continue;
                 if (wanted.Site is not null && !data.Sites.Any(site => site.SiteId == wanted.Site))
@@ -473,7 +473,7 @@ public partial class AttacksWindow
             WebDetailStatus.Text = L("Reading the address history…", "Leyendo el historial de la dirección…");
             try
             {
-                var data = await Task.Run(() => webStore.ReadDetail(snapshot, address));
+                var data = await ReadInBackground(() => webStore.ReadDetail(snapshot, address));
                 if (closed || !showingWeb || address != webSelected || snapshot != webSnapshot) continue;
                 RenderWebDetail(snapshot, data);
             }

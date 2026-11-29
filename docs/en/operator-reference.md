@@ -12,7 +12,7 @@
 | Can I see local ports in a window? | `dotnet run --project src/WPShield.Desktop -c Release` | Browse TCP listeners and bound UDP sockets in a Windows desktop window, with the process name when its start time confirms the observed PID. Search by address, port, PID, process or port name. [Desktop monitor](network-sensor-design.md#desktop-monitor) |
 | Who is trying to log in to this server? | Open **Attacks** in the desktop monitor | Failed Remote Desktop, SMB and network logons from the last 24 hours, then live: totals, a timeline, one row per source address and a slide-in detail with the accounts tried and other attackers in the same network. **7 d** and **30 d** read the WPShield service's evidence store. Needs administrator rights, and says so instead of showing an empty board. [Attacks view](network-sensor-design.md#attacks) |
 | What did IIS record for each site and address? | Open **Attacks → Web** in the desktop monitor | Check coverage and remedies, then filter by period or site. Select an address to see rules, observations and cleaned paths. [Desktop Web tab](#desktop-web-tab) |
-| Which networks account for most failed logons? | Open **Attacks → Networks** in the desktop monitor | See the 80% threshold, the top-ten share and the recorded share for any selection. [Desktop Networks tab](#desktop-networks-tab) |
+| Which networks account for most failed logons or web attack signals? | Open **Attacks → Networks** in the desktop monitor | Compare **Logons**, **Web** and networks observed in **Both** channels. [Desktop Networks tab](#desktop-networks-tab) |
 | Who attacked this server last week? | `wpshield attacks --range 7d` | Totals and top source addresses from the evidence store, or one address's history with `--source`. Says when an answer comes from hourly aggregates and lists unrecorded time as "no data", never zero. Elevated prompt; `--json` for scripts. [Attack history](network-sensor-design.md#attack-history-from-the-command-line) |
 | What did the web logs show: who probed my sites, and did a PHP file answer that should not? | `wpshield web --range 24h` | Read from each site's IIS W3C log by `wpshield evidence collect`: coverage and remedies first, then hourly totals, path rules and observations. Evidence only. Elevated prompt; `--site`, `--source`, `--json`. Use [`--site` with `--markdown`](#wpshield-web) for a report that omits source addresses. [Web evidence](network-sensor-design.md#web-evidence-from-the-iis-logs) |
 | Which pools run as an administrator, which web sites run PHP, and which web roots are broadly writable or overlap FTP folders? | `wpshield audit` (elevated) | Lists which WordPress sites should keep PHP and warns when other web sites run it, including through site-level mappings. For pools that use a named account, move every pool off the account before changing its password. Apply the remedies by hand. [Audit](audit.md) |
@@ -104,23 +104,35 @@ address.
 
 ### Desktop Networks tab
 
-Open **Attacks → Networks** to read the failed-logon evidence store. Choose **1 h**, **6 h**,
+Open **Attacks → Networks** to read failed logons and IIS evidence from the store. Choose **1 h**, **6 h**,
 **24 h**, **7 d** or **30 d**. **Live** reads the store every 10 seconds while the tab is open.
 **Refresh** reads it on demand. The chart shows the UTC range, coverage and whether counts come
 from detailed records or hourly aggregates. Hover over the coverage line for gaps in recording.
 
-The chart ranks IPv4 /24 and IPv6 /64 networks by attempts. It plots the first 20 and groups the
-rest in **Other networks**. The line shows cumulative share on a 0–100% scale. The headline gives
-the number of networks needed to reach 80% and the top ten's share when available. All shares use
-the range total, including attempts without a source address. The table reports when its row limit
-or the address scan limit is reached.
+The selector groups evidence by IPv4 /24 and IPv6 /64 in three modes.
 
-The table shows attempts, shares, distinct addresses, the share of attempts with nonexistent
-accounts, UTC days with attempts and first and last observations. A label matches the network's
-exact CIDR text. The decision column shows the recorded decision in force for that network.
-Double-click a row or press **Enter** to see its addresses. Select rows to see how many recorded
-attempts came from those networks and what share they made up. This tab measures past activity
-and is read-only.
+- **Logons** is the default. The ranking uses failed logons. Its denominator includes attempts
+  without a source address. The table includes distinct addresses, the share of attempts with
+  nonexistent accounts, UTC days with attempts and first and last observations.
+- **Web** ranks the sum of rule findings, `wp-login.php` POSTs and `xmlrpc.php` POSTs. The table
+  shows requests, client errors, distinct addresses and sites, and first and last observations
+  from kept address aggregates. `WEB-OBS-001` is excluded from the signal count. Protected addresses
+  and their signals are counted separately. Web aggregates cover whole UTC hours.
+- **Both** lists networks observed in both channels and ranks them by the sum of their shares.
+  Each share uses its own channel's total. The chart labels its measure as a sum of two shares,
+  and the table shows each count and share beside their sum.
+
+The charts plot the first 20 networks and group the rest in **Other networks**. **Logons** and
+**Web** mark 80% on the cumulative scale and show how many networks reach it. **Logons** also
+shows the top ten's share. The table reports result and scan limits.
+
+The **Channel** column appears in every mode and highlights **Both**. A network observed in
+one channel carries a qualifier such as **Logons · web not read** when the other channel has
+incomplete coverage. Labels match the exact CIDR text and decisions show what was in force for
+the network at the last read. Double-click a row or press **Enter** to see the two measures per
+address. A dash indicates missing evidence for an address in a channel. Select rows to see what
+they accounted for in the selected period. **Both** reports both historical measures. The tab
+serves as read-only evidence.
 
 ### Desktop tables: sorting and CSV export
 
@@ -132,7 +144,7 @@ A refresh keeps your sort, the header arrow, the selected row and the scroll pos
 to a **Live** tick, **Refresh**, a new range and a reload after "not read". The tables involved are
 **Attacks**, **Web**, **Protection**, **Local ports**, **Port traffic** and the history in
 **Settings**. **Networks** keeps the sort, selected rows and scroll position when the same range
-refreshes.
+refreshes. When switching modes it keeps shared sorts and remembers the selected networks.
 
 Right-click a table and choose **Export CSV…** to save exactly what it shows: the visible columns,
 the rows in their current sort, and the headers in the window's language. The same applies to the
@@ -223,7 +235,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 3,052 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 776 for the CLI, 305 for the desktop monitor, 492 for the gateway, 58 for the network sensor, 14 for the network filter, 115 for the security monitor, 250 for the evidence store, 67 for the IIS log sensor, 69 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 3,067 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 776 for the CLI, 316 for the desktop monitor, 492 for the gateway, 58 for the network sensor, 14 for the network filter, 115 for the security monitor, 254 for the evidence store, 67 for the IIS log sensor, 69 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

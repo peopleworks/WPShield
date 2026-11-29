@@ -68,6 +68,7 @@ public partial class AttacksWindow : Window
     private readonly DispatcherTimer flush = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly Dictionary<AttackRange, StoredAttacks> stored = [];
     private readonly Dictionary<AttackRange, Task> storedReads = [];
+    private readonly HashSet<Task> pendingReads = [];
     private IDisposable? subscription;
     private AttackRange range = AttackRange.Day;
     private AttackView? view;
@@ -173,6 +174,18 @@ public partial class AttacksWindow : Window
 
     internal AttackBoard Board => board;
 
+    /// <summary>Completes when current reads have released their handles, including reads superseded by a new selection.</summary>
+    internal async Task WaitForPendingReadsAsync() =>
+        await Task.WhenAll(pendingReads).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+    private async Task<T> ReadInBackground<T>(Func<T> readWorker)
+    {
+        var task = Task.Run(readWorker);
+        pendingReads.Add(task);
+        try { return await task; }
+        finally { pendingReads.Remove(task); }
+    }
+
     /// <summary>Every caller waits for the same read; a second click never starts a parallel one.</summary>
     internal Task LoadAsync() => loading is { IsCompleted: false } ? loading : loading = LoadCoreAsync();
 
@@ -187,7 +200,7 @@ public partial class AttacksWindow : Window
         try
         {
             var now = clock.GetUtcNow();
-            var snapshot = await Task.Run(() => read(now));
+            var snapshot = await ReadInBackground(() => read(now));
             if (closed) return;
             board.Reset(snapshot.Failures, CoveredFrom(snapshot));
             securityReadable = snapshot.Coverage.Any(c => c.Channel == AuthFailureFeed.SecurityChannel && c.Status != "unavailable");
@@ -228,7 +241,7 @@ public partial class AttacksWindow : Window
         var access = ReadSettingsAsync();
         try
         {
-            var status = await Task.Run(() => store.Probe(clock.GetUtcNow()));
+            var status = await ReadInBackground(() => store.Probe(clock.GetUtcNow()));
             if (closed) return;
             labels = status.Labels;
             decisions = status.Decisions;
@@ -325,7 +338,7 @@ public partial class AttacksWindow : Window
         try
         {
             var now = clock.GetUtcNow();
-            var data = await Task.Run(() => store!.Read(wanted, now));
+            var data = await ReadInBackground(() => store!.Read(wanted, now));
             if (closed) return;
             stored[wanted] = data;
             labels = data.Labels;
@@ -719,7 +732,7 @@ public partial class AttacksWindow : Window
         try
         {
             var now = clock.GetUtcNow();
-            var rows = await Task.Run(() => store.Decisions(address, now - AttackDecisions.DetailSpan, now.AddMinutes(1)));
+            var rows = await ReadInBackground(() => store.Decisions(address, now - AttackDecisions.DetailSpan, now.AddMinutes(1)));
             if (closed) return;
             decisionDetail = new DecisionDetail(address, rows, false, null);
         }
@@ -759,7 +772,7 @@ public partial class AttacksWindow : Window
         ClearDetail(address, L("Reading the evidence store…", "Leyendo el almacén de evidencia…"));
         try
         {
-            var history = await Task.Run(() => store.History(address, data.Window));
+            var history = await ReadInBackground(() => store.History(address, data.Window));
             if (closed) return;
             storedDetail = new StoredDetail(wanted, address, StoredAttackBoard.Detail(data, history), false, null);
         }
@@ -778,7 +791,7 @@ public partial class AttacksWindow : Window
         if (settings is null) return;
         try
         {
-            var read = await Task.Run(settings.Read);
+            var read = await ReadInBackground(settings.Read);
             if (!closed) settingsRead = read;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -999,7 +1012,7 @@ public partial class AttacksWindow : Window
         {
             try
             {
-                var status = await Task.Run(() => store.Probe(clock.GetUtcNow()));
+                var status = await ReadInBackground(() => store.Probe(clock.GetUtcNow()));
                 if (closed) return;
                 labels = status.Labels;
                 decisions = status.Decisions;

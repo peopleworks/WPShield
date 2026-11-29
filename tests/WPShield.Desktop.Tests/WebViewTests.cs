@@ -136,7 +136,7 @@ public sealed class WebViewTests
             finally
             {
                 (GridExport.ChooseFile, GridExport.Notify) = (choose, notify);
-                directory.Delete(recursive: true);
+                DesktopDispatcher.DeleteFixture(directory);
             }
             return Task.CompletedTask;
         }, spanish: true);
@@ -230,7 +230,11 @@ public sealed class WebViewTests
                 var row = Assert.IsType<AttacksWindow.WebRow>(Assert.Single(window.WebRows.Items));
                 Assert.Equal("Synthetic label", row.Label);
             }
-            finally { window.Close(); }
+            finally
+            {
+                window.Close();
+                await window.WaitForPendingReadsAsync();
+            }
         });
 
     [Fact]
@@ -278,7 +282,11 @@ public sealed class WebViewTests
                 await window.LoadWebAsync();
                 await verify(window, fixture.Path);
             }
-            finally { window.Close(); }
+            finally
+            {
+                window.Close();
+                await window.WaitForPendingReadsAsync();
+            }
         });
 
     private static AttacksWindow Open(string path, bool spanish)
@@ -344,6 +352,6 @@ public sealed class WebViewTests
 
         internal string Path => System.IO.Path.Combine(directory.FullName, EvidenceStore.FileName);
 
-        public void Dispose() => directory.Delete(recursive: true);
+        public void Dispose() => DesktopDispatcher.DeleteFixture(directory);
     }
 }
