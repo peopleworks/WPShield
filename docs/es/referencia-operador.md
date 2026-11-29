@@ -149,16 +149,23 @@ medidas históricas. La pestaña ofrece evidencia de solo lectura.
 
 ### Tablas del escritorio: orden y exportación a CSV
 
-Todas las tablas del escritorio se ordenan por cualquier columna. Haz clic en el encabezado, y
-vuelve a hacer clic para invertir el orden. Las direcciones y las redes se ordenan como números, de
-modo que `203.0.113.7` va antes que `203.0.113.20` e IPv4 antes que IPv6.
+**Uso de las tablas.** Haz clic en un encabezado para ordenar y vuelve a hacer clic para invertir el
+orden. Mantén pulsada **Mayús** y haz clic en otro encabezado para añadirlo al orden; los números junto
+a las flechas indican la prioridad. Las direcciones y las redes se ordenan numéricamente, con IPv4
+antes de IPv6, y la primera dirección o red sigue visible al desplazarte hacia los lados. Haz doble
+clic en el separador del encabezado para ajustar la columna al contenido. Haz clic derecho en un
+encabezado para mostrar u ocultar columnas o elige **Restablecer columnas**. Los anchos, las columnas
+ocultas y el orden se guardan por tabla al cerrar la ventana en
+`%LOCALAPPDATA%\WPShield\desktop-grids.json`, no en el almacén de evidencia.
 
-Al actualizar se conservan tu orden, la flecha del encabezado, la fila seleccionada y la posición
-de desplazamiento. Esto vale para un ciclo de **En vivo**, **Actualizar**, un periodo nuevo y una
-recarga después de "sin lectura". Las tablas afectadas son **Ataques**, **Web**, **Protección**,
-**Puertos locales**, **Tráfico por puertos** y el historial de **Ajustes**. **Redes** conserva el
-orden, las filas seleccionadas y la posición de desplazamiento al actualizar el mismo periodo.
-Al cambiar de modo conserva los órdenes de las columnas comunes y recuerda las redes seleccionadas.
+Escribe en el filtro (**Buscar** en Ataques, Protección y Puertos locales) o pulsa **Ctrl+F** para ir a él.
+El filtro busca en el texto limpio de las columnas visibles; la línea de estado indica cuántas filas
+se muestran y el orden. Elige **Limpiar** para quitar el filtro. Al actualizar se conservan el filtro,
+la disposición, el orden, la posición de desplazamiento y las filas seleccionadas que sigan presentes.
+
+Selecciona filas y pulsa **Ctrl+C** para copiar texto separado por tabuladores con encabezados, en
+el orden de la tabla. El menú de la fila también ofrece **Copiar celda** y **Copiar filas**. El texto
+del portapapeles usa la misma protección contra fórmulas de hoja de cálculo que CSV.
 
 Haz clic derecho en una tabla y elige **Exportar CSV…** para guardar exactamente lo que muestra: las
 columnas visibles, las filas en su orden actual y los encabezados en el idioma de la ventana. Lo

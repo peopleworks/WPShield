@@ -36,7 +36,7 @@ public partial class AttacksWindow
 
     internal sealed record WebSiteChoice(long? Id, string Name);
     internal sealed record WebCard(string Title, string Value, string? Note = null, bool Alert = false);
-    internal sealed record WebRow(WebSource Source, string Label)
+    internal sealed record WebRow(WebSource Source, string Label, double Share)
     {
         public long Observations => Source.Observations + Source.LoginPosts + Source.XmlrpcPosts;
 
@@ -61,33 +61,33 @@ public partial class AttacksWindow
         WebDetailRulesLabel.Text = L("Rules and observations", "Reglas y observaciones");
         WebDetailFindingsLabel.Text = L("Latest findings · paths are untrusted text", "Últimos hallazgos · rutas como texto no confiable");
 
-        (string Title, string Short, string? Property, int Width, bool Expand)[] columns =
+        (string Title, string Short, string? Property, int Width, GridColumnKind Kind)[] columns =
         [
-            (L("Address", "Dirección"), L("Address", "Dirección"), "Source.Address", 132, true),
-            (L("Label", "Etiqueta"), L("Label", "Etiqueta"), nameof(WebRow.Label), 100, true),
-            (L("Requests", "Peticiones"), L("Req.", "Pet."), "Source.Requests", 67, false),
-            (L("Client errors (4xx)", "Errores de cliente (4xx)"), "4xx", "Source.ClientErrors", 56, false),
-            (L("Rule findings", "Hallazgos de reglas"), L("Finds", "Hall."), "Source.Findings", 65, false),
-            (L("Observations", "Observaciones"), "Obs.", nameof(WebRow.Observations), 64, false),
-            (L("Login POST", "POST de acceso"), L("Login", "Acceso"), "Source.LoginPosts", 72, false),
-            ("XML-RPC POST", "XML-RPC", "Source.XmlrpcPosts", 82, false),
-            (L("Network", "Red"), L("Network", "Red"), "Source.Network", 130, true),
-            (L("Neighbors", "Vecinas"), L("Neigh.", "Vec."), "Source.Neighbors", 66, false),
-            (L("Decision", "Decisión"), L("Decision", "Decisión"), null, 87, false),
-            (L("Last (UTC)", "Último (UTC)"), L("Last", "Último"), "Source.Last", 145, false)
+            (L("Address", "Dirección"), L("Address", "Dirección"), "Source.Address", 132, GridColumnKind.Address),
+            (L("Label", "Etiqueta"), L("Label", "Etiqueta"), nameof(WebRow.Label), 88, GridColumnKind.Text),
+            (L("Requests", "Peticiones"), L("Req.", "Pet."), "Source.Requests", 67, GridColumnKind.Number),
+            (L("Client errors (4xx)", "Errores de cliente (4xx)"), "4xx", "Source.ClientErrors", 56, GridColumnKind.Number),
+            (L("Rule findings", "Hallazgos de reglas"), L("Finds", "Hall."), "Source.Findings", 65, GridColumnKind.Number),
+            (L("Observations", "Observaciones"), "Obs.", nameof(WebRow.Observations), 64, GridColumnKind.Number),
+            (L("Login POST", "POST de acceso"), L("Login", "Acceso"), "Source.LoginPosts", 72, GridColumnKind.Number),
+            ("XML-RPC POST", "XML-RPC", "Source.XmlrpcPosts", 82, GridColumnKind.Number),
+            (L("Network", "Red"), L("Network", "Red"), "Source.Network", 130, GridColumnKind.Address),
+            (L("Neighbors", "Vecinas"), L("Neigh.", "Vec."), "Source.Neighbors", 66, GridColumnKind.Number),
+            (L("Share of recorded requests", "Proporción de peticiones registradas"), "%", nameof(WebRow.Share), 65, GridColumnKind.Percent),
+            (L("Decision", "Decisión"), L("Decision", "Decisión"), null, 80, GridColumnKind.Text),
+            (L("Last (UTC)", "Último (UTC)"), L("Last", "Último"), "Source.Last", 138, GridColumnKind.Time)
         ];
         var cellText = (Style)FindResource("CellText");
-        foreach (var (title, shortTitle, property, width, expand) in columns)
+        foreach (var (title, shortTitle, property, width, kind) in columns)
         {
             var header = new TextBlock { Text = shortTitle, ToolTip = title, TextTrimming = TextTrimming.CharacterEllipsis };
             AutomationProperties.SetName(header, title);
-            var column = new DataGridTextColumn
-            {
-                Header = header,
-                Width = expand ? new DataGridLength(1, DataGridLengthUnitType.Star) : new DataGridLength(width),
-                MinWidth = width,
-                ElementStyle = cellText
-            };
+            DataGridTextColumn column = kind == GridColumnKind.Percent ? new ShareGridColumn() : new DataGridTextColumn();
+            GridColumns.SetKind(column, kind);
+            column.Header = header;
+            column.Width = width;
+            column.MinWidth = kind is GridColumnKind.Address or GridColumnKind.Text ? width : 44;
+            column.ElementStyle = cellText;
             if (property is null)
             {
                 var reason = L("Web evidence does not feed decisions yet.", "La evidencia web aún no alimenta las decisiones.");
@@ -95,6 +95,7 @@ public partial class AttacksWindow
                 column.CellStyle = new Style(typeof(DataGridCell));
                 column.CellStyle.Setters.Add(new Setter(ToolTipService.ToolTipProperty, reason));
                 column.CanUserSort = false;
+                column.SortMemberPath = "Decision";
             }
             else
             {
@@ -111,7 +112,7 @@ public partial class AttacksWindow
             new SortDescription("Source.Requests", ListSortDirection.Descending),
             new SortDescription("Source.Findings", ListSortDirection.Descending),
             new SortDescription(nameof(WebRow.AddressSortKey), ListSortDirection.Ascending));
-        GridExport.Attach(WebRows, "web", spanish);
+        GridTable.Attach(WebRows, "web", spanish);
         AttachAnalystAction<WebRow>(WebRows, row => row.Source.Address);
         BindWebSites([]);
         RenderWebUnread(L("Reading the evidence store…", "Leyendo el almacén de evidencia…"));
@@ -314,11 +315,12 @@ public partial class AttacksWindow
         WebCards.ItemsSource = WebMetrics(data).ToArray();
         RenderWebChart();
 
-        var rows = data.Sources.Select(source => new WebRow(source, AttackBoard.LabelFor(data.Labels, source.Address))).ToArray();
+        var requests = data.Summary.Requests;
+        var rows = data.Sources.Select(source => new WebRow(source, AttackBoard.LabelFor(data.Labels, source.Address),
+            requests > 0 ? (double)source.Requests / requests : 0)).ToArray();
         var current = rows.FirstOrDefault(row => row.Source.Address == webSelected);
         bindingWeb = true;
-        GridRefresh.Replace(WebRows, rows);
-        WebRows.SelectedItem = current;
+        GridRefresh.Replace(WebRows, rows, static item => (item as WebRow)?.Source.Address);
         bindingWeb = false;
         if (current is not null)
         {

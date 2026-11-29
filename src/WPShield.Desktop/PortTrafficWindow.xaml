@@ -1,5 +1,6 @@
 <Window x:Class="WPShield.Desktop.PortTrafficWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:local="clr-namespace:WPShield.Desktop"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="WPShield"
         Width="960" Height="640" MinWidth="780" MinHeight="470" WindowStartupLocation="CenterOwner"
         Background="#EFF3F6" Foreground="#152C3D" FontFamily="Segoe UI" FontSize="14"
@@ -33,26 +34,29 @@
       <CheckBox x:Name="Pause" DockPanel.Dock="Right" IsEnabled="False" VerticalAlignment="Center" Checked="PauseChanged" Unchecked="PauseChanged"/>
       <TextBlock x:Name="Scope" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,12,0"/>
     </DockPanel>
-    <DataGrid Grid.Row="4" x:Name="Rows" IsReadOnly="True" AutoGenerateColumns="False" CanUserSortColumns="False"
-              CanUserReorderColumns="False" HeadersVisibility="Column" RowHeight="40" GridLinesVisibility="Horizontal"
-              HorizontalGridLinesBrush="#DFE8EB" Background="White" AlternatingRowBackground="#F5F9F9" BorderBrush="#CFDCE2">
+    <DockPanel Grid.Row="4">
+    <DataGrid x:Name="Rows">
       <DataGrid.Resources><Style TargetType="ProgressBar"><Style.Triggers>
         <DataTrigger Binding="{Binding IsGap}" Value="True"><Setter Property="Visibility" Value="Hidden"/></DataTrigger>
       </Style.Triggers></Style></DataGrid.Resources>
       <DataGrid.RowStyle><Style TargetType="DataGridRow"><Setter Property="ToolTip" Value="{Binding Details}"/></Style></DataGrid.RowStyle>
       <DataGrid.Columns>
-        <DataGridTextColumn x:Name="IntervalColumn" Binding="{Binding Interval}" Width="1.25*"/>
-        <DataGridTemplateColumn x:Name="ReceiveColumn" Width="*" ClipboardContentBinding="{Binding Received}">
-          <DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel Margin="5,2">
-            <TextBlock Text="{Binding Received}"/><ProgressBar Height="5" Maximum="1" Value="{Binding ReceiveFraction}" Foreground="#16776F"/>
+        <DataGridTextColumn x:Name="IntervalColumn" local:GridColumns.Kind="Time" Binding="{Binding Interval}" SortMemberPath="Start" Width="210"/>
+        <DataGridTemplateColumn x:Name="ReceiveColumn" local:GridColumns.Kind="Number" Width="128" SortMemberPath="ReceiveRate"
+                                ClipboardContentBinding="{Binding ReceiveRate, StringFormat=N1, TargetNullValue=—}">
+          <DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel Margin="5,2" VerticalAlignment="Center">
+            <TextBlock Text="{Binding Received}" TextAlignment="Right" Typography.NumeralAlignment="Tabular"/>
+            <ProgressBar Height="5" Maximum="1" Value="{Binding ReceiveFraction}" Foreground="#16776F"/>
           </StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate>
         </DataGridTemplateColumn>
-        <DataGridTemplateColumn x:Name="SendColumn" Width="*" ClipboardContentBinding="{Binding Sent}">
-          <DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel Margin="5,2">
-            <TextBlock Text="{Binding Sent}"/><ProgressBar Height="5" Maximum="1" Value="{Binding SendFraction}" Foreground="#5069A7"/>
+        <DataGridTemplateColumn x:Name="SendColumn" local:GridColumns.Kind="Number" Width="128" SortMemberPath="SendRate"
+                                ClipboardContentBinding="{Binding SendRate, StringFormat=N1, TargetNullValue=—}">
+          <DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel Margin="5,2" VerticalAlignment="Center">
+            <TextBlock Text="{Binding Sent}" TextAlignment="Right" Typography.NumeralAlignment="Tabular"/>
+            <ProgressBar Height="5" Maximum="1" Value="{Binding SendFraction}" Foreground="#5069A7"/>
           </StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate>
         </DataGridTemplateColumn>
-        <DataGridTextColumn x:Name="CoverageColumn" Binding="{Binding Coverage}" Width="1.8*">
+        <DataGridTextColumn x:Name="CoverageColumn" local:GridColumns.Kind="Text" Binding="{Binding Coverage}" Width="*">
           <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/>
             <Style.Triggers><DataTrigger Binding="{Binding IsGap}" Value="True">
               <Setter Property="Foreground" Value="#89561A"/>
@@ -60,6 +64,7 @@
         </DataGridTextColumn>
       </DataGrid.Columns>
     </DataGrid>
+    </DockPanel>
     <TextBlock Grid.Row="5" x:Name="Status" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="#365463"/>
   </Grid>
 </Window>

@@ -100,7 +100,7 @@ public partial class ProtectionWindow : Window
         string[] headers = [L("Target", "Destino"), L("Label", "Etiqueta"), L("Rule", "Regla"), L("Action", "Acción"),
             L("Reason", "Motivo"), L("Since (UTC)", "Desde (UTC)"), L("Until (UTC)", "Hasta (UTC)")];
         for (var i = 0; i < headers.Length; i++) Rows.Columns[i].Header = headers[i];
-        GridExport.Attach(Rows, "protection", spanish);
+        GridTable.Attach(Rows, "protection", spanish, Search);
         var planned = ProtectionStatus.Planned(spanish);
         (SqlText.Text, SqlStatus.Text, SqlChip.ToolTip) = (planned[0].Name, planned[0].Status, planned[0].Tooltip);
         (GatewayText.Text, GatewayStatus.Text, GatewayChip.ToolTip) = (planned[1].Name, planned[1].Status, planned[1].Tooltip);
@@ -209,13 +209,11 @@ public partial class ProtectionWindow : Window
         TabDay.Content = ProtectionStatus.TabTitle(DecisionTab.Day, ProtectionStatus.TabCount(read, DecisionTab.Day, now), spanish);
         TabMonth.Content = ProtectionStatus.TabTitle(DecisionTab.Month, ProtectionStatus.TabCount(read, DecisionTab.Month, now), spanish);
 
-        var query = Search.Text.Trim();
         var all = ProtectionStatus.Rows(read, tab, "", spanish, now);
-        var rows = query.Length == 0 ? all : ProtectionStatus.Rows(read, tab, query, spanish, now);
-        GridRefresh.Replace(Rows, rows, RowKey);
-        Empty.Text = ProtectionStatus.Empty(read, tab, searching: all.Count > 0, spanish);
-        Empty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Footer.Text = FooterText(rows.Count, all.Count);
+        GridRefresh.Replace(Rows, all, RowKey);
+        Empty.Text = ProtectionStatus.Empty(read, tab, searching: false, spanish);
+        Empty.Visibility = all.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Footer.Text = FooterText(all.Count, all.Count);
     }
 
     /// <summary>Before the first read: nothing is claimed, neither a failure nor a value.</summary>
@@ -285,11 +283,6 @@ public partial class ProtectionWindow : Window
     {
         tab = sender == TabDay ? DecisionTab.Day : sender == TabMonth ? DecisionTab.Month : DecisionTab.InForce;
         if (IsInitialized && Rows is not null) Render();
-    }
-
-    private void OnSearch(object sender, TextChangedEventArgs e)
-    {
-        if (IsInitialized) Render();
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)

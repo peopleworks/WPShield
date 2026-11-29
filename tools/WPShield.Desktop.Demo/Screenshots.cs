@@ -93,10 +93,15 @@ internal static class Screenshots
         {
             Child = content,
             Background = window.Background,
+            Width = Width,
+            Height = Height,
             Language = XmlLanguage.GetLanguage(CultureInfo.CurrentUICulture.Name)
         };
         TextOptions.SetTextRenderingMode(surface, TextRenderingMode.Grayscale);
-        window.Content = surface;
+        // A canvas keeps the surface at design size on smaller monitors without detaching WPF templates.
+        var host = new Canvas();
+        host.Children.Add(surface);
+        window.Content = host;
         window.Width = Width;
         window.Height = Height;
         window.WindowStyle = WindowStyle.None;
@@ -109,13 +114,6 @@ internal static class Screenshots
             window.Show();
             await load();
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-
-            // The work area may be smaller than the design size. Detach the initialized surface
-            // before arranging it, so another window layout pass cannot resize it to the monitor.
-            window.Content = null;
-            surface.Measure(new Size(Width, Height));
-            surface.Arrange(new Rect(0, 0, Width, Height));
-            surface.UpdateLayout();
             var bitmap = new RenderTargetBitmap(Width, Height, Dpi, Dpi, PixelFormats.Pbgra32);
             bitmap.Render(surface);
             var encoder = new PngBitmapEncoder();

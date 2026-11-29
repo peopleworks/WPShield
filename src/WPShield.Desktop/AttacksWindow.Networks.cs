@@ -58,7 +58,7 @@ public partial class AttacksWindow
             "Solo evidencia: desde esta vista no se decide ni se bloquea nada.");
 
         AddNetworkColumn(NetworkRows, L("Network", "Red"), L("Network", "Red"), nameof(NetworkRow.Network), 121,
-            sort: nameof(NetworkRow.NetworkSortKey), flexible: true);
+            sort: nameof(NetworkRow.NetworkSortKey), address: true);
         AddNetworkColumn(NetworkRows, L("Label", "Etiqueta"), L("Label", "Etiqueta"), nameof(NetworkRow.Label), 64, flexible: true);
         AddNetworkColumn(NetworkRows, L("Attempts", "Intentos"), L("Attempts", "Intentos"), nameof(NetworkRow.LogonAttempts), 80, "N0",
             modes: [NetworkMode.Logons, NetworkMode.Both]);
@@ -88,43 +88,49 @@ public partial class AttacksWindow
         AddNetworkColumn(NetworkRows, L("Days with attempts (UTC)", "Días con intentos (UTC)"), L("Days", "Días"), "Logon.DaysSeen", 59, "N0",
             modes: [NetworkMode.Logons]);
         AddNetworkColumn(NetworkRows, L("First seen (UTC)", "Primera vez (UTC)"), L("First (UTC)", "Primero (UTC)"), nameof(NetworkRow.First),
-            98, "MM-dd HH:mm", modes: [NetworkMode.Logons, NetworkMode.Web]);
+            114, "MM-dd HH:mm", modes: [NetworkMode.Logons, NetworkMode.Web]);
         AddNetworkColumn(NetworkRows, L("Last seen (UTC)", "Última vez (UTC)"), L("Last (UTC)", "Último (UTC)"), nameof(NetworkRow.Last),
-            98, "MM-dd HH:mm", modes: [NetworkMode.Logons, NetworkMode.Web]);
+            114, "MM-dd HH:mm", modes: [NetworkMode.Logons, NetworkMode.Web]);
         AddNetworkColumn(NetworkRows, L("Decision in force", "Decisión vigente"), L("Decision", "Decisión"), nameof(NetworkRow.Decision), 100);
         AddNetworkColumn(NetworkRows, L("Channel", "Canal"), L("Channel", "Canal"), nameof(NetworkRow.Channel), 145)
             .ElementStyle = (Style)FindResource("NetworkChannelText");
         UpdateNetworkColumns();
         GridRefresh.SetDefaultSort(NetworkRows, DefaultNetworkSort(networkMode));
-        GridExport.Attach(NetworkRows, "networks", spanish);
+        GridTable.Attach(NetworkRows, "networks", spanish);
         AttachAnalystAction<NetworkRow>(NetworkRows, row => row.Network);
         NetworkLogonsMode.IsChecked = true;
 
         AddNetworkColumn(NetworkDetailRows, L("Address", "Dirección"), L("Address", "Dirección"), nameof(NetworkAddressRow.Address),
-            160, sort: nameof(NetworkAddressRow.AddressSortKey), flexible: true);
+            160, sort: nameof(NetworkAddressRow.AddressSortKey), address: true);
         AddNetworkColumn(NetworkDetailRows, L("Failed logons", "Accesos fallidos"), L("Logons", "Accesos"), nameof(NetworkAddressRow.LogonAttempts), 91, "N0");
         AddNetworkColumn(NetworkDetailRows, L("Web attack signals", "Señales de ataque web"), L("Web signals", "Señales web"), nameof(NetworkAddressRow.WebSignals),
             108, "N0");
         GridRefresh.SetDefaultSort(NetworkDetailRows, new SortDescription(nameof(NetworkAddressRow.LogonAttempts), ListSortDirection.Descending),
             new SortDescription(nameof(NetworkAddressRow.AddressSortKey), ListSortDirection.Ascending));
-        GridExport.Attach(NetworkDetailRows, "network-addresses", spanish);
+        GridTable.Attach(NetworkDetailRows, "network-addresses", spanish);
         RenderNetworksUnread(L("Reading the evidence store…", "Leyendo el almacén de evidencia…"));
     }
 
     private DataGridTextColumn AddNetworkColumn(DataGrid grid, string title, string shortTitle, string property, double width,
-        string? format = null, string? sort = null, bool flexible = false, NetworkMode[]? modes = null)
+        string? format = null, string? sort = null, bool flexible = false, NetworkMode[]? modes = null, bool address = false)
     {
         var header = new TextBlock { Text = shortTitle, ToolTip = title, TextTrimming = TextTrimming.CharacterEllipsis };
         AutomationProperties.SetName(header, title);
-        var column = new DataGridTextColumn
+        DataGridTextColumn column = property is nameof(NetworkRow.Share) or nameof(NetworkRow.CumulativeShare)
+            or nameof(NetworkRow.LogonShare) or nameof(NetworkRow.WebShare) ? new ShareGridColumn() : new DataGridTextColumn();
+        GridColumns.SetKind(column, address ? GridColumnKind.Address : format switch
         {
-            Header = header,
-            Binding = new Binding(property) { StringFormat = format, TargetNullValue = "—" },
-            SortMemberPath = sort ?? property,
-            Width = flexible ? new DataGridLength(1, DataGridLengthUnitType.Star) : new DataGridLength(width),
-            MinWidth = width,
-            ElementStyle = (Style)FindResource("CellText")
-        };
+            "N0" => GridColumnKind.Number,
+            "P1" => GridColumnKind.Percent,
+            null => GridColumnKind.Text,
+            _ => GridColumnKind.Time
+        });
+        column.Header = header;
+        column.Binding = new Binding(property) { StringFormat = format, TargetNullValue = "—", FallbackValue = "—" };
+        column.SortMemberPath = sort ?? property;
+        column.Width = flexible ? new DataGridLength(1, DataGridLengthUnitType.Star) : new DataGridLength(width);
+        column.MinWidth = flexible || address ? width : Math.Min(width, 44);
+        column.ElementStyle = (Style)FindResource("CellText");
         grid.Columns.Add(column);
         if (modes is not null) networkColumns.Add((column, modes));
         return column;
@@ -143,6 +149,7 @@ public partial class AttacksWindow
         if (wasDefault || sorts.Length == 0 || !NetworkRows.Columns.Any(column =>
             column.Visibility == Visibility.Visible && column.SortMemberPath == sorts[0].PropertyName))
             GridRefresh.SetDefaultSort(NetworkRows, networkSorts.GetValueOrDefault(mode) ?? DefaultNetworkSort(mode));
+        GridTable.For(NetworkRows).ChangeSortScope(mode == NetworkMode.Logons ? "" : mode.ToString(), DefaultNetworkSort(mode));
         bindingNetworks = false;
         if (networkSnapshot is { } snapshot) RenderNetworks(snapshot);
     }
@@ -151,13 +158,18 @@ public partial class AttacksWindow
     {
         foreach (var (column, modes) in networkColumns)
         {
-            column.Visibility = modes.Contains(networkMode) ? Visibility.Visible : Visibility.Collapsed;
+            var available = modes.Contains(networkMode);
+            if (GridTable.TryGet(NetworkRows) is { } table) table.SetAvailable(column, available);
+            else column.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
             if (column is DataGridTextColumn date && column.SortMemberPath is nameof(NetworkRow.First) or nameof(NetworkRow.Last))
             {
                 var web = networkMode == NetworkMode.Web;
-                date.MinWidth = web ? 98 : 138;
-                date.Width = new DataGridLength(date.MinWidth);
-                date.Binding = new Binding(column.SortMemberPath) { StringFormat = web ? "MM-dd HH:mm" : "yyyy-MM-dd HH:mm" };
+                date.Binding = new Binding(column.SortMemberPath)
+                {
+                    StringFormat = web ? "MM-dd HH:mm" : "yyyy-MM-dd HH:mm",
+                    TargetNullValue = "—",
+                    FallbackValue = "—"
+                };
             }
         }
     }
@@ -419,7 +431,7 @@ public partial class AttacksWindow
         bindingNetworks = true;
         GridRefresh.Replace(NetworkRows, rows, row => ((NetworkRow)row).Network);
         foreach (var row in rows)
-            if (networkSelection.Contains(row.Network) && !NetworkRows.SelectedItems.Contains(row))
+            if (networkSelection.Contains(row.Network) && NetworkRows.Items.Contains(row) && !NetworkRows.SelectedItems.Contains(row))
                 NetworkRows.SelectedItems.Add(row);
         bindingNetworks = false;
         RenderNetworkSelection();

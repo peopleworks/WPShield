@@ -50,17 +50,19 @@ internal static class GridRefresh
     /// selected rows when <paramref name="key"/> is given and rows with the same keys are still there. A grid
     /// whose window restores its own selection passes no key.
     /// </summary>
-    internal static void Replace(DataGrid grid, IEnumerable? rows, Func<object, object?>? key = null)
+    internal static void Replace(DataGrid grid, IEnumerable? rows, Func<object, object?>? key = null, int? rowTotal = null)
     {
         ArgumentNullException.ThrowIfNull(grid);
         var state = States.GetOrCreateValue(grid);
         Remember(grid);
         var selected = key is null ? [] : grid.SelectedItems.Cast<object>().Select(key).OfType<object>().ToArray();
         var scroll = ScrollViewerOf(grid);
-        var offset = scroll?.VerticalOffset ?? 0;
+        var vertical = scroll?.VerticalOffset ?? 0;
+        var horizontal = scroll?.HorizontalOffset ?? 0;
 
         grid.ItemsSource = rows;
         Apply(grid, state);
+        GridTable.TryGet(grid)?.ViewReplaced(rows, rowTotal);
 
         if (key is not null && selected.Length > 0 && rows is not null)
         {
@@ -69,12 +71,16 @@ internal static class GridRefresh
                 if (key(row) is { } rowKey) matches.TryAdd(rowKey, row);
             foreach (var selectedKey in selected)
             {
-                if (!matches.TryGetValue(selectedKey, out var row)) continue;
+                if (!matches.TryGetValue(selectedKey, out var row) || !grid.Items.Contains(row)) continue;
                 if (grid.SelectionMode == DataGridSelectionMode.Single) grid.SelectedItem = row;
                 else grid.SelectedItems.Add(row);
             }
         }
-        if (scroll is not null && offset > 0) scroll.ScrollToVerticalOffset(offset);
+        if (scroll is not null)
+        {
+            if (vertical > 0) scroll.ScrollToVerticalOffset(vertical);
+            if (horizontal > 0) scroll.ScrollToHorizontalOffset(horizontal);
+        }
     }
 
     private static SortDescription[] Remember(DataGrid grid)
@@ -101,6 +107,11 @@ internal static class GridRefresh
                 items.SortDescriptions.Clear();
                 foreach (var sort in state.Sorts) items.SortDescriptions.Add(sort);
             }
+        }
+        if (GridTable.TryGet(grid) is { } table)
+        {
+            table.SyncSort();
+            return;
         }
         foreach (var column in grid.Columns)
         {

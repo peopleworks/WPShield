@@ -1,5 +1,6 @@
 using System.Net;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using WPShield.Evidence;
 using WPShield.Evidence.Decisions;
@@ -64,6 +65,38 @@ public sealed class AttacksWindowTests
                 await Task.Delay(1600);
                 Assert.Equal(1, window.Board.Count);
                 Assert.Equal("1", window.AttemptsValue.Text);
+            }
+            finally { window.Close(); }
+        });
+
+    [Fact]
+    public Task SearchCanFindARecordedSourceOutsideTheFirstFiveHundredRows() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            var window = new AttacksWindow(false, end =>
+            {
+                var at = end.AddMinutes(-1);
+                var failures = Enumerable.Range(0, 500)
+                    .SelectMany(i => new[]
+                    {
+                        Failure(at, $"2001:db8::{i + 1:x}", "common", i * 2),
+                        Failure(at, $"2001:db8::{i + 1:x}", "common", i * 2 + 1)
+                    }).Append(Failure(at, "203.0.113.91", "synthetic-rare", 1000)).ToArray();
+                return Snapshot(end, "read", null, failures);
+            }, (_, _) => new NoWatch());
+            try
+            {
+                window.Show();
+                await window.LoadAsync();
+                Assert.Equal(500, window.Rows.Items.Count);
+                var status = GridRefreshTests.Descendants<TextBlock>(window).First(text =>
+                    AutomationProperties.GetAutomationId(text) == "grid-status" && text.IsVisible);
+                Assert.StartsWith("500 of 501 rows", status.Text, StringComparison.Ordinal);
+                window.Search.Text = "synthetic-rare";
+                Assert.Equal("203.0.113.91", Assert.IsType<AttackSource>(Assert.Single(window.Rows.Items)).Address);
+                Assert.StartsWith("1 of 501 rows", status.Text, StringComparison.Ordinal);
+                window.Search.Clear();
+                Assert.Equal(500, window.Rows.Items.Count);
             }
             finally { window.Close(); }
         });

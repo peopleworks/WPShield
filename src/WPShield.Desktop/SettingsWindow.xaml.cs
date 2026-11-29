@@ -115,7 +115,7 @@ public partial class SettingsWindow : Window
         string[] headers = [L("When (UTC)", "Cuándo (UTC)"), L("Who", "Quién"), L("Old value", "Valor anterior"),
             L("New value", "Valor nuevo"), L("Reason", "Motivo")];
         for (var i = 0; i < headers.Length; i++) HistoryRows.Columns[i].Header = headers[i];
-        GridExport.Attach(HistoryRows, "settings-history", spanish);
+        GridTable.Attach(HistoryRows, "settings-history", spanish);
         RemoveText = L("Remove this row", "Quitar esta fila");
         ShowNothingSelected();
     }
