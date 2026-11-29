@@ -71,7 +71,7 @@ public sealed class AddressLabels
                 exact.TryAdd(Canonical(ip), label);
                 continue;
             }
-            networks.Add(new Network(Mask(ip.GetAddressBytes(), bits), bits, ip.AddressFamily, label));
+            networks.Add(new Network(key, Mask(ip.GetAddressBytes(), bits), bits, ip.AddressFamily, label));
         }
         // Longest prefix first; among equal prefixes the first entry written wins, deterministically.
         return new AddressLabels(exact, [.. networks.OrderByDescending(n => n.Bits)]);
@@ -80,6 +80,9 @@ public sealed class AddressLabels
     /// <summary>The label for an address, or <see langword="null"/>. Text that is not an address has none.</summary>
     public string? For(string? address) =>
         address is not null && IPAddress.TryParse(address.Trim(), out var ip) ? For(ip) : null;
+
+    /// <summary>Looks up the exact CIDR text saved by the operator.</summary>
+    public string? ForNetwork(string network) => networks.FirstOrDefault(n => n.Text == network)?.Label;
 
     public string? For(IPAddress address)
     {
@@ -104,7 +107,7 @@ public sealed class AddressLabels
         return bytes;
     }
 
-    private sealed record Network(byte[] Prefix, int Bits, AddressFamily Family, string Label)
+    private sealed record Network(string Text, byte[] Prefix, int Bits, AddressFamily Family, string Label)
     {
         internal bool Contains(byte[] address)
         {

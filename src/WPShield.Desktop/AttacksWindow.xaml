@@ -265,6 +265,33 @@
             <TextBlock x:Name="WebFooter" Grid.Row="5" Margin="0,8,0,0" Style="{StaticResource Small}"/>
           </Grid>
         </TabItem>
+        <TabItem x:Name="NetworksTab">
+          <Grid x:Name="NetworksContent">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <TextBlock x:Name="NetworksHeadline" Margin="0,10,0,8" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,0,10">
+              <StackPanel>
+                <TextBlock x:Name="NetworksChartCaption" Style="{StaticResource Small}"/>
+                <Canvas x:Name="NetworkPlot" Height="164" Margin="0,7,0,0" ClipToBounds="True" SizeChanged="OnNetworkPlotResized"/>
+              </StackPanel>
+            </Border>
+            <Border Grid.Row="2" Style="{StaticResource Card}" Padding="0">
+              <Grid>
+                <DataGrid x:Name="NetworkRows" Style="{StaticResource EvidenceRows}" SelectionMode="Extended"
+                          SelectionChanged="OnNetworkSelection" MouseDoubleClick="OnNetworkDoubleClick" KeyDown="OnNetworkKey"/>
+                <TextBlock x:Name="NetworksEmpty" Style="{StaticResource Small}" Margin="16" HorizontalAlignment="Center"
+                           VerticalAlignment="Center" IsHitTestVisible="False"/>
+              </Grid>
+            </Border>
+            <StackPanel Grid.Row="3" Margin="0,8,0,0">
+              <TextBlock x:Name="NetworksSelection" Style="{StaticResource Small}"/>
+              <TextBlock x:Name="NetworksNote" Style="{StaticResource Small}"/>
+              <TextBlock x:Name="NetworksFooter" Style="{StaticResource Small}"/>
+            </StackPanel>
+          </Grid>
+        </TabItem>
       </TabControl>
     </DockPanel>
 
@@ -284,6 +311,7 @@
         </DockPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20,0,16,18">
           <StackPanel>
+            <StackPanel x:Name="SourceActions">
             <WrapPanel Margin="0,0,0,6">
               <Button x:Name="CopyAddress" Click="OnCopyAddress" Padding="10,5" Margin="0,0,8,6"/>
               <!-- Label and Allow write settings, so they are enabled only when the Settings window could; the note says why not. -->
@@ -316,6 +344,11 @@
               </StackPanel>
             </Border>
             <TextBlock x:Name="ActionStatus" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,12" Visibility="Collapsed"/>
+            </StackPanel>
+            <StackPanel x:Name="NetworkDetailContent" Visibility="Collapsed">
+              <TextBlock x:Name="NetworkDetailStatus" Style="{StaticResource Small}" Margin="0,0,0,8"/>
+              <DataGrid x:Name="NetworkDetailRows" Style="{StaticResource EvidenceRows}" MaxHeight="490"/>
+            </StackPanel>
             <StackPanel x:Name="WebDetailContent" Visibility="Collapsed">
               <TextBlock x:Name="WebDetailRulesLabel" FontWeight="SemiBold" Margin="0,0,0,6"/>
               <ItemsControl x:Name="WebDetailRules" ItemTemplate="{StaticResource Line}" Margin="0,0,0,14"/>

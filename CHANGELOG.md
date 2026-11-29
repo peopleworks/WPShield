@@ -14,6 +14,10 @@ must complete first.
 
 ### Added
 
+- **Networks** in the desktop **Attacks** window ranks recorded failed logons by IPv4 /24 or IPv6
+  /64. Its Pareto chart shows the top 20, the rest together and the 80% reference. The table shows
+  exact CIDR labels, decisions in force and the historical share of selected networks. It opens a
+  network's sources in the shared detail panel and reports coverage gaps and scan limits.
 - A source-only tool generates a synthetic evidence store and renders the six desktop views in
   English and Spanish at a fixed size and DPI. The README and landing page use those captures.
 - Host facts refined after the first real `wpshield host` run (ADR 0013, as built), all read-only and bounded:

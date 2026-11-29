@@ -13,6 +13,9 @@ internal sealed record StoredAttacks(AttackRange Range, EvidenceWindow Window, E
     IReadOnlyList<EvidenceSource> Sources, IReadOnlyList<EvidenceBucket> Timeline, long? LastHour, CoverageReport Coverage,
     AddressLabels Labels);
 
+internal sealed record StoredNetworks(EvidenceWindow Window, EvidenceNetworks Evidence, CoverageReport Coverage,
+    AddressLabels Labels, ActiveDecisions Decisions);
+
 /// <summary>
 /// The evidence store, as the attacks view asks it. Every call opens the store read-only, asks through
 /// <see cref="EvidenceQueries"/> and closes it again, so no connection is ever shared between threads
@@ -29,6 +32,10 @@ internal interface IAttackStore
     StoredAttacks Read(AttackRange range, DateTimeOffset now);
 
     EvidenceSourceHistory History(string address, EvidenceWindow window);
+
+    StoredNetworks Networks(AttackRange range, DateTimeOffset now);
+
+    IReadOnlyList<EvidenceSource> NetworkSources(EvidenceWindow window, string network);
 }
 
 internal sealed class EvidenceAttackStore(string path, Func<bool> elevated) : IAttackStore
@@ -66,6 +73,22 @@ internal sealed class EvidenceAttackStore(string path, Func<bool> elevated) : IA
     {
         using var store = EvidenceAccess.OpenReadOnly(path, elevated());
         return new EvidenceQueries(store).SourceHistory(address, window.From, window.To);
+    }
+
+    public StoredNetworks Networks(AttackRange range, DateTimeOffset now)
+    {
+        using var store = EvidenceAccess.OpenReadOnly(path, elevated());
+        var window = EvidenceRanges.Window(StoredAttackBoard.Name(range), now);
+        var queries = new EvidenceQueries(store);
+        var evidence = queries.TopNetworks(window.From, window.To, EvidenceQueries.MaxSources);
+        return new(window, evidence, CoverageReport.Analyse(evidence.Coverage, window.From, window.To),
+            AddressLabels.Read(store), queries.ActiveDecisions(now));
+    }
+
+    public IReadOnlyList<EvidenceSource> NetworkSources(EvidenceWindow window, string network)
+    {
+        using var store = EvidenceAccess.OpenReadOnly(path, elevated());
+        return new EvidenceQueries(store).TopSources(window.From, window.To, EvidenceQueries.MaxSources, network);
     }
 }
 
