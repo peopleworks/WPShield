@@ -91,7 +91,8 @@ internal static class HostPortsReader
                 rules.Add(new FirewallRule(ComLateBound.GetBool(rule, "Enabled"), true, ComLateBound.GetInt(rule, "Action") == 1,
                     ComLateBound.GetInt(rule, "Protocol"), ComLateBound.GetString(rule, "LocalPorts"), ComLateBound.GetString(rule, "RemoteAddresses"),
                     ComLateBound.GetInt(rule, "Profiles"), ComLateBound.GetString(rule, "ApplicationName"), ComLateBound.GetString(rule, "Name"),
-                    Optional(rule, "LocalAppPackageId"), Optional(rule, "LocalUserOwner"), Optional(rule, "ServiceName")));
+                    Optional(rule, "LocalAppPackageId"), Optional(rule, "LocalUserOwner"), Optional(rule, "ServiceName"),
+                    Optional(rule, "Grouping")));
             }
             return (new FirewallPolicy(active, disabled, allow, rules), null);
         }

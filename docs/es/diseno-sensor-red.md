@@ -343,6 +343,12 @@ wpshield settings history
 | `defense.allow` | `[]` | próximo uso | Direcciones y redes contra las que el motor nunca decide |
 | `defense.include_private` | `false` | próximo uso | Si se puede decidir contra rangos privados |
 | `defense.<regla>.*` | ver [Decisiones](#decisiones-monitor) | próximo uso | El recuento, la ventana y la duración de cada regla |
+| `proposals.lookback_days` | `7` | próximo uso | Días de decisiones del motor que mira `wpshield proposals` (ADR 0014) |
+| `proposals.observe_days` | `7` | próximo uso | Días que se observa un objetivo antes de proponerlo; `0` lo propone con su primera decisión |
+| `proposals.still_active_hours` | `48` | próximo uso | Horas en las que un objetivo debe haber tenido una decisión para proponerse; si no, `quiet` |
+| `proposals.network_rollup` | `2` | próximo uso | Direcciones propuestas de una /24 o /64 que convierten a la red en la propuesta |
+| `proposals.max_commands` | `50` | próximo uso | Máximo de comandos o entradas de lista que imprime una ejecución |
+| `proposals.review_days` | `90` | próximo uso | Días hasta la fecha de revisión escrita en cada regla generada |
 
 `list`, `get` y `history` abren el almacén en solo lectura y, si no pueden abrirlo, fallan en lugar
 de mostrar los valores por defecto. `set` y `reset` necesitan una consola elevada y un `--reason`.

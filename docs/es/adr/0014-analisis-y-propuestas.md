@@ -268,6 +268,27 @@ Pedro Hernández aceptó las ocho decisiones tal como se recomendaron:
 7. La lista para el proveedor son CIDR simples, como máximo 50, sin API del proveedor.
 8. Ninguna herramienta MCP nueva por ahora.
 
+## Tal como se construyó (2026-11-29)
+
+Primero se publica `wpshield proposals`, con los seis ajustes. Estas son las diferencias con el texto anterior:
+
+- **La lectura de vuelta como dato llega después.** El dato `firewall_blocks`, `wpshield host blocks` y la vista del
+  impacto (sección 6) llegan en el cambio siguiente. Hasta entonces, `blocked` sale de una lectura del firewall, en
+  solo lectura, en el momento en que se ejecuta el verbo.
+- **El cruce con la evidencia web (sección 4) es más acotado de lo escrito, y llega con la lectura de vuelta.** La
+  evidencia web guarda una fila por dirección solo para las direcciones contra las que cuenta: hallazgos, observaciones o
+  muchos errores de cliente (ADR 0011). Los visitantes normales de una red se cuentan por sitio y por hora, nunca por
+  dirección. El aviso dirá qué guardó la evidencia web sobre el objetivo y que los visitantes normales no se cuentan, en
+  vez de dar a entender una medición que no puede hacer.
+- **La conexión actual del operador (sección 3)** se comprueba donde la superficie puede saberla: el escritorio, cuando
+  muestre propuestas. La CLI se apoya en la comprobación de Escritorio remoto, que protege al operador conectado por
+  Escritorio remoto y rechaza todos los objetivos cuando la tabla de sesiones no se puede leer.
+- **Una red contra la que decidió el motor, aún solo observada,** se propone en cuanto `network_rollup` de sus
+  direcciones están propuestas. Sus direcciones aparecen como sus miembros.
+- **Una máscara en las direcciones remotas de una regla solo se lee si tiene puntos** (`203.0.113.0/255.255.255.0`).
+  `IPAddress.TryParse("24")` lee `24` como la dirección `0.0.0.24`, así que una longitud de prefijo nunca debe leerse
+  como máscara.
+
 ## Revisar esta decisión
 
 - Tras el primer mes de propuestas en el servidor real: comparar lo propuesto con lo que el operador

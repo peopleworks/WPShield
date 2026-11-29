@@ -55,7 +55,8 @@ public static class SettingCatalog
             JsonValue.Create(false), SettingEffect.NextStart,
             node => node is JsonValue v && v.TryGetValue<bool>(out _) ? null : "true or false"),
     }.Concat(Decisions.DefenseSettings.Definitions()).Concat(AnalystSettings.Definitions())
-      .Concat(WebSettings.Definitions()).ToDictionary(d => d.Key, StringComparer.Ordinal);
+      .Concat(WebSettings.Definitions()).Concat(Proposals.ProposalSettings.Definitions())
+      .ToDictionary(d => d.Key, StringComparer.Ordinal);
 
     public const int MaxLabels = 1000;
 

@@ -18,6 +18,12 @@ must complete first.
   signals and counts protected addresses separately. Both ranks networks seen in the two channels
   by the sum of their two shares. The sortable **Channel** column identifies gaps in the other
   channel, and the address detail shows both measures.
+- `wpshield proposals` (ADR 0014): what WPShield proposes you block, built over the engine's would-block decisions with a
+  persistence window - `candidate`, `proposed`, `quiet`, `blocked` by one of your rules (group or name prefix `WPShield`),
+  or `refused` because it could lock you out. `--commands powershell|netsh` prints each block with its undo and a review
+  date, built from parsed values only; `--export cidr|csv` prints the list for a provider's network firewall. Proposals are
+  never decisions and never reach the engine, and WPShield never runs a command: a source scan fails the build if the
+  proposal code can start a process or reach the firewall's COM interface. Six `proposals.*` settings join the catalog.
 - **Networks** in the desktop **Attacks** window ranks recorded failed logons by IPv4 /24 or IPv6
   /64. Its Pareto chart shows the top 20, the rest together and the 80% reference. The table shows
   exact CIDR labels, decisions in force and the historical share of selected networks. It opens a
