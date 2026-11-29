@@ -172,14 +172,17 @@ internal sealed class HostFactsSession
         job.Cancellation.Dispose();
         if (job.Task.IsFaulted || job.Task.IsCanceled)
         {
-            var type = job.Task.Exception?.GetBaseException().GetType().Name ?? "canceled";
-            owner.Logger.LogWarning("A host fact could not be read ({Job}, {ErrorType}). It is stored as unreadable and read again on its cadence.",
-                job.Name, type);
+            var error = job.Task.Exception?.GetBaseException();
+            var type = error?.GetType().Name ?? "canceled";
+            var status = error is UnauthorizedAccessException or System.Security.SecurityException
+                ? HostFactStatus.NeedsElevation : HostFactStatus.Unreadable;
+            owner.Logger.LogWarning("A host fact could not be read ({Job}, {ErrorType}). It will be read again on its cadence.", job.Name, type);
             // A failed restart read must not overwrite the health snapshot: it is reported, and read again.
             if (job.Name == "restarts")
-                Announce(job.Name, HostFactStatus.Unreadable, $"read-failed: {type}", "The System log is read again on its cadence.");
+                Announce(job.Name, status, $"read-failed: {type}",
+                    "Verify access to the System log or run 'wpshield host health --live' elevated.");
             else
-                Store(Failed(job, now, $"read-failed: {type}"), now);
+                Store(Failed(job, now, status, $"read-failed: {type}"), now);
             return;
         }
         switch (job.Task.Result)
@@ -287,10 +290,10 @@ internal sealed class HostFactsSession
             remedy ?? "");
     }
 
-    private static HostFactReading Failed(Job job, DateTimeOffset now, string reason)
+    private static HostFactReading Failed(Job job, DateTimeOffset now, string status, string reason)
     {
         var (fact, kind) = FactOf(job.Name);
-        return HostFactReading.Failed(fact, kind, now, HostFactStatus.Unreadable, reason,
+        return HostFactReading.Failed(fact, kind, now, status, reason,
             "Run 'wpshield host --live' elevated to see the error; the collector reads it again on its cadence.");
     }
 

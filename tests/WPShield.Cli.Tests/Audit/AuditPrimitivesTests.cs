@@ -163,7 +163,7 @@ public sealed partial class AuditPrimitivesTests
         Assert.NotNull(directory);
 
         var cli = Path.Combine(directory.FullName, "src", "WPShield.Cli");
-        var files = Directory.GetFiles(Path.Combine(cli, "Audit"), "*.cs")
+        var files = Directory.GetFiles(Path.Combine(directory.FullName, "src", "WPShield.Host", "Audit"), "*.cs")
             .Append(Path.Combine(cli, "AuditCommand.cs"))
             .ToArray();
 

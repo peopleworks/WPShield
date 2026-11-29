@@ -112,7 +112,7 @@ public sealed class ListenerOwnerTests
         string Report()
         {
             using var output = new StringWriter();
-            var code = LocalListenerInventory.Run(CliOptions.Parse(["--listeners", "--owners"]), output,
+            var code = LocalListenerCommand.Run(CliOptions.Parse(["--listeners", "--owners"]), output,
                 () => [endpoint], () => [], (_, _, _) => new(time, null, records));
             Assert.Equal(0, code);
             return output.ToString();
@@ -129,7 +129,7 @@ public sealed class ListenerOwnerTests
         var endpoint = new IPEndPoint(IPAddress.Loopback, 443);
         var now = DateTimeOffset.UtcNow;
         using var output = new StringWriter();
-        var code = LocalListenerInventory.Run(CliOptions.Parse(["--listeners", "--owners", "--json"]), output,
+        var code = LocalListenerCommand.Run(CliOptions.Parse(["--listeners", "--owners", "--json"]), output,
             () => [endpoint], () => [endpoint], (protocol, family, selected) => protocol == "TCP"
                 ? new(now, "access-denied", []) : new(now, null, new() { [new(IPAddress.Loopback, 1433)] = 701u }));
         using var document = JsonDocument.Parse(output.ToString());

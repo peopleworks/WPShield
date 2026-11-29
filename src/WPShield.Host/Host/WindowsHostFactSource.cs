@@ -5,10 +5,9 @@ using WPShield.SecurityMonitor;
 namespace WPShield.Cli.Host;
 
 /// <summary>
-/// The real host-fact source (ADR 0013): the CLI's readers for IIS, the firewall and the inventory, and the
-/// security monitor's for health, restarts and sessions. Everything reads; nothing changes the host.
+/// The real host-fact source (ADR 0013), shared by the service and CLI.
 /// </summary>
-internal sealed class CliHostFactSource : IHostFactSource
+internal sealed class WindowsHostFactSource : IHostFactSource
 {
     private readonly HostInventoryReader inventory = new(new Authenticode());
 

@@ -71,10 +71,10 @@ public sealed class WebLogSensor
     /// <summary>Starts reading into a store the caller opened for writing and keeps open.</summary>
     public WebLogSession Start(EvidenceStore store, DateTimeOffset now) => new(this, store, now);
 
-    /// <summary>The manual grant that lets the service read IIS logs, by its own SID name, which Windows does not translate.</summary>
+    /// <summary>The manual grant that lets the service read one site's IIS logs.</summary>
     public static string ReadAccessRemedy(string directory) =>
-        $"From an elevated prompt: icacls \"{directory}\" /grant \"{ServiceAccount}:(OI)(CI)RX\" - then restart the service. " +
-        "A server setting, so WPShield does not make it.";
+        $"Grant the {ServiceAccount} SID read access to the site log folder \"{directory}\". " +
+        "The deployment guide lists the optional grant.";
 }
 
 /// <summary>One run of the sensor against one open store. Only the collector's loop calls it.</summary>
@@ -176,14 +176,15 @@ public sealed class WebLogSession
         {
             var reason = configuration.Problem is not null ? "iis-configuration-unreadable" : "central-logging-mode";
             SetSensor(now, Unavailable, reason);
-            Report(-1, reason, configuration.Problem is not null
-                ? "Run WPShield elevated on the IIS host; the IIS configuration is read, never written."
-                : "Central logging writes one file for every site, which this version does not read. Per-site logging is the IIS default.");
+            var remedy = configuration.Problem is not null
+                ? "Confirm IIS is installed and check the service's IIS configuration read access. See the optional grants in the deployment guide."
+                : "Use per-site W3C logs for this collector. IIS currently writes one central log.";
+            Report(-1, reason, remedy);
             foreach (var tail in tails.Values) Close(tail, now);
             tails.Clear();
             sitesChanged = false;
             // The site list is unknown now, not empty: every site known before is marked not read, for this reason.
-            writer.MarkAllSites(Unavailable, reason, now);
+            writer.MarkAllSites(Unavailable, reason, now, remedy);
             return;
         }
 
@@ -342,17 +343,17 @@ public sealed class WebLogSession
             string? newest;
             try
             {
-                if (!Directory.Exists(folder))
-                {
-                    SetSite(tail, now, Unavailable, "no-log-folder",
-                        "IIS creates the folder at the site's first logged request. If this site serves traffic, check its logging in IIS Manager.");
-                    return;
-                }
                 newest = Newest(folder);
+            }
+            catch (DirectoryNotFoundException)
+            {
+                SetSite(tail, now, Unavailable, "no-log-folder",
+                    "IIS creates the folder at the site's first logged request. If this site serves traffic, check its logging in IIS Manager.");
+                return;
             }
             catch (UnauthorizedAccessException)
             {
-                SetSite(tail, now, Unavailable, "access-denied", WebLogSensor.ReadAccessRemedy(tail.Site.LogDirectory!));
+                SetSite(tail, now, Unavailable, "access-denied", WebLogSensor.ReadAccessRemedy(folder));
                 return;
             }
             catch (IOException exception)
@@ -420,7 +421,7 @@ public sealed class WebLogSession
             }
             catch (UnauthorizedAccessException)
             {
-                SetSite(tail, now, Unavailable, "access-denied", WebLogSensor.ReadAccessRemedy(tail.Site.LogDirectory!));
+                SetSite(tail, now, Unavailable, "access-denied", WebLogSensor.ReadAccessRemedy(tail.Site.Folder!));
                 return;
             }
             catch (IOException exception)

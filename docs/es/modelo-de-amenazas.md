@@ -434,7 +434,7 @@ estado que el operador no pretendía:
 | Condición | Comportamiento |
 | --- | --- |
 | Un listener que no es una IP de loopback, o que no es `http`/`https` | Fallo de arranque |
-| Ningún sitio configurado | Fallo de arranque |
+| Ningún sitio configurado en modo gateway | Fallo de arranque. El modo explícito de solo recolección funciona en loopback con cero rutas de tráfico. |
 | Un nombre de host asignado a más de un sitio, o un nombre de host vacío | Fallo de arranque |
 | Un destino que no es un URI `http`/`https` absoluto de loopback | Fallo de arranque |
 | Un destino cuyo puerto es un puerto de escucha de WPShield | Fallo de arranque — es un bucle de proxy |

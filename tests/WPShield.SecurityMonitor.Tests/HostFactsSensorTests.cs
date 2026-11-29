@@ -118,6 +118,28 @@ public sealed class HostFactsSensorTests : IDisposable
     }
 
     [Fact]
+    public void AccessDeniedRecordsEverySnapshotWithAReasonAndRemedyAndNoEmptyPayload()
+    {
+        var source = new FakeHostFactSource { DenyAccess = true };
+        using var store = EvidenceStore.OpenForWriting(StorePath);
+        var session = Sensor(source).Start(store, StorePath, Now);
+        for (var i = 0; i < HostFactsSession.Jobs.Count; i++) session.Tick(Now.AddSeconds(i));
+
+        var queries = new HostFactsQueries(store);
+        Assert.Equal(8, session.Written);
+        Assert.All(queries.LatestAll(), reading =>
+        {
+            Assert.Equal(HostFactStatus.NeedsElevation, reading.Status);
+            Assert.Equal("read-failed: UnauthorizedAccessException", reading.Reason);
+            Assert.Contains("--live", reading.Remedy, StringComparison.Ordinal);
+            Assert.Null(reading.Payload);
+        });
+        Assert.Equal(8, queries.LatestAll().Count);
+        Assert.Null(queries.RestartsReadUntil());
+        Assert.Contains(logger.Entries, line => line.Contains("restarts is needs-elevation", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void AReadThatOutlivesItsBudgetIsStoredAsPartialAndTheNextOneRuns()
     {
         var hung = new TaskCompletionSource<object>();
@@ -188,12 +210,14 @@ internal sealed class FakeHostFactSource : IHostFactSource
     public List<DateTimeOffset> RestartTakenAt { get; } = [];
 
     public string? ThrowOn { get; set; }
+    public bool DenyAccess { get; init; }
 
     public DateTimeOffset TakenAt { get; set; } = new(2026, 11, 25, 12, 0, 0, TimeSpan.Zero);
 
     private void Count(string name)
     {
         Calls.AddOrUpdate(name, 1, (_, n) => n + 1);
+        if (DenyAccess) throw new UnauthorizedAccessException("synthetic access denial");
         if (ThrowOn == name) throw new InvalidOperationException("synthetic failure");
     }
 

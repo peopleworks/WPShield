@@ -241,9 +241,10 @@ public sealed class WebEvidenceWriter
     /// Marks every known site as not read, for a reason that covers them all - the IIS configuration could not
     /// be read, or it logs centrally - so no site's last state keeps saying "read" while nothing is.
     /// </summary>
-    public void MarkAllSites(string status, string reason, DateTimeOffset now) =>
-        store.Execute("UPDATE web_sites SET status = $status, reason = $reason, remedy = NULL, updated_ts = $ts;", null,
-            ("$status", EvidenceText.Clean(status, 16)), ("$reason", EvidenceText.Clean(reason, 200)), ("$ts", EvidenceStore.ToMs(now)));
+    public void MarkAllSites(string status, string reason, DateTimeOffset now, string? remedy = null) =>
+        store.Execute("UPDATE web_sites SET status = $status, reason = $reason, remedy = $remedy, updated_ts = $ts;", null,
+            ("$status", EvidenceText.Clean(status, 16)), ("$reason", EvidenceText.Clean(reason, 200)),
+            ("$remedy", remedy is null ? null : EvidenceText.Clean(remedy, 500)), ("$ts", EvidenceStore.ToMs(now)));
 
     /// <summary>The read positions kept for files no longer read: removed once older than the detailed rows.</summary>
     internal static long PrunePositions(EvidenceStore store, long cutoffMs)

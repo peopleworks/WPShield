@@ -4,6 +4,7 @@ using System.ServiceProcess;
 using Microsoft.Extensions.Logging;
 using WPShield.Cli.Install;
 using WPShield.Evidence;
+using WPShield.Host;
 using WPShield.SecurityMonitor;
 
 namespace WPShield.Cli;
@@ -20,9 +21,8 @@ namespace WPShield.Cli;
 internal static class EvidenceCommand
 {
     public const string Help = """
-        wpshield evidence collect - record failed Windows logons into the evidence store, in the
-        foreground, until Ctrl+C. The WPShield service does the same thing continuously; this is for
-        validating it on a host first.
+        wpshield evidence collect - validate collection of failed Windows logons, IIS logs and host
+        facts in the foreground until Ctrl+C. The WPShield service collects continuously.
 
         Usage: wpshield evidence collect [--store <file>]
 
@@ -156,8 +156,10 @@ internal static class EvidenceCommand
             }
         },
         DirectoryExists: Directory.Exists,
-        Collect: (store, output, token) => new EvidenceCollector(store, new ConsoleLogger(output), Web.IisLogSiteReader.Read,
-            new Host.CliHostFactSource()).RunAsync(token));
+        Collect: (store, output, token) => CreateCollector(store, output).RunAsync(token));
+
+    internal static EvidenceCollector CreateCollector(string store, TextWriter output) =>
+        WindowsEvidenceCollector.Create(store, new ConsoleLogger(output));
 
     private static IDisposable WaitForCtrlC(CancellationTokenSource cancellation)
     {

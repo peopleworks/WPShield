@@ -12,7 +12,8 @@ the server. Every remedy is text for a person to carry out by hand.
 
 ## Where the facts come from
 
-`wpshield evidence collect` takes the snapshots, elevated, and stores them in the evidence store (schema 3).
+`WPShield` takes the snapshots continuously as a Windows service and stores them in the evidence store
+(schema 3). Elevated `wpshield evidence collect` validates the same readers with the service stopped.
 `wpshield host` reads them. A model never makes WPShield probe the host: the MCP tools of the next phase read
 stored snapshots only.
 
@@ -166,7 +167,7 @@ Restarts and inventory changes are rows of `events`. Retention: the newest snaps
 kept, posture snapshots for 400 days, other snapshots for 7 days, hourly health for 90 days.
 
 The migration is additive and one-way: once a schema-3 build opens a store, older builds refuse it. Update
-the CLI and the desktop together, and run `wpshield evidence collect` once before opening the desktop.
+the CLI and the desktop together, and start the WPShield service before opening the desktop.
 
 ## What leaves the host
 

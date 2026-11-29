@@ -42,7 +42,13 @@ public static class GatewayConfigurationValidator
     public static void Validate(
         GatewayOptions gatewayOptions,
         MultipartInspectionOptions multipartOptions,
-        IReadOnlyList<SiteOptions> sites)
+        IReadOnlyList<SiteOptions> sites) => Validate(gatewayOptions, multipartOptions, sites, collectorOnly: false);
+
+    internal static void Validate(
+        GatewayOptions gatewayOptions,
+        MultipartInspectionOptions multipartOptions,
+        IReadOnlyList<SiteOptions> sites,
+        bool collectorOnly)
     {
         ArgumentNullException.ThrowIfNull(gatewayOptions);
         ArgumentNullException.ThrowIfNull(multipartOptions);
@@ -54,7 +60,7 @@ public static class GatewayConfigurationValidator
         ValidateMultipartInspection(multipartOptions);
         ValidateRateLimit(gatewayOptions.RateLimit);
 
-        if (sites.Count == 0)
+        if (sites.Count == 0 && !collectorOnly)
         {
             throw new InvalidOperationException("At least one site must be configured.");
         }

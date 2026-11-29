@@ -228,6 +228,7 @@ public sealed class WebLogSensorTests : IDisposable
             c => c.Source == WebEvidenceWriter.SensorSource && c.Status == "unavailable" && c.Reason == "iis-configuration-unreadable");
         var site = Assert.Single(harness.Queries.Sites());
         Assert.Equal(("unavailable", "iis-configuration-unreadable"), (site.Status, site.Reason));
+        Assert.Contains("optional grants", site.Remedy, StringComparison.Ordinal);
     }
 
     [Fact]

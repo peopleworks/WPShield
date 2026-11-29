@@ -227,10 +227,10 @@ nada. La primera semana medirá cuánto tráfico legítimo atrapa.
   nunca se lista en contra. Las direcciones protegidas son este servidor, la lista de permitidos,
   loopback, link-local y los rangos privados. La dirección de un sitio en `http.proxied_sites` (nombres
   de sitio de IIS) recibe el mismo trato.
-- **Aún no está conectado al servicio.** `wpshield evidence collect` lee los logs de IIS. El
-  recolector que el gateway aloja como servicio todavía no: el lector de la configuración de IIS es de
-  la CLI, y la cuenta del servicio necesitaría primero el permiso manual de lectura sobre las carpetas
-  de logs, que se imprime como remedio de un sitio `access-denied`.
+- **Recolección continua en el servicio.** El servicio comparte el lector IIS y el sensor W3C con
+  `wpshield evidence collect`, que permite validar en primer plano y con elevación. Si el servicio
+  no puede leer la configuración de IIS o los logs de un sitio, registra el hueco. Un administrador
+  aplica las concesiones opcionales. [Despliegue y permisos de IIS](../despliegue.md#permisos-de-lectura-opcionales-para-iis)
 - **Ningún registro web llega al motor de decisiones**, ni en vivo ni de la puesta al día, y una prueba
   lo comprueba. El indicador `live` de un hallazgo se conserva para la enmienda del ADR 0009 que algún
   día pueda usarlo.

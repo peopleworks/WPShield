@@ -255,8 +255,8 @@ public partial class AttacksWindow
 
     private string StoreMessage(EvidenceProblem problem) => problem switch
     {
-        EvidenceProblem.Missing => L("No data. The evidence store is missing. Install WPShield and start 'wpshield evidence collect' on the host.",
-            "Sin datos. Falta el almacén de evidencia. Instale WPShield e inicie 'wpshield evidence collect' en el servidor."),
+        EvidenceProblem.Missing => L("No data. The evidence store is missing. Install and start the WPShield service with evidence collection enabled.",
+            "Sin datos. Falta el almacén de evidencia. Instale e inicie el servicio WPShield con la recolección de evidencia activada."),
         EvidenceProblem.NotElevated => L("No data. Open WPShield as administrator to read the evidence store.",
             "Sin datos. Abra WPShield como administrador para leer el almacén de evidencia."),
         EvidenceProblem.AccessDenied => L("No data. Access to the evidence store was denied. Check the folder permissions.",
@@ -360,8 +360,8 @@ public partial class AttacksWindow
     {
         var lines = new List<string>();
         if (!data.HasData)
-            lines.Add(L("No data in this range. Run 'wpshield evidence collect' on the IIS host.",
-                "Sin datos en este periodo. Ejecute 'wpshield evidence collect' en el servidor IIS."));
+            lines.Add(L("No data in this range. Check the WPShield service and its read access to IIS.",
+                "Sin datos en este periodo. Compruebe el servicio WPShield y sus permisos de lectura en IIS."));
         if (data.Sites.Count == 0)
             lines.Add(L("The sensor has recorded no site inventory.", "El sensor aún no ha registrado un inventario de sitios."));
         foreach (var site in data.Sites.Where(site => (data.SiteId is null || data.SiteId == site.SiteId) && site.Status != "collected"))

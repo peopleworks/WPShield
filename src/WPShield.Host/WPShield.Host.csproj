@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.Administration" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" />
+    <ProjectReference Include="../WPShield.SecurityMonitor/WPShield.SecurityMonitor.csproj" />
+    <InternalsVisibleTo Include="wpshield" />
+    <InternalsVisibleTo Include="WPShield.Cli.Tests" />
+    <InternalsVisibleTo Include="WPShield.Desktop" />
+  </ItemGroup>
+</Project>

@@ -3,9 +3,11 @@
 How WPShield gets onto a Windows Server host and in front of a live site, and how to take it back
 off. Three scripts and four manual IIS steps.
 
-> **WPShield is a research preview and is not approved for production traffic.** Everything below
-> assumes a site you can afford to break, in `Monitor` mode, with a rollback you have already
-> rehearsed.
+> **WPShield is a research preview and is not approved for production traffic.** The routing steps
+> assume a lab site in `Monitor` mode and a rehearsed rollback.
+
+For evidence collection alone, install the service and use [collector-only mode](#collect-without-a-traffic-route).
+The gateway stays on loopback during M1 and M2. IIS traffic configuration is a separate manual lab step.
 
 ## The shape of it
 
@@ -69,7 +71,7 @@ to use, filled in from the sites it found.
 
 ## 4. Install
 
-Preview first. `-WhatIf` prints every step without doing any of it, and does not require elevation:
+Preview first. `--dry-run` prints the steps without applying changes and works without elevation.
 
 ```powershell
 wpshield install --path C:\staging\wpshield --dry-run
@@ -83,7 +85,7 @@ wpshield install --path C:\staging\wpshield --config C:\staging\appsettings.Loca
 
 What it does:
 
-- **Refuses to run if `-InstallPath` or `-LogPath` is inside a directory IIS serves**, before it has
+- **Refuses to run if `--install-path` or `--log-path` is inside a directory IIS serves**, before it has
   created, copied or registered anything. `--allow-web-root-paths` overrides it and warns.
 - Creates `C:\Program Files\WPShield`, `C:\ProgramData\WPShield\logs` and
   `C:\ProgramData\WPShield\evidence`, the evidence store's directory (see
@@ -106,8 +108,8 @@ Principals are granted by well-known SID, not by name. `BUILTIN\Administrators` 
 `BUILTIN\Administradores` on a Spanish Windows, and a script that grants by name silently grants
 nothing there.
 
-The service is **not started** unless you pass `-Start`. A gateway with no site configuration
-resolves no host, and starting it before the configuration is in place proves nothing.
+The installer starts the service only with `--start` and a local configuration in place. That
+configuration can select collector-only operation or name the lab sites for the gateway.
 
 ### Why the log directory permissions matter
 
@@ -136,8 +138,8 @@ same directory, and exercises the edit against a real copy of the shipped file.
 
 ### The evidence collector and Event Log Readers
 
-The service also records **failed Windows logons** - Security event 4625, any logon type, and Remote
-Desktop's RdpCoreTS event 140 - into the local evidence store of
+The service continuously records **failed Windows logons**, **IIS W3C evidence** and **host facts**
+into the local evidence store of
 [ADR 0007](adr/0007-local-evidence-store.md),
 `C:\ProgramData\WPShield\evidence\wpshield-evidence.db`. It runs inside the gateway's process,
 because there is one WPShield service. On start it catches up from the Windows logs since the last
@@ -146,11 +148,11 @@ a denied Security log could not give it are read once access is granted - then f
 writes every two seconds, prunes hourly, and records **coverage**: which periods it read, which it
 could not, and why. A quiet period and an unrecorded one never look alike.
 
-It is history. It blocks nothing, and nothing it stores is fed to a decision or restores a block.
+Stored history never restores a block. The live logon decision engine remains in Monitor. The IIS
+and host-fact readers write evidence only.
 
-**One manual step is needed, and nothing in WPShield does it for you.** The service account must be a
-member of the built-in **Event Log Readers** group to read the Security log. Add it by SID, because
-the group's name is localized, from an elevated PowerShell:
+To read Security event 4625, add the service account to **Event Log Readers** from elevated
+PowerShell. The SID works on every Windows language.
 
 ```powershell
 Add-LocalGroupMember -SID S-1-5-32-573 -Member 'NT SERVICE\WPShield'
@@ -167,11 +169,56 @@ permissions, which let every local user read it. If the directory is missing it 
 naming `wpshield install` and stays idle until the service restarts. A failure of the store or of a
 log subscription is logged and retried with a back-off; it never stops the gateway.
 
-`Evidence:Enabled` (on in the shipped `appsettings.json`) turns it off; `Evidence:Path` moves the
-database. See [operator configuration](operator-configuration.md#evidence-store).
+Set `Evidence:Enabled` to `false` to turn collection off. `Evidence:Path` changes the database
+location. [Operator configuration](operator-configuration.md#evidence-store)
 
-To validate collection on a host before trusting the service with it, run the same collector in the
-foreground, elevated, with the service stopped:
+#### Optional IIS read grants
+
+`wpshield install` prints these grants. An administrator applies them only to the resources
+chosen for the service. For a local IIS configuration, read access to the named files can unlock
+site discovery, log settings and portions of the site inventory. Review the files' contents and
+ACLs first. Shared or redirected configuration can require different file access. Per-site read
+and traversal let the service read existing and newly created W3C logs for that site. Replace the
+example folder with the site's actual `W3SVC<id>` folder. These commands use the service SID.
+
+```powershell
+$wpshieldServiceSid = ([System.Security.Principal.NTAccount]'NT SERVICE\WPShield').Translate([System.Security.Principal.SecurityIdentifier]).Value
+icacls "$env:windir\System32\inetsrv\config\applicationHost.config" /grant ("*{0}:R" -f $wpshieldServiceSid)
+icacls "$env:windir\System32\inetsrv\config\redirection.config" /grant ("*{0}:R" -f $wpshieldServiceSid)
+$wpshieldSiteLogFolder = 'C:\IISLogs\W3SVC123'
+icacls $wpshieldSiteLogFolder /grant ("*{0}:(OI)(CI)RX" -f $wpshieldServiceSid)
+```
+
+The service records uncovered logs and unavailable facts with a reason. Use the recorded statuses
+to verify the effect of each grant. Facts that need wider access, such as a complete IIS posture
+audit, can be read with elevated validation. [Expected access by fact and sensor](adr/0013-host-facts-and-the-command-center.md#amendment-1-the-service-collects-everything)
+
+### Collect without a traffic route
+
+For a new installation that only collects evidence, place this in the installed
+`appsettings.Local.json`. On a lab installation already forwarding through WPShield, disable the
+WPShield IIS rewrite rules and verify the sites serve directly before switching modes.
+
+```json
+{
+  "Evidence": {
+    "Enabled": true,
+    "CollectorOnly": true
+  }
+}
+```
+
+Start the service, or restart it to load the setting. The service keeps its loopback listener,
+and `/_wpshield/health/ready` reports `sites: 0`. Collector-only mode disables every traffic route,
+including the shipped example sites. Use `wpshield attacks`, `wpshield web` and `wpshield host`
+from an elevated prompt to check recorded evidence and coverage. Skip the manual binding and rewrite
+steps for collection alone.
+
+### Validate collection in the foreground
+
+Use the same collector in an elevated prompt to validate or troubleshoot reads. Keep the service
+stopped for this run. Where IIS already forwards through WPShield, disable the WPShield rewrite
+rules and verify direct service before stopping WPShield.
 
 ```powershell
 wpshield evidence collect
@@ -182,14 +229,14 @@ It stops on Ctrl+C, after writing what it buffered. It refuses to run while the 
 running, because the service is the evidence writer, and refuses when the store's directory does not
 exist. A `--store` elsewhere must be in a directory restricted the same way; it is never created.
 
-## 5. Confirm it listens, before touching IIS
+## 5. Confirm it listens before changing IIS routing
 
 ```powershell
 Start-Service WPShield
 Invoke-WebRequest http://127.0.0.1:10000/_wpshield/health/ready -UseBasicParsing
 ```
 
-If that does not answer, stop here. Nothing in IIS has changed yet, so nothing is broken yet.
+If the health endpoint does not answer, diagnose the service before any routing change.
 
 ## 6. The IIS steps, by hand
 
