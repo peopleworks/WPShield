@@ -214,6 +214,8 @@ must complete first.
 
 ### Changed
 
+- Refreshed the README and bilingual landing page to distinguish recorded evidence, Monitor-only
+  decisions and proposals in development. Added an English and Spanish first-week operator guide.
 - Desktop tables keep the operator's sort, its header arrow, the selected row and the scroll position across a
   refresh. Before, every Live tick replaced the rows and the sort snapped back. This applies to **Attacks**, **Web**,
   **Protection**, **Local ports**, **Port traffic** and the **Settings** history, through one shared helper, and the
