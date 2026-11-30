@@ -201,6 +201,63 @@ fallback is enabled, and the report names the model that actually answered.
   which is a real advantage. It is left for a later amendment, once phase 1 shows what quality the
   roles need.
 
+## Amendment 1 - the key in Windows Credential Manager (2026-11-30, accepted by Pedro Hernández)
+
+The operator asked to enter the key where every other analyst setting is entered, masked as he types it. The reason
+in section 4 still holds - a key in the settings catalog reaches the model through `list_settings` and stays forever
+in `settings_history` - so the key gets its own store, not a setting.
+
+- **Where it lives.** The **Windows Credential Manager** of the account that runs the analyst. It is a generic
+  credential named `WPShield/analyst/<provider>`, encrypted at rest by Windows for that user. That is safer than
+  today's user environment variable, which `HKCU\Environment` keeps in clear text.
+- **Where it is entered.**
+  - The desktop's Settings window gets an **Analyst** section. The key is entered in a password box that masks every
+    character and has no reveal button. The section has **Save key**, **Remove key** and **Test connection**. After
+    saving, the box is cleared and the window shows only "saved on <date>", never the key or any part of it.
+  - The CLI has the same: `wpshield analyst key set <provider>`, which reads the key from a prompt that does not
+    echo it, and `wpshield analyst key remove <provider>`.
+- **Which key is used.** The environment variable of section 4 is read first, so existing setups and scheduled
+  digests keep working. The Credential Manager comes second. `wpshield analyst status` and the desktop say which
+  source the key came from ("environment" or "Windows Credential Manager"), and say when both exist, never what
+  either holds.
+- **Never:** in the evidence store, in a setting or its history, in `appsettings*.json`, in a command line, in the
+  clipboard, in a log, in a report or in a tool result. The scrubber removes it from provider messages, whichever
+  source it came from.
+- **Scope.** One Windows account. A credential is readable by that account's own processes, as the environment
+  variable is. Removing it is the Remove button, `key remove`, or Windows' own Credential Manager. There is no
+  machine-wide credential.
+- **A new provider** adds a name to the catalog's provider list and nothing to this mechanism.
+
+## Amendment 2 - conversations (2026-11-30, accepted by Pedro Hernández)
+
+The operator asked for a real chat: to follow an answer with "and did that network attack the web too?" without
+restating the question. Section 6's **Ask** can now continue a conversation.
+
+- **A conversation is a sequence of turns, and every turn is one run.** It uses the same loop, the same 20 read-only
+  tools and the same bounds: 12 tool calls, the output cap, a 5-minute timeout. Each turn counts against
+  `analyst.daily_runs` and the daily token budget. Nothing is added to the tool surface.
+- **What a follow-up carries.**
+  - The operator's earlier questions and the analyst's earlier answers, as text, bounded to the latest 6 turns and
+    24,000 characters. The oldest go first, and the message says when some were left out.
+  - **Earlier tool results are never resent.** They hold attacker-chosen text and record detail; the model calls the
+    tools again when it needs them.
+  - The earlier answers are labelled as the analyst's own earlier opinions, which may quote untrusted data. The
+    system prompt is unchanged, and its rule on `untrusted` text applies to them.
+- **A person starts every turn.** Every turn is a press of **Send** or a typed command. There are no automatic
+  follow-ups, and no loop beyond the existing tool loop. A guided analysis starts a conversation or adds a turn.
+- **Disclosure and consent once per conversation**, at its top, and again whenever the settings it rests on change.
+- **Storage.** The report store moves to schema 2, additively: each report gains a conversation ID and a turn number.
+  A store written by schema 1 keeps every report, each read as a one-turn conversation. Retention stays 90 days and
+  1,000 reports, counted per turn.
+- **Display.**
+  - The desktop shows each tool call as it happens and the answer when it arrives. Showing the answer's text as it
+    streams is allowed where the provider streams, as display only; the stored text is the final text.
+  - Answers stay plain text under the "AI analysis: opinion, not evidence" label, with no links and nothing
+    runnable. Lists and paragraphs may be laid out.
+- **The CLI:**
+  - `wpshield analyst ask --continue <conversation id> "<question>"`;
+  - `wpshield analyst conversations [--last 20]`.
+
 ## Revisiting this decision
 
 - After phase 1 has run for two weeks on the incident host: compare the digests with what the
