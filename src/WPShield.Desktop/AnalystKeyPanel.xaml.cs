@@ -104,6 +104,8 @@ public partial class AnalystKeyPanel : UserControl
                 : L($"From Windows Credential Manager, saved on {saved} UTC for {account}.",
                     $"Del Administrador de credenciales de Windows, guardada el {saved} UTC para {account}."),
             _ when source is null => L("Choose a provider to manage its key.", "Elige un proveedor para gestionar su clave."),
+            _ when source.VariableProblem is not null => L($"Not usable: {variable} is set, but it is not a usable key.",
+                $"No utilizable: {variable} está definida, pero no es una clave válida."),
             _ when source.Problem is not null => L("The key source could not be determined.", "No se pudo determinar el origen de la clave."),
             _ => L("None: paste the key below and press Save key.", "Ninguna: pega la clave y pulsa Guardar clave.")
         };
@@ -111,6 +113,12 @@ public partial class AnalystKeyPanel : UserControl
             ? L($"The variable {variable} is also set and is read first, so the saved key is not used while it exists.",
                 $"La variable {variable} también está definida y se lee primero. Mientras exista, no se usa la clave guardada.")
             : "";
+        if (source?.VariableProblem is { } unusable)
+            note += (note.Length > 0 ? " " : "") + L(
+                $"{variable} is set, but {DisplayText.Clean(unusable, 160)}. It is read first, so nothing is sent until you remove it: " +
+                $"[Environment]::SetEnvironmentVariable('{variable}', $null, 'User'), then open the desktop again.",
+                $"{variable} tiene un espacio, un salto de línea, otro carácter invisible o un largo imposible. Se lee primero, así que " +
+                $"no se envía nada hasta quitarla: [Environment]::SetEnvironmentVariable('{variable}', $null, 'User'), y vuelve a abrir el escritorio.");
         if (source?.Problem is { } problem)
             note += (note.Length > 0 ? " " : "") + L("Windows Credential Manager could not be read: ",
                 "No se pudo leer el Administrador de credenciales de Windows: ") + DisplayText.Clean(problem, 240);

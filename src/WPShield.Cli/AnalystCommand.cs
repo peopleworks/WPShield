@@ -332,6 +332,10 @@ internal static class AnalystCommand
         if (configuration.Provider == "relay" && configuration.RelayUrl is null)
             return "analyst.relay_url is not set; there is no default Relay host.";
         lookup = host.ResolveKey(configuration.Provider);
+        if (lookup.VariableProblem is { } unusable)
+            return $"{variable} is set in this account's environment, but {unusable}, so it is not a usable key and nothing is sent. " +
+                $"It is read before a saved key. Remove it with [Environment]::SetEnvironmentVariable('{variable}', $null, 'User') " +
+                $"and open a new console; then save the key with 'wpshield analyst key set {configuration.Provider}' if you have not.";
         if (lookup.Key is null)
             return lookup.Problem is { } problem
                 ? $"no key for {configuration.Provider}: {variable} is not set in this account's environment, and {problem}"

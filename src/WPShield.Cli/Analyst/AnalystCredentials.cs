@@ -44,6 +44,17 @@ internal static class AnalystKeys
 
     public static string? Normalize(string? key) => key?.Trim();
 
+    /// <summary>
+    /// Why a key read from an environment variable cannot be sent, as a phrase for a message, or <see langword="null"/>.
+    /// The same rules as <see cref="Problem"/>; never the key.
+    /// </summary>
+    public static string? VariableProblem(string key) =>
+        key.Length < MinKeyChars ? $"it is shorter than {MinKeyChars} characters"
+        : key.Length > MaxKeyChars ? $"it is longer than {MaxKeyChars} characters"
+        : key.Any(c => char.IsWhiteSpace(c) || char.IsControl(c))
+            ? "it contains a space, a line break or another invisible character, which pasting often leaves behind"
+            : null;
+
     /// <summary>The credential name for a provider: <c>WPShield/analyst/&lt;provider&gt;</c>.</summary>
     public static string TargetName(string provider)
     {
