@@ -260,18 +260,22 @@ public sealed class AnalystRunnerTests : IDisposable
         Assert.Equal(0, paid.LastTurns);
     }
 
+    /// <summary>The run's time ends during the last turn because the test says so, however slow the machine is.</summary>
     [Fact]
     public async Task ALastTurnThatRunsOutOfTimeKeepsNoAnswer()
     {
         var configuration = Fixtures.Configuration() with { MaxToolCalls = 5 };
+        var time = new ManualTimeout();
         var provider = new SimulatedProvider(async (turn, _, token) =>
         {
             if (turn < 5) return Tools(($"t{turn}", "coverage"));
+            time.Elapse();
             await Task.Delay(Timeout.Infinite, token);
             return Answer("never");
         });
+        var runner = new AnalystRunner(provider, [coverage, summary], store, time);
 
-        var report = store.Get(await Runner(provider, TimeSpan.FromMilliseconds(400)).RunAsync(Digest(configuration), CancellationToken.None))!;
+        var report = store.Get(await runner.RunAsync(Digest(configuration), CancellationToken.None))!;
 
         Assert.Equal(ReportStatus.TimedOut, report.Status);
         Assert.Equal("", report.Text);
@@ -499,6 +503,33 @@ public sealed class AnalystRunnerTests : IDisposable
                 "one last turn without tools and WPShield marks the report as partial, so finish earlier when you can. In a partial report, use only " +
                 $"what you read and say in {headings[3][3..]} what you could not check.", Assert.Single(lines, line => line.StartsWith("7. ", StringComparison.Ordinal)));
             Assert.Equal(role == AnalystRole.Digest, lines.Any(line => line.Contains("at least one is left when you write it", StringComparison.Ordinal)));
+        }
+    }
+
+    /// <summary>A fixed clock whose timer fires only when <see cref="Elapse"/> is called.</summary>
+    private sealed class ManualTimeout : TimeProvider
+    {
+        private Action? fire;
+
+        public override DateTimeOffset GetUtcNow() => Fixtures.Now;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Assert.Null(fire);
+            Assert.Equal(AnalystRunner.RunTimeout, dueTime);
+            fire = () => callback(state);
+            return new Timer();
+        }
+
+        public void Elapse() => fire!();
+
+        private sealed class Timer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+            public void Dispose() { }
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
     }
 }
