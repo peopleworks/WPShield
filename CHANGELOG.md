@@ -18,6 +18,9 @@ must complete first.
   an OpenAI model explicitly and use `wpshield analyst key set openai` or `OPENAI_API_KEY`.
   OpenAI uses the same read-only tools, budgets and reports.
 
+- The analyst now requests a short answer, findings, manual checks and coverage in that order. The
+  desktop and interactive console share a closed format with tables and visible loosening warnings.
+  The desktop collapses coverage; `--plain` and redirected output retain the previous text format.
 - The desktop **AI analyst** opens a conversation list and chat. Each turn requires an explicit
   send and uses the existing UTC budgets. Consent is per conversation and disclosure, and the exact
   follow-up message can be reviewed before sending. The transcript shows live read-only tool

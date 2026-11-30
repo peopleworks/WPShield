@@ -139,14 +139,8 @@
                           Visibility="{Binding HasAnswer, Converter={StaticResource Shown}}">
                     <StackPanel>
                       <TextBlock Text="{Binding OpinionLabel}" FontWeight="SemiBold" Foreground="#70421B" TextWrapping="Wrap"/>
-                      <RichTextBox IsReadOnly="True" IsUndoEnabled="False" IsDocumentEnabled="False" IsTabStop="False"
-                                   Background="Transparent" BorderThickness="0" Padding="0" VerticalScrollBarVisibility="Disabled"
-                                   Loaded="OnAnswerLoaded" DataContextChanged="OnAnswerChanged"
-                                   AutomationProperties.Name="{Binding AnswerName}">
-                        <RichTextBox.CommandBindings>
-                          <CommandBinding Command="ApplicationCommands.Copy" Executed="OnCopyAnswerCommand"/>
-                        </RichTextBox.CommandBindings>
-                      </RichTextBox>
+                      <ContentControl Loaded="OnAnswerLoaded" DataContextChanged="OnAnswerChanged"
+                                      HorizontalContentAlignment="Stretch"/>
                       <Button Content="{Binding CopyLabel}" Click="OnCopyAnswer" HorizontalAlignment="Left" Margin="0,3,0,0"/>
                     </StackPanel>
                   </Border>

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
 using ModelContextProtocol.Server;
@@ -78,7 +79,7 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
         var model = report.AnsweredBy is { } answeredBy ? Line(answeredBy, 100) : L("no model answered", "ningún modelo respondió");
         var outcome = Status(report.Status);
         var tools = report.ToolCalls.Take(AnalystRunner.MaxToolCalls).Select(call => Tool(call.Name, call.Arguments));
-        var answer = report.Status is ReportStatus.Completed or ReportStatus.Truncated ? Lines(report.Text) : "";
+        var answer = report.Status is ReportStatus.Completed or ReportStatus.Truncated ? service.Redact(report.Text) : "";
         var notice = report.Status switch
         {
             ReportStatus.Completed when report.TextTruncated => L("The saved answer was shortened.", "La respuesta guardada se acortó."),
@@ -103,58 +104,187 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
             new(tools));
     }
 
-    internal FlowDocument Document(string answer)
+    internal string AnswerSource(string answer) => string.Join("\n", service.Redact(answer).Split('\n').Select(CleanAnswerRun));
+
+    internal FrameworkElement Answer(string source, string automationName, Func<FlowDocument, string, RichTextBox> createReader)
+    {
+        var blocks = AnalystMarkup.Parse(source).ToArray();
+        var warnings = ReportRenderer.MarkFormatted(blocks, spanish);
+        var coverage = Array.FindLastIndex(blocks, block => NamedHeading(block, AnalystPrompts.Coverage));
+        if (coverage < 0) return createReader(Document(blocks, warnings, announce: true), automationName);
+
+        var heading = (AnalystMarkup.Heading)blocks[coverage];
+        var next = Array.FindIndex(blocks, coverage + 1, block => block is AnalystMarkup.Heading title && title.Level <= heading.Level);
+        if (next < 0) next = blocks.Length;
+        var details = blocks[(coverage + 1)..next];
+        var lists = details.OfType<AnalystMarkup.List>().ToArray();
+        var gapCount = lists.Length > 0 && details.All(block => block is AnalystMarkup.List || Blank(block))
+            ? lists.Sum(list => list.Items.Count) : (int?)null;
+        var header = CleanAnswerRun(heading.Line.Text.Trim());
+        if (gapCount is { } count)
+            header += count == 1 ? L(" (1 coverage gap)", " (1 brecha de cobertura)")
+                : L($" ({N(count)} coverage gaps)", $" ({N(count)} brechas de cobertura)");
+        var panel = new StackPanel();
+        panel.Children.Add(createReader(Document(blocks[..coverage], warnings, announce: true), automationName));
+        panel.Children.Add(new Expander
+        {
+            Header = header,
+            Margin = new Thickness(0, 3, 0, 3),
+            Content = createReader(Document(details, warnings), header)
+        });
+        if (next < blocks.Length) panel.Children.Add(createReader(Document(blocks[next..], warnings), automationName));
+        return panel;
+    }
+
+    private FlowDocument Document(IEnumerable<AnalystMarkup.Block> blocks, IReadOnlyDictionary<int, string> warnings, bool announce = false)
     {
         var document = new FlowDocument { PagePadding = new Thickness(0) };
-        var highlighted = new HashSet<int>();
-        var (_, count) = ReportRenderer.Mark(answer, spanish, highlighted);
-        if (count > 0)
-            document.Blocks.Add(new Paragraph(new Run(L(
-                "Highlighted lines may loosen protection. Check them against the evidence; do not apply them from this answer.",
-                "Las líneas resaltadas pueden aflojar la protección. Contrástalas con la evidencia; no las apliques desde esta respuesta.")))
+        if (announce && warnings.Count > 0)
+            document.Blocks.Add(new Paragraph(new Run(ReportRenderer.LooseningNotice(warnings.Count, spanish)))
             { Margin = new Thickness(0, 3, 0, 4), FontWeight = FontWeights.SemiBold });
 
-        Paragraph? paragraph = null;
-        List? list = null;
-        var lines = answer.Split('\n');
-        for (var index = 0; index < lines.Length; index++)
+        Section? summary = null;
+        foreach (var block in blocks)
         {
-            var line = lines[index];
-            if (string.IsNullOrWhiteSpace(line))
+            if (block is AnalystMarkup.Heading)
             {
-                paragraph = null;
-                list = null;
-                continue;
+                summary = null;
+                if (NamedHeading(block, AnalystPrompts.ShortAnswer))
+                {
+                    summary = new Section
+                    {
+                        Background = Brushes.Honeydew,
+                        Padding = new Thickness(9, 5, 9, 5),
+                        Margin = new Thickness(0, 0, 0, 5)
+                    };
+                    document.Blocks.Add(summary);
+                }
             }
-            var (style, body, number) = ListLine(line);
-            var run = new Run(body);
-            if (highlighted.Contains(index))
+
+            var destination = summary?.Blocks ?? document.Blocks;
+            switch (block)
+            {
+                case AnalystMarkup.Heading heading:
+                    var title = new Paragraph { Margin = new Thickness(0, 4, 0, 3), FontWeight = FontWeights.SemiBold, FontSize = 21 - heading.Level * 2 };
+                    AddRuns(title, heading.Line, warnings.GetValueOrDefault(heading.Line.Index));
+                    destination.Add(title);
+                    break;
+                case AnalystMarkup.Paragraph paragraph:
+                    var body = new Paragraph { Margin = new Thickness(0, 2, 0, 4) };
+                    for (var index = 0; index < paragraph.Lines.Count; index++)
+                    {
+                        var line = paragraph.Lines[index];
+                        var warning = warnings.GetValueOrDefault(line.Index);
+                        if (index > 0) body.Inlines.Add(new LineBreak());
+                        AddRuns(body, line, warning);
+                    }
+                    destination.Add(body);
+                    break;
+                case AnalystMarkup.List list:
+                    AddList(destination, list, warnings);
+                    break;
+                case AnalystMarkup.Table table:
+                    destination.Add(DrawTable(table, warnings));
+                    break;
+            }
+        }
+        return document;
+    }
+
+    private static bool Blank(AnalystMarkup.Block block) =>
+        block is AnalystMarkup.Paragraph paragraph && paragraph.Lines.All(line => string.IsNullOrWhiteSpace(line.Text));
+
+    private static bool NamedHeading(AnalystMarkup.Block block, Func<bool, string> name) =>
+        block is AnalystMarkup.Heading heading &&
+        (heading.Line.Text.Trim().Equals(name(false), StringComparison.OrdinalIgnoreCase) ||
+         heading.Line.Text.Trim().Equals(name(true), StringComparison.OrdinalIgnoreCase));
+
+    private static void AddList(BlockCollection destination, AnalystMarkup.List list, IReadOnlyDictionary<int, string> warnings)
+    {
+        List? rendered = null;
+        foreach (var item in list.Items)
+        {
+            if (rendered is null || item.Number is { } number && number != (long)rendered.StartIndex + rendered.ListItems.Count)
+            {
+                rendered = new List
+                {
+                    MarkerStyle = list.Ordered ? TextMarkerStyle.Decimal : TextMarkerStyle.Disc,
+                    StartIndex = item.Number ?? 1,
+                    Margin = new Thickness(0, 2, 0, 3),
+                    Padding = new Thickness(24, 0, 0, 0)
+                };
+                destination.Add(rendered);
+            }
+            var warning = warnings.GetValueOrDefault(item.Line.Index);
+            var paragraph = new Paragraph { Margin = new Thickness(0) };
+            if (warning is not null) paragraph.Background = Brushes.Moccasin;
+            AddRuns(paragraph, item.Line, warning);
+            rendered.ListItems.Add(new ListItem(paragraph));
+        }
+    }
+
+    private Table DrawTable(AnalystMarkup.Table source, IReadOnlyDictionary<int, string> warnings)
+    {
+        var table = new Table { CellSpacing = 1, Margin = new Thickness(0, 3, 0, 5) };
+        for (var i = 0; i < source.Header.Cells.Count; i++) table.Columns.Add(new TableColumn());
+        var group = new TableRowGroup();
+        table.RowGroups.Add(group);
+        AddRow(source.Header, header: true);
+        foreach (var row in source.Rows) AddRow(row, header: false);
+        return table;
+
+        void AddRow(AnalystMarkup.Row row, bool header)
+        {
+            var warning = warnings.GetValueOrDefault(row.Index);
+            var rendered = new TableRow { Background = warning is not null ? Brushes.Moccasin : header ? Brushes.Gainsboro : Brushes.White };
+            for (var i = 0; i < row.Cells.Count; i++)
+            {
+                var cell = row.Cells[i];
+                var paragraph = new Paragraph
+                {
+                    Margin = new Thickness(0),
+                    FontWeight = header ? FontWeights.SemiBold : FontWeights.Normal,
+                    TextAlignment = !header && Numeric(cell.Text) ? TextAlignment.Right : TextAlignment.Left
+                };
+                AddRuns(paragraph, cell, i == 0 ? warning : null);
+                rendered.Cells.Add(new TableCell(paragraph) { Padding = new Thickness(5, 2, 5, 2) });
+            }
+            group.Rows.Add(rendered);
+        }
+    }
+
+    private bool Numeric(string value) =>
+        decimal.TryParse(value, NumberStyles.Number, CultureInfo.GetCultureInfo(spanish ? "es-ES" : "en-US"), out _);
+
+    private static void AddRuns(Paragraph paragraph, AnalystMarkup.Line line, string? warning)
+    {
+        if (warning is not null)
+            paragraph.Inlines.Add(new Run(warning) { Background = Brushes.Moccasin, FontWeight = FontWeights.SemiBold });
+        foreach (var part in line.Runs)
+        {
+            var run = new Run(CleanAnswerRun(part.Text));
+            if (warning is not null)
             {
                 run.Background = Brushes.Moccasin;
                 run.FontWeight = FontWeights.SemiBold;
             }
-            if (style != TextMarkerStyle.None)
+            switch (part.Style)
             {
-                if (list?.MarkerStyle != style || (style == TextMarkerStyle.Decimal && number != list.StartIndex + list.ListItems.Count))
-                {
-                    list = new List { MarkerStyle = style, StartIndex = number, Margin = new Thickness(0, 2, 0, 3), Padding = new Thickness(24, 0, 0, 0) };
-                    document.Blocks.Add(list);
-                }
-                list.ListItems.Add(new ListItem(new Paragraph(run) { Margin = new Thickness(0) }));
-                paragraph = null;
-                continue;
+                case AnalystInlineStyle.Bold:
+                    run.FontWeight = FontWeights.Bold;
+                    break;
+                case AnalystInlineStyle.Italic:
+                    run.FontStyle = FontStyles.Italic;
+                    break;
+                case AnalystInlineStyle.Code:
+                    run.FontFamily = new FontFamily("Consolas");
+                    break;
             }
-            list = null;
-            if (paragraph is null)
-            {
-                paragraph = new Paragraph { Margin = new Thickness(0, 2, 0, 4) };
-                document.Blocks.Add(paragraph);
-            }
-            else paragraph.Inlines.Add(new LineBreak());
             paragraph.Inlines.Add(run);
         }
-        return document;
     }
+
+    private static string CleanAnswerRun(string value) => DisplayText.Clean(value, value.Length);
 
     internal string Role(string? role) => role switch
     {
@@ -186,14 +316,4 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
         return text.Length <= limit ? text : text[..(char.IsHighSurrogate(text[limit - 1]) ? limit - 1 : limit)];
     }
 
-    private static (TextMarkerStyle Style, string Body, int Number) ListLine(string line)
-    {
-        var trimmed = line.TrimStart();
-        if (trimmed.Length > 2 && trimmed[0] is '-' or '*' or '•' && trimmed[1] == ' ')
-            return (TextMarkerStyle.Disc, trimmed[2..], 1);
-        var dot = trimmed.IndexOf(". ", StringComparison.Ordinal);
-        if (dot is > 0 and <= 3 && int.TryParse(trimmed.AsSpan(0, dot), NumberStyles.None, CultureInfo.InvariantCulture, out var item) && item > 0)
-            return (TextMarkerStyle.Decimal, trimmed[(dot + 2)..], item);
-        return (TextMarkerStyle.None, line, 1);
-    }
 }
