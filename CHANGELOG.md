@@ -14,6 +14,8 @@ must complete first.
 
 ### Added
 
+- When an analyst run uses all its tool calls, it now gets one last turn without tools, and its answer is kept as a **partial analysis** (ADR 0010, amendment 6). WPShield, not the model, adds a notice wherever the answer is shown or copied. A follow-up also tells the model that an earlier partial or cut-off answer is incomplete. After each round, the model sees how many calls remain. If the last turn gives no answer, the run stops as before.
+- **Hide conversations** in the desktop analyst gives the list's space to the chat, and the choice is remembered. While the list is hidden, **New conversation** stays at the top of the chat, and Ctrl+F brings the list back.
 - `analyst.max_tool_calls` sets how many tool calls one analyst run may make: 12 by default, from 5 to 30 (ADR 0010, amendment 5). The model is told the same limit, and a stopped run names the setting. `wpshield analyst status` shows it, and the desktop shows every call of a saved run even after the limit is lowered.
 - A social preview card for the repository and the landing page (`assets/social-preview.png`, 1280 × 640): the research-preview badge, the WPShield wordmark and message, and the AI analyst window, rendered from `tools/social-preview/social-preview.html`. It replaces an early SVG card that described only the upload rules.
 - The AI analyst looks like the rest of the desktop: the short answer is a card with a teal rule, tables have banded rows, hairline rules and columns sized to their content, a line that may loosen protection is amber with its marker, the loosening notice is a callout, guided analyses are pills, **Send** is the primary button, and the day's runs show as a bar. Tool chips show times as the desktop does (`2026-11-23 12:42 UTC`). In the console the short answer is a rounded panel, headings are rules and tables have rounded borders. The screenshot tool renders the analyst too, in English and Spanish, from a scripted conversation over the synthetic store, and the README and the landing page show it.
@@ -279,6 +281,7 @@ must complete first.
 
 ### Changed
 
+- **A connection to Remote Desktop is no longer enough to protect an address** (ADR 0009, amendment 2; ADR 0014, amendment 2). The decision engine and `wpshield proposals` now also need a logon or reconnection from that address, recorded by Windows since it started. On a real host, 10 of 34 decisions in 7 days had been stopped by a connection from an address with no recorded logon. When the logons cannot be checked, or an open session matches no connection, every connection still counts as a session, and the reason says why. This widens what the engine may decide against, still in Monitor only: put your own address on the allow-list before any block is enforced.
 - Refreshed the README and bilingual landing page to distinguish recorded evidence, Monitor-only
   decisions and proposals in development. Added an English and Spanish first-week operator guide.
 - Desktop tables keep the operator's sort, its header arrow, the selected row and the scroll position across a

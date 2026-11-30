@@ -64,6 +64,12 @@ internal interface IAnalystConversation
     /// in the previous turn, in order.
     /// </summary>
     Task<ProviderTurn> NextAsync(IReadOnlyList<AnalystToolOutcome> outcomes, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// <see cref="NextAsync"/> for the one turn after a run used its tool calls, with tools turned off the way
+    /// this provider allows. That is a request, not a guarantee: the runner never runs a tool asked for here.
+    /// </summary>
+    Task<ProviderTurn> FinishAsync(IReadOnlyList<AnalystToolOutcome> outcomes, CancellationToken cancellationToken);
 }
 
 /// <summary>The result of <c>wpshield analyst test</c>: whether the provider answered, and what it said about itself.</summary>

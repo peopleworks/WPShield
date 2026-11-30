@@ -106,8 +106,8 @@ un objetivo queda `refused`, y nunca se imprime un comando para él, cuando es o
 
 - una dirección o red de `defense.allow`, o una dirección del propio servidor;
 - una dirección privada, de loopback, de enlace local o no especificada (ADR 0009, sección 4);
-- una dirección que tiene ahora una sesión de Escritorio remoto. Si la tabla de sesiones no se puede
-  leer, se rechazan todos los objetivos: "nadie pudo mirar" no es "nadie está conectado";
+- una dirección que tiene ahora una sesión de Escritorio remoto (enmienda 2). Si las conexiones no se
+  pueden leer, se rechazan todos los objetivos: "nadie pudo mirar" no es "nadie está conectado";
 - la dirección de la conexión actual del operador, cuando la superficie puede saberla. El escritorio
   puede, igual que en su ventana de Ajustes.
 
@@ -314,6 +314,22 @@ motor, así que habían vuelto, y una vista construida solo con decisiones no po
   días distintos de todas sus direcciones.
 - **Ajuste nuevo:** `proposals.return_days`, 2 por defecto, de 2 a 30, `NextUse`.
 - **Cada superficie muestra las dos medidas:** días con intentos y días con decisiones.
+
+## Enmienda 2 - la misma comprobación de sesión que el motor (2026-11-30, aceptada por Pedro Hernández)
+
+La sección 3 rechaza una dirección que tiene ahora una sesión de Escritorio remoto. Qué cuenta como sesión se decide una
+sola vez, en la [enmienda 2 del ADR 0009](0009-decidir-que-bloquear.md): una conexión ahora y un inicio de sesión o una
+reconexión registrados desde que arrancó Windows. Esto cambia las propuestas de dos maneras:
+
+- **Se pueden proponer más objetivos.** Las propuestas solo cuentan decisiones `would-block`. Si el intento de un
+  atacante seguía abierto al saltar una regla, la decisión quedaba como `protected` y nunca contaba. Ahora es un
+  `would-block`. Los registros ya guardados no cambian.
+- **Una conexión por sí sola ya no rechaza un objetivo.** Cuando se ejecuta `wpshield proposals`, un objetivo conectado
+  pero sin ningún inicio registrado se puede proponer. Si no se pueden comprobar los inicios, o una sesión abierta no
+  coincide con ninguna conexión, se sigue rechazando todo objetivo conectado, y el motivo dice por qué. Si no se pueden
+  leer las conexiones, se siguen rechazando todos los objetivos.
+
+La dirección del operador debe seguir en la lista de permitidos, que se comprueba primero.
 
 ## Revisar esta decisión
 

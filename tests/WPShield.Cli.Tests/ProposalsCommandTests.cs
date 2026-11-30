@@ -33,13 +33,17 @@ public sealed class ProposalsCommandTests : IDisposable
         writer.Append([store.Failure(60, "203.0.113.7"), store.Failure(70, "203.0.113.9"), store.Failure(80, "198.51.100.4")]);
     });
 
+    /// <summary>Whether every Remote Desktop client has a recorded logon, as a real session does.</summary>
+    private bool loggedOn = true;
+
     private (int Exit, string Output, string Error) Run(IReadOnlyList<FirewallRule>? rules, IPAddress[]? rdpClients, params string[] args)
     {
         using var output = new StringWriter();
         using var error = new StringWriter();
         var exit = ProposalsCommand.Run(CliOptions.Parse(args), output, error, store.Path, () => true, () => Now,
             () => new AddressProtection(() => [IPAddress.Parse("192.0.2.200")],
-                () => rdpClients is null ? RemoteDesktopSnapshot.Unreadable("synthetic") : RemoteDesktopSnapshot.Of(rdpClients)),
+                () => rdpClients is null ? RemoteDesktopSnapshot.Unreadable("synthetic") : RemoteDesktopSnapshot.Of(rdpClients),
+                () => loggedOn ? RemoteDesktopLogons.Of(rdpClients ?? [], rdpClients ?? []) : RemoteDesktopLogons.Of([], [])),
             () => (rules, rules is null ? "firewall-unreadable: synthetic" : null));
         return (exit, output.ToString(), error.ToString());
     }
@@ -97,6 +101,18 @@ public sealed class ProposalsCommandTests : IDisposable
         Assert.DoesNotContain("198.51.100.4", output, StringComparison.Ordinal);
         Assert.Contains("REFUSED", text, StringComparison.Ordinal);
         Assert.Contains("holds a Remote Desktop session", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>An attacker whose attempt is open when the command runs is still proposed (ADR 0014, amendment 2).</summary>
+    [Fact]
+    public void AConnectionWithoutARecordedLogonDoesNotRefuseAProposal()
+    {
+        Seed();
+        loggedOn = false;
+
+        var (_, output, _) = Run([], [IPAddress.Parse("198.51.100.4")], "--export", "cidr");
+
+        Assert.Contains("198.51.100.4/32", output, StringComparison.Ordinal);
     }
 
     [Fact]

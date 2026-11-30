@@ -790,7 +790,8 @@ public sealed class EvidenceCollectorTests : IDisposable
         Assert.Contains(logger.Entries, e => e.Message.StartsWith("Host facts started", StringComparison.Ordinal));
     }
 
-    private AddressProtection Protection => new(() => [IPAddress.Parse("192.0.2.250")], () => RemoteDesktopSnapshot.Of([]));
+    private AddressProtection Protection => new(() => [IPAddress.Parse("192.0.2.250")], () => RemoteDesktopSnapshot.Of([]),
+        () => RemoteDesktopLogons.Of([], []));
 
     private EvidenceCollector Collector() => new(StorePath, logger, clock, feed.Read, feed.Watch, Protection);
 

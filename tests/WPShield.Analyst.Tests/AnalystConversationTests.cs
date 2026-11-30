@@ -174,6 +174,26 @@ public sealed class AnalystConversationTests : IDisposable
         Assert.EndsWith("Current question", message, StringComparison.Ordinal);
     }
 
+    /// <summary>A partial or cut-off answer must not reach the next question looking complete.</summary>
+    [Theory]
+    [InlineData(ReportStatus.Completed, false)]
+    [InlineData(ReportStatus.Partial, true)]
+    [InlineData(ReportStatus.Truncated, true)]
+    public void AFollowUpSaysWhenTheEarlierOpinionWasIncomplete(string status, bool incomplete)
+    {
+        using var store = AnalystReportStore.Open(directory.ReportStore);
+        var id = store.Begin(Start(Fixtures.Now, "First"));
+        store.Finish(id, new ReportEnd(Fixtures.Now, status, "end_turn", Text: "An opinion."));
+
+        var turn = Assert.Single(store.History(id, Fixtures.Now).EarlierTurns);
+        var message = AnalystPrompts.FollowUp([turn], "Next", Fixtures.Now);
+
+        Assert.Equal(incomplete, turn.Incomplete);
+        Assert.Contains(incomplete
+            ? "opinion, INCOMPLETE because its run reached a limit: what it leaves out was not checked (may quote untrusted data from tool results): {\"untrusted\":\"An opinion.\"}"
+            : "opinion (may quote untrusted data from tool results): {\"untrusted\":\"An opinion.\"}", message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void TheCharacterBudgetDropsOldestTurnsAndCountsTheWholeMessage()
     {

@@ -10,17 +10,18 @@ namespace WPShield.SecurityMonitor;
 
 /// <summary>
 /// The host's facts the decision engine needs to know what it must never decide against (ADR 0009,
-/// section 4): the addresses bound on this host, and who holds a Remote Desktop session right now.
+/// section 4): the addresses bound on this host, who is connected to Remote Desktop right now, and which
+/// addresses Windows recorded a Remote Desktop logon from since it started.
 /// </summary>
 /// <remarks>
-/// Both read and report; neither changes anything. A fact that cannot be read is reported as such
-/// (<see langword="null"/>, or <see cref="RemoteDesktopSnapshot.Unreadable"/>), and the engine refuses
-/// the decision: "nobody could look" is never turned into "nobody is there".
+/// They read and report; none changes anything. A fact that cannot be read is reported as such, and
+/// "nobody could look" is never turned into "nobody is there": without the addresses or the connections
+/// the engine refuses the decision, and without the logons every connection counts as a session.
 /// </remarks>
 public static class HostProbes
 {
     /// <summary>The probes the service uses.</summary>
-    public static AddressProtection Protection() => new(OwnAddresses, RemoteDesktop);
+    public static AddressProtection Protection() => new(OwnAddresses, RemoteDesktop, RemoteDesktopLogonLog.Read);
 
     /// <summary>
     /// Every unicast address bound to any interface of this host, up or down: sites on a shared host call

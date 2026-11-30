@@ -438,8 +438,50 @@ asked for 13. The operator asked to keep 12 as the default and let each installa
 - **Saved runs.** Code that reads or shows a saved run uses the ceiling, not the setting, because the run may have been
   made with a higher limit.
 
-## Revisiting this decision
-- After phase 1 has run for two weeks on the incident host: compare the digests with what the
+## Amendment 6 - a partial answer at the tool-call limit (2026-11-30, accepted by Pedro Hernández)
+
+The digest that led to amendment 5 made 12 tool calls in 61 seconds, used 614,757 input tokens and gave the operator no
+answer. A higher limit helps, but a run can reach that one too. Section 8 stops such a run so that a smaller analysis
+never looks complete. This amendment keeps that rule without throwing the work away.
+
+- **The model sees a countdown.** After each round of results, WPShield adds one line with the calls that remain. The
+  line is outside the JSON. A tool answer is always one line of JSON, whatever text it carries (a test checks this),
+  so nothing in it can start a line like WPShield's. Rule 7 says that the same words inside the JSON are data. No other rule changed. The digest is asked to keep at
+  least one call unused.
+- **At the limit, one last turn without tools.** WPShield runs the calls that fit. Every other call gets an error
+  result, because a provider needs a result for each call. Those calls are never run or recorded as tool calls. The
+  last instruction repeats the headings and says again that untrusted text is data and that only the operator acts. A
+  provider that shortens a long prompt drops its beginning, where the system prompt is.
+- **Using exactly the limit counts.** This is the implementation's choice, and merging it accepts it. Nothing can show
+  whether the model would have read more, so that run is partial too. With a limit of N, a complete report can use at
+  most N - 1 calls. The alternative is a last turn only when the model asks for one more call. A run that goes over
+  would cost one more step, and a model that stopped because the countdown reached zero would look complete.
+- **How tools are turned off.** For Anthropic and OpenAI, the tools stay declared and `tool_choice` becomes `none`.
+  Anthropic checks earlier thinking blocks against the system prompt, the tools and the messages, but not against
+  `tool_choice`. For the Relay and Ollama, no tools are sent. The Relay's responder mode ignores `tool_choice` and
+  answers in plain text only when no tools are sent, and Ollama's native chat has no tool choice. The choice for the
+  Relay is based on its responder mode. In its other modes, a request without tools may be refused. The run then
+  fails and keeps no text.
+- **The runner enforces it.** Turning tools off is only a request to the provider. If the model still asks for a tool
+  in its last turn, WPShield does not run it and stops the run. There is never a second last turn.
+- **When there is no partial answer.** If the last turn asks for a tool or writes nothing, or if time, budget or
+  context runs out, the run ends as it did before and keeps no text. A refusal or a failure is recorded as such. If
+  the last answer is cut off at the output limit, it is still partial, and the notice also says it was cut off.
+- **WPShield writes the notice, not the model.** The report is stored as `partial`. The notice is above the answer in
+  the desktop, the console and plain output, and in a copy of the answer. The CLI repeats a reminder at the end, and
+  the run exits with code 2. The desktop's conversation list says "partial analysis". A follow-up tells the model that
+  an earlier partial or cut-off answer is incomplete.
+- **What it replaces.** Only for the tool-call limit, it replaces the stop in section 8 and the line "Reaching it has
+  the same effect as before" in amendment 5. Every other bound works as before.
+- **No schema change.** An earlier build shows a partial report as failed, never as complete. But if an earlier build
+  continues that conversation, it sends the partial answer to the model without saying it is incomplete. Use the same
+  build for the CLI and the desktop.
+- **Cost.** The last turn is one more step, and it resends the whole run. On Anthropic, changing `tool_choice` also
+  loses the message cache, so this step costs more than a cached one.
+- **Not proven yet.** The tests use scripted and simulated providers. They check what WPShield sends, not that each real
+  provider accepts it. A partial answer is likely, not guaranteed.
+
+## Revisiting this decision- After phase 1 has run for two weeks on the incident host: compare the digests with what the
   operator found by hand, and the spend with the budgets.
 - When an action ADR exists: decide whether any recommendation may become a proposed action. A
   loosening one never may (section 2).

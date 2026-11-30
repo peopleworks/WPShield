@@ -2,7 +2,10 @@ using System.Net;
 
 namespace WPShield.Evidence.Decisions;
 
-/// <summary>Whether an address or network holds a Remote Desktop session, or whether nobody could tell.</summary>
+/// <summary>
+/// Whether an address or network has a connection to the Remote Desktop port, or whether nobody could
+/// tell. A connection alone is not a session: <see cref="RemoteDesktopLogons"/> says which ones are.
+/// </summary>
 public enum RemoteDesktopState
 {
     NotConnected,
@@ -29,6 +32,24 @@ public sealed record RemoteDesktopSnapshot(IReadOnlyCollection<IPAddress>? Clien
         : RemoteDesktopState.NotConnected;
 }
 
+/// <summary>
+/// The addresses Windows recorded a Remote Desktop logon or reconnection from since it started, or why
+/// that record could not be used.
+/// </summary>
+/// <param name="LoggedOn">Addresses with a logon or reconnection; <see langword="null"/> when the record could not be used.</param>
+/// <param name="Open">The address each session that is still open last arrived from.</param>
+public sealed record RemoteDesktopLogons(IReadOnlyCollection<IPAddress>? LoggedOn, IReadOnlyCollection<IPAddress> Open, string? Problem)
+{
+    public static RemoteDesktopLogons Of(IEnumerable<IPAddress> loggedOn, IEnumerable<IPAddress> open) =>
+        new(Comparable(loggedOn), Comparable(open), null);
+
+    public static RemoteDesktopLogons Unusable(string problem) => new(null, [], problem);
+
+    /// <summary>IPv4-mapped IPv6 as IPv4 and no IPv6 scope, so a record and a connection compare equal.</summary>
+    private static IPAddress[] Comparable(IEnumerable<IPAddress> addresses) =>
+        addresses.Select(a => new IPAddress(AddressRanges.Canonical(a).GetAddressBytes())).Distinct().ToArray();
+}
+
 /// <summary>What the engine may do about a target that triggered a rule.</summary>
 public enum ProtectionVerdict
 {
@@ -49,30 +70,42 @@ public sealed record Protection(ProtectionVerdict Verdict, string? Reason)
 
 /// <summary>
 /// The addresses the engine never decides against (ADR 0009, section 4), as one check. The host-specific
-/// facts - the host's own addresses and its Remote Desktop clients - are injected, so the rules are
-/// tested anywhere and the Windows readers live with the other Windows code.
+/// facts - the host's own addresses, its Remote Desktop connections and logons - are injected, so the
+/// rules are tested anywhere and the Windows readers live with the other Windows code.
 /// </summary>
 /// <remarks>
 /// <para>
 /// A network target is protected when <b>any</b> address in it would be: a /24 that contains the host's
-/// own address, an allow-listed address or a Remote Desktop client is never decided against as a whole.
+/// own address, an allow-listed address or a Remote Desktop session is never decided against as a whole.
 /// </para>
 /// <para>
-/// A fact that cannot be read refuses the decision. "Nobody could look" is not "nobody is connected":
+/// A Remote Desktop session is a connection open now from an address Windows recorded a logon or
+/// reconnection from since it started (ADR 0009, amendment 2). A connection alone is not one: an
+/// attacker's own attempt opens it. When the logons cannot say which connections are sessions, every
+/// connection counts as one, and the reason says why.
+/// </para>
+/// <para>
+/// Addresses or connections that cannot be read refuse the decision. "Nobody could look" is not "nobody is connected":
 /// deciding against an address whose Remote Desktop session nobody could see is how an administrator
 /// locks themselves out of the session they would fix it from.
 /// </para>
 /// </remarks>
 /// <param name="hostAddresses">The host's own unicast addresses, or <see langword="null"/> when they could not be read.</param>
 /// <param name="remoteDesktop">The established connections to the Remote Desktop port, read once per evaluation.</param>
-public sealed class AddressProtection(Func<IReadOnlyCollection<IPAddress>?> hostAddresses, Func<RemoteDesktopSnapshot> remoteDesktop)
+/// <param name="logons">
+/// The recorded Remote Desktop logons, read at most once per evaluation, after the connections, and only
+/// when the target has one: a session among those connections has its logon recorded by then.
+/// </param>
+public sealed class AddressProtection(Func<IReadOnlyCollection<IPAddress>?> hostAddresses, Func<RemoteDesktopSnapshot> remoteDesktop,
+    Func<RemoteDesktopLogons> logons)
 {
     private readonly Func<IReadOnlyCollection<IPAddress>?> hostAddresses = hostAddresses ?? throw new ArgumentNullException(nameof(hostAddresses));
     private readonly Func<RemoteDesktopSnapshot> remoteDesktop = remoteDesktop ?? throw new ArgumentNullException(nameof(remoteDesktop));
+    private readonly Func<RemoteDesktopLogons> logons = logons ?? throw new ArgumentNullException(nameof(logons));
 
     /// <summary>
-    /// Starts one evaluation. The host's addresses and the Remote Desktop table are read at most once per
-    /// evaluation, and only if a rule fired: most batches decide nothing and read nothing.
+    /// Starts one evaluation. Each fact about the host is read at most once per evaluation, and only if a
+    /// rule fired: most batches decide nothing and read nothing.
     /// </summary>
     public Pass Begin(DefenseOptions options) => new(this, options ?? throw new ArgumentNullException(nameof(options)));
 
@@ -82,7 +115,8 @@ public sealed class AddressProtection(Func<IReadOnlyCollection<IPAddress>?> host
         private readonly DefenseOptions options;
         private bool hostRead;
         private IReadOnlyCollection<IPAddress>? host;
-        private RemoteDesktopSnapshot? sessions;
+        private RemoteDesktopSnapshot? connections;
+        private RemoteDesktopLogons? recorded;
 
         internal Pass(AddressProtection owner, DefenseOptions options)
         {
@@ -107,15 +141,31 @@ public sealed class AddressProtection(Func<IReadOnlyCollection<IPAddress>?> host
             if (own.Any(target.Contains))
                 return new(ProtectionVerdict.Protected, target.PrefixLength is 32 or 128 ? "an address of this host" : "contains an address of this host");
 
-            sessions ??= ReadSessions();
-            return sessions.For(target) switch
+            connections ??= ReadConnections();
+            return connections.For(target) switch
             {
-                RemoteDesktopState.Connected => new(ProtectionVerdict.Protected, "holds a Remote Desktop session"),
-                // Short on purpose: a reason is stored at most 200 characters, and the trigger comes first.
+                RemoteDesktopState.Connected => Session(target, connections.Clients!),
+                // Short on purpose, as every reason here: one is stored at most 200 characters, and the trigger comes first.
                 RemoteDesktopState.Unknown => new(ProtectionVerdict.Refused,
-                    $"the Remote Desktop connections could not be read ({EvidenceText.Clean(sessions.Problem, 24)})"),
+                    $"the Remote Desktop connections could not be read ({EvidenceText.Clean(connections.Problem, 24)})"),
                 _ => Protection.None
             };
+        }
+
+        /// <summary>Whether a connection of <paramref name="target"/> is a session. Unsure, it is one.</summary>
+        private Protection Session(IPNetwork target, IReadOnlyCollection<IPAddress> clients)
+        {
+            recorded ??= ReadLogons();
+            if (recorded.LoggedOn is null)
+                return new(ProtectionVerdict.Protected,
+                    $"connected to Remote Desktop; its logons could not be checked ({EvidenceText.Clean(recorded.Problem, 24)})");
+            // A session that arrives through something else, such as a Remote Desktop Gateway, can be recorded
+            // under an address that is not the one connected. Any connection may then be that session.
+            if (recorded.Open.Any(open => !clients.Contains(open)))
+                return new(ProtectionVerdict.Protected, "connected to Remote Desktop; an open session matches no connection");
+            return clients.Any(client => target.Contains(client) && recorded.LoggedOn.Contains(client))
+                ? new(ProtectionVerdict.Protected, "holds a Remote Desktop session")
+                : Protection.None;
         }
 
         private IReadOnlyCollection<IPAddress>? Host()
@@ -133,7 +183,19 @@ public sealed class AddressProtection(Func<IReadOnlyCollection<IPAddress>?> host
             return host;
         }
 
-        private RemoteDesktopSnapshot ReadSessions()
+        private RemoteDesktopLogons ReadLogons()
+        {
+            try
+            {
+                return owner.logons() ?? RemoteDesktopLogons.Unusable("no-answer");
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                return RemoteDesktopLogons.Unusable(exception.GetType().Name);
+            }
+        }
+
+        private RemoteDesktopSnapshot ReadConnections()
         {
             try
             {

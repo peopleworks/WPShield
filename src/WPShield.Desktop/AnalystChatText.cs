@@ -15,9 +15,12 @@ using WPShield.Evidence;
 namespace WPShield.Desktop;
 
 internal sealed record AnalystChatTurn(string Question, string QuestionName, string AnswerName, string OpinionLabel, string CopyLabel,
-    string Answer, string Notice, string Footer, ObservableCollection<string> Tools)
+    string Answer, string Notice, string Footer, ObservableCollection<string> Tools, string Partial = "")
 {
     public bool HasAnswer => Answer.Length > 0;
+
+    /// <summary>Whether WPShield's partial-analysis notice goes above the answer, and into a copy of it.</summary>
+    public bool IsPartial => Partial.Length > 0;
 }
 
 internal sealed class AnalystChatText(AnalystService service, bool spanish)
@@ -87,11 +90,11 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
         var model = report.AnsweredBy is { } answeredBy ? Line(answeredBy, 100) : L("no model answered", "ningún modelo respondió");
         var outcome = Status(report.Status);
         var tools = report.ToolCalls.Take(AnalystSettings.ToolCallCeiling).Select(call => Tool(call.Name, call.Arguments));
-        var answer = report.Status is ReportStatus.Completed or ReportStatus.Truncated ? service.Redact(report.Text) : "";
+        var answer = report.Status is ReportStatus.Completed or ReportStatus.Partial or ReportStatus.Truncated ? service.Redact(report.Text) : "";
         var notice = report.Status switch
         {
-            ReportStatus.Completed when report.TextTruncated => L("The saved answer was shortened.", "La respuesta guardada se acortó."),
-            ReportStatus.Completed => "",
+            ReportStatus.Completed or ReportStatus.Partial when report.TextTruncated => L("The saved answer was shortened.", "La respuesta guardada se acortó."),
+            ReportStatus.Completed or ReportStatus.Partial => "",
             ReportStatus.Refused => string.Join(" ", new[]
             {
                 L("The model declined this request.", "El modelo se negó a responder."),
@@ -109,7 +112,7 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
             ReportRenderer.Label(spanish), L("Copy answer", "Copiar respuesta"), answer, notice,
             L($"{model} · {outcome} · {N(report.InputTokens)} in / {N(report.OutputTokens)} out tokens · {report.ToolCalls.Count} tool calls · {duration}",
               $"{model} · {outcome} · {N(report.InputTokens)} tokens de entrada / {N(report.OutputTokens)} de salida · {report.ToolCalls.Count} llamadas · {duration}"),
-            new(tools));
+            new(tools), ReportRenderer.PartialNotice(report, spanish) ?? "");
     }
 
     internal string AnswerSource(string answer) => string.Join("\n", service.Redact(answer).Split('\n').Select(CleanAnswerRun));
@@ -376,6 +379,7 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
     {
         ReportStatus.Running => L("running", "en curso"),
         ReportStatus.Completed => L("completed", "completado"),
+        ReportStatus.Partial => L("partial analysis", "análisis parcial"),
         ReportStatus.Truncated => L("cut off", "incompleto"),
         ReportStatus.Refused => L("refused", "rechazado"),
         ReportStatus.Stopped => L("stopped", "detenido"),

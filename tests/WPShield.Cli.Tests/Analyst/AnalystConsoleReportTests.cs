@@ -114,13 +114,55 @@ public sealed class AnalystConsoleReportTests : IDisposable
         Assert.DoesNotContain("## Short answer", output.ToString(), StringComparison.Ordinal);
     }
 
-    private string Save()
+    /// <summary>The notice is in the console's panel, in redirected output and in --plain, above the header.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void EveryOutputShowsWPShieldsNoticeForAPartialReport(bool terminal, bool explicitPlain)
+    {
+        var id = Save(ReportStatus.Partial);
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        string[] args = explicitPlain ? ["show", id, "--plain"] : ["show", id];
+
+        Assert.Equal(0, AnalystCommand.Run(args, output, error, Host(), CancellationToken.None, terminal ? Terminal(output) : null));
+
+        var text = output.ToString();
+        Assert.Empty(error.ToString());
+        var notice = text.IndexOf("ANÁLISIS PARCIAL. Este aviso es de WPShield, no del modelo.", StringComparison.Ordinal);
+        Assert.InRange(notice, 0, text.IndexOf("#1 - pregunta", StringComparison.Ordinal));
+        Assert.Contains("Análisis parcial: lea el aviso de WPShield al principio del informe.", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARunThatUsesAllItsToolCallsPrintsThePartialAnswerAndExitsWithTwo()
+    {
+        evidence.Covered(Now.AddHours(-24), Now);
+        evidence.Setting(AnalystSettings.Provider, "\"anthropic\"");
+        evidence.Setting(AnalystSettings.Enabled, "true");
+        evidence.Setting(AnalystSettings.MaxToolCalls, "5");
+        var provider = SimulatedProvider.Scripted(
+            SimulatedProvider.Turn("tool_use", "", [.. Enumerable.Range(1, 6).Select(i => SimulatedProvider.Call($"c{i}", "coverage", new() { ["range"] = "24h" }))]),
+            SimulatedProvider.Turn("end_turn", "What five readings show."));
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        Assert.Equal(2, AnalystCommand.Run(["digest"], output, error, Host(provider), CancellationToken.None));
+
+        Assert.Empty(error.ToString());
+        Assert.Contains("PARTIAL ANALYSIS. This notice is from WPShield, not from the model. The run used all 5 of its tool calls", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("What five readings show.", output.ToString(), StringComparison.Ordinal);
+        Assert.Equal(5, output.ToString().Split("  reading coverage").Length - 1);
+    }
+
+    private string Save(string status = ReportStatus.Completed)
     {
         evidence.Covered(Now.AddHours(-24), Now);
         using var reports = AnalystReportStore.Open(AnalystReportStore.PathBeside(evidence.Path));
         var id = reports.Begin(new(Now, "simulated", false, "fixture", AnalystRole.Ask, null, "¿Qué se observó?", "es"));
         reports.AddToolCall(id, 1, "coverage", """{"range":"24h"}""", isError: false);
-        reports.Finish(id, new(Now, ReportStatus.Completed, "end_turn", Text: Source));
+        reports.Finish(id, new(Now, status, "end_turn", Text: Source));
         return id.ToString(CultureInfo.InvariantCulture);
     }
 

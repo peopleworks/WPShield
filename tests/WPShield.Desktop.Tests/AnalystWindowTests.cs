@@ -5,6 +5,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Data.Sqlite;
@@ -19,7 +20,12 @@ public sealed class AnalystWindowTests
 {
     private const string TestKey = "test-key-not-real-0123456789";
     private static readonly DateTimeOffset Now = new(2026, 11, 29, 15, 0, 0, TimeSpan.Zero);
-    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// How long one step may take before it is called hung. Like <see cref="DesktopDispatcher.HangGuard"/>, it
+    /// does not measure speed: 10 seconds failed on a slow CI runner with nothing wrong.
+    /// </summary>
+    private static readonly TimeSpan Guard = TimeSpan.FromMinutes(1);
 
     [Theory]
     [InlineData("off", false, "analyst.enabled is false")]
@@ -382,9 +388,45 @@ public sealed class AnalystWindowTests
             Click(Assert.Single(Descendants<Button>(view.Transcript), button => Equals(button.Content, "Copy answer")));
             var clipboard = Assert.IsType<string>(fixture.Clipboard);
             Assert.StartsWith(ReportRenderer.Label(false) + Environment.NewLine, clipboard, StringComparison.Ordinal);
+            Assert.DoesNotContain("PARTIAL ANALYSIS", clipboard, StringComparison.Ordinal);
+            Assert.DoesNotContain(Descendants<TextBlock>(view.Transcript), block => block.IsVisible && block.Text.Contains("PARTIAL ANALYSIS", StringComparison.Ordinal));
             Assert.Contains("https://link.example", clipboard, StringComparison.Ordinal);
             Assert.DoesNotContain('\u202e', clipboard);
             Assert.False(clipboard.Contains(TestKey, StringComparison.Ordinal), "Copy exposed the fixture key.");
+        });
+
+    /// <summary>WPShield's notice goes wherever the partial answer goes: the chat, the list, a copy and the next question.</summary>
+    [Theory]
+    [InlineData(false, "PARTIAL ANALYSIS. This notice is from WPShield, not from the model.", "partial analysis", "Copy answer")]
+    [InlineData(true, "ANÁLISIS PARCIAL. Este aviso es de WPShield, no del modelo.", "análisis parcial", "Copiar respuesta")]
+    public Task APartialAnswerIsNeverShownCopiedOrReusedAsComplete(bool spanish, string notice, string status, string copy) =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            using var fixture = new Fixture { Key = TestKey };
+            fixture.Enable();
+            fixture.Set(AnalystSettings.MaxToolCalls, "5");
+            fixture.Provider = SimulatedProvider.Scripted(
+                SimulatedProvider.Turn("tool_use", "", [.. Enumerable.Range(1, 5).Select(i => SimulatedProvider.Call($"c{i}", "coverage", new JsonObject { ["range"] = "24h" }))]),
+                SimulatedProvider.Turn("end_turn", "This analysis is complete."));
+            using var window = fixture.Window(spanish);
+            var view = window.Value;
+            await view.LoadAsync();
+            await FirstTurn(view);
+            await Layout(view);
+
+            var turn = Assert.IsType<AnalystChatTurn>(Assert.Single(view.Transcript.Items.Cast<object>()));
+            Assert.True(turn.IsPartial);
+            Assert.Equal("This analysis is complete.", turn.Answer);
+            Assert.Contains(status, turn.Footer, StringComparison.Ordinal);
+            Assert.Single(Descendants<TextBlock>(view.Transcript), block => block.IsVisible && block.Text.StartsWith(notice, StringComparison.Ordinal));
+            Assert.Contains(Descendants<TextBlock>(view.ConversationsGrid), block => block.Text.Contains(status, StringComparison.Ordinal));
+
+            Click(Assert.Single(Descendants<Button>(view.Transcript), button => Equals(button.Content, copy)));
+            Assert.StartsWith(ReportRenderer.Label(spanish) + Environment.NewLine + notice, fixture.Clipboard, StringComparison.Ordinal);
+            Assert.EndsWith("This analysis is complete.", fixture.Clipboard!.TrimEnd(), StringComparison.Ordinal);
+
+            await Draft(view, "Next?");
+            Assert.Contains("INCOMPLETE because its run reached a limit", view.QuestionPreview.Text, StringComparison.Ordinal);
         });
 
     [Fact]
@@ -706,6 +748,83 @@ public sealed class AnalystWindowTests
             Assert.Single(view.ConversationsGrid.Items.Cast<object>());
             var turn = Assert.IsType<AnalystChatTurn>(Assert.Single(view.Transcript.Items.Cast<object>()));
             Assert.Equal("An older opinion.", turn.Answer);
+        });
+
+    [Theory]
+    [InlineData(false, "Hide conversations", "Show conversations")]
+    [InlineData(true, "Ocultar conversaciones", "Mostrar conversaciones")]
+    public Task HidingTheConversationsGivesTheirSpaceToTheChatAndIsRemembered(bool spanish, string hide, string show) =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            using var fixture = new Fixture { Key = TestKey };
+            fixture.Enable();
+            using (var window = fixture.Window(spanish))
+            {
+                var view = window.Value;
+                await view.LoadAsync();
+                await Layout(view);
+                var (list, chat) = (view.ConversationsPanel.ActualWidth, view.Transcript.ActualWidth);
+                Assert.True(list >= 210);
+                Assert.Equal(hide, AutomationProperties.GetName(view.ConversationsToggle));
+                Assert.False(view.CompactNewButton.IsVisible);
+
+                Click(view.ConversationsToggle);
+                await Layout(view);
+                Assert.False(view.ConversationsPanel.IsVisible);
+                Assert.InRange(view.Transcript.ActualWidth, chat + list + 11, chat + list + 13);
+                Assert.Equal(show, AutomationProperties.GetName(view.ConversationsToggle));
+                Assert.True(view.ConversationsToggle.IsVisible);
+
+                Click(view.ConversationsToggle);
+                await Layout(view);
+                Assert.Equal(chat, view.Transcript.ActualWidth, 1);
+                Assert.Equal(list, view.ConversationsPanel.ActualWidth, 1);
+                Click(view.ConversationsToggle);
+            }
+
+            using (var window = fixture.Window(spanish))
+            {
+                await Layout(window.Value);
+                Assert.False(window.Value.ConversationsPanel.IsVisible);
+                Assert.Equal(show, AutomationProperties.GetName(window.Value.ConversationsToggle));
+                Click(window.Value.ConversationsToggle);
+            }
+
+            using (var window = fixture.Window(spanish))
+                Assert.True(window.Value.ConversationsPanel.IsVisible);
+        });
+
+    [Fact]
+    public Task WithTheConversationsHiddenANewOneCanStartAndTheFilterBringsTheListBack() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            using var fixture = new Fixture { Key = TestKey };
+            fixture.Enable();
+            var saved = fixture.AddReport("a synthetic question", "A saved opinion.");
+            using (var window = fixture.Window())
+            {
+                var view = window.Value;
+                await view.LoadAsync();
+                await view.SelectConversationAsync(saved);
+                Click(view.ConversationsToggle);
+                await Layout(view);
+                Assert.Equal("A saved opinion.", Assert.IsType<AnalystChatTurn>(Assert.Single(view.Transcript.Items.Cast<object>())).Answer);
+
+                Assert.True(view.CompactNewButton.IsVisible);
+                Assert.True(view.CompactNewButton.IsEnabled);
+                Click(view.CompactNewButton);
+                await view.PreviewReady;
+                Assert.Equal("New conversation", view.ConversationTitle.Text);
+                Assert.Empty(view.Transcript.Items);
+                Assert.False(view.ConversationsPanel.IsVisible);
+
+                view.FocusFilter();
+                Assert.True(view.ConversationsPanel.IsVisible);
+                Assert.Same(view.ConversationFilter, FocusManager.GetFocusedElement(view));
+            }
+
+            using (var window = fixture.Window())
+                Assert.False(window.Value.ConversationsPanel.IsVisible);
         });
 
     private static async Task FirstTurn(AnalystWindow view)

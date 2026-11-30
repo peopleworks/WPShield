@@ -194,6 +194,13 @@ internal sealed class OllamaProvider : IAnalystProvider, IDisposable
             };
         }
 
+        /// <summary>The native chat has no tool choice, so this turn sends no tools.</summary>
+        public Task<ProviderTurn> FinishAsync(IReadOnlyList<AnalystToolOutcome> outcomes, CancellationToken cancellationToken)
+        {
+            request.Remove("tools");
+            return NextAsync(outcomes, cancellationToken);
+        }
+
         public async Task<ProviderTurn> NextAsync(IReadOnlyList<AnalystToolOutcome> outcomes, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();

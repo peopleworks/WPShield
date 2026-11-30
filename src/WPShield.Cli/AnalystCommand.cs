@@ -60,8 +60,10 @@ internal static class AnalystCommand
         Bounds: analyst.max_tool_calls tool calls per run (12 by default, 30 at most), up to 16,000
         output tokens per turn and 5 minutes per run, except Ollama, which uses
         analyst.ollama_timeout_minutes and analyst.ollama_context. Ctrl+C cancels.
-        analyst.daily_runs (10) and analyst.daily_input_tokens (2,000,000) per UTC day. A run past a
-        bound is refused or stopped, and says which bound; it never becomes a smaller analysis.
+        analyst.daily_runs (10) and analyst.daily_input_tokens (2,000,000) per UTC day.
+        A run that uses all its tool calls gets one last turn without tools. Its answer is kept as a
+        partial analysis, under a notice from WPShield. Past any other bound, a run is refused, stopped
+        or cut off, and says which bound. None of these is shown as a complete analysis.
 
         Reports go to wpshield-analyst.db beside the evidence store, 90 days and 1,000 reports at most.
         A follow-up also sends bounded earlier questions and answers. Each answer is an opinion.
@@ -72,8 +74,8 @@ internal static class AnalystCommand
           0   done; for a run, the report is complete
           1   an argument was wrong, the analyst is off or has no key, a budget refused the run, the
               provider check failed, or the store could not be opened (not elevated)
-          2   the run ended without a complete analysis (declined, stopped by a bound, cut off, timed
-              out, cancelled or failed), or a store cannot be read by this build
+          2   the run ended without a complete analysis (partial, declined, stopped by a bound, cut
+              off, timed out, cancelled or failed), or a store cannot be read by this build
           3   there is no evidence store
         """;
 
