@@ -264,7 +264,7 @@ new question and the message formatting. After pruning, a conversation shows its
 question, the remaining turn numbers and a notice about the removed turns. The desktop chat is a
 separate implementation on the same service API.
 
-## Amendment 3 - a formatted answer (2026-11-30, proposed)
+## Amendment 3 - a formatted answer (2026-11-30, accepted by Pedro Hernández)
 
 The first real answer on the server was right and hard to read: headings came out as `#` characters, numbers that
 compare sat in sentences, and coverage took half the page. The operator asked for an answer that reads as a formatted

@@ -278,7 +278,7 @@ previa de un seguimiento usa el mensaje inicial exacto, incluida su fecha y hora
 muestra la primera pregunta conservada, los números de los turnos restantes y un aviso sobre los
 turnos eliminados. El chat de escritorio se implementa por separado sobre la misma API del servicio.
 
-## Enmienda 3 - una respuesta con formato (2026-11-30, propuesta)
+## Enmienda 3 - una respuesta con formato (2026-11-30, aceptada por Pedro Hernández)
 
 La primera respuesta real en el servidor fue correcta y difícil de leer: los títulos salieron como caracteres `#`, las
 cifras que se comparan quedaron dentro de frases y la cobertura ocupó la mitad de la página. El operador pidió una
