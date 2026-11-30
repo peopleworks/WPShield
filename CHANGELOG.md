@@ -14,7 +14,7 @@ must complete first.
 
 ### Added
 
-- The AI analyst looks like the rest of the desktop: the short answer is a card with a teal rule, tables have banded rows, hairline rules and columns sized to their content, a line that may loosen protection is amber with its marker, the loosening notice is a callout, guided analyses are pills, **Send** is the primary button, and the day's runs show as a bar. Tool chips show times as the desktop does (`2026-11-23 12:42 UTC`). In the console the short answer is a rounded panel, headings are rules and tables have rounded borders. The screenshot tool renders the analyst too, in English and Spanish, from a scripted conversation over the synthetic store.
+- The AI analyst looks like the rest of the desktop: the short answer is a card with a teal rule, tables have banded rows, hairline rules and columns sized to their content, a line that may loosen protection is amber with its marker, the loosening notice is a callout, guided analyses are pills, **Send** is the primary button, and the day's runs show as a bar. Tool chips show times as the desktop does (`2026-11-23 12:42 UTC`). In the console the short answer is a rounded panel, headings are rules and tables have rounded borders. The screenshot tool renders the analyst too, in English and Spanish, from a scripted conversation over the synthetic store, and the README and the landing page show it.
 - The optional analyst supports Ollama with its native chat API and read-only tools. It needs no
   key, defaults to loopback, and requires HTTPS for a remote host. `wpshield analyst test` checks
   reachability, the installed model and tool support without a chat. The Ollama context guard and
