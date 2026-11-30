@@ -1,5 +1,6 @@
 using System.Globalization;
 using WPShield.Analyst;
+using WPShield.Cli.Analyst;
 using WPShield.Evidence;
 
 namespace WPShield.Cli;
@@ -36,6 +37,9 @@ internal static class AnalystCommand
           wpshield analyst ask "<question>"           an answer to your question from the evidence
           wpshield analyst reports [--last 20]        the latest stored reports, newest first
           wpshield analyst show <id>                  one stored report
+          wpshield analyst key set <provider>         save the provider's key in this account's Windows Credential
+                                                      Manager, typed at a prompt that does not show it
+          wpshield analyst key remove <provider>      remove the saved key
 
           Every form takes --store <path> (the evidence store). digest, investigate and ask take
           --simulated: the whole loop against the real tools with a scripted provider that sends nothing.
@@ -89,8 +93,9 @@ internal static class AnalystCommand
                 "digest" or "investigate" or "ask" => Analyse(verb, positionals, options, output, service, token),
                 "reports" => Reports(positionals, options, output, service),
                 "show" => Show(positionals, options, output, error, service),
+                "key" => Key(positionals, options, output, host),
                 _ => throw new CliArgumentException(
-                    $"Unknown analyst action '{NetworkMonitorCommand.ConsoleLabel(verb)}'. Use status, test, digest, investigate, ask, reports or show.")
+                    $"Unknown analyst action '{NetworkMonitorCommand.ConsoleLabel(verb)}'. Use status, test, digest, investigate, ask, reports, show or key.")
             };
         }
         catch (EvidenceAccessException ex)
@@ -137,7 +142,11 @@ internal static class AnalystCommand
             output.WriteLine($"  Relay            {service.Redact(configuration.RelayUrl?.ToString() ?? "not set (analyst.relay_url): a run is refused")}");
         if (status.KeyVariable is { } variable)
         {
-            output.WriteLine($"  Key              {variable} present: {(status.KeyPresent ? "yes" : "no")}");
+            output.WriteLine($"  Key              {KeyLine(status, variable)}");
+            if (status.BothKeys)
+                output.WriteLine($"                   A key is also saved in the Windows Credential Manager; {variable} is used while it is set.");
+            if (status.KeyProblem is { } problem)
+                output.WriteLine($"                   {service.Redact(problem)}");
             if (status.MachineScoped)
                 output.WriteLine($"                   WARNING: {variable} is also set for the whole machine, where every process on this host can read it. Keep it in the user scope only.");
         }
@@ -153,6 +162,51 @@ internal static class AnalystCommand
             output.WriteLine();
             output.WriteLine("A run would be refused now: " + blocker);
         }
+        return 0;
+    }
+
+    private static string KeyLine(AnalystStatus status, string variable) => status.KeySource switch
+    {
+        AnalystKeyLookup.Environment => $"present, from the environment ({variable})",
+        AnalystKeyLookup.CredentialManager => "present, from the Windows Credential Manager" +
+            (status.KeySavedAt is { } saved ? $" (saved {saved.UtcDateTime:yyyy-MM-dd HH:mm} UTC)" : ""),
+        _ => $"none: save it with 'wpshield analyst key set {status.Configuration.Provider}', or set {variable}"
+    };
+
+    /// <summary>
+    /// <c>wpshield analyst key set|remove &lt;provider&gt;</c> (ADR 0010, amendment 1): the key goes to this account's Windows
+    /// Credential Manager, typed at a prompt that does not echo it - never an argument, never a setting.
+    /// </summary>
+    private static int Key(List<string> positionals, CliOptions options, TextWriter output, AnalystHost host)
+    {
+        options.RejectUnknown();
+        if (positionals.Count != 3 || positionals[1].Trim().ToLowerInvariant() is not ("set" or "remove"))
+            throw new CliArgumentException("Use 'wpshield analyst key set <provider>' or 'wpshield analyst key remove <provider>'; the provider is anthropic or relay. The key is typed at a prompt, never on the command line.");
+        var action = positionals[1].Trim().ToLowerInvariant();
+        var provider = positionals[2].Trim().ToLowerInvariant();
+        if (ProviderDisclosure.KeyVariable(provider) is not { } variable)
+            throw new CliArgumentException($"'{NetworkMonitorCommand.ConsoleLabel(provider)}' is not a provider. Use anthropic or relay.");
+
+        if (action == "remove")
+        {
+            output.WriteLine(host.Keys.Remove(provider)
+                ? $"Removed the saved {provider} key from this account's Windows Credential Manager."
+                : $"There was no saved {provider} key in this account's Windows Credential Manager.");
+            if (!string.IsNullOrEmpty(host.Environment(variable)))
+                output.WriteLine($"{variable} is still set in this account's environment, and the analyst keeps using it.");
+            return 0;
+        }
+
+        var key = host.ReadSecret($"{provider} key (it is not shown as you type): ")?.Trim();
+        if (AnalystKeys.Problem(key) is { } problem)
+            throw new CliArgumentException(problem.English + " Nothing was saved.");
+        host.Keys.Save(provider, key!);
+        var saved = host.Keys.SavedAt(provider);
+        output.WriteLine($"Saved the {provider} key in this account's Windows Credential Manager as {AnalystKeys.TargetName(provider)}" +
+            (saved is { } at ? $" on {at.UtcDateTime:yyyy-MM-dd HH:mm} UTC." : ".") + " It is never shown again.");
+        if (!string.IsNullOrEmpty(host.Environment(variable)))
+            output.WriteLine($"{variable} is also set in this account's environment, and it is read first. Remove it to use the saved key.");
+        output.WriteLine("Check it with 'wpshield analyst test'.");
         return 0;
     }
 
@@ -233,8 +287,11 @@ internal static class AnalystCommand
             return "no provider is chosen (analyst.provider: anthropic or relay).";
         if (configuration.Provider == "relay" && configuration.RelayUrl is null)
             return "analyst.relay_url is not set; there is no default Relay host.";
-        if (string.IsNullOrEmpty(host.Environment(variable)))
-            return $"{variable} is not set in this account's environment. Set it as a user variable (see the analyst documentation); it is never read from a setting, an argument or a file.";
+        var lookup = host.ResolveKey(configuration.Provider);
+        if (lookup.Key is null)
+            return lookup.Problem is { } problem
+                ? $"no key for {configuration.Provider}: {variable} is not set in this account's environment, and {problem}"
+                : $"no key for {configuration.Provider}. Save it with 'wpshield analyst key set {configuration.Provider}' (it asks without showing it) or in the desktop's Settings, or set {variable} as a user variable. It is never read from a setting or an argument.";
         return null;
     }
 

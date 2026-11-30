@@ -58,8 +58,19 @@ Desde un PowerShell elevado, en el servidor:
    wpshield settings set analyst.relay_url https://relay.example --reason "nuestro Relay"
    ```
 
-3. Ponga la clave en el entorno de **su cuenta**, tecleada en un aviso que no la muestra, para que
-   nunca aparezca en un comando que PowerShell guarde en su historial:
+3. Guarde la clave en el Administrador de credenciales de Windows de **su cuenta**. El comando la pide en un
+   aviso que muestra un asterisco por carácter, así que la clave nunca aparece en un comando ni en el historial
+   de PowerShell:
+
+   ```powershell
+   wpshield analyst key set relay      # o: anthropic
+   ```
+
+   Se guarda como `WPShield/analyst/<proveedor>`, cifrada por Windows para su cuenta, y no se vuelve a mostrar.
+   `wpshield analyst key remove <proveedor>` la quita. No hace falta abrir otra consola: la siguiente ejecución
+   la lee.
+
+   O, como antes, póngala en el entorno de **su cuenta**, tecleada en un aviso que no la muestra:
 
    ```powershell
    $secure = Read-Host -AsSecureString -Prompt 'Clave de la API de Anthropic'
@@ -79,8 +90,9 @@ Desde un PowerShell elevado, en el servidor:
    wpshield analyst digest
    ```
 
-**Dónde vive la clave, y dónde nunca.** WPShield lee la clave solo del entorno de la cuenta que lo
-ejecuta: `ANTHROPIC_API_KEY` o `RELAY_API_KEY`. Nunca es un ajuste (`list_settings` le devuelve todos
+**Dónde vive la clave, y dónde nunca.** WPShield lee la clave primero del entorno de la cuenta que lo
+ejecuta (`ANTHROPIC_API_KEY` o `RELAY_API_KEY`) y después del Administrador de credenciales de Windows de esa
+cuenta (ADR 0010, enmienda 1); `wpshield analyst status` dice de dónde, nunca qué. Nunca es un ajuste (`list_settings` le devuelve todos
 los ajustes al modelo, y `settings_history` la guardaría para siempre), nunca un argumento de la línea
 de comandos (el historial de la consola y la auditoría de creación de procesos los registran), nunca se
 lee de `appsettings*.json` ni de ningún archivo, nunca se registra en un log y nunca se escribe en un

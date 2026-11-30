@@ -237,7 +237,11 @@ public partial class AnalystWindow : Window
             var variable = snapshot.KeyVariable;
             var prompt = config.Provider == "relay" ? L("Relay token", "Token del Relay") : L("Anthropic API key", "Clave de la API de Anthropic");
             return $"""
-                {L("Use elevated PowerShell under the same account, then open the desktop again.", "Usa PowerShell con elevación con la misma cuenta y luego vuelve a abrir el escritorio.")}
+                {L("Save it in this account's Windows Credential Manager - it asks without showing the key:", "Guárdala en el Administrador de credenciales de Windows de esta cuenta; la pide sin mostrarla:")}
+
+                wpshield analyst key set {config.Provider}
+
+                {L("Or set the environment variable from elevated PowerShell under the same account, then open the desktop again.", "O define la variable de entorno en PowerShell con elevación con la misma cuenta y luego vuelve a abrir el escritorio.")}
 
                 $secure = Read-Host -AsSecureString -Prompt '{prompt}'
                 $plain = [System.Net.NetworkCredential]::new('', $secure).Password

@@ -56,8 +56,17 @@ From an elevated PowerShell, on the server:
    wpshield settings set analyst.relay_url https://relay.example --reason "our Relay"
    ```
 
-3. Put the key in **your account's** environment, typed at a prompt that does not echo it, so it never
-   appears in a command PowerShell keeps in its history:
+3. Save the key in **your account's** Windows Credential Manager. The command asks for it at a prompt that
+   shows a star for each character, so the key never appears in a command or in PowerShell's history:
+
+   ```powershell
+   wpshield analyst key set relay      # or: anthropic
+   ```
+
+   It is stored as `WPShield/analyst/<provider>`, encrypted by Windows for your account, and never shown
+   again. `wpshield analyst key remove <provider>` removes it. No new prompt is needed: the next run reads it.
+
+   Or, as before, put it in **your account's** environment, typed at a prompt that does not echo it:
 
    ```powershell
    $secure = Read-Host -AsSecureString -Prompt 'Anthropic API key'
@@ -77,8 +86,9 @@ From an elevated PowerShell, on the server:
    wpshield analyst digest
    ```
 
-**Where the key lives, and where it never does.** WPShield reads the key only from the
-environment of the account that runs it: `ANTHROPIC_API_KEY` or `RELAY_API_KEY`. It is never a setting
+**Where the key lives, and where it never does.** WPShield reads the key from the environment of the
+account that runs it (`ANTHROPIC_API_KEY` or `RELAY_API_KEY`) first, and from that account's Windows
+Credential Manager second (ADR 0010, amendment 1); `wpshield analyst status` says which, never what. It is never a setting
 (`list_settings` returns every setting to the model, and `settings_history` would keep it forever),
 never a command-line argument (shell history and process-creation auditing record those), never read
 from `appsettings*.json` or any file, never logged and never written into a report. Provider messages,

@@ -109,7 +109,7 @@ public sealed class AnalystCommandTests : IDisposable
         var (exit, _, error) = Run("digest");
 
         Assert.Equal(1, exit);
-        Assert.Contains("ANTHROPIC_API_KEY is not set", error, StringComparison.Ordinal);
+        Assert.Contains("no key for anthropic", error, StringComparison.Ordinal);
         Assert.Equal(0, providersBuilt);
     }
 
@@ -160,7 +160,7 @@ public sealed class AnalystCommandTests : IDisposable
         var (exit, output, _) = Run("status");
 
         Assert.Equal(0, exit);
-        Assert.Contains("ANTHROPIC_API_KEY present: yes", output, StringComparison.Ordinal);
+        Assert.Contains("present, from the environment (ANTHROPIC_API_KEY)", output, StringComparison.Ordinal);
         Assert.Contains("0 of 10 runs", output, StringComparison.Ordinal);
         Assert.Contains("It goes to Anthropic", output, StringComparison.Ordinal);
         Assert.Contains("no account names", output, StringComparison.Ordinal);
@@ -174,7 +174,7 @@ public sealed class AnalystCommandTests : IDisposable
 
         var (_, output, _) = Run("status");
 
-        Assert.Contains("RELAY_API_KEY present: no", output, StringComparison.Ordinal);
+        Assert.Contains("none: save it with 'wpshield analyst key set relay', or set RELAY_API_KEY", output, StringComparison.Ordinal);
         Assert.Contains("https://relay.example", output, StringComparison.Ordinal);
         Assert.Contains("A run would be refused now", output, StringComparison.Ordinal);
     }

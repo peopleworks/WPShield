@@ -22,6 +22,11 @@ must complete first.
   with manual input still available. Inline corrections include examples; a preview shows the old
   and new values and when they apply. **Advanced (JSON)** and audited, administrator-only writes
   remain available, and CLI validation messages are unchanged.
+- The analyst's provider key can be saved in the user's **Windows Credential Manager** (ADR 0010, amendment 1):
+  `wpshield analyst key set <provider>` asks for it at a prompt that shows a star per character and stores it as
+  `WPShield/analyst/<provider>`, encrypted by Windows; `key remove` deletes it. The environment variable is still read first,
+  `status` names which source the key came from and never what it holds, and a saved key is scrubbed from provider
+  messages like an environment key. The key is never a setting, an argument or anything a tool returns.
 - **AI analyst** in the desktop shares the CLI's read-only tools, provider checks, UTC budgets and
   saved reports. Seven bilingual guided analyses preview the message and require consent before
   the first run in each window. **Analyze with AI…** opens a source investigation from Attacks,
