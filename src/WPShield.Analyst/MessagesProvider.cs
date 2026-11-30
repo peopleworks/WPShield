@@ -213,7 +213,8 @@ internal sealed class MessagesProvider : IAnalystProvider, IDisposable
             return end < 0 ? html.Length : end;
         }
         return at;
-    }    private static async Task<string> ReadBoundedAsync(HttpContent content, int max, CancellationToken cancellationToken)
+    }
+    private static async Task<string> ReadBoundedAsync(HttpContent content, int max, CancellationToken cancellationToken)
     {
         await using var stream = await content.ReadAsStreamAsync(cancellationToken);
         var buffer = new byte[max];
