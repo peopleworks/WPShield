@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Text.Json.Nodes;
 
 namespace WPShield.Evidence.Proposals;
 
@@ -78,13 +76,19 @@ public static class ProposalSettings
 
     internal static IEnumerable<SettingDefinition> Definitions() =>
     [
-        Int(LookbackDays, "Days of engine decisions a proposal looks at.", 7, 1, 30),
-        Int(ObserveDays, "Days a target is observed, from its first decision, before it is proposed. 0 proposes at the first decision.", 7, 0, 30),
-        Int(StillActiveHours, "Hours within which a target must have had a decision to be proposed; older is 'quiet'.", 48, 1, 336),
-        Int(NetworkRollup, "Proposed addresses of one /24 or /64 that make WPShield propose the network instead.", 2, 2, 64),
-        Int(MaxCommands, "Most commands or list entries printed in one run, ranked by share of attempts.", 50, 1, 200),
-        Int(ReviewDays, "Days from today to the review date written into every generated rule.", 90, 7, 365),
-        Int(ReturnDays, "Days with attempts within the lookback that make a decided target a returner, proposed whether active or not.", 2, 2, 30),
+        Int(LookbackDays, "Days of engine decisions a proposal looks at.", "Días de decisiones que consulta una propuesta.", 7, 1, 30, SettingUnit.Days),
+        Int(ObserveDays, "Days a target is observed, from its first decision, before it is proposed. 0 proposes at the first decision.",
+            "Días de observación desde la primera decisión antes de proponer un destino. Con 0 se propone en la primera decisión.", 7, 0, 30, SettingUnit.Days),
+        Int(StillActiveHours, "Hours within which a target must have had a decision to be proposed; older is 'quiet'.",
+            "Horas desde la última decisión para considerar activo un destino; pasado ese plazo se considera inactivo.", 48, 1, 336, SettingUnit.Hours),
+        Int(NetworkRollup, "Proposed addresses of one /24 or /64 that make WPShield propose the network instead.",
+            "Direcciones propuestas de una misma /24 o /64 a partir de las que se propone la red.", 2, 2, 64),
+        Int(MaxCommands, "Most commands or list entries printed in one run, ranked by share of attempts.",
+            "Máximo de comandos o entradas que se imprimen por ejecución, ordenados por proporción de intentos.", 50, 1, 200),
+        Int(ReviewDays, "Days from today to the review date written into every generated rule.",
+            "Días desde hoy hasta la fecha de revisión indicada en cada regla generada.", 90, 7, 365, SettingUnit.Days),
+        Int(ReturnDays, "Days with attempts within the lookback that make a decided target a returner, proposed whether active or not.",
+            "Días con intentos dentro del periodo para proponer un destino reincidente, esté activo o no.", 2, 2, 30, SettingUnit.Days),
     ];
 
     /// <summary>
@@ -105,8 +109,6 @@ public static class ProposalSettings
             Value(ReviewDays), Value(ReturnDays));
     }
 
-    private static SettingDefinition Int(string key, string description, int value, int min, int max) =>
-        new(key, description, JsonValue.Create(value), SettingEffect.NextUse,
-            node => node is JsonValue v && v.TryGetValue<int>(out var n) && n >= min && n <= max
-                ? null : string.Create(CultureInfo.InvariantCulture, $"a whole number from {min} to {max}"));
+    private static SettingDefinition Int(string key, string description, string es, int value, int min, int max, SettingUnit unit = SettingUnit.None) =>
+        SettingDefinitions.Number(key, description, es, value, min, max, unit, invariantEnglish: true);
 }

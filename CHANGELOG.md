@@ -17,6 +17,11 @@ must complete first.
 - Desktop grids share a style with visible multi-column sorting, row counts, typed columns and
   share bars. Quick filters search cleaned text in visible columns; copying rows uses the CSV
   formula guard. Column widths, visibility and sort are saved per viewer, outside the evidence store.
+- **Settings** uses catalog-defined toggles, bounded numbers, explained choices, validated text and
+  list editors in English and Spanish. IIS site suggestions come from the last recorded snapshot,
+  with manual input still available. Inline corrections include examples; a preview shows the old
+  and new values and when they apply. **Advanced (JSON)** and audited, administrator-only writes
+  remain available, and CLI validation messages are unchanged.
 - **AI analyst** in the desktop shares the CLI's read-only tools, provider checks, UTC budgets and
   saved reports. Seven bilingual guided analyses preview the message and require consent before
   the first run in each window. **Analyze with AI…** opens a source investigation from Attacks,

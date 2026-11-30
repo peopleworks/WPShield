@@ -197,12 +197,12 @@ por defecto. Al elegir uno se ve qué hace, su valor actual, quién lo cambió p
 su valor por defecto, cuándo surte efecto y su historial: cuándo, quién, el valor anterior y el
 nuevo, y el motivo.
 
-Cada ajuste se edita con un control acorde a su tipo: una casilla para activado o desactivado, un
-cuadro para un número o una palabra, una tabla de **Dirección o red** y **Etiqueta** para
-`labels.addresses` y una lista de entradas para una lista de direcciones. Cualquier otra forma se
-edita como JSON, y **Editar como JSON** cambia cualquier editor a texto JSON y de vuelta, para un
-valor que la tabla o la lista no pueden contener. Si un valor es aceptable lo decide la misma
-comprobación que usa `wpshield settings set`, y su respuesta aparece bajo el editor. **Guardar** sigue
+Cada ajuste declara su editor en el catálogo: activado o desactivado, número entero con límites,
+opciones fijas con explicación, URL HTTPS u otro texto, o filas para direcciones permitidas,
+etiquetas y sitios IIS. Los sitios sugeridos vienen de la última instantánea de IIS guardada;
+siempre puedes escribir el nombre. **Avanzado (JSON)** permite editar el texto JSON con la misma
+validación que usa `wpshield settings set`. Si el valor es inválido, se indica cómo corregirlo con
+un ejemplo. Si es válido, se muestran el valor anterior, el nuevo y cuándo surte efecto. **Guardar** sigue
 deshabilitado hasta que el valor es válido, distinto del actual y tiene un **motivo**. **Volver al valor por defecto**
 quita el valor guardado y también necesita un motivo. Cada cambio queda registrado con su usuario de
 Windows y el motivo, igual que lo registra la línea de comandos.

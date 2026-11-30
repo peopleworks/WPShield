@@ -27,6 +27,42 @@ public sealed class EvidenceStoreTests : IDisposable
             account, reason, type, id ?? ++record);
 
     [Fact]
+    public void EveryCatalogSettingDeclaresAnEditorWithAnAcceptedExampleAndSpanishHelp()
+    {
+        Assert.All(SettingCatalog.All.Values, definition =>
+        {
+            var editor = Assert.IsType<SettingEditor>(definition.Editor);
+            Assert.NotEqual(SettingEditorKind.Json, editor.Kind);
+            Assert.False(string.IsNullOrWhiteSpace(editor.ExampleJson), definition.Key);
+            Assert.False(string.IsNullOrWhiteSpace(editor.DescriptionEs), definition.Key);
+            Assert.NotEqual(definition.Description, editor.DescriptionEs);
+            var example = JsonNode.Parse(editor.ExampleJson);
+            Assert.NotNull(example);
+            Assert.Null(definition.Validate(example));
+            Assert.Null(definition.ValidateDetailed(example));
+            Assert.Null(definition.Validate(definition.Default));
+            if (editor.Kind == SettingEditorKind.Number)
+            {
+                var min = Assert.IsType<int>(editor.Minimum);
+                var max = Assert.IsType<int>(editor.Maximum);
+                Assert.InRange(example.GetValue<int>(), min, max);
+                Assert.Equal(SettingProblemCode.OutOfRange, definition.ValidateDetailed(JsonValue.Create(max + 1))?.Code);
+            }
+            if (editor.Kind == SettingEditorKind.Choice)
+            {
+                var options = Assert.IsAssignableFrom<IReadOnlyList<SettingOption>>(editor.Options);
+                Assert.NotEmpty(options);
+                Assert.All(options, option =>
+                {
+                    Assert.Null(definition.Validate(JsonValue.Create(option.Value)));
+                    Assert.False(string.IsNullOrWhiteSpace(option.Meaning));
+                    Assert.False(string.IsNullOrWhiteSpace(option.MeaningEs));
+                });
+            }
+        });
+    }
+
+    [Fact]
     public void TheWriterNeverCreatesTheDirectory()
     {
         var missing = Path.Combine(directory, "missing", EvidenceStore.FileName);

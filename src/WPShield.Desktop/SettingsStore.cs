@@ -27,7 +27,8 @@ internal enum SettingsAccess
 }
 
 /// <summary>One read of the settings. <see cref="Values"/> is empty unless the store was read.</summary>
-internal sealed record SettingsSnapshot(SettingsAccess Access, IReadOnlyList<SettingValue> Values, string? Problem)
+internal sealed record SettingsSnapshot(SettingsAccess Access, IReadOnlyList<SettingValue> Values, string? Problem,
+    IReadOnlyList<string>? SiteSuggestions = null)
 {
     internal bool Read => Access is SettingsAccess.Writable or SettingsAccess.ReadOnly;
 }
@@ -51,6 +52,8 @@ internal interface ISettingsStore
     IReadOnlyDictionary<string, SettingDefinition> Catalog { get; }
 
     SettingsSnapshot Read();
+
+    SettingsSnapshot ReadForEditor() => Read();
 
     IReadOnlyList<SettingChange> History(string key);
 
@@ -96,14 +99,19 @@ internal sealed class EvidenceSettingsStore(string path, Func<bool> elevated, Fu
 
     public IReadOnlyDictionary<string, SettingDefinition> Catalog => SettingCatalog.All;
 
-    public SettingsSnapshot Read()
+    public SettingsSnapshot Read() => Read(includeSiteSuggestions: false);
+
+    public SettingsSnapshot ReadForEditor() => Read(includeSiteSuggestions: true);
+
+    private SettingsSnapshot Read(bool includeSiteSuggestions)
     {
         var isElevated = elevated();
         try
         {
             using var store = EvidenceAccess.OpenReadOnly(path, isElevated);
             var values = new EvidenceSettings(store).List();
-            return new(isElevated ? SettingsAccess.Writable : SettingsAccess.ReadOnly, values, null);
+            return new(isElevated ? SettingsAccess.Writable : SettingsAccess.ReadOnly, values, null,
+                includeSiteSuggestions ? SiteNames(store) : null);
         }
         catch (EvidenceAccessException ex)
         {
@@ -121,6 +129,27 @@ internal sealed class EvidenceSettingsStore(string path, Func<bool> elevated, Fu
         catch (Exception ex) when (ex is SqliteException or InvalidOperationException or InvalidCastException or JsonException)
         {
             return new(SettingsAccess.Unreadable, [], DisplayText.Clean(ex.Message, 400));
+        }
+    }
+
+    private static string[] SiteNames(EvidenceStore store)
+    {
+        try
+        {
+            var sites = new HostFactsQueries(store).Latest(HostFacts.Sites);
+            if (sites?.Status is not (HostFactStatus.Ok or HostFactStatus.Partial) ||
+                sites.Value<HostSites>()?.Sites is not { } inventory) return [];
+            return inventory.Take(HostFacts.MaxSites).Select(s => s?.Name)
+                .OfType<string>()
+                // A snapshot may already have replaced characters. Do not offer a name that
+                // cannot reliably match the site in IIS; manual entry is still available.
+                .Where(name => name.Length <= WebEvidenceWriter.MaxSiteNameLength && !string.IsNullOrWhiteSpace(name) &&
+                    !name.Contains(DisplayText.Replacement) && name == DisplayText.Clean(name, WebEvidenceWriter.MaxSiteNameLength))
+                .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+        catch (Exception ex) when (ex is SqliteException or InvalidOperationException or InvalidCastException or JsonException)
+        {
+            return [];
         }
     }
 
