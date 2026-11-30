@@ -58,11 +58,18 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
 
         static string? Value(JsonElement value) => value.ValueKind switch
         {
-            JsonValueKind.String => value.GetString(),
+            JsonValueKind.String => Moment(value.GetString()),
             JsonValueKind.Array or JsonValueKind.Object => "…",
             _ => value.GetRawText()
         };
     }
+
+    /// <summary>An ISO 8601 UTC time the model passed to a tool, shown as the rest of the desktop shows time; anything else unchanged.</summary>
+    internal static string? Moment(string? value) =>
+        value is { Length: >= 17 and <= 30 } && value[4] == '-' && value[10] == 'T' && value.EndsWith('Z') &&
+        DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var moment)
+            ? moment.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC"
+            : value;
 
     internal AnalystChatTurn Pending(string question, int turn) => new(Lines(question),
         L($"Your question, turn {turn}", $"Tu pregunta, turno {turn}"), "", "", "", "", "", "", []);
@@ -141,7 +148,15 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
         var document = new FlowDocument { PagePadding = new Thickness(0) };
         if (announce && warnings.Count > 0)
             document.Blocks.Add(new Paragraph(new Run(ReportRenderer.LooseningNotice(warnings.Count, spanish)))
-            { Margin = new Thickness(0, 3, 0, 4), FontWeight = FontWeights.SemiBold });
+            {
+                Margin = new Thickness(0, 4, 0, 8),
+                Padding = new Thickness(10, 6, 10, 6),
+                Background = Palette.WarningBackground,
+                BorderBrush = Palette.WarningBorder,
+                BorderThickness = new Thickness(1),
+                Foreground = Palette.WarningText,
+                FontSize = 13
+            });
 
         Section? summary = null;
         foreach (var block in blocks)
@@ -153,9 +168,11 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
                 {
                     summary = new Section
                     {
-                        Background = Brushes.Honeydew,
-                        Padding = new Thickness(9, 5, 9, 5),
-                        Margin = new Thickness(0, 0, 0, 5)
+                        Background = Palette.SummaryBackground,
+                        BorderBrush = Palette.Accent,
+                        BorderThickness = new Thickness(3, 0, 0, 0),
+                        Padding = new Thickness(12, 6, 12, 7),
+                        Margin = new Thickness(0, 2, 0, 8)
                     };
                     document.Blocks.Add(summary);
                 }
@@ -165,9 +182,18 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
             switch (block)
             {
                 case AnalystMarkup.Heading heading:
-                    var title = new Paragraph { Margin = new Thickness(0, 4, 0, 3), FontWeight = FontWeights.SemiBold, FontSize = HeadingSize(heading.Level) };
+                    var title = new Paragraph
+                    {
+                        Margin = summary is null ? new Thickness(0, 10, 0, 4) : new Thickness(0, 0, 0, 3),
+                        FontWeight = FontWeights.SemiBold,
+                        FontSize = HeadingSize(heading.Level),
+                        Foreground = Palette.Heading
+                    };
                     AddRuns(title, heading.Line, warnings.GetValueOrDefault(heading.Line.Index));
                     destination.Add(title);
+                    break;
+                case AnalystMarkup.Paragraph paragraph when Blank(paragraph):
+                    // Blank source lines separate blocks; the blocks' own margins already do that.
                     break;
                 case AnalystMarkup.Paragraph paragraph:
                     var body = new Paragraph { Margin = new Thickness(0, 2, 0, 4) };
@@ -216,58 +242,82 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
                 destination.Add(rendered);
             }
             var warning = warnings.GetValueOrDefault(item.Line.Index);
-            var paragraph = new Paragraph { Margin = new Thickness(0) };
-            if (warning is not null) paragraph.Background = Brushes.Moccasin;
+            var paragraph = new Paragraph { Margin = new Thickness(0, 0, 0, 2) };
+            if (warning is not null) paragraph.Background = Palette.WarningBackground;
             AddRuns(paragraph, item.Line, warning);
             rendered.ListItems.Add(new ListItem(paragraph));
         }
     }
 
-    private Table DrawTable(AnalystMarkup.Table source, IReadOnlyDictionary<int, string> warnings)
+    /// <summary>
+    /// A table that reads like one: columns sized to their content, alignment from the separator row (or numbers to
+    /// the right), the header aligned with its column, banded rows and hairline rules. A marked row is amber, whole.
+    /// </summary>
+    private static Table DrawTable(AnalystMarkup.Table source, IReadOnlyDictionary<int, string> warnings)
     {
-        var table = new Table { CellSpacing = 1, Margin = new Thickness(0, 3, 0, 5) };
-        for (var i = 0; i < source.Header.Cells.Count; i++) table.Columns.Add(new TableColumn());
+        var table = new Table
+        {
+            CellSpacing = 0,
+            Margin = new Thickness(0, 4, 0, 8),
+            BorderBrush = Palette.Rule,
+            BorderThickness = new Thickness(1)
+        };
+        var columns = source.Header.Cells.Count;
+        for (var i = 0; i < columns; i++)
+        {
+            var widest = source.Rows.Select(row => row.Cells[i].Text.Length).Append(source.Header.Cells[i].Text.Length).Max();
+            table.Columns.Add(new TableColumn { Width = new GridLength(Math.Clamp(widest, 6, 40), GridUnitType.Star) });
+        }
         var group = new TableRowGroup();
         table.RowGroups.Add(group);
-        AddRow(source.Header, header: true);
-        foreach (var row in source.Rows) AddRow(row, header: false);
+        AddRow(source.Header, header: true, band: false);
+        for (var r = 0; r < source.Rows.Count; r++) AddRow(source.Rows[r], header: false, band: r % 2 == 1);
         return table;
 
-        void AddRow(AnalystMarkup.Row row, bool header)
+        void AddRow(AnalystMarkup.Row row, bool header, bool band)
         {
             var warning = warnings.GetValueOrDefault(row.Index);
-            var rendered = new TableRow { Background = warning is not null ? Brushes.Moccasin : header ? Brushes.Gainsboro : Brushes.White };
+            var rendered = new TableRow
+            {
+                Background = warning is not null ? Palette.WarningBackground
+                    : header ? Palette.TableHeader : band ? Palette.TableBand : Brushes.White
+            };
             for (var i = 0; i < row.Cells.Count; i++)
             {
-                var cell = row.Cells[i];
                 var paragraph = new Paragraph
                 {
                     Margin = new Thickness(0),
                     FontWeight = header ? FontWeights.SemiBold : FontWeights.Normal,
-                    TextAlignment = !header && Numeric(cell.Text) ? TextAlignment.Right : TextAlignment.Left
+                    TextAlignment = Align(source.Alignments[i])
                 };
-                AddRuns(paragraph, cell, i == 0 ? warning : null);
-                rendered.Cells.Add(new TableCell(paragraph) { Padding = new Thickness(5, 2, 5, 2) });
+                if (header) paragraph.Foreground = Palette.Heading;
+                AddRuns(paragraph, row.Cells[i], i == 0 ? warning : null);
+                rendered.Cells.Add(new TableCell(paragraph)
+                {
+                    Padding = new Thickness(8, 4, 8, 4),
+                    BorderBrush = Palette.Rule,
+                    BorderThickness = new Thickness(0, 0, 0, header ? 1.5 : 1)
+                });
             }
             group.Rows.Add(rendered);
         }
     }
 
-    private bool Numeric(string value) =>
-        decimal.TryParse(value, NumberStyles.Number, CultureInfo.GetCultureInfo(spanish ? "es-ES" : "en-US"), out _);
+    private static TextAlignment Align(AnalystColumnAlign alignment) => alignment switch
+    {
+        AnalystColumnAlign.Right => TextAlignment.Right,
+        AnalystColumnAlign.Center => TextAlignment.Center,
+        _ => TextAlignment.Left
+    };
 
     private static void AddRuns(Paragraph paragraph, AnalystMarkup.Line line, string? warning)
     {
         if (warning is not null)
-            paragraph.Inlines.Add(new Run(warning) { Background = Brushes.Moccasin, FontWeight = FontWeights.SemiBold });
+            paragraph.Inlines.Add(new Run(warning) { Foreground = Palette.WarningText, FontWeight = FontWeights.SemiBold });
         foreach (var part in line.Runs)
         {
             var run = new Run(CleanAnswerRun(part.Text));
-            if (warning is not null)
-            {
-                run.Background = Brushes.Moccasin;
-                run.FontWeight = FontWeights.SemiBold;
-            }
+            if (warning is not null) run.Background = Palette.WarningBackground;
             switch (part.Style)
             {
                 case AnalystInlineStyle.Bold:
@@ -277,10 +327,36 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
                     run.FontStyle = FontStyles.Italic;
                     break;
                 case AnalystInlineStyle.Code:
-                    run.FontFamily = new FontFamily("Consolas");
+                    run.FontFamily = Palette.Code;
+                    run.Background = warning is not null ? Palette.WarningBackground : Palette.CodeBackground;
+                    run.Foreground = Palette.CodeText;
                     break;
             }
             paragraph.Inlines.Add(run);
+        }
+    }
+
+    /// <summary>The analyst's colours, taken from the desktop's own: teal for structure, amber for anything to check.</summary>
+    internal static class Palette
+    {
+        internal static readonly Brush Accent = Frozen(0x14, 0x58, 0x56);
+        internal static readonly Brush Heading = Frozen(0x14, 0x58, 0x56);
+        internal static readonly Brush SummaryBackground = Frozen(0xE8, 0xF3, 0xF2);
+        internal static readonly Brush WarningBackground = Frozen(0xFF, 0xF4, 0xDF);
+        internal static readonly Brush WarningBorder = Frozen(0xE9, 0xC2, 0x7A);
+        internal static readonly Brush WarningText = Frozen(0x5E, 0x3F, 0x0B);
+        internal static readonly Brush TableHeader = Frozen(0xE3, 0xEC, 0xEF);
+        internal static readonly Brush TableBand = Frozen(0xF6, 0xF9, 0xFA);
+        internal static readonly Brush Rule = Frozen(0xD8, 0xE2, 0xE7);
+        internal static readonly Brush CodeBackground = Frozen(0xEC, 0xF1, 0xF4);
+        internal static readonly Brush CodeText = Frozen(0x24, 0x43, 0x5A);
+        internal static readonly FontFamily Code = new("Cascadia Mono, Consolas");
+
+        private static SolidColorBrush Frozen(byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
         }
     }
 

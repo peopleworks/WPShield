@@ -18,7 +18,7 @@ internal static class Screenshots
     private const int Height = 900;
     private const int Dpi = 96;
     private static readonly string[] Languages = ["en", "es"];
-    private static readonly string[] Views = ["command-center", "attacks", "web", "protection", "settings", "audit-references"];
+    private static readonly string[] Views = ["command-center", "attacks", "web", "protection", "settings", "audit-references", "analyst"];
     private static readonly TimeProvider Clock = new DemoClock();
 
     internal static readonly IReadOnlyList<string> Filenames =
@@ -81,6 +81,16 @@ internal static class Screenshots
             {
                 await references.LoadSnapshotAsync(audit);
                 RequireContent(references.Entries.HasItems, "Audit references");
+            });
+            var analyst = new AnalystWindow(spanish, AnalystDemo.Service(store, spanish, Clock), copyAnswer: _ => { });
+            await Capture(analyst, Output("analyst"), async () =>
+            {
+                await analyst.LoadAsync();
+                analyst.FreeBox.Text = AnalystDemo.Question(spanish);
+                await analyst.PreviewReady;
+                analyst.ConsentBox.IsChecked = true;
+                await analyst.SendAsync();
+                RequireContent(analyst.Transcript.Items.Count > 0, "Analyst");
             });
         }
     }

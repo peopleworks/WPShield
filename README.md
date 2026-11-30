@@ -55,6 +55,10 @@ Use the read-only `wpshield mcp` server with Claude Desktop or Claude Code to as
   <img src="docs/assets/ask-evidence-light.svg" alt="An assistant asks about a synthetic address and receives its recorded history and coverage from the read-only evidence store.">
 </picture>
 
+Or ask from the desktop. The optional **AI analyst**, off by default, answers in a fixed shape: a short answer, a table of findings, manual checks and the coverage gaps. It flags any line that would loosen protection, and it never acts. Anthropic is the recommended provider; OpenAI and a local Ollama model also work. [Analyst guide](docs/en/analyst.md)
+
+![The AI analyst answers which address attacked the most with a short-answer card, a table of failed logons with addresses left and counts right, and two lines flagged in amber as possibly loosening protection.](docs/assets/screenshots/analyst-en.png)
+
 ## Quick start
 
 [First week on a server](docs/en/first-week.md) · [Primera semana en un servidor](docs/es/primera-semana.md)

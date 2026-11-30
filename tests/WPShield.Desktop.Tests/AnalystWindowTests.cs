@@ -236,7 +236,7 @@ public sealed class AnalystWindowTests
             Assert.DoesNotContain('\u202e', rendered);
             Assert.False(rendered.Contains(TestKey, StringComparison.Ordinal), "An answer exposed the fixture key.");
             Assert.Contains(answer.Document.Blocks.OfType<Paragraph>().SelectMany(p => p.Inlines.OfType<Run>()),
-                line => line.Text.Contains("defense.failures.count", StringComparison.Ordinal) && line.Background == Brushes.Moccasin);
+                line => line.Text.Contains("defense.failures.count", StringComparison.Ordinal) && line.Background == AnalystChatText.Palette.WarningBackground);
 
             Click(Assert.Single(Descendants<Button>(view.Transcript), button => Equals(button.Content, "Copy answer")));
             var clipboard = Assert.IsType<string>(fixture.Clipboard);
@@ -246,6 +246,51 @@ public sealed class AnalystWindowTests
             Assert.False(clipboard.Contains(TestKey, StringComparison.Ordinal), "Copy exposed the fixture key.");
         });
 
+    [Fact]
+    public Task ASpanishTableKeepsAddressesLeftNumbersRightAndEveryCellVisible() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            const string source = """
+                ## Hallazgos
+                | Origen | Intentos | Parte |
+                |---|---|---|
+                | 203.0.113.21 | 1.284 | 14,5 % |
+                | 192.0.2.63 | 69 | 12,5 % |
+                """;
+            using var fixture = new Fixture { Key = TestKey };
+            fixture.Enable();
+            fixture.Set(AnalystSettings.Language, "\"es\"");
+            fixture.Provider = SimulatedProvider.Scripted(SimulatedProvider.Turn("end_turn", source.ReplaceLineEndings("\n")));
+            using var window = fixture.Window(spanish: true);
+            var view = window.Value;
+            await view.LoadAsync();
+            await FirstTurn(view);
+            await Layout(view);
+
+            var table = Assert.Single(Descendants<RichTextBox>(view.Transcript).First().Document.Blocks.OfType<Table>());
+            var rows = Assert.Single(table.RowGroups).Rows;
+            Paragraph Cell(int row, int column) => Assert.IsType<Paragraph>(Assert.Single(rows[row].Cells[column].Blocks));
+            for (var row = 0; row < rows.Count; row++)
+            {
+                Assert.Equal(TextAlignment.Left, Cell(row, 0).TextAlignment);
+                Assert.Equal(TextAlignment.Right, Cell(row, 1).TextAlignment);
+                Assert.Equal(TextAlignment.Right, Cell(row, 2).TextAlignment);
+                for (var column = 0; column < 3; column++)
+                    Assert.NotEqual(Brushes.Transparent, Cell(row, column).Foreground ?? Brushes.Transparent);
+            }
+            Assert.Equal("203.0.113.21", new TextRange(Cell(1, 0).ContentStart, Cell(1, 0).ContentEnd).Text);
+            Assert.DoesNotContain(Descendants<RichTextBox>(view.Transcript).SelectMany(box => box.Document.Blocks.OfType<Paragraph>()),
+                paragraph => new TextRange(paragraph.ContentStart, paragraph.ContentEnd).Text.Trim().Length == 0);
+        });
+
+    [Theory]
+    [InlineData("2026-11-23T12:42:00Z", "2026-11-23 12:42 UTC")]
+    [InlineData("2026-11-23T12:42:07.5Z", "2026-11-23 12:42 UTC")]
+    [InlineData("24h", "24h")]
+    [InlineData("2026-11-23", "2026-11-23")]
+    [InlineData("2026-11-23T12:42:00+02:00", "2026-11-23T12:42:00+02:00")]
+    public void AToolChipShowsAUtcTimeTheWayTheDesktopDoes(string value, string shown) =>
+        Assert.Equal(shown, AnalystChatText.Moment(value));
     [Fact]
     public Task AFormattedAnswerHighlightsTheShortAnswerAndWarningsAndKeepsAllCoverageAndSourceText() =>
         DesktopDispatcher.RunAsync(async () =>
@@ -282,19 +327,19 @@ public sealed class AnalystWindowTests
             Assert.Equal("Cobertura (2 brechas de cobertura)", coverage.Header);
             var answer = Descendants<RichTextBox>(view.Transcript).First();
             var summary = Assert.Single(answer.Document.Blocks.OfType<Section>());
-            Assert.Equal(Brushes.Honeydew, summary.Background);
+            Assert.Equal(AnalystChatText.Palette.SummaryBackground, summary.Background);
             Assert.Contains("Respuesta corta", new TextRange(summary.ContentStart, summary.ContentEnd).Text, StringComparison.Ordinal);
             var summaryRuns = summary.Blocks.OfType<Paragraph>().SelectMany(paragraph => paragraph.Inlines.OfType<Run>()).ToArray();
             Assert.Contains(summaryRuns, run => run.Text == "Cobertura parcial" && run.FontWeight == FontWeights.Bold);
-            Assert.Contains(summaryRuns, run => run.Text == "203.0.113.7" && run.FontFamily.Source == "Consolas");
+            Assert.Contains(summaryRuns, run => run.Text == "203.0.113.7" && run.FontFamily == AnalystChatText.Palette.Code);
             var table = Assert.Single(answer.Document.Blocks.OfType<Table>());
             var rows = Assert.Single(table.RowGroups).Rows;
-            Assert.Equal(Brushes.Moccasin, rows[1].Background);
+            Assert.Equal(AnalystChatText.Palette.WarningBackground, rows[1].Background);
             Assert.Equal(TextAlignment.Right, Assert.IsType<Paragraph>(Assert.Single(rows[1].Cells[1].Blocks)).TextAlignment);
             Assert.Contains("puede aflojar la protección", new TextRange(rows[1].ContentStart, rows[1].ContentEnd).Text, StringComparison.Ordinal);
             var list = Assert.Single(answer.Document.Blocks.OfType<List>());
             var steps = list.ListItems.Select(item => Assert.IsType<Paragraph>(Assert.Single(item.Blocks))).ToArray();
-            Assert.Equal(Brushes.Moccasin, steps[0].Background);
+            Assert.Equal(AnalystChatText.Palette.WarningBackground, steps[0].Background);
             Assert.Contains(steps[0].Inlines.OfType<Run>(), run => run.Text == "sensor" && run.FontStyle == FontStyles.Italic);
             Assert.Empty(steps[1].Inlines.OfType<Hyperlink>());
             Assert.Contains("[esta fuente](https://link.example)", new TextRange(steps[1].ContentStart, steps[1].ContentEnd).Text, StringComparison.Ordinal);

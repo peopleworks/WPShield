@@ -5,6 +5,9 @@ namespace WPShield.Analyst;
 
 internal enum AnalystInlineStyle { Text, Bold, Italic, Code }
 
+/// <summary>A table column's alignment: what the separator row's colons state, or inferred from the cells.</summary>
+internal enum AnalystColumnAlign { Left, Center, Right }
+
 internal static partial class AnalystMarkup
 {
     internal sealed record Inline(string Text, AnalystInlineStyle Style = AnalystInlineStyle.Text);
@@ -24,7 +27,7 @@ internal static partial class AnalystMarkup
     internal sealed record Item(int? Number, Line Line);
     internal sealed record List(bool Ordered, IReadOnlyList<Item> Items) : Block;
     internal sealed record Row(int Index, IReadOnlyList<Line> Cells);
-    internal sealed record Table(Row Header, int SeparatorIndex, IReadOnlyList<Row> Rows) : Block;
+    internal sealed record Table(Row Header, int SeparatorIndex, IReadOnlyList<Row> Rows, IReadOnlyList<AnalystColumnAlign> Alignments) : Block;
 
     private const int MaxColumns = 8;
     private const int MaxRows = 40;
@@ -183,8 +186,35 @@ internal static partial class AnalystMarkup
             if (cells.Length != header.Length || cells.Any(cell => cell.Length > MaxCellChars)) return null;
             if (index != start + 1) rows.Add(new(index, cells.Select(cell => new Line(index, Inlines(cell))).ToArray()));
         }
-        return new(rows[0], start + 1, rows.Skip(1).ToArray());
+        var body = rows.Skip(1).ToArray();
+        var alignments = Cells(lines[start + 1]).Select((cell, column) => Alignment(cell) ?? Inferred(body, column)).ToArray();
+        return new(rows[0], start + 1, body, alignments);
     }
+
+    /// <summary>The alignment a separator cell states (<c>:---</c>, <c>---:</c>, <c>:---:</c>), or null when it states none.</summary>
+    private static AnalystColumnAlign? Alignment(string cell) => (cell.StartsWith(':'), cell.Length > 1 && cell.EndsWith(':')) switch
+    {
+        (true, true) => AnalystColumnAlign.Center,
+        (false, true) => AnalystColumnAlign.Right,
+        (true, false) => AnalystColumnAlign.Left,
+        _ => null
+    };
+
+    /// <summary>A column with no stated alignment is right-aligned when every non-empty cell is a number.</summary>
+    private static AnalystColumnAlign Inferred(IReadOnlyList<Row> body, int column)
+    {
+        var values = body.Select(row => row.Cells[column].Text.Trim()).Where(value => value.Length > 0).ToArray();
+        return values.Length > 0 && values.All(LooksNumeric) ? AnalystColumnAlign.Right : AnalystColumnAlign.Left;
+    }
+
+    /// <summary>
+    /// A count, an amount or a percentage, in English or Spanish notation, and nothing else. Deliberately strict:
+    /// <c>203.0.113.21</c> is an address, not the 203,011,321 a Spanish number parser reads in it.
+    /// </summary>
+    internal static bool LooksNumeric(string value) => NumericCell().IsMatch(value);
+
+    [GeneratedRegex(@"^[+-]?(?:\d{1,3}([.,   ])\d{3}(?:\1\d{3})*|\d+)(?:[.,]\d+)?\s?%?$", RegexOptions.CultureInvariant)]
+    private static partial Regex NumericCell();
 
     private static string[] Cells(string line)
     {

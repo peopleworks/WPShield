@@ -233,10 +233,10 @@ dotnet run --project tools/WPShield.Desktop.Demo -c Release
 ```
 
 La herramienta genera un almacén temporal con el esquema actual y un informe de auditoría sintético.
-Renderiza Centro de mando, Ataques, Web, Protección, Ajustes y Referencias de auditoría en inglés y
+Renderiza Centro de mando, Ataques, Web, Protección, Ajustes, Referencias de auditoría y el Analista de IA en inglés y
 español a 1440 × 900 y 96 DPI. Reemplaza los PNG de `docs/assets/screenshots/` cuando termina de
 renderizar todas las vistas y elimina los datos temporales. La captura contiene solo el contenido
-WPF alimentado por los datos sintéticos y usa la paleta clara nativa del escritorio.
+WPF alimentado por los datos sintéticos y usa la paleta clara nativa del escritorio. La captura del Analista de IA es una conversación guionizada: dos herramientas de solo lectura consultan la base sintética y la respuesta se arma con esos mismos fallos sintéticos, así que no se envía nada a ningún lado.
 
 Para conservar una base de demostración y consultarla desde la CLI, elige un nombre de archivo
 nuevo en una carpeta existente:

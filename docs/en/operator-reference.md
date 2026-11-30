@@ -216,10 +216,10 @@ dotnet run --project tools/WPShield.Desktop.Demo -c Release
 ```
 
 The tool generates a temporary evidence store at the current schema and a synthetic audit snapshot.
-It renders command center, Attacks, Web, Protection, Settings and Audit references in English and
+It renders command center, Attacks, Web, Protection, Settings, Audit references and the AI analyst in English and
 Spanish at 1440 × 900 and 96 DPI. It replaces the PNGs in `docs/assets/screenshots/` after all views
 render and removes the temporary data. The capture contains only WPF content fed by the synthetic
-fixture. It uses the desktop's native light palette.
+fixture. It uses the desktop's native light palette. The AI analyst capture is a scripted conversation: two read-only tools run against the synthetic store and the answer is built from the same synthetic failures, so nothing is sent anywhere.
 
 To keep a demo database for CLI queries, choose a new filename in an existing directory:
 
@@ -279,7 +279,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 3,364 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 857 for the CLI, 376 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 116 for the security monitor, 311 for the evidence store, 67 for the IIS log sensor, 164 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 3,384 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 857 for the CLI, 382 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 116 for the security monitor, 311 for the evidence store, 67 for the IIS log sensor, 178 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 
