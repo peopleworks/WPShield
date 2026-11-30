@@ -35,6 +35,12 @@ Un acceso SQL puede verificarse por instancia aunque el flujo TCP asociado perma
 
 ### Conversaciones del analista
 
+En **Analista**, elige **Nueva conversación** o una conversación guardada, revisa qué sale del
+servidor y qué se enviará, y pulsa **Enviar**. El escritorio pide confirmación por conversación
+y de nuevo si cambia el proveedor, el modelo, la dirección del Relay o los ajustes de privacidad.
+Cada turno cuenta para el presupuesto UTC. **Detener** cancela el turno activo.
+[Chat del escritorio](analista.md#desde-el-escritorio)
+
 Ejecuta `wpshield analyst conversations [--last 20]` desde una consola elevada para ver los ID.
 Usa `wpshield analyst ask --continue <id de conversación> "<pregunta>"` para continuar. Con
 `wpshield analyst show <id de informe>` puedes leer el informe y ver su conversación y turno.
@@ -61,10 +67,10 @@ y con el servicio detenido. [Modo de solo recolección y permisos](despliegue.md
   ilegibles indican su estado. Si pasó la hora prevista de la próxima lectura, la instantánea se
   marca **CADUCADA** y muestra su antigüedad.
 - **Analista de IA** abre la misma ventana que la navegación principal. Revisa el proveedor, el
-  presupuesto de hoy y qué sale del servidor antes de ejecutar una pregunta guiada. **Analizar con
-  IA…** en una fila de Ataques, Redes o Web rellena el origen sin enviar nada. La CLI comparte los
-  informes guardados; la lista conserva el orden, la selección y el desplazamiento al actualizarse
-  y se puede exportar a CSV. [Desde el escritorio](analista.md#desde-el-escritorio).
+  presupuesto de hoy y qué sale del servidor antes de enviar una pregunta. **Analizar con IA…** en
+  una fila de Ataques, Redes o Web rellena el origen sin enviar nada. La lista de conversaciones y
+  su contenido usan el mismo almacén de informes que la CLI.
+  [Desde el escritorio](analista.md#desde-el-escritorio).
 - Las conexiones salientes de procesos web aparecen como **Aún sin medición**.
 
 Selecciona una tarjeta para abrir su detalle. Los datos del host y de la web proceden de evidencia

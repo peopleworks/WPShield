@@ -233,8 +233,12 @@ internal sealed class AnalystService(AnalystHost host, string path)
     }
 
     public Task<AnalystReport> RunAsync(PreparedAnalystQuestion prepared, CancellationToken token) =>
+        RunAsync(prepared, token, onSending: null, onTool: null);
+
+    public Task<AnalystReport> RunAsync(PreparedAnalystQuestion prepared, CancellationToken token,
+        Action<string, string>? onSending, Action<string, string>? onTool) =>
         RunCoreAsync(prepared.Question.Role, prepared.Question.Subject, prepared.Question.Text, simulated: false, token,
-            prepared, prepared.ConversationId, onSending: null, onTool: null);
+            prepared, prepared.ConversationId, onSending, onTool);
 
     public Task<AnalystReport> RunAsync(AnalystRole role, string? subject, string? question, bool simulated, CancellationToken token,
         Action<string, string> onSending, Action<string, string> onTool, long? conversationId = null) =>

@@ -1,14 +1,14 @@
 <Window x:Class="WPShield.Desktop.AnalystWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:local="clr-namespace:WPShield.Desktop"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Width="1100" Height="820" MinWidth="780" MinHeight="570" WindowStartupLocation="CenterOwner"
+        Width="1200" Height="870" MinWidth="780" MinHeight="620" WindowStartupLocation="CenterOwner"
         Background="#EFF3F6" Foreground="#152C3D" FontFamily="Segoe UI" FontSize="14"
-        Loaded="OnLoaded" Closed="OnClosed">
+        Loaded="OnLoaded" Activated="OnActivated" Closed="OnClosed" PreviewKeyDown="OnKey">
   <Window.Resources>
+    <BooleanToVisibilityConverter x:Key="Shown"/>
     <Style TargetType="Button">
       <Setter Property="Padding" Value="10,5"/>
-      <Setter Property="Margin" Value="0,0,8,0"/>
+      <Setter Property="Margin" Value="0,0,6,4"/>
     </Style>
     <Style x:Key="ReadOnly" TargetType="TextBox">
       <Setter Property="IsReadOnly" Value="True"/>
@@ -16,97 +16,185 @@
       <Setter Property="Padding" Value="8,5"/>
       <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
     </Style>
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="BorderBrush" Value="#CFDCE2"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="Padding" Value="12"/>
+    </Style>
+    <Style x:Key="Bubble" TargetType="Border">
+      <Setter Property="Padding" Value="12,8"/>
+      <Setter Property="CornerRadius" Value="9"/>
+    </Style>
   </Window.Resources>
-  <Grid Margin="20,14">
+  <Grid Margin="18,12">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
       <RowDefinition/>
     </Grid.RowDefinitions>
-    <DockPanel Margin="0,0,0,12">
-      <Button x:Name="RefreshButton" DockPanel.Dock="Right" VerticalAlignment="Top" Click="OnRefresh"/>
-      <StackPanel>
+    <StackPanel Margin="0,0,0,8">
+      <DockPanel>
+        <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+          <Button x:Name="TestButton" Click="OnTest" IsEnabled="False"/>
+          <Button x:Name="RefreshButton" Click="OnRefresh"/>
+        </WrapPanel>
         <TextBlock x:Name="Heading" FontSize="26" FontWeight="SemiBold"/>
-        <TextBlock x:Name="StatusText" TextWrapping="Wrap"/>
+      </DockPanel>
+      <TextBlock x:Name="StatusText" Foreground="#486475" TextWrapping="Wrap"/>
+      <StackPanel x:Name="BlockerPanel" Margin="0,6,0,0" Visibility="Collapsed">
+        <TextBox x:Name="BlockerBox" Style="{StaticResource ReadOnly}" MaxHeight="88"
+                 Background="#FFF4DF" Foreground="#5E3F0B"/>
+        <Button x:Name="KeySettingsButton" HorizontalAlignment="Left" Margin="0,4,0,0"
+                Click="OnKeySettings" Visibility="Collapsed"/>
       </StackPanel>
-    </DockPanel>
+    </StackPanel>
     <Grid Grid.Row="1">
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="*"/>
-        <ColumnDefinition Width="14"/>
-        <ColumnDefinition Width="1.15*"/>
+        <ColumnDefinition Width="1*" MinWidth="210" MaxWidth="350"/>
+        <ColumnDefinition Width="12"/>
+        <ColumnDefinition Width="2.5*"/>
       </Grid.ColumnDefinitions>
-      <DockPanel>
-        <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
-          <WrapPanel>
-            <Button x:Name="RunButton" Click="OnRun" IsEnabled="False" FontWeight="SemiBold"/>
-            <Button x:Name="CancelButton" Click="OnCancel" IsEnabled="False"/>
-            <Button x:Name="TestButton" Click="OnTest" IsEnabled="False"/>
-            <TextBlock x:Name="ElapsedText" VerticalAlignment="Center"/>
-          </WrapPanel>
-          <TextBox x:Name="OperationText" Style="{StaticResource ReadOnly}" MaxHeight="110" Margin="0,5,0,0"
-                   Background="Transparent" BorderThickness="0" Padding="0"/>
-        </StackPanel>
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
-          <StackPanel Margin="0,0,8,0">
-            <TextBox x:Name="BlockerBox" Style="{StaticResource ReadOnly}" MaxHeight="155"
-                     Background="#FFF4DF" Foreground="#5E3F0B" Visibility="Collapsed"/>
-            <TextBox x:Name="DisclosureBox" Style="{StaticResource ReadOnly}" Margin="0,6,0,0" MaxHeight="180"/>
-            <CheckBox x:Name="ConsentBox" Margin="0,8,0,8" IsEnabled="False" Checked="OnConsent" Unchecked="OnConsent">
-              <TextBlock x:Name="ConsentText" TextWrapping="Wrap"/>
-            </CheckBox>
-            <StackPanel x:Name="QuestionFields">
-              <Label x:Name="TemplateLabel" Target="{Binding ElementName=Templates}" Padding="0,5,0,3"/>
-              <ComboBox x:Name="Templates" DisplayMemberPath="Title" SelectionChanged="OnQuestionChanged"/>
-              <StackPanel x:Name="RangeField">
-                <Label x:Name="RangeLabel" Target="{Binding ElementName=Ranges}" Padding="0,5,0,3"/>
-                <ComboBox x:Name="Ranges" SelectionChanged="OnQuestionChanged"/>
-              </StackPanel>
-              <StackPanel x:Name="TargetField">
-                <Label x:Name="TargetLabel" Target="{Binding ElementName=TargetBox}" Padding="0,5,0,3"/>
-                <TextBox x:Name="TargetBox" MaxLength="64" IsUndoEnabled="False" TextChanged="OnQuestionChanged"/>
-              </StackPanel>
-              <StackPanel x:Name="SiteField">
-                <Label x:Name="SiteLabel" Target="{Binding ElementName=SiteBox}" Padding="0,5,0,3"/>
-                <TextBox x:Name="SiteBox" MaxLength="10" IsUndoEnabled="False" TextChanged="OnQuestionChanged"/>
-              </StackPanel>
-              <StackPanel x:Name="FreeField">
-                <Label x:Name="FreeLabel" Target="{Binding ElementName=FreeBox}" Padding="0,5,0,3"/>
-                <TextBox x:Name="FreeBox" IsUndoEnabled="False" TextWrapping="Wrap" AcceptsReturn="True" MaxHeight="96"
-                         VerticalScrollBarVisibility="Auto" TextChanged="OnQuestionChanged"/>
-              </StackPanel>
-            </StackPanel>
-            <TextBlock x:Name="PreviewLabel" FontWeight="SemiBold" Margin="0,10,0,3"/>
-            <TextBox x:Name="QuestionPreview" MaxHeight="125" Style="{StaticResource ReadOnly}"/>
-            <TextBlock x:Name="InputHint" TextWrapping="Wrap" Margin="0,3,0,0" Foreground="#7C350D"/>
-          </StackPanel>
-        </ScrollViewer>
-      </DockPanel>
-      <Grid Grid.Column="2">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="2*"/>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="3*"/>
-        </Grid.RowDefinitions>
-        <TextBlock x:Name="ReportsLabel" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,4"/>
-        <DockPanel Grid.Row="1">
-        <DataGrid x:Name="ReportsGrid" SelectionChanged="OnReportSelected">
-          <DataGrid.Columns>
-            <DataGridTextColumn local:GridColumns.Kind="Number" Binding="{Binding Id}" SortMemberPath="Id" Width="50"/>
-            <DataGridTextColumn local:GridColumns.Kind="Time" Binding="{Binding Started, StringFormat=yyyy-MM-dd HH:mm}" SortMemberPath="Started" Width="138"/>
-            <DataGridTextColumn local:GridColumns.Kind="Text" Binding="{Binding Role}" SortMemberPath="Role" Width="*"/>
-            <DataGridTextColumn local:GridColumns.Kind="Text" Binding="{Binding Status}" SortMemberPath="Status" Width="*"/>
-            <DataGridTextColumn local:GridColumns.Kind="Text" Binding="{Binding Provider}" SortMemberPath="Provider" Width="*"/>
-            <DataGridTextColumn local:GridColumns.Kind="Number" Binding="{Binding Tokens}" SortMemberPath="Tokens" Width="80"/>
-            <DataGridTextColumn local:GridColumns.Kind="Text" Binding="{Binding Subject}" SortMemberPath="Subject" Width="1.4*"/>
-          </DataGrid.Columns>
-        </DataGrid>
+      <Border Style="{StaticResource Card}">
+        <DockPanel>
+          <TextBlock x:Name="ConversationsLabel" DockPanel.Dock="Top" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,5"/>
+          <Button x:Name="NewButton" DockPanel.Dock="Top" HorizontalContentAlignment="Left" Click="OnNew"/>
+          <DockPanel DockPanel.Dock="Top" Margin="0,4,0,5">
+            <TextBox x:Name="ConversationFilter" Padding="6,4" MaxLength="120"
+                     AutomationProperties.LabeledBy="{Binding ElementName=ConversationsLabel}"/>
+          </DockPanel>
+          <DataGrid x:Name="ConversationsGrid" SelectionMode="Single" SelectionChanged="OnConversationSelected"
+                    HeadersVisibility="None" CanUserSortColumns="False" AutomationProperties.LabeledBy="{Binding ElementName=ConversationsLabel}">
+            <DataGrid.Columns>
+              <DataGridTemplateColumn Width="*" ClipboardContentBinding="{Binding SearchText}">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <StackPanel Margin="6,5" AutomationProperties.Name="{Binding SearchText}">
+                      <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                      <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" FontSize="12"/>
+                    </StackPanel>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+            </DataGrid.Columns>
+          </DataGrid>
         </DockPanel>
-        <TextBlock x:Name="OpinionBanner" Grid.Row="2" FontWeight="Bold" Foreground="#70421B"
-                   Margin="0,10,0,4" TextWrapping="Wrap"/>
-        <RichTextBox x:Name="ReportBox" Grid.Row="3" IsReadOnly="True" IsUndoEnabled="False"
-                     IsDocumentEnabled="False" VerticalScrollBarVisibility="Auto"/>
-      </Grid>
+      </Border>
+      <Border Grid.Column="2" Style="{StaticResource Card}">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
+          <StackPanel>
+            <TextBlock x:Name="ConversationTitle" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,5"/>
+            <TextBlock x:Name="RetentionNotice" Foreground="#70512B" TextWrapping="Wrap" Visibility="Collapsed"/>
+            <Expander x:Name="DisclosurePanel" Margin="0,0,0,6">
+              <StackPanel>
+                <TextBox x:Name="DisclosureBox" Style="{StaticResource ReadOnly}" MaxHeight="100" Margin="0,4,0,0"/>
+                <CheckBox x:Name="ConsentBox" Margin="0,5,0,0" IsEnabled="False" Checked="OnConsent" Unchecked="OnConsent">
+                  <TextBlock x:Name="ConsentText" TextWrapping="Wrap"/>
+                </CheckBox>
+              </StackPanel>
+            </Expander>
+          </StackPanel>
+          <ListBox x:Name="Transcript" Grid.Row="1" Background="Transparent" BorderThickness="0" Margin="0,2,0,4"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
+                   VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
+                   AutomationProperties.LabeledBy="{Binding ElementName=ConversationTitle}">
+            <ListBox.ItemContainerStyle>
+              <Style TargetType="ListBoxItem">
+                <Setter Property="IsTabStop" Value="False"/>
+                <Setter Property="Template">
+                  <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                      <ContentPresenter Margin="0,0,6,8"/>
+                    </ControlTemplate>
+                  </Setter.Value>
+                </Setter>
+              </Style>
+            </ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <StackPanel>
+                  <Border Style="{StaticResource Bubble}" Background="#E2EEEF" HorizontalAlignment="Right"
+                          MaxWidth="620" Margin="34,0,0,4">
+                    <TextBlock Text="{Binding Question}" TextWrapping="Wrap" AutomationProperties.Name="{Binding QuestionName}"/>
+                  </Border>
+                  <ItemsControl ItemsSource="{Binding Tools}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border Background="#EFF3F6" CornerRadius="6" Padding="7,3" Margin="0,0,5,4">
+                          <TextBlock Text="{Binding}" Foreground="#486475" FontSize="12" TextWrapping="Wrap"/>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Text="{Binding Notice}" Foreground="#5D6A75" TextWrapping="Wrap" Margin="0,1,20,3"/>
+                  <Border Style="{StaticResource Bubble}" Background="#F4F7F9" Margin="0,0,34,4"
+                          Visibility="{Binding HasAnswer, Converter={StaticResource Shown}}">
+                    <StackPanel>
+                      <TextBlock Text="{Binding OpinionLabel}" FontWeight="SemiBold" Foreground="#70421B" TextWrapping="Wrap"/>
+                      <RichTextBox IsReadOnly="True" IsUndoEnabled="False" IsDocumentEnabled="False" IsTabStop="False"
+                                   Background="Transparent" BorderThickness="0" Padding="0" VerticalScrollBarVisibility="Disabled"
+                                   Loaded="OnAnswerLoaded" DataContextChanged="OnAnswerChanged"
+                                   AutomationProperties.Name="{Binding AnswerName}">
+                        <RichTextBox.CommandBindings>
+                          <CommandBinding Command="ApplicationCommands.Copy" Executed="OnCopyAnswerCommand"/>
+                        </RichTextBox.CommandBindings>
+                      </RichTextBox>
+                      <Button Content="{Binding CopyLabel}" Click="OnCopyAnswer" HorizontalAlignment="Left" Margin="0,3,0,0"/>
+                    </StackPanel>
+                  </Border>
+                  <TextBlock Text="{Binding Footer}" Foreground="#486475" FontSize="12" TextWrapping="Wrap"/>
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <StackPanel Grid.Row="2">
+            <TextBlock x:Name="ThinkingText" TextWrapping="Wrap" Foreground="#146662"
+                       AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
+            <TextBlock x:Name="OperationText" TextWrapping="Wrap" Foreground="#70512B" AutomationProperties.LiveSetting="Polite"/>
+            <Expander x:Name="PreviewPanel" Margin="0,4,0,5" IsExpanded="True">
+              <TextBox x:Name="QuestionPreview" MaxHeight="108" Style="{StaticResource ReadOnly}" Margin="0,4,0,0"/>
+            </Expander>
+            <StackPanel x:Name="Composer">
+              <WrapPanel x:Name="TemplateChips"/>
+              <WrapPanel>
+                <StackPanel x:Name="RangeField" Margin="0,0,8,4" Visibility="Collapsed">
+                  <Label x:Name="RangeLabel" Target="{Binding ElementName=Ranges}" Padding="0,0,0,2"/>
+                  <ComboBox x:Name="Ranges" MinWidth="76" SelectionChanged="OnGuideFieldChanged"/>
+                </StackPanel>
+                <StackPanel x:Name="TargetField" Margin="0,0,8,4" Visibility="Collapsed">
+                  <Label x:Name="TargetLabel" Target="{Binding ElementName=TargetBox}" Padding="0,0,0,2"/>
+                  <TextBox x:Name="TargetBox" Width="220" Padding="6,3" MaxLength="64" IsUndoEnabled="False"
+                           TextChanged="OnGuideFieldChanged"/>
+                </StackPanel>
+                <StackPanel x:Name="SiteField" Margin="0,0,8,4" Visibility="Collapsed">
+                  <Label x:Name="SiteLabel" Target="{Binding ElementName=SiteBox}" Padding="0,0,0,2"/>
+                  <TextBox x:Name="SiteBox" MinWidth="80" Padding="6,3" MaxLength="10" IsUndoEnabled="False"
+                           TextChanged="OnGuideFieldChanged"/>
+                </StackPanel>
+              </WrapPanel>
+              <TextBox x:Name="FreeBox" IsUndoEnabled="False" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="58"
+                       MaxHeight="105" Padding="8,5" VerticalScrollBarVisibility="Auto" TextChanged="OnComposerChanged"/>
+            </StackPanel>
+            <TextBlock x:Name="InputHint" TextWrapping="Wrap" Foreground="#7C350D"/>
+            <DockPanel Margin="0,5,0,0">
+              <WrapPanel DockPanel.Dock="Right">
+                <Button x:Name="SendButton" Click="OnSend" IsEnabled="False" FontWeight="SemiBold"
+                        Background="#145856" Foreground="White"/>
+                <Button x:Name="StopButton" Click="OnStop" IsEnabled="False"/>
+              </WrapPanel>
+              <TextBlock x:Name="Counter" Foreground="#486475" FontSize="12" VerticalAlignment="Center"/>
+            </DockPanel>
+          </StackPanel>
+        </Grid>
+      </Border>
     </Grid>
   </Grid>
 </Window>

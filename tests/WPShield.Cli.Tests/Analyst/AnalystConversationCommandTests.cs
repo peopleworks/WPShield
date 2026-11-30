@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using WPShield.Analyst;
 using WPShield.Evidence;
 
@@ -125,7 +126,9 @@ public sealed class AnalystConversationCommandTests : IDisposable
     public async Task APreparedFollowUpSendsExactlyThePreviewIncludingRedactedHistory()
     {
         Enable();
-        var provider = SimulatedProvider.Scripted(SimulatedProvider.Turn("end_turn", "Follow-up opinion."));
+        var provider = SimulatedProvider.Scripted(
+            SimulatedProvider.Turn("tool_use", "", SimulatedProvider.Call("one", "coverage", new JsonObject { ["range"] = "24h" })),
+            SimulatedProvider.Turn("end_turn", "Follow-up opinion."));
         var service = new AnalystService(Host(provider), evidence.Path);
         long id;
         using (var reports = AnalystReportStore.Open(ReportPath))
@@ -137,8 +140,12 @@ public sealed class AnalystConversationCommandTests : IDisposable
 
         var prepared = service.Prepare(new(AnalystRole.Ask, null, "Was IIS affected?"), service.Status().Disclosure, id);
         clock.Now = Now.AddMinutes(1);
-        var followUp = await service.RunAsync(prepared, CancellationToken.None);
+        var callbacks = new List<string>();
+        var followUp = await service.RunAsync(prepared, CancellationToken.None,
+            (providerName, _) => callbacks.Add("sending: " + providerName),
+            (tool, arguments) => callbacks.Add($"{tool}: {arguments}"));
 
+        Assert.Equal(["sending: simulated", "coverage: {\"range\":\"24h\"}"], callbacks);
         Assert.Contains("Earlier question.", prepared.Message, StringComparison.Ordinal);
         Assert.Contains("Earlier opinion with [redacted].", prepared.Message, StringComparison.Ordinal);
         Assert.Contains("Was IIS affected?", prepared.Message, StringComparison.Ordinal);
@@ -161,9 +168,12 @@ public sealed class AnalystConversationCommandTests : IDisposable
         var prepared = service.Prepare(new(AnalystRole.Ask, null, "Follow-up?"), service.Status().Disclosure, id);
         reports.Begin(Start(Now, "A new question from another operator."), id);
 
-        var refused = await Assert.ThrowsAsync<AnalystBlockedException>(() => service.RunAsync(prepared, CancellationToken.None));
+        var callbacks = new List<string>();
+        var refused = await Assert.ThrowsAsync<AnalystBlockedException>(() => service.RunAsync(prepared, CancellationToken.None,
+            (name, _) => callbacks.Add(name), (name, _) => callbacks.Add(name)));
 
         Assert.Contains("Preview the follow-up again", refused.Message, StringComparison.Ordinal);
+        Assert.Empty(callbacks);
         Assert.Empty(provider.Started);
         Assert.Equal(2, reports.Count());
     }
