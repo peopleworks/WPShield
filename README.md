@@ -5,7 +5,9 @@
 
 WPShield (Windows Power Shield) watches IIS and WordPress sites on Windows Server so you can see the requests that reach your sites, follow failed logons to the host and ask an assistant about the recorded evidence.
 
-[Command center](#command-center) · [Attacks on the host](#attacks-on-the-host) · [Requests to the sites](#requests-to-the-sites) · [Ask about it](#ask-about-it) · [Español](docs/es/)
+**[Project site: peopleworks.github.io/WPShield](https://peopleworks.github.io/WPShield/)** · [Español](docs/es/)
+
+[Command center](#command-center) · [Attacks on the host](#attacks-on-the-host) · [Requests to the sites](#requests-to-the-sites) · [Ask about it and the AI analyst](#ask-about-it)
 
 ## Command center
 
@@ -54,6 +56,10 @@ Use the read-only `wpshield mcp` server with Claude Desktop or Claude Code to as
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ask-evidence-dark.svg">
   <img src="docs/assets/ask-evidence-light.svg" alt="An assistant asks about a synthetic address and receives its recorded history and coverage from the read-only evidence store.">
 </picture>
+
+Or ask from the desktop. The optional **AI analyst**, off by default, answers in a fixed shape: a short answer, a table of findings, manual checks and the coverage gaps. It flags any line that would loosen protection, and it never acts. Anthropic is the recommended provider; OpenAI and a local Ollama model also work. [Analyst guide](docs/en/analyst.md)
+
+![The AI analyst answers which address attacked the most with a short-answer card, a table of failed logons with addresses left and counts right, and two lines flagged in amber as possibly loosening protection.](docs/assets/screenshots/analyst-en.png)
 
 ## Quick start
 

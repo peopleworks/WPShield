@@ -14,6 +14,7 @@ must complete first.
 
 ### Added
 
+- The AI analyst looks like the rest of the desktop: the short answer is a card with a teal rule, tables have banded rows, hairline rules and columns sized to their content, a line that may loosen protection is amber with its marker, the loosening notice is a callout, guided analyses are pills, **Send** is the primary button, and the day's runs show as a bar. Tool chips show times as the desktop does (`2026-11-23 12:42 UTC`). In the console the short answer is a rounded panel, headings are rules and tables have rounded borders. The screenshot tool renders the analyst too, in English and Spanish, from a scripted conversation over the synthetic store, and the README and the landing page show it.
 - The optional analyst supports Ollama with its native chat API and read-only tools. It needs no
   key, defaults to loopback, and requires HTTPS for a remote host. `wpshield analyst test` checks
   reachability, the installed model and tool support without a chat. The Ollama context guard and
@@ -341,6 +342,7 @@ must complete first.
 
 ### Fixed
 
+- An analyst table aligns each column as its separator row states, or right when every cell is a count, amount or percentage. In Spanish an address such as `203.0.113.21` was right-aligned, because a Spanish number parser reads it as 203,011,321. The conversation list showed only its first line: a fixed row height hid each conversation's date, turns and status.
 - The desktop's analyst chat says when the key variable in its own environment is unusable, instead of "No key for relay". It names the variable, the command that removes it, and that the desktop must be closed and reopened: a program keeps the environment it started with, and Refresh does not change it. `AnalystStatus` carries the reason, never the value.
 - A Relay refusal says what the Relay said. `wpshield analyst test` read only Anthropic's `error.message` and printed `400 Bad Request: no error message` for anything else; it now also reads a bare `error` string, `message`/`mensaje`, `detail`/`detalle` and `title`, and otherwise shows a cleaned excerpt of the answer, HTML pages reduced to their text. Always scrubbed of the key.
 - A provider key in an environment variable that carries an invisible character - a line break or a `^V` left by pasting - is refused with the reason and the command that removes it, in `status`, every run and the desktop's key panel, instead of being sent and earning a `400 Bad Request` with no explanation. Surrounding whitespace is trimmed, as a pasted key is. The value is never shown.

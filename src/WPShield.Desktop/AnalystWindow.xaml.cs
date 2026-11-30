@@ -23,6 +23,7 @@ public partial class AnalystWindow : Window
     private const string ChangedHistory = "The retained conversation changed after the preview.";
     private static readonly AnalystQuestionTemplate FreeQuestion = AnalystQuestions.Catalog.Single(template => template.Id == "free");
     private static AnalystWindow? active;
+    private static readonly Brush AccentBrush = Frozen(Color.FromRgb(0x14, 0x58, 0x56));
     private readonly AnalystService service;
     private readonly AnalystChatText text;
     private readonly bool spanish;
@@ -94,8 +95,7 @@ public partial class AnalystWindow : Window
             {
                 Content = L(guide.TitleEn, guide.TitleEs),
                 Tag = guide.Id,
-                Padding = new Thickness(7, 3, 7, 3),
-                Margin = new Thickness(0, 0, 6, 4)
+                Style = (Style)FindResource("Chip")
             };
             chip.Click += (_, _) => SelectTemplate(guide);
             TemplateChips.Children.Add(chip);
@@ -292,6 +292,14 @@ public partial class AnalystWindow : Window
         var usage = snapshot.Usage;
         StatusText.Text = L($"Provider: {provider} · Model: {model}\n{text.N(usage.Runs)} of {text.N(config.DailyRuns)} runs today (UTC) · {text.N(usage.InputTokens)} of {text.N(config.DailyInputTokens)} paid input tokens",
             $"Proveedor: {provider} · Modelo: {model}\n{text.N(usage.Runs)} de {text.N(config.DailyRuns)} ejecuciones hoy (UTC) · {text.N(usage.InputTokens)} de {text.N(config.DailyInputTokens)} tokens de entrada de pago");
+        // The day's runs as a bar: the budget that refuses a run should be visible before it does.
+        BudgetBar.Maximum = Math.Max(1, config.DailyRuns);
+        BudgetBar.Value = Math.Min(usage.Runs, config.DailyRuns);
+        BudgetBar.Foreground = usage.Runs >= config.DailyRuns ? Brushes.Firebrick
+            : usage.Runs * 5 >= config.DailyRuns * 4 ? Brushes.DarkGoldenrod : AccentBrush;
+        BudgetBar.Visibility = Visibility.Visible;
+        AutomationProperties.SetName(BudgetBar, L($"{text.N(usage.Runs)} of {text.N(config.DailyRuns)} runs used today",
+            $"{text.N(usage.Runs)} de {text.N(config.DailyRuns)} ejecuciones usadas hoy"));
         if (snapshot.MachineScoped)
             StatusText.Text += "\n" + L("The key is also set for the whole machine; keep it in user scope only.",
                 "La clave también está definida para todo el equipo; usa solo el ámbito de usuario.");
@@ -308,6 +316,13 @@ public partial class AnalystWindow : Window
         RenderConsent();
         StatusText.Text = L("Analyst status unavailable.", "No se pudo leer el estado del analista.");
         DisclosureBox.Clear();
+    }
+
+    private static SolidColorBrush Frozen(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
     }
 
     private string? Blocker(AnalystStatus snapshot)

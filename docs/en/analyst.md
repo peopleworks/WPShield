@@ -167,6 +167,8 @@ the opening if the instructions, tools and output reserve already fill the avail
 
 ## From the desktop
 
+![The AI analyst answers which address attacked the most with a short-answer card, a table of failed logons with addresses left and counts right, and two lines flagged in amber as possibly loosening protection.](../assets/screenshots/analyst-en.png)
+
 Open **Analyst** from the main navigation or **AI analyst** from the command center. The header shows
 the provider, model and today's UTC budget. **Test connection** makes the same check as
 `wpshield analyst test`; for the Relay, verify the project it names. If a key is missing, open
@@ -212,7 +214,7 @@ tables. Checks are numbered manual steps, and coverage names the gaps last. Chec
 against the evidence: a model can ignore the requested format.
 
 WPShield lays out only headings, paragraphs, single-level lists, bold, italic, inline code and
-pipe tables. A table with a mismatched row, more than 8 columns or 40 data rows, or a cell over
+pipe tables. A column is aligned as its separator row states (`---:` right, `:---:` centred); without colons, a column whose cells are all counts, amounts or percentages aligns right. An address is never read as a number, in either language. A table with a mismatched row, more than 8 columns or 40 data rows, or a cell over
 200 characters stays literal text. Links, URLs, images, HTML, and fenced code are never interpreted;
 nothing is clickable or runs. The loosening warning still appears on a formatted line or table row.
 

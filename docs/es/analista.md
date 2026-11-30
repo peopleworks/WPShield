@@ -174,6 +174,8 @@ y la reserva de salida ya ocupan todo el espacio.
 
 ## Desde el escritorio
 
+![El analista de IA responde qué dirección atacó más con una tarjeta de respuesta corta, una tabla de inicios de sesión fallidos con las direcciones a la izquierda y las cifras a la derecha, y dos líneas marcadas en ámbar porque podrían aflojar la protección.](../assets/screenshots/analyst-es.png)
+
 Abra **Analista** desde la navegación principal o **Analista de IA** desde el centro de mando.
 La cabecera muestra el proveedor, el modelo y el presupuesto de hoy en UTC. **Probar conexión**
 hace la misma comprobación que `wpshield analyst test`; con el Relay, compruebe el proyecto
@@ -223,7 +225,7 @@ cobertura nombra las brechas al final. Contraste la respuesta con la evidencia: 
 ignorar el formato solicitado.
 
 WPShield solo da formato a encabezados, párrafos, listas de un nivel, negritas, cursivas, código en
-línea y tablas con barras verticales. Una tabla con una fila que no coincide, más de 8 columnas o
+línea y tablas con barras verticales. Una columna se alinea como indica su fila separadora (`---:` a la derecha, `:---:` al centro); sin dos puntos, una columna cuyas celdas son todas cantidades, importes o porcentajes se alinea a la derecha. Una dirección nunca se lee como número, en ningún idioma. Una tabla con una fila que no coincide, más de 8 columnas o
 40 filas de datos, o una celda de más de 200 caracteres queda como texto literal. Los enlaces, URL,
 imágenes, HTML y bloques de código no se interpretan: nada se abre ni se ejecuta. El aviso de que
 algo puede aflojar la protección sigue apareciendo en una línea o fila con formato.

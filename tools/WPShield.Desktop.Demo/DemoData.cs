@@ -49,6 +49,23 @@ internal static class DemoData
         ]);
     }
 
+    /// <summary>The address the demo's first would-block decision names.</summary>
+    internal static string FirstDecisionAddress => Addresses[0];
+
+    /// <summary>
+    /// The top failed-logon sources in a range, computed from the same synthetic failures the store holds, so the analyst
+    /// demo's answer agrees with what its tools read.
+    /// </summary>
+    internal static (int Total, IReadOnlyList<(string Address, int Count, int Accounts)> Rows) TopFailedLogonSources(
+        DateTimeOffset from, DateTimeOffset to, int limit)
+    {
+        var inRange = Failures.Where(f => f.Address is not null && f.Timestamp >= from && f.Timestamp < to).ToArray();
+        var rows = inRange.GroupBy(f => f.Address!.ToString())
+            .Select(g => (Address: g.Key, Count: g.Count(), Accounts: g.Select(f => f.Account).Distinct(StringComparer.OrdinalIgnoreCase).Count()))
+            .OrderByDescending(r => r.Count).ThenBy(r => r.Address, StringComparer.Ordinal).Take(limit).ToArray();
+        return (inRange.Length, rows);
+    }
+
     private static IReadOnlyList<AuthFailure> FailedLogons()
     {
         var addresses = Addresses.Select(IPAddress.Parse).ToArray();

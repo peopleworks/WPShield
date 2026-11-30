@@ -83,6 +83,38 @@ public sealed class AnalystMarkupTests
     }
 
     [Fact]
+    public void AColumnTakesTheAlignmentItsSeparatorStatesAndOtherwiseNumbersGoRight()
+    {
+        const string source = """
+            | Source | Count | Share | Note | Centre |
+            |---|---|---:|:---|:---:|
+            | 203.0.113.21 | 1.284 | 14,5 % | 42 | x |
+            | 192.0.2.63 | 69 | 12.5 % | a | y |
+            """;
+
+        var table = Assert.IsType<AnalystMarkup.Table>(Assert.Single(AnalystMarkup.Parse(source)));
+
+        Assert.Equal([AnalystColumnAlign.Left, AnalystColumnAlign.Right, AnalystColumnAlign.Right, AnalystColumnAlign.Left,
+            AnalystColumnAlign.Center], table.Alignments);
+    }
+
+    [Theory]
+    [InlineData("80", true)]
+    [InlineData("1,284", true)]
+    [InlineData("1.284", true)]
+    [InlineData("1 284", true)]
+    [InlineData("14,5 %", true)]
+    [InlineData("12.5%", true)]
+    [InlineData("-3", true)]
+    [InlineData("203.0.113.21", false)]
+    [InlineData("192.0.2.0/24", false)]
+    [InlineData("2026-11-27", false)]
+    [InlineData("10:53", false)]
+    [InlineData("4624 events", false)]
+    [InlineData("", false)]
+    public void OnlyACountAnAmountOrAPercentageLooksNumericNeverAnAddress(string value, bool numeric) =>
+        Assert.Equal(numeric, AnalystMarkup.LooksNumeric(value));
+    [Fact]
     public void EverySourceLineBelongsToJustOneBlockIncludingBlankLinesAndTheSeparator()
     {
         const string source = "# A\r\n\r\nParagraph\r\n- item\r\n\r\n| Head |\r\n|---|\r\n| body |\r\n";

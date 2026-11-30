@@ -23,43 +23,63 @@ internal sealed class AnalystConsoleReport(TextWriter output, IAnsiConsole? cons
         var blocks = AnalystMarkup.Parse(redact(report.Text));
         var warnings = ReportRenderer.MarkFormatted(blocks, spanish);
 
-        console.Write(new Panel(new Text(ReportRenderer.Label(spanish), new Style(decoration: Decoration.Bold))));
-        ReportRenderer.Header(report, line => WriteLine(redact(line)));
-        if (warnings.Count > 0)
+        console.Write(new Panel(new Text(ReportRenderer.Label(spanish), new Style(Color.Gold3, decoration: Decoration.Bold)))
+            .Border(BoxBorder.Rounded).BorderColor(Color.Gold3));
+        ReportRenderer.Header(report, line => WriteLine(redact(line), Grey));
+        if (warnings.Count > 0) WriteLine(ReportRenderer.LooseningNotice(warnings.Count, spanish), new Style(Color.Gold3));
+        WriteLine("");
+
+        for (var index = 0; index < blocks.Count; index++)
         {
-            WriteLine(ReportRenderer.LooseningNotice(warnings.Count, spanish));
-            WriteLine("");
+            // The short answer reads first and alone: its heading becomes the title of a rounded panel around it.
+            if (blocks[index] is AnalystMarkup.Heading summary && Named(summary, AnalystPrompts.ShortAnswer))
+            {
+                var inside = new List<Spectre.Console.Rendering.IRenderable>();
+                while (index + 1 < blocks.Count && blocks[index + 1] is not AnalystMarkup.Heading)
+                    if (blocks[++index] is not AnalystMarkup.Paragraph blank || !Blank(blank)) inside.AddRange(Draw(blocks[index], newline: false));
+                console.Write(new Panel(new Rows(inside))
+                    .Header(" " + Styled(Format(summary.Line, warnings.GetValueOrDefault(summary.Line.Index)), "bold teal") + " ")
+                    .Border(BoxBorder.Rounded).BorderColor(Color.Teal).Expand());
+                WriteLine("");
+                continue;
+            }
+            foreach (var renderable in Draw(blocks[index])) console.Write(renderable);
         }
 
-        foreach (var block in blocks)
+        WriteLine("");
+        ReportRenderer.Footer(report, line => WriteLine(redact(line), Grey));
+
+        IEnumerable<Spectre.Console.Rendering.IRenderable> Draw(AnalystMarkup.Block block, bool newline = true)
         {
             switch (block)
             {
                 case AnalystMarkup.Heading heading:
-                    Write(heading.Line, rootStyle: "bold underline");
+                    yield return new Rule(Styled(Format(heading.Line, warnings.GetValueOrDefault(heading.Line.Index)), "bold teal"))
+                        .LeftJustified().RuleStyle("grey");
                     break;
                 case AnalystMarkup.Paragraph paragraph:
-                    foreach (var line in paragraph.Lines) Write(line);
+                    foreach (var line in paragraph.Lines) yield return Line(line, newline: newline);
                     break;
                 case AnalystMarkup.List list:
                     foreach (var item in list.Items)
-                        Write(item.Line, item.Number is { } number ? $"{number}. " : "• ");
+                        yield return Line(item.Line, item.Number is { } number ? $"{number}. " : "• ", newline);
                     break;
                 case AnalystMarkup.Table table:
-                    var rendered = new Table().Border(TableBorder.Square);
-                    foreach (var cell in Row(table.Header, "bold")) rendered.AddColumn(new TableColumn(cell));
+                    var rendered = new Table().Border(TableBorder.Rounded).BorderColor(Color.Grey);
+                    var header = Row(table.Header, "bold");
+                    for (var column = 0; column < header.Length; column++)
+                        rendered.AddColumn(Aligned(new TableColumn(header[column]), table.Alignments[column]));
                     foreach (var row in table.Rows) rendered.AddRow(Row(row, null));
-                    console.Write(rendered);
+                    yield return rendered;
                     break;
             }
         }
 
-        ReportRenderer.Footer(report, line => WriteLine(redact(line)));
-
-        void Write(AnalystMarkup.Line line, string prefix = "", string? rootStyle = null)
+        // Written straight to the console a line needs its newline; inside a panel's Rows it would add an empty row.
+        Markup Line(AnalystMarkup.Line line, string prefix = "", bool newline = true)
         {
             var warning = warnings.GetValueOrDefault(line.Index);
-            console.Write(new Markup(Styled(Markup.Escape(prefix) + Format(line, warning), RowStyle(rootStyle, warning)) + "\n"));
+            return new Markup(Styled(Markup.Escape(prefix) + Format(line, warning), RowStyle(null, warning)) + (newline ? "\n" : ""));
         }
 
         Markup[] Row(AnalystMarkup.Row row, string? rootStyle)
@@ -70,18 +90,33 @@ internal sealed class AnalystConsoleReport(TextWriter output, IAnsiConsole? cons
         }
     }
 
-    private void WriteLine(string source)
+    private static readonly Style Grey = new(Color.Grey);
+
+    private void WriteLine(string source, Style? style = null)
     {
         foreach (var line in source.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
-            console!.Write(new Text(Clean(line) + "\n"));
+            console!.Write(new Text(Clean(line) + "\n", style));
     }
+
+    private static bool Blank(AnalystMarkup.Paragraph paragraph) => paragraph.Lines.All(line => string.IsNullOrWhiteSpace(line.Text));
+
+    private static bool Named(AnalystMarkup.Heading heading, Func<bool, string> name) =>
+        heading.Line.Text.Trim().Equals(name(false), StringComparison.OrdinalIgnoreCase) ||
+        heading.Line.Text.Trim().Equals(name(true), StringComparison.OrdinalIgnoreCase);
+
+    private static TableColumn Aligned(TableColumn column, AnalystColumnAlign alignment) => alignment switch
+    {
+        AnalystColumnAlign.Right => column.RightAligned(),
+        AnalystColumnAlign.Center => column.Centered(),
+        _ => column.LeftAligned()
+    };
 
     private static string Format(AnalystMarkup.Line line, string? warning) =>
         Markup.Escape(warning ?? "") + string.Concat(line.Runs.Select(run => Styled(Markup.Escape(Clean(run.Text)), run.Style switch
         {
             AnalystInlineStyle.Bold => "bold",
             AnalystInlineStyle.Italic => "italic",
-            AnalystInlineStyle.Code => "underline",
+            AnalystInlineStyle.Code => "aqua",
             _ => null
         })));
 
