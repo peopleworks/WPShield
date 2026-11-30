@@ -186,6 +186,16 @@ internal static class AnalystCommand
     private static int Key(List<string> positionals, CliOptions options, TextWriter output, AnalystHost host)
     {
         options.RejectUnknown();
+        if (positionals.Count > 3 && positionals[1].Trim().ToLowerInvariant() == "set")
+        {
+            // Never echo what followed: it is most likely the key itself.
+            var named = ProviderDisclosure.KeyVariable(positionals[2].Trim().ToLowerInvariant()) is null
+                ? "<provider>" : positionals[2].Trim().ToLowerInvariant();
+            throw new CliArgumentException(
+                $"Nothing was saved: the key is never typed on the command line. Run 'wpshield analyst key set {named}' and paste " +
+                "the key when it asks (it shows a * per character). If what you typed was a real key, PowerShell has kept that " +
+                "line: delete it from the file that (Get-PSReadLineOption).HistorySavePath names.");
+        }
         if (positionals.Count != 3 || positionals[1].Trim().ToLowerInvariant() is not ("set" or "remove"))
             throw new CliArgumentException("Use 'wpshield analyst key set <provider>' or 'wpshield analyst key remove <provider>'; the provider is anthropic or relay. The key is typed at a prompt, never on the command line.");
         var action = positionals[1].Trim().ToLowerInvariant();

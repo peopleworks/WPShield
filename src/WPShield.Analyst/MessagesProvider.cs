@@ -124,25 +124,60 @@ internal sealed class MessagesProvider : IAnalystProvider, IDisposable
         var body = await ReadBoundedAsync(response.Content, 16 * 1024, timeout.Token);
         if (response.StatusCode != HttpStatusCode.OK)
             return new ProviderCheck(false,
-                $"The Relay answered {(int)response.StatusCode} {Clean(response.ReasonPhrase, 60)}: {RelayError(body)}", []);
+                $"The Relay answered {(int)response.StatusCode} {Clean(response.ReasonPhrase, 60)}: {RelayError(body, response.Content.Headers.ContentType?.MediaType)}", []);
         return RelayIdentity.Parse(body) is { } identity
             ? new ProviderCheck(true, $"The Relay accepted the token. It belongs to project '{identity.Project}'.", identity.Details())
             : new ProviderCheck(false, "The Relay answered 200, but not with a project: this is not the WPShield-compatible whoami answer.", []);
     }
 
-    private string RelayError(string body)
+    /// <summary>
+    /// What the Relay said when it refused, in whichever common shape it used: Anthropic's <c>error.message</c>, a
+    /// bare <c>error</c> string, <c>message</c> or <c>mensaje</c>, <c>detail</c> or <c>detalle</c>, or <c>title</c>.
+    /// A body in none of them (an HTML page from a proxy, plain text) is shown as a bounded, cleaned excerpt, because
+    /// "no error message" leaves the operator nothing to act on. Always scrubbed of the key.
+    /// </summary>
+    internal string RelayError(string body, string? mediaType = null)
     {
+        if (string.IsNullOrWhiteSpace(body)) return "an empty answer";
         try
         {
-            var message = JsonNode.Parse(body)?["error"]?["message"]?.GetValue<string>();
-            if (!string.IsNullOrEmpty(message)) return Clean(message, 300);
+            if (JsonNode.Parse(body) is JsonObject json)
+            {
+                var error = json["error"];
+                var message = Text(error is JsonObject inner ? inner["message"] : null) ?? Text(error) ?? Text(json["message"]) ??
+                    Text(json["mensaje"]) ?? Text(json["detail"]) ?? Text(json["detalle"]) ?? Text(json["title"]);
+                if (!string.IsNullOrWhiteSpace(message)) return Clean(message, 300);
+            }
         }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or FormatException)
         {
         }
-        return "no error message";
+        var excerpt = Clean(mediaType is "text/html" ? WithoutTags(body) : body, 200);
+        return excerpt.Length == 0
+            ? "an answer with no readable text"
+            : $"its answer{(mediaType is null ? "" : $" ({Clean(mediaType, 60)})")} begins: {excerpt}";
     }
 
+    private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    /// <summary>The text of an HTML error page, with tags dropped and whitespace collapsed. No parser, no regex.</summary>
+    private static string WithoutTags(string html)
+    {
+        var text = new System.Text.StringBuilder(Math.Min(html.Length, 4096));
+        var inTag = false;
+        var space = false;
+        foreach (var c in html)
+        {
+            if (c == '<') { inTag = true; continue; }
+            if (c == '>') { inTag = false; space = true; continue; }
+            if (inTag) continue;
+            if (char.IsWhiteSpace(c)) { space = true; continue; }
+            if (space && text.Length > 0) text.Append(' ');
+            space = false;
+            text.Append(c);
+        }
+        return text.ToString();
+    }
     private static async Task<string> ReadBoundedAsync(HttpContent content, int max, CancellationToken cancellationToken)
     {
         await using var stream = await content.ReadAsStreamAsync(cancellationToken);

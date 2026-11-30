@@ -323,6 +323,8 @@ must complete first.
 
 ### Fixed
 
+- A Relay refusal says what the Relay said. `wpshield analyst test` read only Anthropic's `error.message` and printed `400 Bad Request: no error message` for anything else; it now also reads a bare `error` string, `message`/`mensaje`, `detail`/`detalle` and `title`, and otherwise shows a cleaned excerpt of the answer, HTML pages reduced to their text. Always scrubbed of the key.
+- `wpshield analyst key set <provider> <something>` says that nothing was saved because the key is never typed on the command line, how to paste it at the prompt, and that PowerShell kept the line in its history file. It never echoes what was typed.
 - A read of the Security log that fails part-way - the log wrapping under brute force, which Windows reports as a failed
   query - keeps the records it read and is `limited` by that failure, instead of turning the whole read into "the Security
   log could not be read". A query that read nothing is asked once more within the same budget. The Attacks window then says

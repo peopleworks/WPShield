@@ -124,6 +124,19 @@ public sealed class AnalystKeyStoreTests : IDisposable
         Assert.Empty(keys.Values);
     }
 
+    [Theory]
+    [InlineData("relay", "test-key-not-real-on-the-command-line", "key set relay")]
+    [InlineData("test-key-not-real-in-the-provider-slot", "extra", "key set <provider>")]
+    public void AKeyTypedOnTheCommandLineIsNotSavedAndTheMessageSaysWhatToDo(string third, string fourth, string remedy)
+    {
+        var exception = Assert.Throws<CliArgumentException>(() => Run("key", "set", third, fourth));
+
+        Assert.Contains("Nothing was saved", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(remedy, exception.Message, StringComparison.Ordinal);
+        Assert.Contains("HistorySavePath", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("not-real", exception.Message, StringComparison.Ordinal);
+        Assert.Empty(keys.Values);
+    }
     [Fact]
     public void RemoveSaysWhatHappened()
     {

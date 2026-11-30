@@ -224,6 +224,52 @@ public sealed class MessagesProviderTests
         Assert.DoesNotContain(Key, check.Summary, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("""{"type":"error","error":{"type":"invalid_request_error","message":"bad header"}}""", "bad header")]
+    [InlineData("""{"error":"token no válido para este proyecto"}""", "token no válido para este proyecto")]
+    [InlineData("""{"message":"missing x-api-key"}""", "missing x-api-key")]
+    [InlineData("""{"mensaje":"falta la cabecera"}""", "falta la cabecera")]
+    [InlineData("""{"detail":"Not a WPShield token"}""", "Not a WPShield token")]
+    [InlineData("""{"detalle":"proyecto desconocido"}""", "proyecto desconocido")]
+    [InlineData("""{"title":"One or more validation errors occurred."}""", "One or more validation errors occurred.")]
+    public void ARelayRefusalIsReadInEveryCommonShape(string body, string expected)
+    {
+        using var provider = MessagesProvider.Relay(Key, Relay, "claude-opus-5-5", "medium", new FakeHandler());
+
+        Assert.Equal(expected, provider.RelayError(body, "application/json"));
+    }
+
+    [Fact]
+    public void ABodyInNoKnownShapeIsShownAsACleanedExcerptWithoutTheKey()
+    {
+        using var provider = MessagesProvider.Relay(Key, Relay, "claude-opus-5-5", "medium", new FakeHandler());
+
+        var html = "<html><head><title>400 Bad Request</title></head><body>\n<center><h1>400 Bad Request</h1></center>\n" +
+            "<center>The plain HTTP request was sent to HTTPS port</center>\n<!-- " + Key + " --></body></html>";
+        var fromHtml = provider.RelayError(html, "text/html");
+        Assert.StartsWith("its answer (text/html) begins: 400 Bad Request 400 Bad Request The plain HTTP request", fromHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain(Key, fromHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("<", fromHtml, StringComparison.Ordinal);
+
+        var text = provider.RelayError("Bad \u001b[31mRequest " + Key, "text/plain");
+        Assert.DoesNotContain(Key, text, StringComparison.Ordinal);
+        Assert.DoesNotContain("\u001b", text, StringComparison.Ordinal);
+
+        Assert.Equal("an empty answer", provider.RelayError("", null));
+        Assert.Equal("an empty answer", provider.RelayError("   ", "application/json"));
+    }
+
+    [Fact]
+    public async Task AFourHundredFromTheRelaySaysWhatTheRelaySaid()
+    {
+        var handler = new FakeHandler().Then(HttpStatusCode.BadRequest, """{"error":"this token belongs to another project"}""");
+        using var provider = MessagesProvider.Relay(Key, Relay, "claude-opus-5-5", "medium", handler);
+
+        var check = await provider.TestAsync(CancellationToken.None);
+
+        Assert.False(check.Ok);
+        Assert.Equal("The Relay answered 400 Bad Request: this token belongs to another project", check.Summary);
+    }
     [Fact]
     public async Task AWhoamiWithoutAProjectIsNotAPass()
     {
