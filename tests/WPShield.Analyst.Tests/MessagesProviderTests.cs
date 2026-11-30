@@ -192,7 +192,8 @@ public sealed class MessagesProviderTests
         var request = handler.Requests.Single();
         Assert.Equal(HttpMethod.Get, request.Method);
         Assert.Equal("https://relay.example/v1/auth/whoami", request.Uri.ToString());
-        Assert.Equal(Key, request.Headers["x-api-key"]);
+        Assert.Equal("Bearer " + Key, request.Headers["Authorization"]);
+        Assert.False(request.Headers.ContainsKey("x-api-key"));
     }
 
     [Fact]
@@ -259,6 +260,18 @@ public sealed class MessagesProviderTests
         Assert.Equal("an empty answer", provider.RelayError("   ", "application/json"));
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, "project token (pwr_...)")]
+    [InlineData(HttpStatusCode.Unauthorized, "invalid or revoked")]
+    [InlineData(HttpStatusCode.Forbidden, "invalid or revoked")]
+    [InlineData(HttpStatusCode.NotFound, "predates the contract")]
+    [InlineData(HttpStatusCode.TooManyRequests, "simultaneous requests")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "no brain is online")]
+    public void AWhoamiStatusCarriesWhatItUsuallyMeans(HttpStatusCode status, string hint)
+    {
+        Assert.Contains(hint, MessagesProvider.RelayHint(status), StringComparison.Ordinal);
+        Assert.Equal("", MessagesProvider.RelayHint(HttpStatusCode.InternalServerError));
+    }
     [Fact]
     public async Task AFourHundredFromTheRelaySaysWhatTheRelaySaid()
     {
@@ -268,7 +281,8 @@ public sealed class MessagesProviderTests
         var check = await provider.TestAsync(CancellationToken.None);
 
         Assert.False(check.Ok);
-        Assert.Equal("The Relay answered 400 Bad Request: this token belongs to another project", check.Summary);
+        Assert.Equal("The Relay answered 400 Bad Request: this token belongs to another project. The Relay expects a project token " +
+            "(pwr_...) issued from the Launcher, not the owner's sign-in token", check.Summary);
     }
     [Fact]
     public async Task AWhoamiWithoutAProjectIsNotAPass()
