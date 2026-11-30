@@ -4,7 +4,7 @@
 
 > **Vista previa de investigación. WPShield no está aprobado para tráfico de producción.** Mantén
 > el gateway en loopback durante M1 y M2 y conserva los bindings públicos de IIS. Monitor es el
-> modo predeterminado; el bloqueo a nivel del servidor no está disponible en `main`.
+> modo predeterminado; el bloqueo de todo el servidor es una vista preliminar solo para VM desechables.
 
 Esta guía supone que ya copiaste la vista previa de la CLI y el escritorio a un servidor Windows
 con IIS. Para los pasos de la CLI, usa PowerShell con elevación en la carpeta donde extrajiste la

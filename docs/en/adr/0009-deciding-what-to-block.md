@@ -219,8 +219,8 @@ works as before.
 - On the one host measured, the recorded address matched the connection, for one direct session.
   Elsewhere the third case above is the safeguard, and it works only while that session is open.
 
-**Not changed here.** The enforcer of ADR 0006 is not in `main`. Its own lockout guard still counts
-any connection, and needs its own amendment and change.
+**The enforcer uses the same rule.** The lockout guard of
+[ADR 0006](0006-network-layer-blocking.md) asks the same function, by its amendment of 2026-11-30.
 
 **Revisit** when the real host has run this for a week: compare the `would-block` and `protected`
 records with the numbers above, by reason.

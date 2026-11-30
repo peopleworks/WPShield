@@ -21,7 +21,7 @@ namespace WPShield.SecurityMonitor;
 public static class HostProbes
 {
     /// <summary>The probes the service uses.</summary>
-    public static AddressProtection Protection() => new(OwnAddresses, RemoteDesktop, RemoteDesktopLogonLog.Read);
+    public static AddressProtection Protection() => new(OwnAddresses, RemoteDesktop, RemoteDesktopLogons);
 
     /// <summary>
     /// Every unicast address bound to any interface of this host, up or down: sites on a shared host call
@@ -44,6 +44,9 @@ public static class HostProbes
 
     /// <summary>The remote addresses established to the Remote Desktop port, read from the port's registry value.</summary>
     public static RemoteDesktopSnapshot RemoteDesktop() => RemoteDesktopConnections.Read();
+
+    /// <summary>The addresses Windows recorded a Remote Desktop logon from since it started, or why that cannot be used.</summary>
+    public static RemoteDesktopLogons RemoteDesktopLogons() => RemoteDesktopLogonLog.Read();
 }
 
 /// <summary>

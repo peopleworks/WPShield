@@ -247,7 +247,7 @@ available from the source checkout.
 | Inspection of archive contents | Planned | A `.zip` plugin or theme carrying a webshell is not detected, and plugin installation is a genuine upload path. No milestone assigned |
 | Bound on concurrent buffered uploads | Available | `Gateway:Multipart:MaximumConcurrentInspections` defaults to 10, ceiling 50. Monitor forwards and warns at the limit; Block refuses with HTTP 429. |
 | Host traffic monitor | Research preview | `wpshield network-monitor --flows` shows TCP/UDP endpoints, byte counts and initiators on one adapter. Each snapshot identifies the capture state and port scope. Login audits include the UTC query window and the reason for an unavailable source. Add `--history` for measured IP bytes per second and capture gaps. Use `--rdp-port` for Remote Desktop logon evidence or `--sql-instance` for SQL Server login outcomes by instance. The SQL snapshot also runs without packet capture. [Usage and coverage](network-sensor-design.md#host-flow-view) · [Guía en español](../es/diseno-sensor-red.md#vista-de-flujos-del-servidor) |
-| Host-wide packet blocking | Unavailable | The CLI refuses `network-filter`. The replacement is tracked in [PR #86](https://github.com/peopleworks/WPShield/pull/86). |
+| Host-wide WFP blocking | Lab preview | Run `wpshield network-filter --check` on a disposable VM. Monitor is the default. [Network filter design](network-filter-design.md) |
 | Security event monitoring | Available | `wpshield security-monitor` reports RDP brute-force and repeated failed-logon findings from the Windows Security log. |
 | Security findings to packet enforcement | Planned | The integration library has an in-memory block-list sink. The CLI reports findings without applying network blocks. |
 | Rate limiting and observability | Partial | Configured per-client/site/rule fixed-window budgets, structured file logs and redaction tests exist; broader M3/M4 work remains |
@@ -279,7 +279,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 3,472 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 868 for the CLI, 395 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 136 for the security monitor, 327 for the evidence store, 67 for the IIS log sensor, 206 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 3,557 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 881 for the CLI, 395 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 72 for the network filter, 136 for the security monitor, 327 for the evidence store, 67 for the IIS log sensor, 206 for the analyst and 19 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

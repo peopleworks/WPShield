@@ -313,6 +313,17 @@ must complete first.
   See the [English](docs/en/request-evidence.md) and [Spanish](docs/es/evidencia-solicitudes.md)
   field references. Reader-1 remains an evaluation plan, with no runtime integration.
 
+- **Host-wide blocking uses Windows Filtering Platform in the lab.** The `network-filter` command
+  defaults to Monitor. Explicit Block mode checks the allow-list and Remote Desktop sessions, then
+  adds IPv4 and IPv6 filters in a dynamic session. The lockout guard uses the decision engine's session
+  rule (ADR 0006, amendment of 2026-11-30), so an attacker's connection without a logon neither stops
+  Block nor escapes it. An unreadable Remote Desktop port is unknown, never 3389. When logons cannot
+  be checked, every connection counts as a session, and the refusal never suggests allowing an address
+  just to make Block start. `--check` reports WFP access for the current identity and, as counts, what
+  it can read of the Remote Desktop sessions.
+  The standalone command enforces operator entries. The decision engine is separate.
+  [English design](docs/en/network-filter-design.md) · [Diseño en español](docs/es/diseno-filtro-red.md)
+
 - **The rules are two packages now: `WPShield.Rules.Windows` and `WPShield.Rules.WordPress`.** This
   is the first half of [ADR 0004](docs/en/adr/0004-what-wpshield-stands-for.md)'s first exit
   condition. Five of the eleven rules contain nothing about WordPress - `WP-PATH-002`, `IIS-PATH-001`,

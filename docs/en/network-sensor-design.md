@@ -357,8 +357,8 @@ The WPShield service runs a decision engine
 ([ADR 0009](adr/0009-deciding-what-to-block.md), proposed) inside its evidence collector. It turns
 failed logons into decisions with a rule, a reason and an expiry, and writes each one to the evidence
 store's `decisions` table. **This version runs in Monitor only. Nothing is enforced anywhere:** every
-decision is a record of what Block mode would have done. Block mode needs the enforcer of ADR 0006 (in
-PR #86), which does not exist yet; `defense.mode` accepts only `monitor` until it does.
+decision is a record of what Block mode would have done. Block mode needs the enforcer of ADR 0006 to
+pass its VM validation, and a separate decision to connect it. `defense.mode` accepts only `monitor` until then.
 
 **What it sees.** Only live failed logons, after a 4625 and a 140 of the same attempt have been
 paired, and only records that arrived after the service started. The catch-up read at start is stored

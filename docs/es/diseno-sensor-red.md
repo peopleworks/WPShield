@@ -380,8 +380,8 @@ El servicio WPShield ejecuta un motor de decisiones
 Convierte los inicios de sesión fallidos en decisiones con una regla, un motivo y un vencimiento, y
 escribe cada una en la tabla `decisions` del almacén de evidencia. **Esta versión funciona solo en
 Monitor. No se aplica nada en ninguna parte:** cada decisión es un registro de lo que habría hecho el
-modo Block. El modo Block necesita el aplicador de la ADR 0006 (en el PR #86), que todavía no existe;
-hasta entonces `defense.mode` solo acepta `monitor`.
+modo Block. El modo Block necesita que el aplicador de la ADR 0006 pase su validación en una
+VM y otra decisión para conectarlo. Hasta entonces, `defense.mode` solo acepta `monitor`.
 
 **Qué ve.** Solo inicios de sesión fallidos en vivo, después de emparejar el 4625 y el 140 de un
 mismo intento, y solo los que llegaron después de arrancar el servicio. La lectura de puesta al día
