@@ -357,7 +357,9 @@ must not contradict that, because a download is read by more people than a warni
 - **Desktop screenshots** use synthetic evidence and the desktop's native light palette. Regenerate
   the English and Spanish captures in `docs/assets/screenshots/` with the
   [screenshot command](docs/en/operator-reference.md#regenerate-desktop-screenshots).
-  The English command center capture also serves as the landing page's social preview.
+  The repository's social preview and the landing page's `og:image` are `assets/social-preview.png`, rendered
+  at 1280 x 640 from `tools/social-preview/social-preview.html` with the English analyst capture; re-render it when that
+  capture changes, and keep its research-preview badge.
 - Alt text states the figure's argument in a full sentence, not its title. A figure whose argument
   only exists in the pixels is unavailable to a screen reader and to every renderer that is not
   GitHub.

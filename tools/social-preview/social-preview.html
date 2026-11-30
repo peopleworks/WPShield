@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WPShield social preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&family=Albert+Sans:ital,wght@0,400;0,500;0,700;1,400&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<!-- The repository's social preview and the landing page's og:image: assets/social-preview.png.
+     Render this page at exactly 1280 x 640, device scale 1, in a headless Chromium (for example
+     Playwright's page.screenshot), after the English analyst capture is regenerated. It uses the
+     synthetic capture only, and the attempt trails are illustrative, not data.
+     Composition: Overlap stack. The product window overlaps the shield; the trail of attempts
+     crosses the window's corner and stops at the shield's edge; the window bleeds off the canvas. -->
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+img, svg { display: block; }
+
+:root {
+  --canvas-w: 1280px; --canvas-h: 640px;
+  --bg:#0B0E17; --bg-2:#10141F;
+  --glass:rgb(255 255 255 / 0.05); --glass-border:1px solid rgb(255 255 255 / 0.12);
+  --ink:#EDF1FA; --ink-muted:#8B93A7;
+  --accent:#2B8CC4;
+  --chart-1:#2B8CC4; --chart-2:#BF7A20; --chart-3:#12A379;
+  --chart-4:#8B6CF0; --chart-5:#E05590; --de-emphasis:#3A4157;
+  --font-display:'Sora',sans-serif; --font-body:'Albert Sans',sans-serif;
+  --font-data:'IBM Plex Mono',monospace;
+  --space-1:8px; --space-2:16px; --space-3:24px; --space-4:40px; --space-5:64px;
+  --radius:16px; --radius-sm:8px;
+}
+
+html, body { background: var(--bg); }
+body { width: var(--canvas-w); font-family: var(--font-body); color: var(--ink); }
+
+.canvas {
+  position: relative; width: var(--canvas-w); height: var(--canvas-h); overflow: hidden;
+  background:
+    radial-gradient(rgb(255 255 255 / 0.10) 1px, transparent 1.4px) 0 0 / 28px 28px,
+    var(--bg);
+}
+
+/* Aurora field: emerald behind the brand, blue behind the window, violet cropped at the bottom edge. */
+.aurora { position: absolute; border-radius: 50%; filter: blur(10px); }
+.aurora.a1 { width: 620px; height: 620px; left: -220px; top: -260px; background: radial-gradient(circle, rgb(18 163 121 / 0.18), transparent 68%); }
+.aurora.a2 { width: 760px; height: 760px; left: 640px; top: -200px; background: radial-gradient(circle, rgb(43 140 196 / 0.16), transparent 66%); }
+.aurora.a3 { width: 560px; height: 560px; left: 280px; top: 380px; background: radial-gradient(circle, rgb(139 108 240 / 0.12), transparent 68%); }
+
+/* The big object: a shield behind the product, glowing, partly hidden by the window. */
+.shield-big { position: absolute; left: 700px; top: -40px; width: 420px; height: 470px;
+  filter: drop-shadow(0 0 12px rgb(18 163 121 / 0.55)) drop-shadow(0 0 40px rgb(18 163 121 / 0.35)); }
+
+/* The story path: attempts streaming in from the top-right corner, each stopped at the shield. */
+.trail { position: absolute; left: 0; top: 0; width: var(--canvas-w); height: var(--canvas-h); }
+
+/* Left column: brand and message. */
+.brand { position: absolute; left: var(--space-5); top: 58px; width: 600px; }
+.badge { display: inline-flex; align-items: center; gap: var(--space-1);
+  font: 500 13px/1 var(--font-data); letter-spacing: .2em; text-transform: uppercase; color: var(--ink);
+  padding: 9px 14px; border-radius: 999px; border: 1.5px solid var(--chart-2); background: rgb(191 122 32 / 0.14); }
+.badge i { width: 8px; height: 8px; border-radius: 50%; background: var(--chart-2);
+  box-shadow: 0 0 10px rgb(191 122 32 / 0.7); }
+.kicker { margin-top: 34px; font: 500 14px/1 var(--font-data); text-transform: uppercase; letter-spacing: .2em; color: var(--accent); }
+.title { margin-top: 12px; display: flex; align-items: center; gap: 18px; }
+.title svg { width: 78px; height: 88px; flex: none;
+  filter: drop-shadow(0 0 12px rgb(18 163 121 / 0.6)); }
+.title h1 { font-family: var(--font-display); font-weight: 800; font-size: 96px; letter-spacing: -0.03em; line-height: 1;
+  color: var(--ink); text-shadow: 0 0 40px rgb(43 140 196 / 0.35); }
+.lede { margin-top: var(--space-3); font: 500 28px/1.25 var(--font-body); color: var(--ink); width: 560px; }
+.sub { margin-top: var(--space-2); font: 400 19px/1.45 var(--font-body); color: var(--ink-muted); width: 540px; }
+
+.chips { position: absolute; left: var(--space-5); top: 456px; width: 560px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.chip { display: inline-flex; align-items: center; gap: 9px; padding: 9px 14px; border-radius: var(--radius-sm);
+  background: var(--glass); border: var(--glass-border); backdrop-filter: blur(14px);
+  font: 500 15px/1 var(--font-data); color: var(--ink); }
+.chip i { width: 9px; height: 9px; border-radius: 50%; }
+
+.footer { position: absolute; left: var(--space-5); bottom: 38px; font: 500 15px/1 var(--font-data); color: var(--ink-muted); }
+.footer b { color: var(--ink); font-weight: 500; }
+
+/* The product: the real analyst window, tilted, bleeding off the right and bottom edges. */
+.window { position: absolute; left: 694px; top: 122px; width: 760px; height: 600px; border-radius: var(--radius);
+  background: var(--bg-2); border: var(--glass-border); overflow: hidden;
+  transform: perspective(1900px) rotateY(-13deg) rotateX(4deg) rotateZ(-1deg); transform-origin: left center;
+  box-shadow: 0 30px 80px rgb(0 0 0 / 0.55), 0 0 60px rgb(43 140 196 / 0.22); }
+.window .bar { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 14px;
+  background: rgb(255 255 255 / 0.06); border-bottom: var(--glass-border); }
+.window .bar i { width: 11px; height: 11px; border-radius: 50%; background: var(--de-emphasis); }
+.window .bar span { margin-left: 10px; font: 500 13px/1 var(--font-data); color: var(--ink-muted); }
+.window .shot { position: relative; width: 760px; height: 566px; overflow: hidden; background: #EFF3F6; }
+.window .shot img { position: absolute; width: 1046px; left: -276px; top: -76px; max-width: none; }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <div class="aurora a1"></div>
+  <div class="aurora a2"></div>
+  <div class="aurora a3"></div>
+
+  <svg class="shield-big" viewBox="0 0 420 470" aria-hidden="true">
+    <path d="M210 14 L388 82 V214 C388 330 312 412 210 456 C108 412 32 330 32 214 V82 Z"
+          fill="rgb(18 163 121 / 0.10)" stroke="#12A379" stroke-width="3"/>
+    <path d="M210 52 L352 106 V214 C352 310 292 378 210 416 C128 378 68 310 68 214 V106 Z"
+          fill="none" stroke="rgb(18 163 121 / 0.45)" stroke-width="1.5"/>
+  </svg>
+
+  <!-- Attempts arrive from the top-right corner and stop at the shield's rim. Illustrative, not data. -->
+  <svg class="trail" viewBox="0 0 1280 640" aria-hidden="true">
+    <g fill="#E05590" style="filter: drop-shadow(0 0 6px rgb(224 85 144 / 0.6))">
+      <circle cx="1270" cy="30" r="3"/>
+      <circle cx="1240" cy="36" r="3.5"/>
+      <circle cx="1210" cy="42" r="4"/>
+      <circle cx="1180" cy="47" r="4.5"/>
+      <circle cx="1150" cy="51" r="5"/>
+      <circle cx="1122" cy="54" r="5.5"/>
+    </g>
+    <path d="M1108 49 l-11 11 M1097 49 l11 11" stroke="#E05590" stroke-width="2.5" stroke-linecap="round"
+          style="filter: drop-shadow(0 0 6px rgb(224 85 144 / 0.6))"/>
+    <g fill="#BF7A20" style="filter: drop-shadow(0 0 6px rgb(191 122 32 / 0.6))">
+      <circle cx="1272" cy="98" r="3"/>
+      <circle cx="1244" cy="94" r="3.5"/>
+      <circle cx="1216" cy="90" r="4"/>
+      <circle cx="1188" cy="87" r="4.5"/>
+      <circle cx="1160" cy="85" r="5"/>
+      <circle cx="1132" cy="84" r="5.5"/>
+    </g>
+    <path d="M1108 78 l-11 11 M1097 78 l11 11" stroke="#BF7A20" stroke-width="2.5" stroke-linecap="round"
+          style="filter: drop-shadow(0 0 6px rgb(191 122 32 / 0.6))"/>
+  </svg>
+
+  <div class="window">
+    <div class="bar"><i></i><i></i><i></i><span>WPShield | AI analyst</span></div>
+    <div class="shot"><img src="../../docs/assets/screenshots/analyst-en.png" alt=""></div>
+  </div>
+
+  <div class="brand">
+    <div class="badge"><i></i>Research preview</div>
+    <div class="kicker">Windows Power Shield</div>
+    <div class="title">
+      <svg viewBox="0 0 32 36" aria-hidden="true">
+        <path d="M16 1.5 L29.5 6.6 V16.4 C29.5 25 23.8 30.6 16 34 C8.2 30.6 2.5 25 2.5 16.4 V6.6 Z"
+              fill="rgb(18 163 121 / 0.22)" stroke="#12A379" stroke-width="2"/>
+        <path d="M10.5 17.5 L14.5 21.5 L22 13.5" fill="none" stroke="#EDF1FA" stroke-width="2.6"
+              stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <h1 data-hero>WPShield</h1>
+    </div>
+    <p class="lede">See who attacks your Windows Server and its IIS and WordPress sites.</p>
+    <p class="sub">Failed logons, web attacks and host exposure in one evidence store, with an AI analyst that reads it and never acts.</p>
+  </div>
+
+  <div class="chips">
+    <span class="chip"><i style="background:#2B8CC4"></i>RDP · SMB logons</span>
+    <span class="chip"><i style="background:#BF7A20"></i>IIS · WordPress</span>
+    <span class="chip"><i style="background:#E05590"></i>Host exposure</span>
+    <span class="chip"><i style="background:#12A379"></i>AI analyst</span>
+  </div>
+
+  <div class="footer">// <b>github.com/peopleworks/WPShield</b> · .NET 10 · MIT · PeopleWorks</div>
+</div>
+</body>
+</html>

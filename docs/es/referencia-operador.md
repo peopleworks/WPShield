@@ -236,7 +236,7 @@ La herramienta genera un almacén temporal con el esquema actual y un informe de
 Renderiza Centro de mando, Ataques, Web, Protección, Ajustes, Referencias de auditoría y el Analista de IA en inglés y
 español a 1440 × 900 y 96 DPI. Reemplaza los PNG de `docs/assets/screenshots/` cuando termina de
 renderizar todas las vistas y elimina los datos temporales. La captura contiene solo el contenido
-WPF alimentado por los datos sintéticos y usa la paleta clara nativa del escritorio. La captura del Analista de IA es una conversación guionizada: dos herramientas de solo lectura consultan la base sintética y la respuesta se arma con esos mismos fallos sintéticos, así que no se envía nada a ningún lado.
+WPF alimentado por los datos sintéticos y usa la paleta clara nativa del escritorio. La captura del Analista de IA es una conversación guionizada: dos herramientas de solo lectura consultan la base sintética y la respuesta se arma con esos mismos fallos sintéticos, así que no se envía nada a ningún lado. La tarjeta para redes, `assets/social-preview.png`, se renderiza desde `tools/social-preview/social-preview.html` a exactamente 1280 × 640 en cualquier Chromium sin interfaz; vuelve a renderizarla cuando cambie la captura del analista en inglés.
 
 Para conservar una base de demostración y consultarla desde la CLI, elige un nombre de archivo
 nuevo en una carpeta existente:
