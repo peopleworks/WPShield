@@ -141,15 +141,22 @@ serves as read-only evidence.
 
 ### Desktop tables: sorting and CSV export
 
-Every table in the desktop sorts by any column. Click a header, and click it again to reverse the
-order. Addresses and networks sort as numbers, so `203.0.113.7` comes before `203.0.113.20` and IPv4
-before IPv6.
+**Working with tables.** Click a header to sort, then click again to reverse the order. Hold
+**Shift** and click another header to add it to the sort; numbers by the arrows show the priority.
+Addresses and networks sort numerically, with IPv4 before IPv6, and the leading address or network
+stays visible when you scroll sideways. Double-click a header divider to fit the column to its
+contents. Right-click a header to show or hide columns or choose **Reset columns**. Widths, hidden
+columns and sort are saved per table when you close the window in
+`%LOCALAPPDATA%\WPShield\desktop-grids.json`, not in the evidence store.
 
-A refresh keeps your sort, the header arrow, the selected row and the scroll position. This applies
-to a **Live** tick, **Refresh**, a new range and a reload after "not read". The tables involved are
-**Attacks**, **Web**, **Protection**, **Local ports**, **Port traffic** and the history in
-**Settings**. **Networks** keeps the sort, selected rows and scroll position when the same range
-refreshes. When switching modes it keeps shared sorts and remembers the selected networks.
+Type in the filter box (**Search** in Attacks, Protection and Local ports) or press **Ctrl+F** to jump to it.
+It matches the cleaned text of visible columns; the status line shows the number of rows displayed
+and the sort. Choose **Clear** to remove the filter. Refreshing keeps the filter, layout and sort,
+as well as the scroll position and selected rows that are still present.
+
+Select rows and press **Ctrl+C** for tab-separated text with headers, in table order. The row menu
+also offers **Copy cell** and **Copy rows**. Clipboard text uses the same spreadsheet formula
+protection as CSV.
 
 Right-click a table and choose **Export CSV…** to save exactly what it shows: the visible columns,
 the rows in their current sort, and the headers in the window's language. The same applies to the
@@ -240,7 +247,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 3,137 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 793 for the CLI, 328 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 116 for the security monitor, 284 for the evidence store, 67 for the IIS log sensor, 76 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 3,144 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 793 for the CLI, 335 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 116 for the security monitor, 284 for the evidence store, 67 for the IIS log sensor, 76 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

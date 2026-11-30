@@ -54,7 +54,7 @@ internal static class CsvExport
     internal static string Cell(object? value) => value switch
     {
         null => "",
-        string text => Text(text),
+        string text => Quote(GuardText(text)),
         sbyte or byte or short or ushort or int or uint or long or ulong => Convert.ToString(value, CultureInfo.InvariantCulture)!,
         float number => float.IsFinite(number) ? number.ToString("R", CultureInfo.InvariantCulture) : "",
         double number => double.IsFinite(number) ? number.ToString("R", CultureInfo.InvariantCulture) : "",
@@ -71,12 +71,25 @@ internal static class CsvExport
 
     /// <summary>Text as a quoted RFC 4180 field: cleaned, bounded, and prefixed with a quote when a spreadsheet would read a formula.</summary>
     internal static string Text(string? value)
+        => Quote(GuardText(value));
+
+    internal static string GuardText(string? value)
     {
         var clean = DisplayText.Clean(value, MaxCell);
         var first = clean.TrimStart(' ');
-        if (first.Length > 0 && FormulaStarts.Contains(first[0])) clean = "'" + clean;
-        return "\"" + clean.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+        return first.Length > 0 && FormulaStarts.Contains(first[0]) ? "'" + clean : clean;
     }
+
+    private static string Quote(string clean) => "\"" + clean.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+
+    internal static string ClipboardCell(object? value) => value switch
+    {
+        null => "",
+        string text => GuardText(text),
+        sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal
+            or DateTime or DateTimeOffset or bool => Cell(value),
+        _ => GuardText(Convert.ToString(value, CultureInfo.InvariantCulture))
+    };
 }
 
 /// <summary>
@@ -175,7 +188,7 @@ internal static class GridExport
         _ => Convert.ToString(header, CultureInfo.CurrentCulture) ?? ""
     };
 
-    private static string? PathOf(DataGridColumn column) => column switch
+    internal static string? PathOf(DataGridColumn column) => column switch
     {
         DataGridBoundColumn { Binding: Binding binding } => binding.Path?.Path,
         _ => (column.ClipboardContentBinding as Binding)?.Path?.Path

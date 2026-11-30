@@ -72,7 +72,7 @@ public partial class AnalystWindow : Window
         for (var i = 0; i < columns.Length; i++) ReportsGrid.Columns[i].Header = columns[i];
         GridRefresh.SetDefaultSort(ReportsGrid, new SortDescription(nameof(ReportRow.Started), ListSortDirection.Descending),
             new SortDescription(nameof(ReportRow.Id), ListSortDirection.Descending));
-        GridExport.Attach(ReportsGrid, "analyst-reports", spanish);
+        GridTable.Attach(ReportsGrid, "analyst-reports", spanish);
         Ranges.ItemsSource = AnalystQuestions.Ranges;
         Ranges.SelectedItem = "24h";
         Templates.ItemsSource = AnalystQuestions.Catalog.Select(template => new TemplateItem(template, spanish ? template.TitleEs : template.TitleEn)).ToArray();

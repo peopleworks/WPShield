@@ -162,7 +162,7 @@ public partial class AttacksWindow : Window
             L("Neighbors", "Vecinas"), L("Decision", "Decisión"), L("Last (UTC)", "Último (UTC)")];
         DetailDecisionsLabel.Text = L("Decisions, last 30 days (Monitor: nothing is blocked)", "Decisiones, últimos 30 días (Monitor: no se bloquea nada)");
         for (var i = 0; i < headers.Length; i++) Rows.Columns[i].Header = headers[i];
-        GridExport.Attach(Rows, "attacks", spanish);
+        GridTable.Attach(Rows, "attacks", spanish, Search, refilter: Render);
         AttachAnalystAction<AttackSource>(Rows, row => row.Address);
         RangeWeek.ToolTip = RangeMonth.ToolTip = L("Checking the WPShield evidence store…", "Comprobando el almacén de evidencia de WPShield…");
         RangeDay.IsChecked = true;
@@ -462,18 +462,19 @@ public partial class AttacksWindow : Window
     private void Render()
     {
         if (!showingAttacks) return;
+        const int rowLimit = 500;
         var isStored = StoredAttackBoard.IsStored(range);
         var data = isStored && stored.TryGetValue(range, out var cached) ? cached : null;
-        view = isStored
-            ? data is null ? null : StoredAttackBoard.View(data, Search.Text.Trim())
-            : board.View(clock.GetUtcNow(), range, Search.Text.Trim(), labels: labels);
         // Across 7 or 30 days "last" needs its date. Rebinding only when the format changes keeps the grid's cells.
         var lastFormat = isStored ? "yyyy-MM-dd HH:mm" : "HH:mm:ss";
         if (Rows.Columns[^1] is DataGridTextColumn { Binding: Binding { StringFormat: var current } } last && current != lastFormat)
-        {
             last.Binding = new Binding(nameof(AttackSource.Last)) { StringFormat = lastFormat };
-            last.Width = new DataGridLength(isStored ? 150 : 100);
-        }
+        var filter = GridTable.For(Rows).Filter();
+        var maxRows = filter is null ? rowLimit : int.MaxValue;
+        var now = clock.GetUtcNow();
+        view = isStored
+            ? data is null ? null : StoredAttackBoard.View(data, "", maxRows)
+            : board.View(now, range, "", maxRows, labels);
         if (view is null)
         {
             // Nothing read yet, or the store failed: the cards say nothing was read, never zero.
@@ -482,13 +483,13 @@ public partial class AttacksWindow : Window
                 : L("No data: the evidence store could not be read. ", "Sin datos: no se pudo leer el almacén de evidencia. ") + storedError);
             return;
         }
-        // Nobody could look is "—", never an empty cell that would read as "no decision".
-        view = AttackDecisions.Apply(view, storeProblem is null ? decisions : null, spanish, clock.GetUtcNow());
+        // Search the bounded evidence snapshot before taking the display limit, including the displayed decision.
+        var active = storeProblem is null ? decisions : null;
+        var marked = view.Rows.Select(row => row with { Decision = AttackDecisions.Mark(active, row.Address, spanish, now) });
+        var visible = (filter is null ? marked : marked.Where(row => filter(row))).Take(rowLimit).ToArray();
         RenderCards(view);
         RenderChart(view.Buckets);
-        var previous = selected;
-        GridRefresh.Replace(Rows, view.Rows);
-        if (previous is not null) Rows.SelectedItem = view.Rows.FirstOrDefault(r => r.Address == previous);
+        GridRefresh.Replace(Rows, visible, static item => (item as AttackSource)?.Address, view.MatchingRows);
         Empty.Text = isStored
             ? view.NoData
                 ? L("No data: the WPShield service recorded nothing for this period. That is not the same as no attacks.",
@@ -500,12 +501,10 @@ public partial class AttacksWindow : Window
                 : L("No failed logons with a source address in this period.", "Sin inicios de sesión fallidos con dirección de origen en este periodo.");
         Empty.Visibility = view.Rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         Footer.Text = isStored
-            ? L($"{view.Rows.Count:N0} of {view.MatchingRows:N0} sources shown · from the WPShield evidence store",
-                    $"{view.Rows.Count:N0} de {view.MatchingRows:N0} orígenes · del almacén de evidencia de WPShield") +
+            ? L("From the WPShield evidence store", "Del almacén de evidencia de WPShield") +
                 (view.Detailed ? "" : L(" · hourly aggregates: account names are no longer kept for this period",
                     " · agregados por hora: los nombres de cuenta ya no se guardan para este periodo"))
-            : L($"{view.Rows.Count:N0} of {view.MatchingRows:N0} sources shown · {board.Count:N0} records in memory",
-                $"{view.Rows.Count:N0} de {view.MatchingRows:N0} orígenes · {board.Count:N0} registros en memoria");
+            : L($"{board.Count:N0} records in memory", $"{board.Count:N0} registros en memoria");
         Footer.Text += " · " + (probing && store is not null
             ? L("decisions: reading…", "decisiones: leyendo…")
             : AttackDecisions.Status(storeProblem is null && store is not null ? decisions : null, spanish, clock.GetUtcNow()));
@@ -1187,11 +1186,6 @@ public partial class AttacksWindow : Window
         if (!IsLoaded) return;
         if (StoredAttackBoard.IsStored(range) && !stored.ContainsKey(range)) _ = LoadStoredAsync();
         else Render();
-    }
-
-    private void OnSearch(object sender, TextChangedEventArgs e)
-    {
-        if (IsLoaded) Render();
     }
 
     private void OnLive(object sender, RoutedEventArgs e)

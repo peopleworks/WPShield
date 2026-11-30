@@ -54,12 +54,12 @@ public partial class ListenerWindow : Window
         TcpLabel.Text = L("TCP listeners", "Escuchas TCP");
         UdpLabel.Text = L("Bound UDP sockets", "Sockets UDP vinculados");
         SearchLabel.Content = L("_Search", "_Buscar");
-        Search.ToolTip = L("Address, exact port, PID, process or port name", "Dirección, puerto exacto, PID, proceso o nombre de puerto");
+        Search.ToolTip = L("Address, port, PID, process or port name", "Dirección, puerto, PID, proceso o nombre de puerto");
         AutoRefresh.Content = L("Every 5 s", "Cada 5 s");
         string[] headers = [L("Protocol", "Protocolo"), L("Local address", "Dirección local"), L("Port", "Puerto"),
             L("Family", "Familia"), L("Port name", "Nombre de puerto"), L("Process · PID", "Proceso · PID")];
         for (int i = 0; i < headers.Length; i++) Rows.Columns[i].Header = headers[i];
-        GridExport.Attach(Rows, "listeners", spanish);
+        GridTable.Attach(Rows, "listeners", spanish, Search);
         timer.Tick += OnRefresh;
         initialized = true;
     }
@@ -311,16 +311,13 @@ public partial class ListenerWindow : Window
     private void ShowRows()
     {
         string? protocol = Protocols.SelectedIndex switch { 1 => "TCP", 2 => "UDP", _ => null };
-        var previous = (Rows.SelectedItem as ListenerRow)?.Key;
-        var query = Search.Text.Trim();
-        var visible = inventory.Where(row => row.Matches(protocol, query)).ToArray();
-        GridRefresh.Replace(Rows, visible);
-        if (previous.HasValue) Rows.SelectedItem = visible.FirstOrDefault(row => row.Key == previous.Value);
+        var observed = inventory.Where(row => row.Matches(protocol, "")).ToArray();
+        GridRefresh.Replace(Rows, observed, static item => (item as ListenerRow)?.Key);
         var hasReadableTable = latest.Any(t => (protocol is null || t.Protocol == protocol) && t.Status != "unavailable");
         Empty.Text = hasReadableTable ? L("No matches in the observed rows", "Sin coincidencias en las filas observadas") :
             L("Socket table unavailable", "Tabla de sockets no disponible");
-        Empty.Visibility = visible.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Footer.Text = L($"{visible.Length} of {inventory.Length} observed sockets", $"{visible.Length} de {inventory.Length} sockets observados");
+        Empty.Visibility = observed.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Footer.Text = L($"{observed.Length} of {inventory.Length} observed sockets", $"{observed.Length} de {inventory.Length} sockets observados");
     }
 
     private void OnAutoChanged(object sender, RoutedEventArgs e) => timer.IsEnabled = AutoRefresh.IsChecked == true;

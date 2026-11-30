@@ -13,7 +13,7 @@ public partial class PortTrafficWindow : Window
     private sealed record Choice(string Id, string Label);
     private sealed record PortChoice(int Port, string Label);
     internal sealed record IntervalRow(string Interval, string Received, string Sent, double ReceiveFraction, double SendFraction,
-        string Coverage, string Details, bool IsGap);
+        string Coverage, string Details, bool IsGap, DateTimeOffset Start, double? ReceiveRate, double? SendRate);
 
     private readonly bool spanish;
     private readonly bool elevated;
@@ -58,7 +58,8 @@ public partial class PortTrafficWindow : Window
         ReceiveColumn.Header = L("Received (B/s)", "Entrada (B/s)");
         SendColumn.Header = L("Sent (B/s)", "Salida (B/s)");
         CoverageColumn.Header = L("Coverage", "Cobertura");
-        GridExport.Attach(Rows, "port-traffic", spanish);
+        GridRefresh.SetDefaultSort(Rows, new SortDescription(nameof(IntervalRow.Start), ListSortDirection.Descending));
+        GridTable.Attach(Rows, "port-traffic", spanish);
         Scope.Text = L("Observed IP bytes per second", "Bytes IP observados por segundo");
         timer.Tick += (_, _) => RenderLatest();
         UpdateControls();
@@ -238,6 +239,7 @@ public partial class PortTrafficWindow : Window
         if (ReferenceEquals(displayed, history)) return;
         displayed = history;
         var peak = history.Select(i => Math.Max(i.ReceivedBytesPerSecond ?? 0, i.SentBytesPerSecond ?? 0)).DefaultIfEmpty().Max();
+        var culture = CultureInfo.GetCultureInfo(spanish ? "es-ES" : "en-US");
         GridRefresh.Replace(Rows, history.Reverse().Select(i =>
         {
             var received = i.ReceivedBytesPerSecond;
@@ -249,11 +251,11 @@ public partial class PortTrafficWindow : Window
                 _ => L("Gap", "Intervalo sin medición") + " · " + string.Join(", ", i.GapReasons.Select(GapLabel))
             };
             var details = $"{i.StartUtc:u} – {i.EndUtc:u}   ↓ {i.ReceivedBytes:N0} B   ↑ {i.SentBytes:N0} B   {string.Join(", ", i.GapReasons)}";
-            return new IntervalRow($"{i.StartUtc:HH:mm:ss.fff} – {i.EndUtc:HH:mm:ss.fff}", received?.ToString("N1") ?? "—",
-                sent?.ToString("N1") ?? "—", peak > 0 ? (received ?? 0) / peak : 0, peak > 0 ? (sent ?? 0) / peak : 0,
-                coverage, details.TrimEnd(), i.Coverage == "gap");
+            return new IntervalRow($"{i.StartUtc:HH:mm:ss.fff} – {i.EndUtc:HH:mm:ss.fff}", received?.ToString("N1", culture) ?? "—",
+                sent?.ToString("N1", culture) ?? "—", peak > 0 ? (received ?? 0) / peak : 0, peak > 0 ? (sent ?? 0) / peak : 0,
+                coverage, details.TrimEnd(), i.Coverage == "gap", i.StartUtc, received, sent);
         }).ToArray(), row => row is IntervalRow r ? r.Interval : null);
-        if (session is { IsCancellationRequested: false } && history.Count > 0) Status.Text = L("Capturing · newest interval first", "Capturando · intervalo más reciente primero");
+        if (session is { IsCancellationRequested: false } && history.Count > 0) Status.Text = L("Capturing", "Capturando");
     }
 
     private string GapLabel(string reason) => reason switch
