@@ -70,6 +70,7 @@ public partial class AnalystWindow : Window
         RefreshButton.Content = L("Refresh", "Actualizar");
         TestButton.Content = L("Test connection", "Probar conexión");
         KeySettingsButton.Content = L("Open Settings: Analyst key", "Abrir Ajustes: Clave del analista");
+        ReviewConsentButton.Content = L("Review and confirm", "Revisar y confirmar");
         SendButton.Content = L("Send", "Enviar");
         StopButton.Content = L("Stop", "Detener");
         ConsentText.Text = L("I confirm that this data can be sent to this provider.", "Confirmo que estos datos pueden enviarse a este proveedor.");
@@ -291,8 +292,9 @@ public partial class AnalystWindow : Window
         var provider = config.Provider.Length == 0 ? L("none chosen", "sin elegir") : text.Line(config.Provider, 30);
         var model = text.Line(config.Model, 100);
         var usage = snapshot.Usage;
-        StatusText.Text = L($"Provider: {provider} · Model: {model}\n{text.N(usage.Runs)} of {text.N(config.DailyRuns)} runs today (UTC) · {text.N(usage.InputTokens)} of {text.N(config.DailyInputTokens)} paid input tokens",
-            $"Proveedor: {provider} · Modelo: {model}\n{text.N(usage.Runs)} de {text.N(config.DailyRuns)} ejecuciones hoy (UTC) · {text.N(usage.InputTokens)} de {text.N(config.DailyInputTokens)} tokens de entrada de pago");
+        // The questions use the interface language; the answers use analyst.language, so say which one that is.
+        StatusText.Text = L($"Provider: {provider} · Model: {model} · Answers in {(config.Spanish ? "Spanish" : "English")}\n{text.N(usage.Runs)} of {text.N(config.DailyRuns)} runs today (UTC) · {text.N(usage.InputTokens)} of {text.N(config.DailyInputTokens)} paid input tokens",
+            $"Proveedor: {provider} · Modelo: {model} · Respuestas en {(config.Spanish ? "español" : "inglés")}\n{text.N(usage.Runs)} de {text.N(config.DailyRuns)} ejecuciones hoy (UTC) · {text.N(usage.InputTokens)} de {text.N(config.DailyInputTokens)} tokens de entrada de pago");
         // The day's runs as a bar: the budget that refuses a run should be visible before it does.
         BudgetBar.Maximum = Math.Max(1, config.DailyRuns);
         BudgetBar.Value = Math.Min(usage.Runs, config.DailyRuns);
@@ -499,7 +501,7 @@ public partial class AnalystWindow : Window
         SiteField.Visibility = Show(QuestionParameter.SiteId);
         var input = new AnalystQuestionInput(Ranges.SelectedItem as string, text.Line(TargetBox.Text, 64),
             text.Line(SiteBox.Text, 10), FreeBox.Text.ReplaceLineEndings(" "));
-        var question = template.Compose(input, status?.Configuration.Spanish ?? spanish);
+        var question = template.Compose(input, spanish);
         if (template != FreeQuestion)
         {
             updatingComposer = true;
@@ -577,12 +579,36 @@ public partial class AnalystWindow : Window
         DisclosurePanel.IsExpanded = !accepted && status is not null;
     }
 
+    /// <summary>Shows the disclosure and goes to the checkbox. Only a person checks it.</summary>
+    private void OnReviewConsent(object sender, RoutedEventArgs e)
+    {
+        DisclosurePanel.IsExpanded = true;
+        ConsentBox.BringIntoView();
+        ConsentBox.Focus();
+    }
+
+    /// <summary>Why Send is off when nothing else says so: a blocker and an invalid field already have their own message.</summary>
+    private void RenderSendHint(bool ready, bool accepted)
+    {
+        var confirm = ready && !accepted;
+        SendHint.Text = confirm
+            ? L("To turn on Send, read what leaves the host and check the confirmation at the top of this conversation.",
+                "Para activar Enviar, lee qué sale del servidor y marca la confirmación al inicio de esta conversación.")
+            : ready && string.IsNullOrWhiteSpace(FreeBox.Text) && InputHint.Text.Length == 0
+                ? L("To turn on Send, write a question or choose an analysis.", "Para activar Enviar, escribe una pregunta o elige un análisis.")
+                : "";
+        ReviewConsentButton.Visibility = confirm ? Visibility.Visible : Visibility.Collapsed;
+        SendHintPanel.Visibility = SendHint.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private void UpdateButtons()
     {
         var idle = !closed && !refreshing && operation is null;
         var canContinue = conversationId is null || turns.Count > 0;
         var canSend = status is { RunBlocker: null } && canContinue;
-        SendButton.IsEnabled = idle && canSend && draft is not null && status is not null && Scope(status) == Accepted;
+        var accepted = status is not null && Scope(status) == Accepted;
+        SendButton.IsEnabled = idle && canSend && draft is not null && accepted;
+        RenderSendHint(idle && canSend, accepted);
         TestButton.IsEnabled = idle && status is { ConnectionBlocker: null };
         StopButton.IsEnabled = running && operation is { IsCancellationRequested: false };
         RefreshButton.IsEnabled = idle;
