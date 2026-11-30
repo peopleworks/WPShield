@@ -21,6 +21,7 @@ public static partial class AnalystSettings
     public const string OllamaUrl = "analyst.ollama_url";
     public const string OllamaContext = "analyst.ollama_context";
     public const string OllamaTimeoutMinutes = "analyst.ollama_timeout_minutes";
+    public const string MaxToolCalls = "analyst.max_tool_calls";
     public const string DailyRuns = "analyst.daily_runs";
     public const string DailyInputTokens = "analyst.daily_input_tokens";
 
@@ -29,6 +30,13 @@ public static partial class AnalystSettings
     public const string DefaultOllamaUrl = "http://127.0.0.1:11434";
     public const int DefaultOllamaContext = 32_768;
     public const int DefaultOllamaTimeoutMinutes = 15;
+    public const int DefaultMaxToolCalls = 12;
+
+    /// <summary>
+    /// The most tool calls any run may make, whatever the setting says. Code that reads or shows a saved run uses this
+    /// and not the setting: the run may have been made while the setting was higher.
+    /// </summary>
+    public const int ToolCallCeiling = 30;
 
     private static readonly IReadOnlyList<SettingOption> ProviderOptions =
     [
@@ -94,6 +102,9 @@ public static partial class AnalystSettings
         SettingDefinitions.Number(OllamaTimeoutMinutes, "Total time allowed for an Ollama run in minutes.",
             "Tiempo total permitido para una ejecución de Ollama en minutos.",
             DefaultOllamaTimeoutMinutes, 5, 60, SettingUnit.Minutes),
+        SettingDefinitions.Number(MaxToolCalls, "Tool calls the analyst may make in one run. Each step resends the run so far, so input tokens, and the cost on a provider you pay, grow quickly. A run that needs more is stopped.",
+            "Consultas a herramientas que el analista puede hacer en una ejecución. Cada paso reenvía lo anterior, así que los tokens de entrada, y el coste con un proveedor de pago, crecen rápido. Si necesita más, la ejecución se detiene.",
+            DefaultMaxToolCalls, 5, ToolCallCeiling),
         SettingDefinitions.Number(DailyRuns, "Analyst runs allowed per UTC day. A run past it is refused, never shortened.",
             "Ejecuciones del analista permitidas por día UTC. Al superar el límite se rechaza la ejecución; no se acorta.", 10, 1, 1000),
         SettingDefinitions.Number(DailyInputTokens, "Input tokens the analyst may spend per UTC day on a provider the operator pays. A run past it is refused, never shortened.",

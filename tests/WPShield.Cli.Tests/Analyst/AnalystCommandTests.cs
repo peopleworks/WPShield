@@ -291,6 +291,7 @@ public sealed class AnalystCommandTests : IDisposable
 
         Assert.Contains("none: save it with 'wpshield analyst key set relay', or set RELAY_API_KEY", output, StringComparison.Ordinal);
         Assert.Contains("https://relay.example", output, StringComparison.Ordinal);
+        Assert.Contains("up to 12 per run (analyst.max_tool_calls)", output, StringComparison.Ordinal);
         Assert.Contains("A run would be refused now", output, StringComparison.Ordinal);
     }
 

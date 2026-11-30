@@ -650,7 +650,7 @@ public partial class AnalystWindow : Window
                         var chip = text.Tool(name, arguments);
                         _ = Dispatcher.InvokeAsync(() =>
                         {
-                            if (closed || !turns.Contains(pending) || pending.Tools.Count >= AnalystRunner.MaxToolCalls) return;
+                            if (closed || !turns.Contains(pending) || pending.Tools.Count >= AnalystSettings.ToolCallCeiling) return;
                             pending.Tools.Add(chip);
                             RenderThinking(pending.Tools.Count);
                             Transcript.ScrollIntoView(pending);

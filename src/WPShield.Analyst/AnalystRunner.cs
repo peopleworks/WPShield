@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using WPShield.Evidence;
 
 namespace WPShield.Analyst;
 
@@ -28,7 +29,7 @@ internal sealed class AnalystBudgetException(string bound, string message) : Exc
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Bounded.</b> At most <see cref="MaxToolCalls"/> tool calls, <see cref="MaxOutputTokensPerTurn"/>
+/// <b>Bounded.</b> At most <c>analyst.max_tool_calls</c> tool calls, never above <see cref="AnalystSettings.ToolCallCeiling"/>, <see cref="MaxOutputTokensPerTurn"/>
 /// output tokens per turn, <see cref="RunTimeout"/> for the whole run, and the caller's cancellation
 /// token. The daily budgets are checked before anything is sent. Reaching a bound ends the run as
 /// stopped, naming the bound, and keeps none of the model's text: a smaller analysis presented as a
@@ -42,7 +43,6 @@ internal sealed class AnalystBudgetException(string bound, string message) : Exc
 internal sealed class AnalystRunner(IAnalystProvider provider, IReadOnlyList<IAnalystTool> tools, AnalystReportStore store,
     TimeProvider? clock = null)
 {
-    public const int MaxToolCalls = 12;
     public const int MaxOutputTokensPerTurn = 16_000;
     public static readonly TimeSpan RunTimeout = TimeSpan.FromMinutes(5);
 
@@ -62,12 +62,13 @@ internal sealed class AnalystRunner(IAnalystProvider provider, IReadOnlyList<IAn
     public async Task<long> RunAsync(AnalystRunRequest request, CancellationToken cancellationToken)
     {
         var configuration = request.Configuration;
+        var maxToolCalls = Math.Clamp(configuration.MaxToolCalls, 1, AnalystSettings.ToolCallCeiling);
         var now = clock.GetUtcNow();
         var usage = store.UsageOn(now);
         CheckBudget(configuration, usage, provider.OperatorPays);
 
         var spec = new AnalystConversationSpec(
-            AnalystPrompts.System(request.Role, configuration.Spanish),
+            AnalystPrompts.System(request.Role, configuration.Spanish, maxToolCalls),
             request.FirstMessage ?? AnalystPrompts.Opening(request.Role, request.Subject, request.Question, now, request.Conversation),
             tools, MaxOutputTokensPerTurn);
         var id = store.Begin(new ReportStart(now, provider.Name, provider.OperatorPays, configuration.Model, request.Role,
@@ -111,9 +112,9 @@ internal sealed class AnalystRunner(IAnalystProvider provider, IReadOnlyList<IAn
                         Text: finished ? turn.Text : null));
                     return id;
                 }
-                if (calls + turn.ToolCalls.Count > MaxToolCalls)
+                if (calls + turn.ToolCalls.Count > maxToolCalls)
                     return Stop(id, turn.StopReason,
-                        $"{MaxToolCalls} tool calls per run: the model asked for {calls + turn.ToolCalls.Count}.");
+                        $"{maxToolCalls} tool calls per run: the model asked for {calls + turn.ToolCalls.Count}. The setting is {AnalystSettings.MaxToolCalls}.");
 
                 var results = new List<AnalystToolOutcome>(turn.ToolCalls.Count);
                 foreach (var call in turn.ToolCalls)

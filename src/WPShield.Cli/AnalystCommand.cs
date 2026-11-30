@@ -57,8 +57,9 @@ internal static class AnalystCommand
           account's Windows Credential Manager), or ANTHROPIC_API_KEY / OPENAI_API_KEY / RELAY_API_KEY
           in this account's environment, which is read first. Never on the command line, never in a file.
 
-        Bounds: 12 tool calls, up to 16,000 output tokens per turn and 5 minutes per run, except Ollama
-        which uses analyst.ollama_timeout_minutes and analyst.ollama_context. Ctrl+C cancels.
+        Bounds: analyst.max_tool_calls tool calls per run (12 by default, 30 at most), up to 16,000
+        output tokens per turn and 5 minutes per run, except Ollama, which uses
+        analyst.ollama_timeout_minutes and analyst.ollama_context. Ctrl+C cancels.
         analyst.daily_runs (10) and analyst.daily_input_tokens (2,000,000) per UTC day. A run past a
         bound is refused or stopped, and says which bound; it never becomes a smaller analysis.
 
@@ -156,6 +157,7 @@ internal static class AnalystCommand
         var effortNote = effort == mappedEffort ? "" : $", sent to OpenAI as {mappedEffort}";
         output.WriteLine($"  Model            {service.Redact(configuration.Model)}, effort {effort}{effortNote}");
         output.WriteLine($"  Language         {configuration.Language}");
+        output.WriteLine($"  Tool calls       up to {configuration.MaxToolCalls} per run ({AnalystSettings.MaxToolCalls})");
         if (configuration.Provider == "relay")
             output.WriteLine($"  Relay            {service.Redact(configuration.RelayUrl?.ToString() ?? "not set (analyst.relay_url): a run is refused")}");
         if (configuration.Provider == OllamaProvider.ProviderName)

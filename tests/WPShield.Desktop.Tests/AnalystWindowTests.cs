@@ -85,6 +85,28 @@ public sealed class AnalystWindowTests
             Assert.Single(view.Transcript.Items);
         });
 
+    [Fact]
+    public Task EveryToolCallIsShownEvenAfterTheLimitIsLoweredAgain() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            using var fixture = new Fixture { Key = TestKey };
+            fixture.Enable();
+            fixture.Set(AnalystSettings.MaxToolCalls, "15");
+            var calls = Enumerable.Range(1, 15).Select(i => SimulatedProvider.Call($"c{i}", "coverage", new JsonObject { ["range"] = "24h" })).ToArray();
+            fixture.Provider = SimulatedProvider.Scripted(SimulatedProvider.Turn("tool_use", "", calls), SimulatedProvider.Turn("end_turn", "Fifteen readings."));
+            using var window = fixture.Window();
+            var view = window.Value;
+            await view.LoadAsync();
+            await FirstTurn(view);
+            fixture.Set(AnalystSettings.MaxToolCalls, "5");
+            await view.LoadAsync();
+
+            var turn = Assert.IsType<AnalystChatTurn>(Assert.Single(view.Transcript.Items.Cast<object>()));
+            Assert.Equal("Fifteen readings.", turn.Answer);
+            Assert.Equal(15, turn.Tools.Count);
+            Assert.Contains("15 tool calls", turn.Footer, StringComparison.Ordinal);
+        });
+
     /// <summary>
     /// Seen on a server: a question ready to send, the disclosure collapsed and Send off. The one thing missing was the
     /// confirmation, which was hidden inside the collapsed section, and nothing said so.

@@ -421,8 +421,24 @@ sending evidence. Ollama's local-only mode disables its cloud features at the se
 The desktop chat's existing blocker can show the generic provider-selection message when
 an Ollama run is refused. The CLI and desktop Settings panel give Ollama-specific messages.
 
-## Revisiting this decision
+## Amendment 5 - a configurable tool-call limit (2026-11-30, requested by Pedro Hernández)
 
+The first digest on the operator's server was stopped without an answer: the limit was 12 tool calls, and the model
+asked for 13. The operator asked to keep 12 as the default and let each installation change it.
+
+- **The setting.** `analyst.max_tool_calls` is the number of tool calls one run may make: 12 by default, from 5 to 30.
+  It replaces the fixed 12 in section 8 and in amendments 2 and 4. It is read when a run starts.
+- **A ceiling in code.** The runner never allows more than 30, whatever the store holds, so no run is unbounded. The
+  range has not been measured on real runs yet.
+- **One number.** The system prompt tells the model the same limit the runner enforces.
+- **Reaching it has the same effect as before.** The run stops, names the limit and the setting, and keeps none of the
+  model's text, so a smaller analysis never reads like a complete one.
+- **Cost.** Each step resends the run so far, so input tokens grow faster than the number of calls. The setting says
+  so. The time, output and daily limits do not change.
+- **Saved runs.** Code that reads or shows a saved run uses the ceiling, not the setting, because the run may have been
+  made with a higher limit.
+
+## Revisiting this decision
 - After phase 1 has run for two weeks on the incident host: compare the digests with what the
   operator found by hand, and the spend with the budgets.
 - When an action ADR exists: decide whether any recommendation may become a proposed action. A

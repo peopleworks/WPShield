@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json.Nodes;
+using WPShield.Evidence;
 
 namespace WPShield.Analyst.Tests;
 
@@ -123,7 +124,7 @@ public sealed class OllamaProviderTests : IDisposable
     {
         var response = JsonNode.Parse(Tools)!.AsObject();
         var calls = response["message"]!["tool_calls"]!.AsArray();
-        while (calls.Count <= AnalystRunner.MaxToolCalls) calls.Add(calls[0]!.DeepClone());
+        while (calls.Count <= AnalystSettings.DefaultMaxToolCalls) calls.Add(calls[0]!.DeepClone());
         using var handler = new Handler().Then(Show).Then(response.ToJsonString());
         using var store = AnalystReportStore.Open(directory.ReportStore);
         var configuration = Configuration();

@@ -274,7 +274,7 @@ esos nombres también llegan al proveedor, cada uno marcado como no confiable
 
 | Límite | Valor | Al alcanzarlo |
 | --- | --- | --- |
-| Llamadas a herramientas por ejecución | 12 | La ejecución se **detiene** y lo dice; no se guarda nada de lo que escribió el modelo |
+| Llamadas a herramientas por ejecución | `analyst.max_tool_calls`, 12 por defecto y 30 como máximo | La ejecución se **detiene**, y el informe nombra el límite y el ajuste; no se guarda nada de lo que escribió el modelo |
 | Salida por turno | Hasta 16.000 tokens. Ollama reserva como máximo la mitad del contexto configurado para la salida | La respuesta se guarda marcada como **cortada** |
 | Tiempo por ejecución | 5 minutos. Ollama usa `analyst.ollama_timeout_minutes`, 15 por defecto | La ejecución se detiene como **timeout**. Use **Detener** en el escritorio o Ctrl+C en la CLI para detenerla antes |
 | Contexto de Ollama | `analyst.ollama_context`, 32.768 tokens por defecto | La ejecución se **detiene** antes de la siguiente llamada de chat si la entrada estimada y la reserva de salida superan el contexto |
@@ -396,6 +396,7 @@ se validan, quedan en el historial de ajustes y se leen en la siguiente ejecuci�
 | `analyst.ollama_url` | `http://127.0.0.1:11434` | Dirección base sin credenciales, consulta ni fragmento. HTTP solo se permite para `127.0.0.0/8`, `::1` o `localhost` |
 | `analyst.ollama_context` | 32.768 | De 8.192 a 262.144 tokens. El valor por defecto aún no se ha medido en una ejecución real |
 | `analyst.ollama_timeout_minutes` | 15 | De 5 a 60 minutos |
+| `analyst.max_tool_calls` | `12` | de 5 a 30. Cada paso reenvía lo anterior, así que los tokens de entrada, y el coste con un proveedor de pago, crecen rápido |
 | `analyst.daily_runs` | `10` | de 1 a 1.000 |
 | `analyst.daily_input_tokens` | `2000000` | de 10.000 a 100.000.000 |
 

@@ -474,7 +474,7 @@ internal sealed class AnalystReportStore : IDisposable
         using var command = Command("""
             SELECT estimated_tokens, reported_tokens, output_reserve, thinking
             FROM ollama_context WHERE report_id = $id ORDER BY id LIMIT $max;
-            """, transaction, ("$id", id), ("$max", AnalystRunner.MaxToolCalls + 1));
+            """, transaction, ("$id", id), ("$max", AnalystSettings.ToolCallCeiling + 1));
         using var reader = command.ExecuteReader();
         var readings = new List<OllamaContextReading>();
         while (reader.Read()) readings.Add(new(reader.GetInt32(0), reader.GetInt64(1), reader.GetInt32(2), reader.GetString(3)));

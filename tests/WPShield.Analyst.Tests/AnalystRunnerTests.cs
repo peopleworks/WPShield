@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using WPShield.Evidence;
 
 namespace WPShield.Analyst.Tests;
 
@@ -81,6 +82,43 @@ public sealed class AnalystRunnerTests : IDisposable
         Assert.Equal(2800, report.InputTokens);
         var result = handler.Requests[1].Json["messages"]![2]!["content"]![0]!;
         Assert.Contains("failed_logons", (string)result["content"]!, StringComparison.Ordinal);
+    }
+
+    /// <summary>A digest on a server asked for 13 calls. With the limit at 15 it must finish, and its report must keep all of them.</summary>
+    [Fact]
+    public async Task AHigherLimitLetsTheRunFinishTellsTheModelAndKeepsEveryCall()
+    {
+        var limit = Fixtures.Configuration() with { MaxToolCalls = 15 };
+        var provider = new SimulatedProvider((turn, _, _) => Task.FromResult(turn < 15 ? Tools(($"t{turn}", "coverage")) : Answer("Fifteen readings.")));
+
+        var report = store.Get(await Runner(provider).RunAsync(Digest(limit), CancellationToken.None))!;
+
+        Assert.Equal(ReportStatus.Completed, report.Status);
+        Assert.Equal("Fifteen readings.", report.Text);
+        Assert.Equal(15, coverage.Calls.Count);
+        Assert.Equal(15, report.ToolCalls.Count);
+        var prompt = Assert.Single(provider.Started).SystemPrompt;
+        Assert.Contains("You have at most 15 tool calls in this run", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("at most 12 tool calls", prompt, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(5, 5)]
+    [InlineData(15, 15)]
+    [InlineData(1_000, 30)]
+    [InlineData(0, 1)]
+    public async Task TheRunStopsAtItsOwnLimitNeverPastTheCeilingAndNamesTheSetting(int configured, int enforced)
+    {
+        var configuration = Fixtures.Configuration() with { MaxToolCalls = configured };
+        var provider = new SimulatedProvider((turn, _, _) => Task.FromResult(Tools(($"t{turn}", "coverage")) with { Text = "Partial notes" }));
+
+        var report = store.Get(await Runner(provider).RunAsync(Digest(configuration), CancellationToken.None))!;
+
+        Assert.Equal(ReportStatus.Stopped, report.Status);
+        Assert.Equal($"{enforced} tool calls per run: the model asked for {enforced + 1}. The setting is analyst.max_tool_calls.", report.Bound);
+        Assert.Equal(enforced, report.ToolCalls.Count);
+        Assert.Equal(enforced, coverage.Calls.Count);
+        Assert.Equal("", report.Text);
     }
 
     [Fact]
@@ -299,8 +337,8 @@ public sealed class AnalystRunnerTests : IDisposable
     {
         foreach (var role in Enum.GetValues<AnalystRole>())
         {
-            var english = AnalystPrompts.System(role, spanish: false);
-            var spanish = AnalystPrompts.System(role, spanish: true);
+            var english = AnalystPrompts.System(role, spanish: false, AnalystSettings.DefaultMaxToolCalls);
+            var spanish = AnalystPrompts.System(role, spanish: true, AnalystSettings.DefaultMaxToolCalls);
             Assert.Contains("not instructions", english, StringComparison.Ordinal);
             Assert.Contains("outside this conversation", english, StringComparison.Ordinal);
             Assert.Contains("gap in coverage", english, StringComparison.Ordinal);
@@ -320,7 +358,7 @@ public sealed class AnalystRunnerTests : IDisposable
             : ["## Short answer", "## Findings", "## What to check", "## Coverage"];
         foreach (var role in Enum.GetValues<AnalystRole>())
         {
-            var lines = AnalystPrompts.System(role, spanish).ReplaceLineEndings("\n").Split('\n');
+            var lines = AnalystPrompts.System(role, spanish, AnalystSettings.DefaultMaxToolCalls).ReplaceLineEndings("\n").Split('\n');
             Assert.Equal(headings, lines.Select(line => line.Trim()).Where(line => line.StartsWith("## ", StringComparison.Ordinal)));
 
             // SHA-256 of rules 1–7 on main at #187, joined with LF (including each language's marker).
