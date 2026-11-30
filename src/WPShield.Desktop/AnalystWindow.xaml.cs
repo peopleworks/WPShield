@@ -840,7 +840,7 @@ public partial class AnalystWindow : Window
     private void CopyAnswer(object? data)
     {
         if (data is not AnalystChatTurn { HasAnswer: true } turn) return;
-        try { copyAnswer(turn.OpinionLabel + Environment.NewLine + text.AnswerSource(turn.Answer)); }
+        try { copyAnswer(turn.OpinionLabel + Environment.NewLine + (turn.IsPartial ? turn.Partial + Environment.NewLine : "") + text.AnswerSource(turn.Answer)); }
         catch (COMException)
         {
             OperationText.Text = L("The clipboard was busy. Try copying again.", "El portapapeles estaba ocupado. Vuelve a intentar copiar.");

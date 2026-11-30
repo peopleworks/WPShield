@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using WPShield.Evidence;
 
 namespace WPShield.Analyst;
 
@@ -17,6 +18,11 @@ internal static partial class ReportRenderer
     {
         var es = report.Spanish;
         write(Label(es), false);
+        if (PartialNotice(report, es) is { } partial)
+        {
+            write(partial, false);
+            write("", false);
+        }
         Header(report, line => write(line, false));
 
         var marked = new HashSet<int>();
@@ -62,6 +68,29 @@ internal static partial class ReportRenderer
             foreach (var call in report.ToolCalls)
                 Line($"  {call.Sequence}. {call.Name} {call.Arguments}{(call.IsError ? (es ? "  -> error" : "  -> error") : "")}");
         }
+
+        // A long report leaves only its end on the screen.
+        if (report.Status == ReportStatus.Partial)
+        {
+            Line();
+            Line(es ? "Análisis parcial: lea el aviso de WPShield al principio del informe." : "Partial analysis: read WPShield's notice at the top of the report.");
+        }
+    }
+
+    /// <summary>
+    /// WPShield's own notice for a partial analysis, or null. Every view of the answer carries it, including a
+    /// copy. Built only from what the store recorded, never from the model's text.
+    /// </summary>
+    public static string? PartialNotice(AnalystReport report, bool es)
+    {
+        if (report.Status != ReportStatus.Partial) return null;
+        var calls = report.ToolCalls.Count;
+        var notice = es
+            ? $"ANÁLISIS PARCIAL. Este aviso es de WPShield, no del modelo. La ejecución usó las {calls} consultas permitidas ({AnalystSettings.MaxToolCalls}), así que la respuesta se basa solo en lo que alcanzó a leer. Puede faltar evidencia que cambie sus conclusiones: no dé por revisado ni por seguro nada de lo que no menciona."
+            : $"PARTIAL ANALYSIS. This notice is from WPShield, not from the model. The run used all {calls} of its tool calls ({AnalystSettings.MaxToolCalls}), so the answer is based only on what it had read by then. Evidence that would change its conclusions may be missing: do not take anything it leaves out as checked or safe.";
+        return report.StopReason == "max_tokens"
+            ? notice + (es ? " Además, la respuesta se cortó al llegar al límite de salida." : " The answer was also cut off at the output limit.")
+            : notice;
     }
 
     internal static string LooseningNotice(int count, bool es) => es
@@ -112,6 +141,7 @@ internal static partial class ReportRenderer
         switch (report.Status)
         {
             case ReportStatus.Completed:
+            case ReportStatus.Partial: // Its notice comes before the header, in every view.
                 yield break;
             case ReportStatus.Refused:
                 yield return es

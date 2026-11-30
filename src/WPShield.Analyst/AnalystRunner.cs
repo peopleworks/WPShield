@@ -9,7 +9,8 @@ internal sealed record AnalystRunRequest(AnalystRole Role, string? Subject, stri
     string? FirstMessage = null, AnalystConversationContext? Conversation = null);
 
 /// <summary>Only the stored question and cleaned answer can travel to a follow-up.</summary>
-internal sealed record AnalystConversationTurn(string? Question, string Answer);
+/// <param name="Incomplete">The run reached a limit: the follow-up must not read its answer as a complete one.</param>
+internal sealed record AnalystConversationTurn(string? Question, string Answer, bool Incomplete = false);
 
 internal sealed record AnalystConversationContext(long Id, IReadOnlyList<AnalystConversationTurn> EarlierTurns,
     bool EarlierTurnsRemoved = false);
@@ -34,6 +35,12 @@ internal sealed class AnalystBudgetException(string bound, string message) : Exc
 /// token. The daily budgets are checked before anything is sent. Reaching a bound ends the run as
 /// stopped, naming the bound, and keeps none of the model's text: a smaller analysis presented as a
 /// complete one is exactly what this must never produce.
+/// </para>
+/// <para>
+/// <b>One exception, and it says so</b> (ADR 0010, amendment 6). A run that uses all its tool calls gets one
+/// last turn without tools, and its answer is stored as <see cref="ReportStatus.Partial"/>. That includes a run
+/// that used exactly its limit: nothing can show whether it would have read more. A tool asked for in that turn
+/// is never run, and if it gives no answer, the run stops as it does at any other bound.
 /// </para>
 /// <para>
 /// <b>Started only by a person.</b> A desktop run starts with a click, a CLI run with a command, and
@@ -79,6 +86,8 @@ internal sealed class AnalystRunner(IAnalystProvider provider, IReadOnlyList<IAn
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         long spent = 0;
         var calls = 0;
+        var notRun = 0;
+        var lastTurn = false;
         var outcomes = (IReadOnlyList<AnalystToolOutcome>)[];
         try
         {
@@ -88,7 +97,9 @@ internal sealed class AnalystRunner(IAnalystProvider provider, IReadOnlyList<IAn
                 if (provider.OperatorPays && usage.InputTokens + spent >= configuration.DailyInputTokens)
                     return Stop(id, null, $"analyst.daily_input_tokens ({configuration.DailyInputTokens:N0} input tokens per UTC day) was reached during the run.");
 
-                var turn = await conversation.NextAsync(outcomes, linked.Token);
+                var turn = lastTurn
+                    ? await conversation.FinishAsync(outcomes, linked.Token)
+                    : await conversation.NextAsync(outcomes, linked.Token);
                 store.AddTurn(id, turn);
                 spent += turn.InputTokens;
 
@@ -98,33 +109,51 @@ internal sealed class AnalystRunner(IAnalystProvider provider, IReadOnlyList<IAn
                         RefusalCategory: turn.RefusalCategory ?? "none given", RefusalExplanation: turn.RefusalExplanation));
                     return id;
                 }
+                var limit = $"{maxToolCalls} tool calls per run ({AnalystSettings.MaxToolCalls})" + (notRun > 0 ? $", {notRun} more not run" : "");
+                // Whatever the stop reason: there is one last turn, never two.
+                if (lastTurn && turn.ToolCalls.Count > 0)
+                    return Stop(id, turn.StopReason, $"{limit}: the model still asked for a tool in its last turn, which has none.");
+                if (lastTurn && string.IsNullOrWhiteSpace(turn.Text) && turn.StopReason is "end_turn" or "stop_sequence" or "max_tokens")
+                    return Stop(id, turn.StopReason, $"{limit}: the model wrote nothing in its last turn.");
                 if (turn.StopReason == "max_tokens")
                 {
-                    store.Finish(id, new ReportEnd(clock.GetUtcNow(), ReportStatus.Truncated, turn.StopReason,
-                        Bound: $"{turn.OllamaContext?.OutputReserve ?? MaxOutputTokensPerTurn:N0} output tokens per turn", Text: turn.Text));
+                    var output = $"{turn.OllamaContext?.OutputReserve ?? MaxOutputTokensPerTurn:N0} output tokens per turn";
+                    store.Finish(id, new ReportEnd(clock.GetUtcNow(), lastTurn ? ReportStatus.Partial : ReportStatus.Truncated, turn.StopReason,
+                        Bound: lastTurn ? $"{limit} and {output}" : output, Text: turn.Text));
                     return id;
                 }
                 if (turn.ToolCalls.Count == 0)
                 {
                     var finished = turn.StopReason is "end_turn" or "stop_sequence";
-                    store.Finish(id, new ReportEnd(clock.GetUtcNow(), finished ? ReportStatus.Completed : ReportStatus.Failed, turn.StopReason,
+                    store.Finish(id, new ReportEnd(clock.GetUtcNow(),
+                        !finished ? ReportStatus.Failed : lastTurn ? ReportStatus.Partial : ReportStatus.Completed, turn.StopReason,
+                        Bound: finished && lastTurn ? limit : null,
                         Error: finished ? null : $"The provider stopped with '{turn.StopReason}', which this version does not continue from.",
                         Text: finished ? turn.Text : null));
                     return id;
                 }
-                if (calls + turn.ToolCalls.Count > maxToolCalls)
-                    return Stop(id, turn.StopReason,
-                        $"{maxToolCalls} tool calls per run: the model asked for {calls + turn.ToolCalls.Count}. The setting is {AnalystSettings.MaxToolCalls}.");
-
                 var results = new List<AnalystToolOutcome>(turn.ToolCalls.Count);
                 foreach (var call in turn.ToolCalls)
                 {
                     linked.Token.ThrowIfCancellationRequested();
+                    if (calls == maxToolCalls)
+                    {
+                        // Not run, so never recorded as a call. The provider still needs a result for every call it made.
+                        notRun++;
+                        var refused = Error(call.Name, "tool-call-limit", $"WPShield did not run this call: all {maxToolCalls} tool calls of this run are used.");
+                        results.Add(new AnalystToolOutcome(call.Id, refused.Json, refused.IsError));
+                        continue;
+                    }
                     OnToolCall?.Invoke(call);
                     var result = Invoke(call, linked.Token);
                     store.AddToolCall(id, ++calls, call.Name, call.Arguments.ToJsonString(), result.IsError);
                     results.Add(new AnalystToolOutcome(call.Id, result.Json, result.IsError));
                 }
+                lastTurn = calls == maxToolCalls;
+                results[^1] = results[^1] with
+                {
+                    Json = results[^1].Json + "\n\n" + AnalystPrompts.AfterResults(maxToolCalls - calls, maxToolCalls, configuration.Spanish)
+                };
                 outcomes = results;
             }
         }

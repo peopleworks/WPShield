@@ -25,6 +25,9 @@ internal sealed class AnalystConsoleReport(TextWriter output, IAnsiConsole? cons
 
         console.Write(new Panel(new Text(ReportRenderer.Label(spanish), new Style(Color.Gold3, decoration: Decoration.Bold)))
             .Border(BoxBorder.Rounded).BorderColor(Color.Gold3));
+        if (ReportRenderer.PartialNotice(report, spanish) is { } partial)
+            console.Write(new Panel(new Text(partial, new Style(Color.Gold3, decoration: Decoration.Bold)))
+                .Border(BoxBorder.Heavy).BorderColor(Color.Gold3).Expand());
         ReportRenderer.Header(report, line => WriteLine(redact(line), Grey));
         if (warnings.Count > 0) WriteLine(ReportRenderer.LooseningNotice(warnings.Count, spanish), new Style(Color.Gold3));
         WriteLine("");

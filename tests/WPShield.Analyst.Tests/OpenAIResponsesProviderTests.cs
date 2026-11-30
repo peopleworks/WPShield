@@ -58,11 +58,13 @@ public sealed class OpenAIResponsesProviderTests : IDisposable
         Assert.Contains("Did the synthetic site see this?", Assert.Single(opening)!["content"]![0]!["text"]!.GetValue<string>(), StringComparison.Ordinal);
         var second = handler.Requests[1].Json["input"]!.AsArray();
         Assert.Equal(4, second.Count);
-        AssertToolExchange(second, 1, "1", "coverage", "24h", """{"untrusted":"synthetic coverage"}""");
+        const string firstResult = """{"untrusted":"synthetic coverage"}""" + "\n\nWPShield: 11 of 12 tool calls remain in this run.";
+        AssertToolExchange(second, 1, "1", "coverage", "24h", firstResult);
         var third = handler.Requests[2].Json["input"]!.AsArray();
         Assert.Equal(7, third.Count);
-        AssertToolExchange(third, 1, "1", "coverage", "24h", """{"untrusted":"synthetic coverage"}""");
-        AssertToolExchange(third, 4, "2", "source_history", "7d", """{"error":{"code":"synthetic"}}""");
+        AssertToolExchange(third, 1, "1", "coverage", "24h", firstResult);
+        AssertToolExchange(third, 4, "2", "source_history", "7d",
+            """{"error":{"code":"synthetic"}}""" + "\n\nWPShield: 10 of 12 tool calls remain in this run.");
 
         Assert.Single(coverage.Calls);
         Assert.Single(source.Calls);
@@ -83,7 +85,8 @@ public sealed class OpenAIResponsesProviderTests : IDisposable
     {
         using var handler = new FakeHandler()
             .ThenJson(Result([.. Enumerable.Range(1, 11).Select(id => Call($"earlier-{id}", "coverage", "{}"))]))
-            .ThenJson(Result([Call("12", "coverage", "{}"), Call("13", "coverage", "{}")]));
+            .ThenJson(Result([Call("12", "coverage", "{}"), Call("13", "coverage", "{}")]))
+            .ThenJson(Result([Text("A partial answer.")]));
         using var provider = new OpenAIResponsesProvider(Key, Model, "low", handler);
         using var store = AnalystReportStore.Open(directory.ReportStore);
         var tool = new FakeTool("coverage");
@@ -91,14 +94,21 @@ public sealed class OpenAIResponsesProviderTests : IDisposable
 
         var id = await runner.RunAsync(Request(), CancellationToken.None);
 
-        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal(3, handler.Requests.Count);
         Assert.Equal("low", handler.Requests[0].Json["reasoning"]!["effort"]!.GetValue<string>());
-        Assert.Equal(11, tool.Calls.Count);
+        Assert.Equal(12, tool.Calls.Count);
         var report = store.Get(id)!;
-        Assert.Equal(ReportStatus.Stopped, report.Status);
-        Assert.Contains("12 tool calls per run: the model asked for 13", report.Bound, StringComparison.Ordinal);
-        Assert.Equal(11, report.ToolCalls.Count);
+        Assert.Equal(ReportStatus.Partial, report.Status);
+        Assert.Equal("A partial answer.", report.Text);
+        Assert.Equal("12 tool calls per run (analyst.max_tool_calls), 1 more not run", report.Bound);
+        Assert.Equal(12, report.ToolCalls.Count);
         Assert.Equal(22, handler.Requests[1].Json["input"]!.AsArray().Count - 1);
+        // The last turn keeps the tools, turns them off, and answers both calls, run or not.
+        Assert.Equal(["auto", "auto", "none"], handler.Requests.Select(request => request.Json["tool_choice"]!.GetValue<string>()));
+        Assert.True(JsonNode.DeepEquals(handler.Requests[0].Json["tools"], handler.Requests[2].Json["tools"]));
+        var outputs = handler.Requests[2].Json["input"]!.AsArray().TakeLast(2).ToArray();
+        Assert.Equal(["call_12", "call_13"], outputs.Select(output => output!["call_id"]!.GetValue<string>()));
+        Assert.Contains("tool-call-limit", outputs[1]!["output"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 
     [Theory]

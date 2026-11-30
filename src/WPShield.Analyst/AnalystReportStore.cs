@@ -9,11 +9,16 @@ internal static class ReportStatus
 {
     public const string Running = "running";
     public const string Completed = "completed";
+    /// <summary>
+    /// The run used all its tool calls, so the answer comes from one last turn without tools (ADR 0010, amendment 6).
+    /// Every view shows it under WPShield's own notice, never as a complete analysis.
+    /// </summary>
+    public const string Partial = "partial";
     /// <summary>The output cap cut the final answer.</summary>
     public const string Truncated = "truncated";
     /// <summary>The model declined (<c>stop_reason: refusal</c>).</summary>
     public const string Refused = "refused";
-    /// <summary>A bound stopped the run: the tool calls, or the daily input tokens.</summary>
+    /// <summary>A bound stopped the run and no answer was kept: the daily input tokens, the context, or a last turn that gave none.</summary>
     public const string Stopped = "stopped";
     public const string TimedOut = "timeout";
     public const string Cancelled = "cancelled";
@@ -415,9 +420,9 @@ internal sealed class AnalystReportStore : IDisposable
     public AnalystConversationContext History(long conversationId, DateTimeOffset now)
     {
         var sql = LegacySchema
-            ? "SELECT question, text, 1, 1 FROM reports WHERE id = $id AND started_ts >= $cutoff LIMIT $n;"
+            ? "SELECT question, text, 1, 1, status FROM reports WHERE id = $id AND started_ts >= $cutoff LIMIT $n;"
             : """
-                SELECT question, text, COUNT(*) OVER (), last_turn
+                SELECT question, text, COUNT(*) OVER (), last_turn, status
                 FROM reports JOIN conversations ON conversations.id = reports.conversation_id
                 WHERE conversation_id = $id AND started_ts >= $cutoff ORDER BY turn DESC LIMIT $n;
                 """;
@@ -430,7 +435,8 @@ internal sealed class AnalystReportStore : IDisposable
         var turns = new List<AnalystConversationTurn>();
         do
         {
-            turns.Add(new(reader.IsDBNull(0) ? null : reader.GetString(0), reader.GetString(1)));
+            turns.Add(new(reader.IsDBNull(0) ? null : reader.GetString(0), reader.GetString(1),
+                reader.GetString(4) is ReportStatus.Partial or ReportStatus.Truncated));
         } while (reader.Read());
         turns.Reverse();
         return new(conversationId, turns.AsReadOnly(), earlierTurnsRemoved);

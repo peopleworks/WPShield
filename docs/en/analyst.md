@@ -260,7 +260,7 @@ address reads `"withheld"`; with it, those names reach the provider too, each ma
 
 | Bound | Value | When it is reached |
 | --- | --- | --- |
-| Tool calls per run | `analyst.max_tool_calls`, default 12, at most 30 | The run is **stopped**, and the report names the limit and the setting; nothing the model wrote is kept |
+| Tool calls per run | `analyst.max_tool_calls`, default 12, at most 30 | The model gets one last turn without tools, and its answer is kept as a **partial analysis**. If it gives none, the run is **stopped** and none of its text is kept |
 | Output per turn | Up to 16,000 tokens. Ollama reserves at most half of its configured context for output | The answer is kept and marked **cut off** |
 | Time per run | 5 minutes. Ollama uses `analyst.ollama_timeout_minutes`, default 15 | The run is stopped as **timeout**. Use **Stop** in the desktop or Ctrl+C in the CLI to stop it early |
 | Ollama context | `analyst.ollama_context`, default 32,768 tokens | The run **stops** before the next chat if estimated input and reserved output exceed the context |
@@ -268,10 +268,17 @@ address reads `"withheld"`; with it, those names reach the provider too, each ma
 | Input tokens per UTC day | `analyst.daily_input_tokens`, default 2,000,000 | The next run is **refused**; a run that reaches it halfway is **stopped** |
 
 A bound never turns into a smaller analysis that reads like a complete one: a refused run sends
-nothing, and a stopped run keeps the tool calls it made and none of the text. Every run counts towards
+nothing, a stopped run keeps the tool calls it made and none of the text, and a partial analysis always
+carries WPShield's own notice. Every run counts towards
 `analyst.daily_runs`, whatever the provider and however it ended. The input-token budget counts the
 providers you pay. Ollama and Relay token counts are recorded in reports and excluded from the
 paid budget. The budgets are counted in the report store by UTC day.
+
+**Partial analysis.** After each round, the model sees how many tool calls remain. If it uses them all, it gets one
+last turn without tools to answer from what it has read. WPShield, not the model, adds the notice above the answer in
+the desktop, the console and plain output, and to any copy. A run that uses exactly its limit is partial too, because
+nothing can show whether it would have read more. A follow-up tells the model that the earlier answer is incomplete.
+For a complete analysis, ask a narrower question or raise `analyst.max_tool_calls`; neither guarantees one.
 
 **Nothing starts a run by itself.** No detection, decision or attack volume ever calls the analyst; an
 attacker must not be able to run up your bill. A run starts when you press **Send**, type a command, or when a
@@ -393,7 +400,7 @@ remove them.
 | --- | --- |
 | 0 | Done; for a run, the report is complete |
 | 1 | An argument was wrong, the analyst is off or has no key, a budget refused the run, the provider check failed, or the store could not be opened (not elevated) |
-| 2 | The run ended without a complete analysis (declined, stopped by a bound, cut off, timed out, cancelled or failed), or a store cannot be read by this build |
+| 2 | The run ended without a complete analysis (partial, declined, stopped by a bound, cut off, timed out, cancelled or failed), or a store cannot be read by this build |
 | 3 | There is no evidence store |
 
 ## Known limits

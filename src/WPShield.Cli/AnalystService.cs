@@ -207,8 +207,11 @@ internal sealed class AnalystService(AnalystHost host, string path)
         var history = reports?.History(id, now) ?? throw new AnalystConversationUnavailableException(id);
         return history with
         {
-            EarlierTurns = [.. history.EarlierTurns.Select(turn => new AnalystConversationTurn(
-                turn.Question is null ? null : Redact(turn.Question), Redact(turn.Answer)))]
+            EarlierTurns = [.. history.EarlierTurns.Select(turn => turn with
+            {
+                Question = turn.Question is null ? null : Redact(turn.Question),
+                Answer = Redact(turn.Answer)
+            })]
         };
     }
 

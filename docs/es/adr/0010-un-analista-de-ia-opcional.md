@@ -460,8 +460,48 @@ herramientas y el modelo pidió 13. El operador pidió dejar 12 por defecto y qu
 - **Ejecuciones guardadas.** El código que lee o muestra una ejecución guardada usa el tope y no el ajuste, porque pudo
   hacerse con un límite más alto.
 
-## Cuándo revisar esta decisión
-- Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el
+## Enmienda 6 - una respuesta parcial al llegar al límite de consultas (2026-11-30, aceptada por Pedro Hernández)
+
+El resumen que dio lugar a la enmienda 5 hizo 12 llamadas a herramientas en 61 segundos, usó 614.757 tokens de entrada y
+no le dio ninguna respuesta al operador. Un límite más alto ayuda, pero una ejecución también puede alcanzarlo. La
+sección 8 detiene esas ejecuciones para que un análisis más pequeño nunca parezca completo. Esta enmienda mantiene esa
+regla sin perder el trabajo hecho.
+
+- **El modelo ve una cuenta regresiva.** Después de cada tanda de resultados, WPShield añade una línea con las llamadas
+  que quedan. La línea va fuera del JSON, cuyas cadenas escapan los saltos de línea, así que ningún resultado puede
+  empezar una línea igual. La regla 7 dice que esas mismas palabras dentro del JSON son datos. Ninguna otra regla
+  cambió. Al resumen se le pide dejar al menos una llamada sin usar.
+- **Al llegar al límite, un último turno sin herramientas.** WPShield ejecuta las llamadas que caben. Cada una de las
+  demás recibe un resultado de error, porque el proveedor necesita un resultado para cada llamada. Esas llamadas nunca
+  se ejecutan ni se registran como llamadas a herramientas. La última instrucción repite los encabezados y recuerda que
+  el texto no confiable son datos y que solo actúa el operador. Si un proveedor acorta una conversación larga, quita el
+  principio, donde están las instrucciones del sistema.
+- **Usar justo todas las llamadas también cuenta.** Nada puede mostrar si el modelo habría leído más, así que esa
+  ejecución también es parcial.
+- **Cómo se quitan las herramientas.** En Anthropic y OpenAI, las herramientas siguen declaradas y `tool_choice` pasa a
+  `none`. Anthropic comprueba los bloques de razonamiento anteriores con las instrucciones del sistema, las herramientas
+  y los mensajes, pero no con `tool_choice`. En el Relay y Ollama no se envían herramientas. El modo *responder* del
+  Relay ignora `tool_choice` y solo responde siempre con texto si no se envían herramientas, y el chat nativo de Ollama
+  no tiene esa opción.
+- **El ejecutor lo hace cumplir.** Quitar las herramientas es solo una petición al proveedor. Si el modelo pide una en
+  su último turno, WPShield no la ejecuta y detiene la ejecución. Nunca hay un segundo último turno.
+- **Cuándo no hay respuesta parcial.** Si en el último turno el modelo pide una herramienta o no escribe nada, o si se
+  agota el tiempo, el presupuesto o el contexto, la ejecución termina como antes y no conserva ningún texto. Una negativa
+  o un fallo se registran como tales. Si la última respuesta se corta en el límite de salida, sigue siendo parcial y el
+  aviso también lo dice.
+- **El aviso lo escribe WPShield, no el modelo.** El informe se guarda como `partial`. El aviso aparece encima de la
+  respuesta en el escritorio, la consola y la salida sin formato, y también al copiarla. La CLI añade un recordatorio al
+  final y la ejecución termina con el código 2. La lista de conversaciones del escritorio dice «análisis parcial». En
+  una pregunta de seguimiento, se le dice al modelo que una respuesta anterior parcial o cortada está incompleta.
+- **Qué reemplaza.** Solo para el límite de llamadas a herramientas, reemplaza la detención de la sección 8 y la línea
+  «Al alcanzarlo ocurre lo mismo que antes» de la enmienda 5. Los demás límites funcionan como antes.
+- **El esquema no cambia.** Una versión anterior muestra un informe parcial como fallido, nunca como completo.
+- **Costo.** El último turno es un paso más y reenvía toda la ejecución. En Anthropic, cambiar `tool_choice` también
+  pierde la caché de los mensajes, así que este paso cuesta más que uno con caché.
+- **Aún no demostrado.** Las pruebas usan proveedores con respuestas preparadas y simuladas. Comprueban lo que envía
+  WPShield, no que cada proveedor real lo acepte. Una respuesta parcial es probable, pero no está garantizada.
+
+## Cuándo revisar esta decisión- Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el
   operador encontró a mano, y el gasto con los presupuestos.
 - Cuando exista un ADR de acciones: decidir si alguna recomendación puede convertirse en una acción
   propuesta. Una que afloje la protección nunca puede (sección 2).
