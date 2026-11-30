@@ -167,9 +167,25 @@ AI…** to prefill the source without starting a run.
 Start each turn yourself with **Send** or Enter in the composer; Shift+Enter adds a line. Opening
 the window, selecting a conversation or prefilling a guided question never sends anything. Only one
 turn runs at a time. **Stop**, Esc or closing the window cancels it. The transcript shows the
-read-only tool calls as they happen and the answer when it arrives. Answers are plain text with
-paragraphs and lists: links are not clickable and nothing runs. Recommendations that could loosen
-protection are highlighted. **Copy answer** copies cleaned, redacted text with the opinion label.
+read-only tool calls as they happen and the answer when it arrives. The short answer is highlighted
+and **Coverage** starts collapsed, with a gap count when the gaps are listed as items.
+**Copy answer** copies the cleaned, redacted source text, with its formatting characters and opinion label.
+
+## Answer format
+
+The analyst is asked to use **Short answer → Findings → What to check → Coverage** in the configured
+language. The short answer says when coverage was partial. Findings put comparable numbers in
+tables. Checks are numbered manual steps, and coverage names the gaps last. Check the answer
+against the evidence: a model can ignore the requested format.
+
+WPShield lays out only headings, paragraphs, single-level lists, bold, italic, inline code and
+pipe tables. A table with a mismatched row, more than 8 columns or 40 data rows, or a cell over
+200 characters stays literal text. Links, URLs, images, HTML, and fenced code are never interpreted;
+nothing is clickable or runs. The loosening warning still appears on a formatted line or table row.
+
+`wpshield analyst ask`, `digest`, `investigate` and `show` use that format in an interactive console.
+Use **`--plain`** to keep the previous text output exactly, for example `wpshield analyst show 42 --plain`.
+Redirected standard output does this automatically. Formatting does not change the stored report.
 
 ## What leaves the host
 
@@ -237,8 +253,8 @@ A printed report:
   marks any line that names a `defense.*` setting or an allow-list on its own, because a model writing
   under the influence of injected text is exactly the one that will not. Check such a line against the
   evidence yourself and never apply it from a report;
-- shows a refusal (`stop_reason: refusal`) as a refusal with its category, never as an empty report;
-- is plain text. A command in it is text for you to read before you run it.
+- shows a refusal (`stop_reason: refusal`) as a refusal with its category, never as an empty report.
+  A command in a report is text for you to read before you run it.
 
 ## Conversations
 

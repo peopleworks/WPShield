@@ -7,7 +7,9 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using WPShield.Analyst;
 using WPShield.Cli;
@@ -711,14 +713,36 @@ public partial class AnalystWindow : Window
 
     private void OnAnswerChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (sender is RichTextBox { IsLoaded: true } box)
-            box.Document = text.Document((e.NewValue as AnalystChatTurn)?.Answer ?? "");
+        if (sender is ContentControl { IsLoaded: true } host) DrawAnswer(host, e.NewValue);
     }
 
     private void OnAnswerLoaded(object sender, RoutedEventArgs e)
     {
-        if (sender is RichTextBox box)
-            box.Document = text.Document((box.DataContext as AnalystChatTurn)?.Answer ?? "");
+        if (sender is ContentControl host) DrawAnswer(host, host.DataContext);
+    }
+
+    private void DrawAnswer(ContentControl host, object? data)
+    {
+        host.Content = data is AnalystChatTurn { HasAnswer: true } turn
+            ? text.Answer(turn.Answer, turn.AnswerName, CreateAnswerReader) : null;
+    }
+
+    private RichTextBox CreateAnswerReader(FlowDocument document, string name)
+    {
+        var box = new RichTextBox(document)
+        {
+            IsReadOnly = true,
+            IsUndoEnabled = false,
+            IsDocumentEnabled = false,
+            IsTabStop = false,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+        AutomationProperties.SetName(box, name);
+        box.CommandBindings.Add(new CommandBinding(ApplicationCommands.Copy, OnCopyAnswerCommand));
+        return box;
     }
 
     private void OnCopyAnswer(object sender, RoutedEventArgs e) => CopyAnswer((sender as FrameworkElement)?.DataContext);
@@ -732,7 +756,7 @@ public partial class AnalystWindow : Window
     private void CopyAnswer(object? data)
     {
         if (data is not AnalystChatTurn { HasAnswer: true } turn) return;
-        try { copyAnswer(turn.OpinionLabel + Environment.NewLine + text.Lines(turn.Answer)); }
+        try { copyAnswer(turn.OpinionLabel + Environment.NewLine + text.AnswerSource(turn.Answer)); }
         catch (COMException)
         {
             OperationText.Text = L("The clipboard was busy. Try copying again.", "El portapapeles estaba ocupado. Vuelve a intentar copiar.");

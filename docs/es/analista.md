@@ -174,10 +174,29 @@ ajustes de privacidad a sus resultados. Haga clic derecho en una fila de **Ataqu
 Inicie cada turno con **Enviar** o con Intro en el cuadro de texto; Mayús+Intro añade una línea.
 Abrir la ventana, elegir una conversación o rellenar una pregunta guiada nunca envía nada. Solo hay
 un turno activo a la vez. **Detener**, Esc o cerrar la ventana lo cancela. La conversación muestra
-las llamadas de solo lectura al producirse y la respuesta al llegar. Las respuestas son texto plano
-con párrafos y listas: no se abren enlaces ni se ejecuta nada. Se resaltan las recomendaciones que
-podrían aflojar la protección. **Copiar respuesta** copia el texto limpio, sin la clave y con el
-rótulo de opinión.
+las llamadas de solo lectura al producirse y la respuesta al llegar. La respuesta corta se resalta
+y **Cobertura** aparece plegada, con un conteo cuando las brechas están en una lista.
+**Copiar respuesta** copia el texto original depurado, sin secretos, con sus caracteres de formato
+y el rótulo de opinión.
+
+## Formato de la respuesta
+
+Se le pide al analista que siga el orden **Respuesta corta → Hallazgos → Qué revisar → Cobertura**
+en el idioma configurado. La respuesta corta dice si la cobertura fue parcial. Los hallazgos ponen
+en tablas los números que se comparan. Las comprobaciones son pasos manuales numerados y la
+cobertura nombra las brechas al final. Contraste la respuesta con la evidencia: el modelo puede
+ignorar el formato solicitado.
+
+WPShield solo da formato a encabezados, párrafos, listas de un nivel, negritas, cursivas, código en
+línea y tablas con barras verticales. Una tabla con una fila que no coincide, más de 8 columnas o
+40 filas de datos, o una celda de más de 200 caracteres queda como texto literal. Los enlaces, URL,
+imágenes, HTML y bloques de código no se interpretan: nada se abre ni se ejecuta. El aviso de que
+algo puede aflojar la protección sigue apareciendo en una línea o fila con formato.
+
+`wpshield analyst ask`, `digest`, `investigate` y `show` usan ese formato en una consola interactiva.
+Use **`--plain`** para conservar exactamente la salida de texto anterior, por ejemplo
+`wpshield analyst show 42 --plain`. Al redirigir la salida estándar esto ocurre automáticamente.
+El formato no cambia el informe guardado.
 
 ## Qué sale del servidor
 
@@ -249,8 +268,7 @@ Un informe impreso:
   escribe bajo la influencia de un texto inyectado es justo el que no lo hará. Compruebe esa línea usted
   mismo contra la evidencia y nunca la aplique desde un informe;
 - muestra una negativa (`stop_reason: refusal`) como negativa con su categoría, nunca como un informe
-  vacío;
-- es texto plano. Un comando dentro de él es texto para leer antes de ejecutarlo.
+  vacío. Un comando en un informe es texto para leer antes de ejecutarlo.
 
 ## Conversaciones
 

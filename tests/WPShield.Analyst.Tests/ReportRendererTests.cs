@@ -64,6 +64,19 @@ public sealed class ReportRendererTests
         Assert.DoesNotContain("[", lines[0][..1], StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("Review defense.**allow**.", 0, "[puede aflojar la protección: compruébelo] ")]
+    [InlineData("| Cambio | Valor |\n|---|---|\n| `defense.allow` | 42 |", 2, "[puede aflojar la protección: compruébelo] ")]
+    [InlineData("1) Desactive el *sensor*.", 0, "[puede aflojar la protección: compruébelo] ")]
+    [InlineData("- **AFLOJA LA PROTECCIÓN:** Ejemplo de la prueba.", 0, "!! ")]
+    public void FormattedWarningsFollowTheOriginalLine(string text, int index, string marker)
+    {
+        var warning = Assert.Single(ReportRenderer.MarkFormatted(AnalystMarkup.Parse(text), spanish: true));
+
+        Assert.Equal(index, warning.Key);
+        Assert.Equal(marker, warning.Value);
+    }
+
     [Fact]
     public void ToolCallsAreListedWithTheirArguments()
     {

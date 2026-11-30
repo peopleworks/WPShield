@@ -246,6 +246,66 @@ public sealed class AnalystWindowTests
             Assert.False(clipboard.Contains(TestKey, StringComparison.Ordinal), "Copy exposed the fixture key.");
         });
 
+    [Fact]
+    public Task AFormattedAnswerHighlightsTheShortAnswerAndWarningsAndKeepsAllCoverageAndSourceText() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            var source = $$"""
+                ## Respuesta corta
+                **Cobertura parcial** para `203.0.113.7`.
+
+                ## Hallazgos
+                | Ajuste | Total |
+                |---|---:|
+                | defense.**allow** | 42 |
+
+                ## Qué revisar
+                1) Desactive el *sensor*.
+                2) Revise [esta fuente](https://link.example).
+
+                ## Cobertura
+                - Falta IIS.
+                - Falta información: {{new string('x', 1050)}} Fin de la brecha.
+                """.ReplaceLineEndings("\n");
+            using var fixture = new Fixture { Key = TestKey };
+            fixture.Enable();
+            fixture.Set(AnalystSettings.Language, "\"es\"");
+            fixture.Provider = SimulatedProvider.Scripted(SimulatedProvider.Turn("end_turn", source));
+            using var window = fixture.Window(spanish: true);
+            var view = window.Value;
+            await view.LoadAsync();
+            await FirstTurn(view);
+            await Layout(view);
+
+            var coverage = Assert.Single(Descendants<Expander>(view.Transcript));
+            Assert.False(coverage.IsExpanded);
+            Assert.Equal("Cobertura (2 brechas de cobertura)", coverage.Header);
+            var answer = Descendants<RichTextBox>(view.Transcript).First();
+            var summary = Assert.Single(answer.Document.Blocks.OfType<Section>());
+            Assert.Equal(Brushes.Honeydew, summary.Background);
+            Assert.Contains("Respuesta corta", new TextRange(summary.ContentStart, summary.ContentEnd).Text, StringComparison.Ordinal);
+            var summaryRuns = summary.Blocks.OfType<Paragraph>().SelectMany(paragraph => paragraph.Inlines.OfType<Run>()).ToArray();
+            Assert.Contains(summaryRuns, run => run.Text == "Cobertura parcial" && run.FontWeight == FontWeights.Bold);
+            Assert.Contains(summaryRuns, run => run.Text == "203.0.113.7" && run.FontFamily.Source == "Consolas");
+            var table = Assert.Single(answer.Document.Blocks.OfType<Table>());
+            var rows = Assert.Single(table.RowGroups).Rows;
+            Assert.Equal(Brushes.Moccasin, rows[1].Background);
+            Assert.Equal(TextAlignment.Right, Assert.IsType<Paragraph>(Assert.Single(rows[1].Cells[1].Blocks)).TextAlignment);
+            Assert.Contains("puede aflojar la protección", new TextRange(rows[1].ContentStart, rows[1].ContentEnd).Text, StringComparison.Ordinal);
+            var list = Assert.Single(answer.Document.Blocks.OfType<List>());
+            var steps = list.ListItems.Select(item => Assert.IsType<Paragraph>(Assert.Single(item.Blocks))).ToArray();
+            Assert.Equal(Brushes.Moccasin, steps[0].Background);
+            Assert.Contains(steps[0].Inlines.OfType<Run>(), run => run.Text == "sensor" && run.FontStyle == FontStyles.Italic);
+            Assert.Empty(steps[1].Inlines.OfType<Hyperlink>());
+            Assert.Contains("[esta fuente](https://link.example)", new TextRange(steps[1].ContentStart, steps[1].ContentEnd).Text, StringComparison.Ordinal);
+
+            coverage.IsExpanded = true;
+            var details = Assert.IsType<RichTextBox>(coverage.Content).Document;
+            Assert.Contains("Fin de la brecha.", new TextRange(details.ContentStart, details.ContentEnd).Text, StringComparison.Ordinal);
+            Click(Assert.Single(Descendants<Button>(view.Transcript), button => Equals(button.Content, "Copiar respuesta")));
+            Assert.Equal(ReportRenderer.Label(true) + Environment.NewLine + source, fixture.Clipboard);
+        });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

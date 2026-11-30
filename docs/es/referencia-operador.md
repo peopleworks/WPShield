@@ -47,6 +47,11 @@ Usa `wpshield analyst ask --continue <id de conversación> "<pregunta>"` para co
 Un seguimiento envía al proveedor el texto acotado de preguntas y respuestas previas y consume una
 ejecución del presupuesto diario. [Conversaciones y divulgación](analista.md#conversaciones)
 
+El analista recibe el orden **Respuesta corta → Hallazgos → Qué revisar → Cobertura**. El escritorio
+pliega la cobertura sin quitarla. En una terminal interactiva `ask`, `digest`, `investigate` y `show`
+dan formato a la respuesta; usa `--plain` o redirige la salida estándar para conservar la salida
+de texto anterior. [Formato de la respuesta](analista.md#formato-de-la-respuesta)
+
 ### Centro de mando del escritorio
 
 El escritorio abre el **Centro de mando**. **Puertos locales** en la barra lateral abre el inventario
