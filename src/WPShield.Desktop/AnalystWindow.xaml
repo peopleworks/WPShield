@@ -120,11 +120,11 @@
     </StackPanel>
     <Grid Grid.Row="1">
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="1*" MinWidth="210" MaxWidth="350"/>
-        <ColumnDefinition Width="12"/>
+        <ColumnDefinition x:Name="ConversationsColumn" Width="1*" MinWidth="210" MaxWidth="350"/>
+        <ColumnDefinition x:Name="ConversationsGap" Width="12"/>
         <ColumnDefinition Width="2.5*"/>
       </Grid.ColumnDefinitions>
-      <Border Style="{StaticResource Card}">
+      <Border x:Name="ConversationsPanel" Style="{StaticResource Card}">
         <DockPanel>
           <TextBlock x:Name="ConversationsLabel" DockPanel.Dock="Top" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,5"/>
           <Button x:Name="NewButton" DockPanel.Dock="Top" HorizontalContentAlignment="Left" Click="OnNew"/>
@@ -157,7 +157,14 @@
             <RowDefinition Height="Auto"/>
           </Grid.RowDefinitions>
           <StackPanel>
-            <TextBlock x:Name="ConversationTitle" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,5"/>
+            <!-- In the chat, not in the list: the list can always be brought back, and a new conversation started without it. -->
+            <DockPanel Margin="0,0,0,5">
+              <Button x:Name="ConversationsToggle" DockPanel.Dock="Left" Padding="9,3" Margin="0,0,10,0" Click="OnToggleConversations"/>
+              <Button x:Name="CompactNewButton" DockPanel.Dock="Right" Padding="9,3" Margin="10,0,0,0" Click="OnNew"
+                      IsEnabled="{Binding IsEnabled, ElementName=NewButton}" Visibility="Collapsed"/>
+              <TextBlock x:Name="ConversationTitle" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"
+                         TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
             <TextBlock x:Name="RetentionNotice" Foreground="#70512B" TextWrapping="Wrap" Visibility="Collapsed"/>
             <Expander x:Name="DisclosurePanel" Margin="0,0,0,4">
               <TextBox x:Name="DisclosureBox" Style="{StaticResource ReadOnly}" MaxHeight="100" Margin="0,4,0,0"/>

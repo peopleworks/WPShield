@@ -189,7 +189,9 @@ que se muestra. Tras cambiar una variable de entorno de usuario, **cierre y vuel
 escritorio con la misma cuenta** para que lea el nuevo valor.
 
 Inicie una **Nueva conversación** (Ctrl+N) o elija una de las 50 conversaciones con actividad más
-reciente. Ctrl+F lleva al filtro. Revise **Qué sale del servidor** y marque
+reciente. **Ocultar conversaciones** deja ese espacio al chat, **Mostrar conversaciones** vuelve a mostrar la lista y la
+elección se recuerda. Con la lista oculta, **Nueva conversación** sigue disponible arriba del chat. Ctrl+F muestra la
+lista si está oculta y lleva al filtro. Revise **Qué sale del servidor** y marque
 la confirmación que está debajo, para esa conversación. La casilla sigue visible aunque esa sección esté plegada.
 Mientras **Enviar** está apagado, una línea encima dice qué falta; **Revisar y confirmar** abre la sección y lleva a la
 casilla, pero nunca la marca.

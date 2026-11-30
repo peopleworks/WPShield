@@ -181,7 +181,9 @@ the provider, model and today's UTC budget. **Test connection** makes the same c
 environment variable, **close and reopen the desktop under the same account** so it sees the new value.
 
 Start a **New conversation** (Ctrl+N) or select one of the 50 most recently active conversations.
-Ctrl+F focuses the filter. Review **What leaves the host** and check the confirmation below it for this
+**Hide conversations** gives the list's space to the chat, **Show conversations** brings it back, and the choice is
+remembered. While the list is hidden, **New conversation** stays at the top of the chat.
+Ctrl+F shows the list if it is hidden and focuses the filter. Review **What leaves the host** and check the confirmation below it for this
 conversation. The checkbox stays visible when that section is collapsed. While **Send** is off, a line above it
 says what is missing; **Review and confirm** opens the section and goes to the checkbox, but never checks it.
 Confirmation lives only in the open window. Confirm again after a change to the provider, model,

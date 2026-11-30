@@ -8,7 +8,9 @@ namespace WPShield.Desktop;
 
 internal sealed record GridColumnPreference(double Width, DataGridLengthUnitType Unit, bool Hidden);
 internal sealed record GridSortPreference(string Path, ListSortDirection Direction);
-internal sealed record GridLayout(Dictionary<string, GridColumnPreference> Columns, Dictionary<string, GridSortPreference[]> Sorts);
+/// <param name="Collapsed">For a panel that can be hidden. Files saved before this existed read as shown.</param>
+internal sealed record GridLayout(Dictionary<string, GridColumnPreference> Columns, Dictionary<string, GridSortPreference[]> Sorts,
+    bool Collapsed = false);
 
 internal sealed class GridPreferences(string path)
 {
