@@ -264,6 +264,115 @@ new question and the message formatting. After pruning, a conversation shows its
 question, the remaining turn numbers and a notice about the removed turns. The desktop chat is a
 separate implementation on the same service API.
 
+## Amendment 3 - a formatted answer (2026-11-30, accepted by Pedro Hernández)
+
+The first real answer on the server was right and hard to read: headings came out as `#` characters, numbers that
+compare sat in sentences, and coverage took half the page. The operator asked for an answer that reads as a formatted
+analysis.
+
+**What this supersedes, and what it does not.** It supersedes two sentences, and only on layout:
+- section 9's "the desktop shows a report as plain text";
+- amendment 2's "answers stay plain text ... lists and paragraphs may be laid out".
+
+Everything else in them stands:
+- the "AI analysis: opinion, not evidence" label;
+- no text is ever turned into a link or a runnable command;
+- a command in a report is text for the operator to read.
+
+- **A closed format, parsed by WPShield.**
+  - **What the model may write:**
+    - headings (`#`, `##`, `###`);
+    - paragraphs;
+    - bullet and numbered lists, one level deep;
+    - **bold** and *italic*;
+    - `inline code`;
+    - simple pipe tables.
+  - **Nothing else is interpreted.** A link, an image, HTML, a footnote or a fenced code block shows as the text it
+    is, and a URL is text.
+  - **No Markdown library renders it.** WPShield's own parser turns the text into a small set of blocks, so what a
+    renderer can be made to do is bounded by that set.
+- **One parser, several renderers.**
+  - `WPShield.Analyst` owns the parser. It turns text into headings, paragraphs, lists and tables, each carrying its
+    source line.
+  - The desktop, the console and later a PDF draw those blocks and nothing else.
+  - Every run of text is cleaned of control and format characters.
+  - In the console it is escaped, or written as plain text, so model text can never become console markup, a color
+    or a link.
+- **Nothing is dropped or moved.**
+  - Anything the parser does not recognise renders as a paragraph, with its text intact.
+  - A table is a header row, a separator row and rows with the header's cell count. A row with any other count makes
+    the whole table render as text. That is what a `|` inside an attacker-chosen name would cause, and it must never
+    put a count under the wrong column.
+  - Tables are bounded at 8 columns, 40 rows and 200 characters a cell. Beyond that they render as text.
+- **The loosening marker survives formatting.**
+  - The marker of section 7 runs on each source line with inline markup removed, so `defense.**allow**` still
+    matches.
+  - A marked line keeps its highlight whether it renders as a paragraph, a list item or a table row. A marked row is
+    highlighted whole.
+- **The stored text does not change.**
+  - The report store keeps the model's text exactly as today, and formatting is display only.
+  - Plain output (`--plain`, or a redirected console) prints the text as today, byte for byte.
+- **The answer has a shape.** Rule 8 of the system prompt becomes a fixed order, in the configured language:
+  1. a **short answer** of one to three sentences, which says when coverage was partial;
+  2. the **findings**, with a table wherever numbers compare;
+  3. **what to check**, as a numbered list of manual steps;
+  4. **coverage**, last.
+
+  Rule 3 is unchanged: every gap that makes the picture incomplete is still named. Coverage moves to the end, and the
+  desktop shows it collapsed, but it is never shortened away. The digest and investigation instructions keep their
+  content and follow this order.
+- **Acceptance.** No test can show that a model follows a shape. One run on the operator's server, with
+  `analyst.language` set to the operator's language, is part of accepting the implementation.
+## Amendment 4 - Ollama, a local provider (2026-11-30, accepted by Pedro Hernández)
+
+WPShield is a community project, and the analyst must be possible to try without paying a provider. Section 7 gains
+a fourth provider: **Ollama**, a model running locally. The recommended order does not change: **Anthropic first,
+then OpenAI, then the others.** The catalog's provider list and the documentation present the providers in that
+order, with Anthropic marked as recommended. The PeopleWorks Relay is listed last, as the operator's own deployment.
+
+- **Protocol.**
+  - Ollama's native chat API (`POST /api/chat`) with tools and without streaming, over `HttpClient`. No new
+    dependency.
+  - The native API is chosen over Ollama's OpenAI-compatible endpoint because it accepts the context size
+    (`options.num_ctx`).
+  - The same 20 read-only tools, the same untrusted wrapping and the same system prompt.
+- **Address.**
+  - `analyst.ollama_url`, default `http://127.0.0.1:11434`.
+  - **`http` is accepted only for a loopback address.** Any other host must be `https`: the evidence the analyst reads
+    never crosses a network in clear text, as `analyst.relay_url` already requires.
+  - There is no user name, password, query or fragment in the address. There is no key in this amendment.
+- **What leaves the host.**
+  - With a loopback address, **nothing leaves this server**, and the disclosure says so.
+  - With any other address, the evidence goes to that host, which WPShield does not control, and the disclosure names
+    it.
+- **Model.**
+  - There is no default model, as for OpenAI; the operator names one. A `claude-` model is refused for Ollama.
+  - **Test connection checks** that Ollama answers, that the named model is pulled, and that the model reports the
+    tools capability. A model that cannot call tools is refused with a message that says so, because the analyst
+    cannot work without its tools.
+- **Context.**
+  - `analyst.ollama_context` sets `num_ctx`. It has a default and bounds, and like every new default it is
+    unmeasured until a real run measures it.
+  - **Ollama truncates input that does not fit, silently**, and truncation could cut the system prompt that carries
+    the untrusted rule. So before each request, WPShield estimates the input conservatively. When the estimate does
+    not fit beside the output reserve, the run stops with a bound that names the context, rather than send something
+    Ollama would cut.
+  - Every response's token counts are recorded, so the estimate can be checked against what Ollama reports.
+- **Time.**
+  - A local model is slow, so an Ollama run has its own timeout: `analyst.ollama_timeout_minutes`, default 15,
+    bounded at 60.
+  - Every other bound of section 8 applies unchanged: 12 tool calls, the output cap, cancellation and
+    `analyst.daily_runs`.
+- **Cost.**
+  - The operator does not pay per token, so the run counts as zero cost, as the Relay's does.
+  - The daily input-token budget, which exists for providers the operator pays, does not apply.
+- **Quality, said plainly.** The documentation and the provider's option text say that a local model usually follows
+  the rules and uses the tools less well than the recommended providers, so its answers deserve more checking.
+  - A small model is also easier to steer with injected text.
+  - The analyst is read-only and advisory, so the worst outcome is a misleading report.
+  - The loosening marker of section 7 applies to it exactly as to any other provider.
+- **Reasoning.** `analyst.effort` maps to Ollama's `think` option where the model supports it, and is otherwise
+  ignored. `wpshield analyst status` says which.
 ## Revisiting this decision
 
 - After phase 1 has run for two weeks on the incident host: compare the digests with what the
