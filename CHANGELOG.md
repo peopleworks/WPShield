@@ -14,6 +14,10 @@ must complete first.
 
 ### Added
 
+- The optional analyst supports OpenAI through the Responses API with `store: false`. Select
+  an OpenAI model explicitly and use `wpshield analyst key set openai` or `OPENAI_API_KEY`.
+  OpenAI uses the same read-only tools, budgets and reports.
+
 - The desktop **AI analyst** opens a conversation list and chat. Each turn requires an explicit
   send and uses the existing UTC budgets. Consent is per conversation and disclosure, and the exact
   follow-up message can be reviewed before sending. The transcript shows live read-only tool

@@ -40,7 +40,7 @@ public sealed class AnalystSettingsTests
     [InlineData(AnalystSettings.Provider, "\"anthropic\"", true)]
     [InlineData(AnalystSettings.Provider, "\"relay\"", true)]
     [InlineData(AnalystSettings.Provider, "\"\"", true)]
-    [InlineData(AnalystSettings.Provider, "\"openai\"", false)]
+    [InlineData(AnalystSettings.Provider, "\"openai\"", true)]
     [InlineData(AnalystSettings.Provider, "\"Anthropic\"", false)]
     [InlineData(AnalystSettings.Effort, "\"xhigh\"", true)]
     [InlineData(AnalystSettings.Effort, "\"max\"", true)]

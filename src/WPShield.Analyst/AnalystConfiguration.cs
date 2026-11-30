@@ -8,7 +8,7 @@ internal sealed record AnalystConfiguration
 {
     public bool Enabled { get; init; }
 
-    /// <summary><c>anthropic</c>, <c>relay</c>, or empty when the operator has not chosen one.</summary>
+    /// <summary><c>anthropic</c>, <c>openai</c>, <c>relay</c>, or empty when the operator has not chosen one.</summary>
     public string Provider { get; init; } = "";
 
     public string Model { get; init; } = AnalystSettings.DefaultModel;

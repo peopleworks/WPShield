@@ -14,6 +14,7 @@
       analyst.relay_url, for the PeopleWorks Relay's /v1/messages lane.
     -->
     <PackageReference Include="Anthropic" />
+    <PackageReference Include="OpenAI" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
   </ItemGroup>
   <ItemGroup>

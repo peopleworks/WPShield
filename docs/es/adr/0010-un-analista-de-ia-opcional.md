@@ -131,7 +131,7 @@ que pida el modelo. Por defecto, el ADR 0008, sección 7, define ese contenido:
 | --- | --- | --- | --- |
 | Anthropic | API de mensajes, SDK oficial `Anthropic` para .NET | Anthropic, según los términos de la API del operador | Modelo por defecto `claude-opus-5-5`; pensamiento adaptativo; esfuerzo fijado explícitamente, `medium` por defecto. Herramientas `strict` con `tool_choice: auto`, porque los modelos actuales rechazan forzar la herramienta |
 | PeopleWorks Relay | El mismo SDK apuntado a `analyst.relay_url`, carril `/v1/messages` y solo en passthrough | El servidor del Relay, donde una terminal de Claude Code responde con **sus propias herramientas locales** | Su carril estilo OpenAI descarta las herramientas en silencio y se rechaza. Lo que el texto inyectado pueda hacerle hacer a esa terminal lo decide la configuración del Relay, no WPShield, y el aviso lo dice. Aquí su coste cuenta como cero, porque WPShield no lo paga |
-| OpenAI | Responses API, SDK oficial `OpenAI` para .NET | OpenAI, según los términos de la API del operador | Fase 2. Sin modelo por defecto: el operador nombra uno |
+| OpenAI | Responses API, [SDK oficial `OpenAI` 2.15.0 para .NET](https://github.com/openai/openai-dotnet/releases/tag/OpenAI_2.15.0) | OpenAI, según los términos de la API del operador | Fase 2 implementada. El operador elige el modelo |
 | Simulado | ninguno | ningún sitio | Pruebas y demostraciones |
 
 Cada SDK entra por la gestión central de paquetes y tiene su fila en `NOTICE.md`. `analyst.relay_url`
@@ -177,9 +177,26 @@ del servidor de Anthropic queda activado, y el informe nombra el modelo que resp
    - los papeles `test`, `digest`, `investigate` y `ask` en la CLI;
    - los presupuestos y el almacén de informes;
    - la vista de informes y el cuadro **Preguntar** del escritorio.
-2. OpenAI.
+2. OpenAI, implementado con la API Responses.
 3. El papel `tune`, y la comprobación de afirmaciones: toda dirección y todo recuento de un informe
    que no aparezca en ningún resultado de herramienta se marca como no verificado.
+
+**Implementación de la fase 2.** WPShield envía las peticiones a la dirección fija de Responses
+con `store: false`. Dentro de una ejecución, cada continuación vuelve a incluir las entradas,
+las llamadas a funciones, sus resultados y el razonamiento cifrado devuelto por el modelo. Si la
+continuación requiere un elemento de razonamiento cuyo contenido cifrado falta, la ejecución
+falla. Los elementos de razonamiento se mantienen en memoria durante la ejecución.
+[Guía de razonamiento de OpenAI](https://developers.openai.com/api/docs/guides/reasoning#preserve-reasoning-without-stored-responses)
+
+`low`, `medium` y `high` se envían tal cual. `xhigh` y `max` se traducen a `high` porque los
+niveles admitidos varían según el modelo y su consulta no los anuncia. El estado indica el valor
+enviado cuando difiere del configurado. El límite de salida incluye tokens de razonamiento.
+[Referencia de la API Responses](https://developers.openai.com/api/reference/resources/responses/methods/create)
+
+Las funciones usan `tool_choice: auto`. Un esquema es estricto si todos sus campos son
+obligatorios y se prohíben campos adicionales. Los demás usan `strict: false` para conservar los
+valores por defecto de los argumentos omitidos. Cada herramienta valida su entrada localmente.
+[Llamadas a funciones de OpenAI](https://developers.openai.com/api/docs/guides/function-calling#strict-mode)
 
 ## Consecuencias
 

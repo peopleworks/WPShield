@@ -24,6 +24,7 @@
       analyst of ADR 0010, never by WPShield.Gateway: the service opens no connection to a model provider.
     -->
     <PackageVersion Include="Anthropic" Version="13.14.0" />
+    <PackageVersion Include="OpenAI" Version="2.15.0" />
     <PackageVersion Include="Spectre.Console" Version="0.57.2" />
     <PackageVersion Include="QuestPDF" Version="2024.12.3" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />

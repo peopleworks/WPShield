@@ -124,7 +124,7 @@ asks for. By default, ADR 0008, section 7 defines that content:
 | --- | --- | --- | --- |
 | Anthropic | Messages API, official `Anthropic` .NET SDK | Anthropic, under the operator's API terms | Default model `claude-opus-5-5`; adaptive thinking; effort set explicitly, default `medium`. Tools are `strict` with `tool_choice: auto`, because forced tool choice is rejected by current models |
 | PeopleWorks Relay | The same SDK pointed at `analyst.relay_url`, `/v1/messages` lane in passthrough only | The Relay's host, where a Claude Code terminal answers with **its own local tools** | Its OpenAI-style lane drops tools silently and is refused. What injected text can make that terminal do is decided by the Relay's configuration, not by WPShield, and the disclosure says so. Its cost is counted as zero here, because WPShield does not pay it |
-| OpenAI | Responses API, official `OpenAI` .NET SDK | OpenAI, under the operator's API terms | Phase 2. No default model: the operator names one |
+| OpenAI | Responses API, official [`OpenAI` .NET SDK 2.15.0](https://github.com/openai/openai-dotnet/releases/tag/OpenAI_2.15.0) | OpenAI, under the operator's API terms | Phase 2 built. The operator names the model |
 | Simulated | none | nowhere | Tests and demonstrations |
 
 Each SDK is added through central package management and gets a `NOTICE.md` row. `analyst.relay_url`
@@ -168,9 +168,23 @@ fallback is enabled, and the report names the model that actually answered.
    - the CLI roles `test`, `digest`, `investigate` and `ask`;
    - budgets and the report store;
    - the desktop's reports view and **Ask** box.
-2. OpenAI.
+2. OpenAI, built with the Responses API.
 3. The `tune` role, and checking claims: every address and count in a report that no tool result
    contained is marked unverified.
+
+**As built, phase 2.** WPShield posts to the fixed OpenAI Responses endpoint with `store: false`.
+Within a run it sends the input items, completed function calls, their results and any returned
+encrypted reasoning items again on each continuation. If a continuation needs a reasoning item
+that lacks encrypted content, the run fails. Reasoning items are held in memory for the run.
+[OpenAI reasoning guide](https://developers.openai.com/api/docs/guides/reasoning#preserve-reasoning-without-stored-responses)
+
+`low`, `medium` and `high` map directly. `xhigh` and `max` map to `high` because supported effort
+levels vary by model and the model lookup does not advertise them. Status shows the mapped value
+when it differs. The output limit includes reasoning tokens. [Responses API reference](https://developers.openai.com/api/reference/resources/responses/methods/create)
+
+Function tools use `tool_choice: auto`. A schema is strict when every field is required and extra
+fields are forbidden. The other schemas explicitly use `strict: false` to preserve the defaults
+for omitted arguments. Each tool still validates its input locally. [OpenAI function calling](https://developers.openai.com/api/docs/guides/function-calling#strict-mode)
 
 ## Consequences
 
