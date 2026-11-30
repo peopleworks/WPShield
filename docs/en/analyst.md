@@ -258,7 +258,7 @@ address reads `"withheld"`; with it, those names reach the provider too, each ma
 
 | Bound | Value | When it is reached |
 | --- | --- | --- |
-| Tool calls per run | 12 | The run is **stopped** and named; nothing the model wrote is kept |
+| Tool calls per run | `analyst.max_tool_calls`, default 12, at most 30 | The run is **stopped**, and the report names the limit and the setting; nothing the model wrote is kept |
 | Output per turn | Up to 16,000 tokens. Ollama reserves at most half of its configured context for output | The answer is kept and marked **cut off** |
 | Time per run | 5 minutes. Ollama uses `analyst.ollama_timeout_minutes`, default 15 | The run is stopped as **timeout**. Use **Stop** in the desktop or Ctrl+C in the CLI to stop it early |
 | Ollama context | `analyst.ollama_context`, default 32,768 tokens | The run **stops** before the next chat if estimated input and reserved output exceed the context |
@@ -371,6 +371,7 @@ validated, recorded in the settings history, and read at the next run.
 | `analyst.ollama_url` | `http://127.0.0.1:11434` | A base address without user info, query or fragment. Plain HTTP is allowed only for `127.0.0.0/8`, `::1` or `localhost` |
 | `analyst.ollama_context` | 32,768 | 8,192 to 262,144 tokens. The default is unmeasured on a real run |
 | `analyst.ollama_timeout_minutes` | 15 | 5 to 60 minutes |
+| `analyst.max_tool_calls` | `12` | 5 to 30. Each step resends the run so far, so input tokens, and the cost on a provider you pay, grow quickly |
 | `analyst.daily_runs` | `10` | 1 to 1,000 |
 | `analyst.daily_input_tokens` | `2000000` | 10,000 to 100,000,000 |
 

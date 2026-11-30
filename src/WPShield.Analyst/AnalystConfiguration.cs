@@ -26,6 +26,8 @@ internal sealed record AnalystConfiguration
 
     public int OllamaTimeoutMinutes { get; init; } = AnalystSettings.DefaultOllamaTimeoutMinutes;
 
+    public int MaxToolCalls { get; init; } = AnalystSettings.DefaultMaxToolCalls;
+
     public int DailyRuns { get; init; } = 10;
 
     public long DailyInputTokens { get; init; } = 2_000_000;
@@ -57,6 +59,7 @@ internal sealed record AnalystConfiguration
             OllamaUrl = new Uri(Value(AnalystSettings.OllamaUrl).GetValue<string>(), UriKind.Absolute),
             OllamaContext = Value(AnalystSettings.OllamaContext).GetValue<int>(),
             OllamaTimeoutMinutes = Value(AnalystSettings.OllamaTimeoutMinutes).GetValue<int>(),
+            MaxToolCalls = Value(AnalystSettings.MaxToolCalls).GetValue<int>(),
             DailyRuns = Value(AnalystSettings.DailyRuns).GetValue<int>(),
             DailyInputTokens = Value(AnalystSettings.DailyInputTokens).GetValue<int>()
         };

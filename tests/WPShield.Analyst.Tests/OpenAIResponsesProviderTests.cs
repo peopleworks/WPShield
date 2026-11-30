@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using WPShield.Evidence;
 
 namespace WPShield.Analyst.Tests;
 
@@ -38,7 +39,7 @@ public sealed class OpenAIResponsesProviderTests : IDisposable
             var body = request.Json;
             Assert.False(body["store"]!.GetValue<bool>());
             Assert.False(body.ContainsKey("previous_response_id"));
-            Assert.Equal(AnalystPrompts.System(AnalystRole.Ask, spanish: false), body["instructions"]!.GetValue<string>());
+            Assert.Equal(AnalystPrompts.System(AnalystRole.Ask, spanish: false, AnalystSettings.DefaultMaxToolCalls), body["instructions"]!.GetValue<string>());
             Assert.Equal(Model, body["model"]!.GetValue<string>());
             Assert.Equal("auto", body["tool_choice"]!.GetValue<string>());
             Assert.Equal("high", body["reasoning"]!["effort"]!.GetValue<string>());

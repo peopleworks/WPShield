@@ -22,6 +22,7 @@ public sealed class AnalystSettingsTests
         Assert.Equal("medium", SettingCatalog.All[AnalystSettings.Effort].Default.GetValue<string>());
         Assert.Equal(10, SettingCatalog.All[AnalystSettings.DailyRuns].Default.GetValue<int>());
         Assert.Equal(2_000_000, SettingCatalog.All[AnalystSettings.DailyInputTokens].Default.GetValue<int>());
+        Assert.Equal(12, SettingCatalog.All[AnalystSettings.MaxToolCalls].Default.GetValue<int>());
         foreach (var definition in SettingCatalog.All.Values.Where(d => d.Key.StartsWith("analyst.", StringComparison.Ordinal)))
         {
             Assert.Null(definition.Validate(definition.Default));
@@ -94,6 +95,12 @@ public sealed class AnalystSettingsTests
     [InlineData(AnalystSettings.DailyRuns, "1", true)]
     [InlineData(AnalystSettings.DailyRuns, "0", false)]
     [InlineData(AnalystSettings.DailyRuns, "1001", false)]
+    [InlineData(AnalystSettings.MaxToolCalls, "4", false)]
+    [InlineData(AnalystSettings.MaxToolCalls, "5", true)]
+    [InlineData(AnalystSettings.MaxToolCalls, "15", true)]
+    [InlineData(AnalystSettings.MaxToolCalls, "30", true)]
+    [InlineData(AnalystSettings.MaxToolCalls, "31", false)]
+    [InlineData(AnalystSettings.MaxToolCalls, "12.5", false)]
     [InlineData(AnalystSettings.DailyInputTokens, "9999", false)]
     [InlineData(AnalystSettings.DailyInputTokens, "100000000", true)]
     [InlineData(AnalystSettings.OllamaContext, "8191", false)]

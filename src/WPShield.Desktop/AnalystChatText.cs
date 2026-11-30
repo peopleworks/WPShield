@@ -10,6 +10,7 @@ using ModelContextProtocol.Server;
 using WPShield.Analyst;
 using WPShield.Cli;
 using WPShield.Cli.Mcp;
+using WPShield.Evidence;
 
 namespace WPShield.Desktop;
 
@@ -85,7 +86,7 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
         var duration = report.Finished is { } finished ? (finished - report.Started).ToString(@"mm\:ss", CultureInfo.InvariantCulture) : "—";
         var model = report.AnsweredBy is { } answeredBy ? Line(answeredBy, 100) : L("no model answered", "ningún modelo respondió");
         var outcome = Status(report.Status);
-        var tools = report.ToolCalls.Take(AnalystRunner.MaxToolCalls).Select(call => Tool(call.Name, call.Arguments));
+        var tools = report.ToolCalls.Take(AnalystSettings.ToolCallCeiling).Select(call => Tool(call.Name, call.Arguments));
         var answer = report.Status is ReportStatus.Completed or ReportStatus.Truncated ? service.Redact(report.Text) : "";
         var notice = report.Status switch
         {

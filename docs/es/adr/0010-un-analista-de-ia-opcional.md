@@ -443,8 +443,24 @@ El aviso existente del chat del escritorio puede mostrar el mensaje genérico de
 proveedor cuando se rechaza una ejecución de Ollama. La CLI y el panel de Ajustes del
 escritorio dan mensajes específicos de Ollama.
 
-## Cuándo revisar esta decisión
+## Enmienda 5 - un límite configurable de llamadas a herramientas (2026-11-30, solicitada por Pedro Hernández)
 
+El primer resumen en el servidor del operador se detuvo sin dar una respuesta: el límite era de 12 llamadas a
+herramientas y el modelo pidió 13. El operador pidió dejar 12 por defecto y que cada instalación pueda cambiarlo.
+
+- **El ajuste.** `analyst.max_tool_calls` es el número de llamadas a herramientas que puede hacer una ejecución: 12 por
+  defecto, de 5 a 30. Reemplaza el 12 fijo de la sección 8 y de las enmiendas 2 y 4. Se lee al empezar cada ejecución.
+- **Un tope en el código.** El ejecutor nunca permite más de 30, diga lo que diga el almacén, así que ninguna ejecución
+  queda sin límite. El rango aún no se ha medido en ejecuciones reales.
+- **Un solo número.** Las instrucciones del sistema le dicen al modelo el mismo límite que aplica el ejecutor.
+- **Al alcanzarlo ocurre lo mismo que antes.** La ejecución se detiene, nombra el límite y el ajuste, y no conserva nada
+  del texto del modelo, para que un análisis más pequeño nunca parezca completo.
+- **Costo.** Cada paso reenvía lo anterior, así que los tokens de entrada crecen más rápido que el número de llamadas.
+  El ajuste lo dice. Los límites de tiempo, de salida y diarios no cambian.
+- **Ejecuciones guardadas.** El código que lee o muestra una ejecución guardada usa el tope y no el ajuste, porque pudo
+  hacerse con un límite más alto.
+
+## Cuándo revisar esta decisión
 - Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el
   operador encontró a mano, y el gasto con los presupuestos.
 - Cuando exista un ADR de acciones: decidir si alguna recomendación puede convertirse en una acción
