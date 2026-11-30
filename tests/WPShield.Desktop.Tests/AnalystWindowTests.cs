@@ -5,6 +5,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Data.Sqlite;
@@ -706,6 +707,83 @@ public sealed class AnalystWindowTests
             Assert.Single(view.ConversationsGrid.Items.Cast<object>());
             var turn = Assert.IsType<AnalystChatTurn>(Assert.Single(view.Transcript.Items.Cast<object>()));
             Assert.Equal("An older opinion.", turn.Answer);
+        });
+
+    [Theory]
+    [InlineData(false, "Hide conversations", "Show conversations")]
+    [InlineData(true, "Ocultar conversaciones", "Mostrar conversaciones")]
+    public Task HidingTheConversationsGivesTheirSpaceToTheChatAndIsRemembered(bool spanish, string hide, string show) =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            using var fixture = new Fixture { Key = TestKey };
+            fixture.Enable();
+            using (var window = fixture.Window(spanish))
+            {
+                var view = window.Value;
+                await view.LoadAsync();
+                await Layout(view);
+                var (list, chat) = (view.ConversationsPanel.ActualWidth, view.Transcript.ActualWidth);
+                Assert.True(list >= 210);
+                Assert.Equal(hide, AutomationProperties.GetName(view.ConversationsToggle));
+                Assert.False(view.CompactNewButton.IsVisible);
+
+                Click(view.ConversationsToggle);
+                await Layout(view);
+                Assert.False(view.ConversationsPanel.IsVisible);
+                Assert.InRange(view.Transcript.ActualWidth, chat + list + 11, chat + list + 13);
+                Assert.Equal(show, AutomationProperties.GetName(view.ConversationsToggle));
+                Assert.True(view.ConversationsToggle.IsVisible);
+
+                Click(view.ConversationsToggle);
+                await Layout(view);
+                Assert.Equal(chat, view.Transcript.ActualWidth, 1);
+                Assert.Equal(list, view.ConversationsPanel.ActualWidth, 1);
+                Click(view.ConversationsToggle);
+            }
+
+            using (var window = fixture.Window(spanish))
+            {
+                await Layout(window.Value);
+                Assert.False(window.Value.ConversationsPanel.IsVisible);
+                Assert.Equal(show, AutomationProperties.GetName(window.Value.ConversationsToggle));
+                Click(window.Value.ConversationsToggle);
+            }
+
+            using (var window = fixture.Window(spanish))
+                Assert.True(window.Value.ConversationsPanel.IsVisible);
+        });
+
+    [Fact]
+    public Task WithTheConversationsHiddenANewOneCanStartAndTheFilterBringsTheListBack() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            using var fixture = new Fixture { Key = TestKey };
+            fixture.Enable();
+            var saved = fixture.AddReport("a synthetic question", "A saved opinion.");
+            using (var window = fixture.Window())
+            {
+                var view = window.Value;
+                await view.LoadAsync();
+                await view.SelectConversationAsync(saved);
+                Click(view.ConversationsToggle);
+                await Layout(view);
+                Assert.Equal("A saved opinion.", Assert.IsType<AnalystChatTurn>(Assert.Single(view.Transcript.Items.Cast<object>())).Answer);
+
+                Assert.True(view.CompactNewButton.IsVisible);
+                Assert.True(view.CompactNewButton.IsEnabled);
+                Click(view.CompactNewButton);
+                await view.PreviewReady;
+                Assert.Equal("New conversation", view.ConversationTitle.Text);
+                Assert.Empty(view.Transcript.Items);
+                Assert.False(view.ConversationsPanel.IsVisible);
+
+                view.FocusFilter();
+                Assert.True(view.ConversationsPanel.IsVisible);
+                Assert.Same(view.ConversationFilter, FocusManager.GetFocusedElement(view));
+            }
+
+            using (var window = fixture.Window())
+                Assert.False(window.Value.ConversationsPanel.IsVisible);
         });
 
     private static async Task FirstTurn(AnalystWindow view)

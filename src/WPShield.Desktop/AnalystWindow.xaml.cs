@@ -21,6 +21,7 @@ namespace WPShield.Desktop;
 public partial class AnalystWindow : Window
 {
     private const int ConversationLimit = 50;
+    private const string ConversationsPanelKey = "analyst-conversations-panel";
     private const string ChangedHistory = "The retained conversation changed after the preview.";
     private static readonly AnalystQuestionTemplate FreeQuestion = AnalystQuestions.Catalog.Single(template => template.Id == "free");
     private static AnalystWindow? active;
@@ -28,6 +29,8 @@ public partial class AnalystWindow : Window
     private readonly AnalystService service;
     private readonly AnalystChatText text;
     private readonly bool spanish;
+    private readonly GridPreferences? preferences;
+    private readonly (GridLength Width, double MinWidth, GridLength Gap) conversationsLayout;
     private readonly Action<string> copyAnswer;
     private readonly Func<Window>? createKeySettings;
     private readonly Dictionary<long, ConsentScope> savedConsent = [];
@@ -61,12 +64,14 @@ public partial class AnalystWindow : Window
         this.createKeySettings = createKeySettings;
         text = new(service, spanish);
         InitializeComponent();
+        preferences = gridPreferences ?? GridPreferences.ForDesktop();
+        conversationsLayout = (ConversationsColumn.Width, ConversationsColumn.MinWidth, ConversationsGap.Width);
         Title = "WPShield | " + L("AI analyst", "Analista de IA");
         Heading.Text = L("AI analyst", "Analista de IA");
         StatusText.Text = L("Reading analyst status…", "Leyendo el estado del analista…");
         ConversationsLabel.Text = L("Conversations", "Conversaciones");
         ConversationsGrid.Columns[0].Header = ConversationsLabel.Text;
-        NewButton.Content = L("New conversation", "Nueva conversación");
+        NewButton.Content = CompactNewButton.Content = L("New conversation", "Nueva conversación");
         RefreshButton.Content = L("Refresh", "Actualizar");
         TestButton.Content = L("Test connection", "Probar conexión");
         KeySettingsButton.Content = L("Open Settings: Analyst key", "Abrir Ajustes: Clave del analista");
@@ -86,7 +91,8 @@ public partial class AnalystWindow : Window
         AutomationProperties.SetName(BlockerBox, L("Why the analyst cannot run", "Por qué no puede ejecutarse el analista"));
         AutomationProperties.SetName(ConsentBox, ConsentText.Text);
 
-        GridTable.Attach(ConversationsGrid, "analyst-conversations", spanish, ConversationFilter, gridPreferences);
+        GridTable.Attach(ConversationsGrid, "analyst-conversations", spanish, ConversationFilter, preferences);
+        ShowConversations(preferences?.Read(ConversationsPanelKey) is not { Collapsed: true });
         Ranges.ItemsSource = AnalystQuestions.Ranges;
         Ranges.SelectedItem = "24h";
         FreeBox.MaxLength = AnalystLimits.MaxQuestionChars;
@@ -184,7 +190,7 @@ public partial class AnalystWindow : Window
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F)
         {
             e.Handled = true;
-            ConversationFilter.Focus();
+            FocusFilter();
         }
         else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.Enter && FreeBox.IsKeyboardFocusWithin)
         {
@@ -198,6 +204,33 @@ public partial class AnalystWindow : Window
             e.Handled = true;
             Stop();
         }
+    }
+
+    private void OnToggleConversations(object sender, RoutedEventArgs e)
+    {
+        var show = ConversationsPanel.Visibility != Visibility.Visible;
+        ShowConversations(show);
+        preferences?.Save(ConversationsPanelKey, new([], [], Collapsed: !show));
+    }
+
+    /// <summary>Hiding the list gives its whole width to the chat, where a new conversation can still be started.</summary>
+    private void ShowConversations(bool show)
+    {
+        ConversationsPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        ConversationsColumn.MinWidth = show ? conversationsLayout.MinWidth : 0;
+        ConversationsColumn.Width = show ? conversationsLayout.Width : new GridLength(0);
+        ConversationsGap.Width = show ? conversationsLayout.Gap : new GridLength(0);
+        CompactNewButton.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+        var action = show ? L("Hide conversations", "Ocultar conversaciones") : L("Show conversations", "Mostrar conversaciones");
+        ConversationsToggle.Content = (show ? "‹ " : "› ") + action;
+        AutomationProperties.SetName(ConversationsToggle, action);
+    }
+
+    /// <summary>Ctrl+F. Shows a hidden list first; only the button changes what is remembered.</summary>
+    internal void FocusFilter()
+    {
+        ShowConversations(true);
+        ConversationFilter.Focus();
     }
 
     private void Stop()
