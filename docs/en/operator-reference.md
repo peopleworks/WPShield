@@ -6,6 +6,7 @@
 
 | Question | First command | Requirements and evidence |
 | --- | --- | --- |
+| Which build am I running? | `wpshield version` | Prints the version and the commit the build came from, such as `WPShield 0.2.0 (commit 9f82520)`. Every package of a release line says the same version, so the commit is what tells an old copy from a new one. PowerShell runs `wpshield.exe` from the `PATH` unless you type `.\wpshield.exe`; `(Get-Command wpshield.exe).Source` shows which copy it runs. |
 | How is the server doing right now? | Open the desktop monitor's **Command center** | The home view shows collector and sensor status, logon and web activity, server health, IIS posture and firewall exposure from the evidence store. Select a tile for details. [Command center](#desktop-command-center) |
 | Which rule fired on my IIS-hosted WordPress site? | `wpshield watch --plain` | Start the gateway in Monitor on loopback and read its evidence log. [Request evidence](request-evidence.md) |
 | Which local ports are in use? | `wpshield network-monitor --listeners` | Use `--protocol tcp --local-address 127.0.0.1` to find sockets bound to IPv4 loopback. Add `--port-hints` for conventional port names or `--owners` for the observed PID. [Listener inventory](network-sensor-design.md#local-listener-inventory) |
@@ -268,7 +269,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 3,215 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 828 for the CLI, 361 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 116 for the security monitor, 285 for the evidence store, 67 for the IIS log sensor, 85 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 3,223 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 836 for the CLI, 361 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 116 for the security monitor, 285 for the evidence store, 67 for the IIS log sensor, 85 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 
