@@ -35,6 +35,8 @@ internal static class AnalystCommand
           wpshield analyst digest [--since 24h]       what happened, what changed, what matters, the gaps
           wpshield analyst investigate <ip|network>   one source in depth, such as 203.0.113.7 or 203.0.113.0/24
           wpshield analyst ask "<question>"           an answer to your question from the evidence
+          wpshield analyst ask --continue <id> "<question>"  a follow-up in a saved conversation
+          wpshield analyst conversations [--last 20]  the latest conversations and their retained turns
           wpshield analyst reports [--last 20]        the latest stored reports, newest first
           wpshield analyst show <id>                  one stored report
           wpshield analyst key set <provider>         save the provider's key in this account's Windows Credential
@@ -55,6 +57,8 @@ internal static class AnalystCommand
         bound is refused or stopped, and says which bound; it never becomes a smaller analysis.
 
         Reports go to wpshield-analyst.db beside the evidence store, 90 days and 1,000 reports at most.
+        A follow-up also sends bounded earlier questions and answers. Each answer is an opinion.
+        Tool results travel only in the run that requested them. Every turn counts against the same budgets.
         Every report is an opinion, not evidence.
 
         Exit codes:
@@ -66,7 +70,7 @@ internal static class AnalystCommand
           3   there is no evidence store
         """;
 
-    private static readonly string[] ValueOptions = ["--store", "--since", "--last"];
+    private static readonly string[] ValueOptions = ["--store", "--since", "--last", "--continue"];
     private static readonly string[] Ranges = ["1h", "6h", "24h", "7d", "30d", "90d"];
 
     public static int Run(IReadOnlyList<string> args, TextWriter output, TextWriter error) =>
@@ -91,6 +95,7 @@ internal static class AnalystCommand
                 "status" => Status(positionals, options, output, service),
                 "test" => Test(positionals, options, output, service, token),
                 "digest" or "investigate" or "ask" => Analyse(verb, positionals, options, output, service, token),
+                "conversations" => Conversations(positionals, options, output, service),
                 "reports" => Reports(positionals, options, output, service),
                 "show" => Show(positionals, options, output, error, service),
                 "key" => Key(positionals, options, output, host),
@@ -103,7 +108,7 @@ internal static class AnalystCommand
             error.WriteLine("ERROR: " + service.Redact(ex.Message));
             return ex.ExitCode;
         }
-        catch (Exception ex) when (ex is AnalystBlockedException or AnalystBudgetException)
+        catch (Exception ex) when (ex is AnalystBlockedException or AnalystBudgetException or AnalystConversationUnavailableException)
         {
             error.WriteLine("ERROR: " + service.Redact(ex.Message));
             return 1;
@@ -229,16 +234,40 @@ internal static class AnalystCommand
         var simulated = options.Has("--simulated");
         if (options.Get("--simulated") is not null) throw new CliArgumentException("--simulated takes no value.");
         var (role, subject, question) = Request(verb, positionals, options);
+        var conversationId = ContinuedConversation(options);
 
         using var cancel = new CtrlC(token);
         var report = service.RunAsync(role, subject, question, simulated, cancel.Token,
             (provider, model) => output.WriteLine(simulated
                 ? "Simulated run: a scripted provider, nothing leaves this host."
-                : $"Sending to {provider} ({service.Redact(model)}): the analyst's instructions, your request and every tool result the model asks for. 'wpshield analyst status' lists what that includes."),
-            (name, arguments) => output.WriteLine($"  reading {name} {arguments}")).GetAwaiter().GetResult();
+                : $"Sending to {provider} ({service.Redact(model)}): the analyst's instructions, your request and every tool result the model asks for." +
+                    (conversationId is null ? "" : " This follow-up also carries earlier question and answer text.") +
+                    " 'wpshield analyst status' lists what that includes."),
+            (name, arguments) => output.WriteLine($"  reading {name} {arguments}"), conversationId).GetAwaiter().GetResult();
         output.WriteLine();
         ReportRenderer.Render(report, output);
         return report.Status == ReportStatus.Completed ? 0 : 2;
+    }
+
+    private static int Conversations(List<string> positionals, CliOptions options, TextWriter output, AnalystService service)
+    {
+        options.RejectUnknown("--store", "--last");
+        Positionals(positionals, 1, "analyst conversations takes no argument. Use --last N.");
+        if (options.Has("--last") && string.IsNullOrWhiteSpace(options.Get("--last")))
+            throw new CliArgumentException("--last requires a number from 1 to 100.");
+        var last = options.Integer("--last", 20);
+        if (last is < 1 or > 100) throw new CliArgumentException("--last must be a number from 1 to 100.");
+
+        var (es, conversations) = service.Conversations(last);
+        output.WriteLine(ReportRenderer.Label(es));
+        if (conversations.Count == 0)
+        {
+            output.WriteLine(es ? "No hay conversaciones guardadas." : "There are no saved conversations.");
+            return 0;
+        }
+        foreach (var conversation in conversations)
+            output.WriteLine(ReportRenderer.Summary(conversation, es));
+        return 0;
     }
 
     private static int Reports(List<string> positionals, CliOptions options, TextWriter output, AnalystService service)
@@ -312,13 +341,21 @@ internal static class AnalystCommand
                 if (positionals.Count != 2) throw new CliArgumentException("analyst investigate takes one address or network, such as 203.0.113.7 or 203.0.113.0/24.");
                 return (AnalystRole.Investigate, Target(positionals[1]), null);
             default:
-                options.RejectUnknown("--store", "--simulated");
+                options.RejectUnknown("--store", "--simulated", "--continue");
                 var text = string.Join(' ', positionals.Skip(1)).Trim();
                 if (text.Length == 0) throw new CliArgumentException("analyst ask takes a question: wpshield analyst ask \"who attacked RDP last night?\"");
                 if (text.Length > AnalystLimits.MaxQuestionChars)
                     throw new CliArgumentException($"A question is at most {AnalystLimits.MaxQuestionChars} characters.");
                 return (AnalystRole.Ask, null, ReportText.Line(text, AnalystLimits.MaxQuestionChars));
         }
+    }
+
+    private static long? ContinuedConversation(CliOptions options)
+    {
+        if (!options.Has("--continue")) return null;
+        if (!long.TryParse(options.Get("--continue")?.TrimStart('#'), NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id <= 0)
+            throw new CliArgumentException("--continue requires a positive conversation ID from 'wpshield analyst conversations'.");
+        return id;
     }
 
     /// <summary>One canonical address, or a network with no host bits set, as the tools accept them.</summary>

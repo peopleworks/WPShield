@@ -28,8 +28,10 @@ informes y los presupuestos.
 | `wpshield analyst digest [--since 24h]` | Qué pasó en el periodo, qué cambió frente al periodo anterior, qué orígenes y redes importan, qué huecos de cobertura dejan incompleto el cuadro y qué hacer a mano |
 | `wpshield analyst investigate <dirección o red>` | Un origen a fondo: `203.0.113.7` o `203.0.113.0/24` (sin bits de host) |
 | `wpshield analyst ask "<pregunta>"` | Una respuesta a su pregunta a partir de la evidencia |
+| `wpshield analyst ask --continue <id de conversación> "<pregunta>"` | Una pregunta de seguimiento en una conversación guardada |
+| `wpshield analyst conversations [--last 20]` | Las conversaciones guardadas, por actividad más reciente |
 | `wpshield analyst reports [--last 20]` | Los últimos informes guardados, del más nuevo al más viejo |
-| `wpshield analyst show <id>` | Un informe guardado |
+| `wpshield analyst show <id>` | Un informe con el ID de conversación y el número de turno |
 
 Todas las formas aceptan `--store <ruta>` para un almacén de evidencia en otro sitio. `digest`,
 `investigate` y `ask` aceptan además `--simulated`: el ciclo completo contra las herramientas reales,
@@ -212,6 +214,35 @@ Un informe impreso:
 - muestra una negativa (`stop_reason: refusal`) como negativa con su categoría, nunca como un informe
   vacío;
 - es texto plano. Un comando dentro de él es texto para leer antes de ejecutarlo.
+
+## Conversaciones
+
+Cada análisis inicia una conversación. Una pregunta de seguimiento se ejecuta cuando la envías y
+consume una ejecución del presupuesto diario. Rigen los mismos límites de herramientas, tiempo y
+salida, y el mismo presupuesto de tokens de entrada en proveedores de pago. Consulta las
+conversaciones guardadas y usa el ID que aparece junto a la primera pregunta conservada.
+Si la lista muestra la conversación `#42`, puedes continuarla así.
+
+```powershell
+wpshield analyst conversations --last 20
+wpshield analyst ask --continue 42 "¿Apareció esa red también en los logs de IIS?"
+```
+
+El proveedor recibe la pregunta nueva junto con hasta seis pares recientes de preguntas guardadas y
+respuestas depuradas. El mensaje inicial completo tiene un máximo de 24.000 caracteres. WPShield
+omite primero los turnos más antiguos e indica si omitió alguno. Cada respuesta anterior va marcada
+como una opinión del analista y puede citar datos no confiables, incluidos detalles de una ejecución
+con otros ajustes de divulgación. Los argumentos y resultados originales de herramientas pertenecen
+a la ejecución que los solicitó. El analista puede consultar evidencia actualizada con sus
+herramientas. Revisa `wpshield analyst status` si cambias el proveedor o los ajustes de divulgación
+antes de enviar otra pregunta.
+
+`conversations` muestra la primera pregunta conservada y su fecha, el número de turnos conservados
+y el estado más reciente. La retención se aplica a cada informe. Si se eliminaron turnos anteriores,
+la lista lo indica y los informes restantes conservan sus números de turno. Se rechaza continuar una
+conversación desconocida o que ya perdió todos sus turnos. Cada informe del esquema 1 aparece como
+una conversación de un turno, incluso al abrir el archivo en modo de solo lectura. La próxima
+escritura actualiza el archivo y conserva los informes existentes.
 
 ## El modelo de seguridad
 

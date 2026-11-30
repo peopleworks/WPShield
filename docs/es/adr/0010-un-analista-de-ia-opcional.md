@@ -272,6 +272,12 @@ pregunta. **Ask**, de la sección 6, ahora puede continuar una conversación.
   - `wpshield analyst ask --continue <id de conversación> "<pregunta>"`;
   - `wpshield analyst conversations [--last 20]`.
 
+**Implementación.** La CLI y el servicio compartido del analista ofrecen conversaciones. La vista
+previa de un seguimiento usa el mensaje inicial exacto, incluida su fecha y hora. El límite de
+24.000 caracteres abarca la pregunta nueva y el formato del mensaje. Tras la purga, la conversación
+muestra la primera pregunta conservada, los números de los turnos restantes y un aviso sobre los
+turnos eliminados. El chat de escritorio se implementa por separado sobre la misma API del servicio.
+
 ## Cuándo revisar esta decisión
 
 - Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el

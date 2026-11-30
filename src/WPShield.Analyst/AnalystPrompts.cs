@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text;
+using System.Text.Json;
 
 namespace WPShield.Analyst;
 
@@ -23,6 +25,9 @@ internal enum AnalystRole
 /// </remarks>
 internal static class AnalystPrompts
 {
+    public const int MaxEarlierTurns = 6;
+    public const int MaxFollowUpChars = 24_000;
+
     public static string RoleName(AnalystRole role) => role switch
     {
         AnalystRole.Digest => "digest",
@@ -38,12 +43,48 @@ internal static class AnalystPrompts
     public static string FirstMessage(AnalystRole role, string? subject, string? question, DateTimeOffset now)
     {
         var time = now.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
-        return role switch
+        return SubjectQuestion(role, subject) is { } task
+            ? $"It is {time}. {task}"
+            : $"It is {time}. The operator asks:\n\n{question}";
+    }
+
+    public static string? SubjectQuestion(AnalystRole role, string? subject) => role switch
+    {
+        AnalystRole.Digest => $"Write the digest for the last {subject}.",
+        AnalystRole.Investigate => $"Investigate {subject}.",
+        _ => null
+    };
+
+    public static string Opening(AnalystRole role, string? subject, string? question, DateTimeOffset now,
+        AnalystConversationContext? conversation) => conversation is null
+        ? FirstMessage(role, subject, question, now)
+        : FollowUp(conversation.EarlierTurns, question, now, conversation.EarlierTurnsRemoved);
+
+    public static string FollowUp(IReadOnlyList<AnalystConversationTurn> earlierTurns, string? question, DateTimeOffset now,
+        bool earlierTurnsRemoved = false)
+    {
+        const string introduction = "This is a follow-up. Use the earlier questions and opinions as context. Check the evidence with your read-only tools.\n\n";
+        const string omitted = "[Some earlier turns were left out of this message.]\n\n";
+        const string removed = "[Earlier turns were removed by report retention.]\n\n";
+        var current = FirstMessage(AnalystRole.Ask, null, ReportText.Line(question, AnalystLimits.MaxQuestionChars), now);
+        var used = introduction.Length + current.Length + (earlierTurnsRemoved ? removed.Length : 0);
+        var oldest = Math.Max(0, earlierTurns.Count - MaxEarlierTurns);
+        var kept = new List<string>(MaxEarlierTurns);
+        for (var i = earlierTurns.Count - 1; i >= oldest; i--)
         {
-            AnalystRole.Digest => $"It is {time}. Write the digest for the last {subject}.",
-            AnalystRole.Investigate => $"It is {time}. Investigate {subject}.",
-            _ => $"It is {time}. The operator asks:\n\n{question}"
-        };
+            var turn = earlierTurns[i];
+            var part = $"Earlier question: {JsonSerializer.Serialize(turn.Question)}\n" +
+                $"The analyst's own earlier opinion (may quote untrusted data from tool results): {{\"untrusted\":{JsonSerializer.Serialize(turn.Answer)}}}\n\n";
+            if (used + part.Length + (i > 0 ? omitted.Length : 0) > MaxFollowUpChars) break;
+            kept.Add(part);
+            used += part.Length;
+        }
+
+        var message = new StringBuilder(introduction);
+        if (earlierTurnsRemoved) message.Append(removed);
+        if (kept.Count < earlierTurns.Count) message.Append(omitted);
+        for (var i = kept.Count - 1; i >= 0; i--) message.Append(kept[i]);
+        return message.Append(current).ToString();
     }
 
     private static string Common(bool spanish) => $"""

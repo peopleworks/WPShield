@@ -49,6 +49,10 @@ internal static class ProviderDisclosure
                     : "  - host facts include counts, verdicts and ports; the detailed names, paths and addresses are withheld (mcp.host_details is false)."
         };
 
+        lines.Add(spanish
+            ? "  - los seguimientos incluyen preguntas y respuestas anteriores dentro de un límite. Esas respuestas pueden citar datos de una ejecución con otros permisos de detalle. Los resultados de herramientas se envían solo en la ejecución que los pidió."
+            : "  - follow-ups include bounded earlier questions and answers. Those answers may quote data from a run with different detail settings. Tool results are sent only in the run that requested them.");
+
         if (provider == "anthropic")
         {
             lines.Add(spanish

@@ -258,6 +258,12 @@ restating the question. Section 6's **Ask** can now continue a conversation.
   - `wpshield analyst ask --continue <conversation id> "<question>"`;
   - `wpshield analyst conversations [--last 20]`.
 
+**As built.** The CLI and the shared analyst service expose conversations. The follow-up preview
+uses the exact opening message, including its timestamp. The 24,000-character limit includes the
+new question and the message formatting. After pruning, a conversation shows its first retained
+question, the remaining turn numbers and a notice about the removed turns. The desktop chat is a
+separate implementation on the same service API.
+
 ## Revisiting this decision
 
 - After phase 1 has run for two weeks on the incident host: compare the digests with what the

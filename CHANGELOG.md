@@ -14,6 +14,10 @@ must complete first.
 
 ### Added
 
+- Continue saved analyst conversations with `wpshield analyst ask --continue <id> "<question>"`
+  and list them with `wpshield analyst conversations`. Schema-1 reports remain readable and migrate
+  to individual conversations. Follow-ups carry bounded question and answer text, and guided
+  previews now show the opening message for their selected role.
 - Desktop grids share a style with visible multi-column sorting, row counts, typed columns and
   share bars. Quick filters search cleaned text in visible columns; copying rows uses the CSV
   formula guard. Column widths, visibility and sort are saved per viewer, outside the evidence store.

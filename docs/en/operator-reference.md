@@ -33,6 +33,14 @@
 
 An instance-level SQL login can be verified even when its TCP flow attribution remains `unknown`. [Guía del operador en español](../es/diseno-sensor-red.md)
 
+### Analyst conversations
+
+Use `wpshield analyst conversations [--last 20]` from an elevated prompt to find a conversation ID.
+Continue it with `wpshield analyst ask --continue <conversation id> "<question>"`. Use
+`wpshield analyst show <report id>` to read a report and see its conversation and turn. A follow-up
+sends bounded previous question and answer text to the selected provider and consumes a run from
+the daily budget. [Conversations and disclosure](analyst.md#conversations)
+
 ### Desktop command center
 
 The desktop opens on **Command center**. **Local ports** in the sidebar opens the socket inventory.
@@ -255,7 +263,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 3,171 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 809 for the CLI, 345 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 116 for the security monitor, 285 for the evidence store, 67 for the IIS log sensor, 76 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 3,199 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 828 for the CLI, 345 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 116 for the security monitor, 285 for the evidence store, 67 for the IIS log sensor, 85 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

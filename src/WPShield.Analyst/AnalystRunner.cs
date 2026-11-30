@@ -5,7 +5,16 @@ namespace WPShield.Analyst;
 /// <summary>What the operator asked for: the role, and its subject or question.</summary>
 /// <param name="Subject">The digest's range (<c>24h</c>) or the address or network to investigate.</param>
 internal sealed record AnalystRunRequest(AnalystRole Role, string? Subject, string? Question, AnalystConfiguration Configuration,
-    string? FirstMessage = null);
+    string? FirstMessage = null, AnalystConversationContext? Conversation = null);
+
+/// <summary>Only the stored question and cleaned answer can travel to a follow-up.</summary>
+internal sealed record AnalystConversationTurn(string? Question, string Answer);
+
+internal sealed record AnalystConversationContext(long Id, IReadOnlyList<AnalystConversationTurn> EarlierTurns,
+    bool EarlierTurnsRemoved = false);
+
+internal sealed class AnalystConversationUnavailableException(long id)
+    : Exception($"Conversation #{id} has no retained turns. Use 'wpshield analyst conversations' to list available conversations.");
 
 /// <summary>A daily bound refused the run before anything was sent (ADR 0010, section 8).</summary>
 /// <param name="Bound">The setting that bounds it, such as <c>analyst.daily_runs</c>.</param>
@@ -59,10 +68,11 @@ internal sealed class AnalystRunner(IAnalystProvider provider, IReadOnlyList<IAn
 
         var spec = new AnalystConversationSpec(
             AnalystPrompts.System(request.Role, configuration.Spanish),
-            request.FirstMessage ?? AnalystPrompts.FirstMessage(request.Role, request.Subject, request.Question, now),
+            request.FirstMessage ?? AnalystPrompts.Opening(request.Role, request.Subject, request.Question, now, request.Conversation),
             tools, MaxOutputTokensPerTurn);
         var id = store.Begin(new ReportStart(now, provider.Name, provider.OperatorPays, configuration.Model, request.Role,
-            request.Subject, request.Question, configuration.Language));
+            request.Subject, request.Question ?? AnalystPrompts.SubjectQuestion(request.Role, request.Subject), configuration.Language),
+            request.Conversation?.Id);
 
         using var timeout = new CancellationTokenSource(Timeout, clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
