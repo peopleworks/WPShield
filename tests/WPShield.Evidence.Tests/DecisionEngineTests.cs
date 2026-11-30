@@ -13,16 +13,33 @@ public sealed class DecisionEngineTests
     private static readonly DateTimeOffset Now = new(2026, 11, 24, 12, 0, 0, TimeSpan.Zero);
     private static readonly IPAddress HostAddress = IPAddress.Parse("192.0.2.250");
     private readonly List<IPAddress> rdpClients = [];
+    private readonly List<IPAddress> rdpLoggedOn = [];
+    private readonly List<IPAddress> rdpOpen = [];
     private string? rdpProblem;
+    private string? logonProblem;
     private IReadOnlyCollection<IPAddress>? hostAddresses = [HostAddress];
     private int rdpReads;
+    private int logonReads;
     private long record;
 
     private DecisionEngine Engine(DecisionEngineLimits? limits = null) => new(new AddressProtection(() => hostAddresses, () =>
     {
         rdpReads++;
         return rdpProblem is null ? RemoteDesktopSnapshot.Of(rdpClients) : RemoteDesktopSnapshot.Unreadable(rdpProblem);
+    }, () =>
+    {
+        logonReads++;
+        return logonProblem is null ? RemoteDesktopLogons.Of(rdpLoggedOn, rdpOpen) : RemoteDesktopLogons.Unusable(logonProblem);
     }), limits);
+
+    /// <summary>Connected now, with a recorded logon and its session open: what a real Remote Desktop session looks like.</summary>
+    private void Session(string ip)
+    {
+        var address = IPAddress.Parse(ip);
+        rdpClients.Add(address);
+        rdpLoggedOn.Add(address);
+        rdpOpen.Add(address);
+    }
 
     private AuthFailure Failure(double seconds, string? ip, string account = "admin", string reason = "bad-password",
         string channel = AttemptPairing.SecurityChannel) =>
@@ -334,7 +351,7 @@ public sealed class DecisionEngineTests
     public void AProtectedOutcomeIsNotAPreviousDecision()
     {
         var engine = Engine();
-        rdpClients.Add(IPAddress.Parse("203.0.113.7"));
+        Session("203.0.113.7");
         Assert.Equal(DecisionActions.Protected, Assert.Single(Observe(engine, Repeated("203.0.113.7", 10))).Action);
         rdpClients.Clear();
         engine.Expire(Now.AddHours(2));
@@ -409,7 +426,7 @@ public sealed class DecisionEngineTests
     [Fact]
     public void AnAddressHoldingARemoteDesktopSessionIsProtected()
     {
-        rdpClients.Add(IPAddress.Parse("203.0.113.7"));
+        Session("203.0.113.7");
 
         var decision = Decide("203.0.113.7");
 
@@ -445,7 +462,7 @@ public sealed class DecisionEngineTests
     public void AThrowingProbeRefusesRatherThanThrows()
     {
         var engine = new DecisionEngine(new AddressProtection(() => throw new InvalidOperationException("synthetic"),
-            () => throw new InvalidOperationException("synthetic")));
+            () => throw new InvalidOperationException("synthetic"), () => throw new InvalidOperationException("synthetic")));
 
         Assert.Equal(DecisionActions.Refused, Assert.Single(Observe(engine, Repeated("203.0.113.7", 10))).Action);
     }
@@ -463,14 +480,14 @@ public sealed class DecisionEngineTests
     public void AProtectedAddressIsRecordedOnceWhileItsWouldBeBlockLasts()
     {
         var engine = Engine();
-        rdpClients.Add(IPAddress.Parse("203.0.113.7"));
+        Session("203.0.113.7");
 
         Assert.Single(Observe(engine, Repeated("203.0.113.7", 50, every: 5)));
         Assert.Empty(Observe(engine, Repeated("203.0.113.7", 50, from: 400, every: 5)));
     }
 
     [Fact]
-    public void ANetworkHoldingTheHostsAddressAnAllowedOneOrARemoteDesktopClientIsProtected()
+    public void ANetworkHoldingTheHostsAddressAnAllowedOneOrARemoteDesktopSessionIsProtected()
     {
         Assert.Contains("contains an address of this host",
             Assert.Single(Observe(Engine(), Spread("192.0.2.", 8))).Reason, StringComparison.Ordinal);
@@ -480,7 +497,7 @@ public sealed class DecisionEngineTests
             Assert.Single(Observe(Engine(), Spread("203.0.113.", 8), DefenseOptions.Default with { Allow = [allowed] })).Reason,
             StringComparison.Ordinal);
 
-        rdpClients.Add(IPAddress.Parse("198.51.100.99"));
+        Session("198.51.100.99");
         var decision = Assert.Single(Observe(Engine(), Spread("198.51.100.", 8)));
         Assert.Equal(DecisionActions.Protected, decision.Action);
         Assert.Equal("198.51.100.0/24", decision.Target);
@@ -496,6 +513,129 @@ public sealed class DecisionEngineTests
         var failures = Repeated("203.0.113.7", 1, from: 100).Concat(Repeated("198.51.100.8", 10)).Concat(Repeated("192.0.2.9", 10));
         Assert.Equal(3, Observe(engine, failures).Count);
         Assert.Equal(1, rdpReads);
+    }
+
+    // =============================================================================================
+    //  A session is a connection with a recorded logon (ADR 0009, amendment 2).
+    // =============================================================================================
+
+    /// <summary>What was measured on a real server: the attacker's own attempt is a connection, never a session.</summary>
+    [Fact]
+    public void AConnectionWithoutARecordedLogonIsNotASession()
+    {
+        Session("198.51.100.8");
+        rdpClients.Add(IPAddress.Parse("203.0.113.7"));
+        rdpClients.Add(IPAddress.Parse("203.0.113.9"));
+
+        var guessing = Enumerable.Range(0, 4).Select(i => Failure(i, "203.0.113.9", $"user{i}", "unknown-account"));
+        var decisions = Observe(Engine(), Repeated("203.0.113.7", 10).Concat(guessing));
+
+        Assert.Equal(2, decisions.Count);
+        Assert.All(decisions, d => Assert.Equal(DecisionActions.WouldBlock, d.Action));
+        Assert.Contains(decisions, d => d is { Target: "203.0.113.7", RuleId: DecisionRules.RepeatedFailures });
+        Assert.Contains(decisions, d => d is { Target: "203.0.113.9", RuleId: DecisionRules.NonexistentAccounts });
+    }
+
+    /// <summary>An operator who logged on, closed the session and is connecting again keeps the protection.</summary>
+    [Fact]
+    public void AConnectionFromAnAddressThatLoggedOnBeforeIsProtectedEvenWithNoSessionOpen()
+    {
+        rdpClients.Add(IPAddress.Parse("203.0.113.7"));
+        rdpLoggedOn.Add(IPAddress.Parse("203.0.113.7"));
+
+        Assert.EndsWith("protected: holds a Remote Desktop session", Decide("203.0.113.7").Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARecordedLogonWithoutAConnectionIsNotASession()
+    {
+        rdpLoggedOn.Add(IPAddress.Parse("203.0.113.7"));
+
+        Assert.Equal(DecisionActions.WouldBlock, Decide("203.0.113.7").Action);
+        Assert.Equal(0, logonReads);
+    }
+
+    /// <summary>Unsure is never narrower: every connection counts as a session, as before the amendment, and the reason says why.</summary>
+    [Fact]
+    public void WhenTheLogonsCannotBeCheckedEveryConnectionCountsAsASession()
+    {
+        logonProblem = "access-denied";
+        rdpClients.Add(IPAddress.Parse("203.0.113.7"));
+
+        var connected = Decide("203.0.113.7");
+
+        Assert.Equal(DecisionActions.Protected, connected.Action);
+        Assert.EndsWith("protected: connected to Remote Desktop; its logons could not be checked (access-denied)", connected.Reason,
+            StringComparison.Ordinal);
+        Assert.Equal(DecisionActions.WouldBlock, Decide("198.51.100.8").Action);
+    }
+
+    [Fact]
+    public void AThrowingLogonProbeProtectsAConnectionRatherThanThrows()
+    {
+        var engine = new DecisionEngine(new AddressProtection(() => [HostAddress],
+            () => RemoteDesktopSnapshot.Of([IPAddress.Parse("203.0.113.7")]), () => throw new InvalidOperationException("synthetic")));
+
+        var decision = Assert.Single(Observe(engine, Repeated("203.0.113.7", 10)));
+
+        Assert.Equal(DecisionActions.Protected, decision.Action);
+        Assert.Contains("its logons could not be checked (InvalidOperation", decision.Reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A session that arrived through a Remote Desktop Gateway can be recorded under another address: any
+    /// connection may be that session, so none is ruled out.
+    /// </summary>
+    [Fact]
+    public void WhenAnOpenSessionMatchesNoConnectionEveryConnectionCountsAsASession()
+    {
+        rdpClients.Add(IPAddress.Parse("203.0.113.7"));
+        rdpLoggedOn.Add(IPAddress.Parse("192.168.1.20"));
+        rdpOpen.Add(IPAddress.Parse("192.168.1.20"));
+
+        var decision = Decide("203.0.113.7");
+
+        Assert.Equal(DecisionActions.Protected, decision.Action);
+        Assert.EndsWith("protected: connected to Remote Desktop; an open session matches no connection", decision.Reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>The address that logged on must be the one connected: two different neighbours do not make a session.</summary>
+    [Fact]
+    public void ANetworkWhoseOnlyConnectionHasNoLogonIsDecided()
+    {
+        rdpClients.Add(IPAddress.Parse("203.0.113.99"));
+        rdpLoggedOn.Add(IPAddress.Parse("203.0.113.50"));
+
+        var decision = Assert.Single(Observe(Engine(), Spread("203.0.113.", 8)));
+
+        Assert.Equal(DecisionActions.WouldBlock, decision.Action);
+        Assert.Equal("203.0.113.0/24", decision.Target);
+    }
+
+    [Theory]
+    [InlineData("::ffff:203.0.113.7", "203.0.113.7")]
+    [InlineData("2001:db8::7%12", "2001:db8::7")]
+    public void ARecordedAddressComparesAsItsConnectionDoes(string recorded, string connected)
+    {
+        rdpClients.Add(IPAddress.Parse(connected));
+        rdpLoggedOn.Add(IPAddress.Parse(recorded));
+        rdpOpen.Add(IPAddress.Parse(recorded));
+
+        Assert.EndsWith("protected: holds a Remote Desktop session", Decide(connected).Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheLogonsAreReadOnlyForAConnectedTargetAndOncePerEvaluation()
+    {
+        var engine = Engine();
+        Observe(engine, Repeated("192.0.2.9", 10));
+        Assert.Equal(1, rdpReads);
+        Assert.Equal(0, logonReads);
+
+        Session("203.0.113.7");
+        rdpClients.Add(IPAddress.Parse("198.51.100.8"));
+        Assert.Equal(2, Observe(engine, Repeated("203.0.113.7", 10).Concat(Repeated("198.51.100.8", 10))).Count);
+        Assert.Equal(1, logonReads);
     }
 
     // =============================================================================================
@@ -604,7 +744,7 @@ public sealed class DecisionEngineTests
     public void ExpiryForgetsQuietPeriodsAndStaleState()
     {
         var engine = Engine();
-        rdpClients.Add(IPAddress.Parse("203.0.113.7"));
+        Session("203.0.113.7");
         Observe(engine, Repeated("203.0.113.7", 10).Concat(Repeated("198.51.100.8", 3)));
         Assert.Equal(1, engine.Quiet);
         Assert.Equal(1, engine.TrackedAddresses);
@@ -657,6 +797,14 @@ public sealed class DecisionEngineTests
         rdpProblem = new string('x', 64);
         records.AddRange(Engine().Observe(Network(Now), widest, Now.AddDays(1)));
         rdpProblem = null;
+        rdpClients.Add(IPAddress.Parse("2001:db8:ffff:ffff::1"));
+        logonProblem = new string('x', 64);
+        records.AddRange(Engine().Observe(Network(Now), widest, Now.AddDays(1)));
+        logonProblem = null;
+        rdpOpen.Add(IPAddress.Parse("192.168.1.20"));
+        records.AddRange(Engine().Observe(Network(Now), widest, Now.AddDays(1)));
+        rdpOpen.Clear();
+        rdpClients.Clear();
         AddressRanges.TryParseCanonical("2001:db8:ffff:ffff:ffff:ffff:ffff:fff0", out var allowed);
         records.AddRange(Engine().Observe(Network(Now), widest with { Allow = [allowed] }, Now.AddDays(1)));
 
@@ -677,6 +825,8 @@ public sealed class DecisionEngineTests
 
         Assert.Contains(records, r => r.Action == DecisionActions.Refused && r.RuleId == DecisionRules.Network);
         Assert.Contains(records, r => r.Action == DecisionActions.Protected && r.RuleId == DecisionRules.Network);
+        Assert.Contains(records, r => r.RuleId == DecisionRules.Network && r.Reason.Contains("its logons could not be checked (xxx", StringComparison.Ordinal));
+        Assert.Contains(records, r => r.RuleId == DecisionRules.Network && r.Reason.EndsWith("an open session matches no connection", StringComparison.Ordinal));
         Assert.Contains(records, r => r.Reason.Contains("capped at 7 days", StringComparison.Ordinal));
         Assert.Contains(records, r => r.Action == DecisionActions.Report);
         Assert.Contains(records, r => r.Action == DecisionActions.Expire);
@@ -701,7 +851,7 @@ public sealed class DecisionEngineTests
     [Fact]
     public void EveryRecordIsMonitorMode()
     {
-        rdpClients.Add(IPAddress.Parse("198.51.100.8"));
+        Session("198.51.100.8");
         var engine = Engine();
 
         var records = Observe(engine, Repeated("203.0.113.7", 10).Concat(Repeated("198.51.100.8", 10)).Concat(OneAccountFrom(10)))

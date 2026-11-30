@@ -20,7 +20,12 @@ public sealed class AnalystWindowTests
 {
     private const string TestKey = "test-key-not-real-0123456789";
     private static readonly DateTimeOffset Now = new(2026, 11, 29, 15, 0, 0, TimeSpan.Zero);
-    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// How long one step may take before it is called hung. Like <see cref="DesktopDispatcher.HangGuard"/>, it
+    /// does not measure speed: 10 seconds failed on a slow CI runner with nothing wrong.
+    /// </summary>
+    private static readonly TimeSpan Guard = TimeSpan.FromMinutes(1);
 
     [Theory]
     [InlineData("off", false, "analyst.enabled is false")]

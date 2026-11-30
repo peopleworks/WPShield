@@ -422,7 +422,12 @@ detenida como `protected`, con el motivo, hasta cuando habría terminado el bloq
 - una dirección que tiene en ese momento una sesión de Escritorio remoto: una conexión TCP
   establecida al puerto de
   `HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp\PortNumber`, que nunca
-  se supone que sea 3389.
+  se supone que sea 3389, **y** un inicio de sesión (21) o una reconexión (25) desde esa dirección en
+  el registro LocalSessionManager desde que arrancó Windows. Una conexión por sí sola no es una
+  sesión: el propio intento de un atacante abre una. Si ese registro no se puede leer o puede estar
+  incompleto, o una sesión abierta no coincide con ninguna conexión, toda conexión cuenta como
+  sesión y el motivo dice por qué. Consulta la
+  [enmienda 2 del ADR 0009](adr/0009-decidir-que-bloquear.md).
 
 Una decisión sobre una red se detiene si se detendría para cualquiera de sus direcciones. Si no se
 puede leer la tabla de conexiones, el puerto o las direcciones del servidor, la decisión se registra

@@ -154,7 +154,8 @@ El historial guardado nunca restaura un bloqueo. El motor de decisiones de acces
 en Monitor. Los lectores de IIS y de datos del host solo registran evidencia.
 
 Para leer el evento 4625 de Seguridad, añade la cuenta del servicio a **Lectores del registro de
-eventos** desde PowerShell elevado. El SID funciona en cualquier idioma de Windows.
+eventos** desde PowerShell elevado. El SID funciona en cualquier idioma de Windows. **No ejecutes el
+servicio como administrador:** también ejecuta el gateway.
 
 ```powershell
 Add-LocalGroupMember -SID S-1-5-32-573 -Member 'NT SERVICE\WPShield'
@@ -165,6 +166,20 @@ El reinicio importa: un servicio lee sus pertenencias a grupos cuando arranca. H
 recolector registra cada periodo como `unavailable` con el motivo `access-denied`, y lo dice en el
 registro con el comando de arriba. `wpshield preflight` reporta la pertenencia como `PRE-020`, un
 bloqueante una vez que el servicio existe.
+
+En el PC con Windows 11 comprobado, este grupo también puede leer el **registro de sesiones de
+Escritorio remoto**, que el motor de decisiones usa para distinguir una sesión real de la conexión
+de un atacante. Cuando no puede usar ese registro, toda conexión cuenta como sesión y
+`wpshield decisions` dice por qué:
+
+- `access-denied`: el servicio no puede leer el registro.
+- `log-too-short`: el registro no llega hasta el arranque de Windows, normalmente porque es demasiado
+  pequeño. Un administrador puede ampliarlo, aquí a 16 MB. Los eventos ya sobrescritos no se
+  recuperan, así que ayuda a partir del siguiente reinicio de Windows. WPShield nunca lo cambia:
+
+```powershell
+wevtutil sl Microsoft-Windows-TerminalServices-LocalSessionManager/Operational /ms:16777216
+```
 
 El recolector nunca crea su directorio: uno creado por él heredaría los permisos de
 `C:\ProgramData`, que dejan leer a todo usuario local. Si el directorio falta, registra una

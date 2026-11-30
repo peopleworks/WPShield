@@ -281,6 +281,7 @@ must complete first.
 
 ### Changed
 
+- **A connection to Remote Desktop is no longer enough to protect an address** (ADR 0009, amendment 2; ADR 0014, amendment 2). The decision engine and `wpshield proposals` now also need a logon or reconnection from that address, recorded by Windows since it started. On a real host, 10 of 34 decisions in 7 days had been stopped by a connection from an address with no recorded logon. When the logons cannot be checked, or an open session matches no connection, every connection still counts as a session, and the reason says why. This widens what the engine may decide against, still in Monitor only: put your own address on the allow-list before any block is enforced.
 - Refreshed the README and bilingual landing page to distinguish recorded evidence, Monitor-only
   decisions and proposals in development. Added an English and Spanish first-week operator guide.
 - Desktop tables keep the operator's sort, its header arrow, the selected row and the scroll position across a

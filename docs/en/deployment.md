@@ -152,7 +152,8 @@ Stored history never restores a block. The live logon decision engine remains in
 and host-fact readers write evidence only.
 
 To read Security event 4625, add the service account to **Event Log Readers** from elevated
-PowerShell. The SID works on every Windows language.
+PowerShell. The SID works on every Windows language. **Do not run the service as an administrator:**
+it also runs the gateway.
 
 ```powershell
 Add-LocalGroupMember -SID S-1-5-32-573 -Member 'NT SERVICE\WPShield'
@@ -163,6 +164,19 @@ The restart matters: a service reads its group memberships when it starts. Until
 records every period as `unavailable` with the reason `access-denied`, and says so in the log with
 the command above. `wpshield preflight` reports the membership as `PRE-020`, a blocker once the
 service exists.
+
+On the Windows 11 PC checked, this group can also read the **Remote Desktop session log**, which the
+decision engine uses to tell a real session from an attacker's connection. When it cannot use that
+log, every connection counts as a session and `wpshield decisions` says why:
+
+- `access-denied`: the service cannot read the log.
+- `log-too-short`: the log does not reach back to when Windows started, usually because it is too
+  small. An administrator can enlarge it, here to 16 MB. Records already overwritten do not come
+  back, so this helps from the next restart of Windows. WPShield never changes it:
+
+```powershell
+wevtutil sl Microsoft-Windows-TerminalServices-LocalSessionManager/Operational /ms:16777216
+```
 
 The collector never creates its directory: one it created would inherit `C:\ProgramData`'s
 permissions, which let every local user read it. If the directory is missing it logs one warning
