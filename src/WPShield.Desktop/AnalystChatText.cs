@@ -165,7 +165,7 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
             switch (block)
             {
                 case AnalystMarkup.Heading heading:
-                    var title = new Paragraph { Margin = new Thickness(0, 4, 0, 3), FontWeight = FontWeights.SemiBold, FontSize = 21 - heading.Level * 2 };
+                    var title = new Paragraph { Margin = new Thickness(0, 4, 0, 3), FontWeight = FontWeights.SemiBold, FontSize = HeadingSize(heading.Level) };
                     AddRuns(title, heading.Line, warnings.GetValueOrDefault(heading.Line.Index));
                     destination.Add(title);
                     break;
@@ -285,6 +285,8 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
     }
 
     private static string CleanAnswerRun(string value) => DisplayText.Clean(value, value.Length);
+
+    private static double HeadingSize(int level) => level switch { 1 => 19.0, 2 => 17.0, _ => 15.0 };
 
     internal string Role(string? role) => role switch
     {
