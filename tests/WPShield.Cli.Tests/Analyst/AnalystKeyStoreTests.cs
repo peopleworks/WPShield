@@ -156,4 +156,34 @@ public sealed class AnalystKeyStoreTests : IDisposable
 
         Assert.DoesNotContain(SavedKey, service.Redact("provider said: bad token " + SavedKey), StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// The one test that touches the real Windows Credential Manager, because it is the only check of the
+    /// <c>CredWriteW</c>/<c>CredReadW</c>/<c>CredDeleteW</c> marshalling: the structure layout, the UTF-16 blob, the
+    /// save date and "not found" (1168). It uses a throwaway provider name (<c>test-</c> plus 12 random hex digits),
+    /// never <c>anthropic</c> or <c>relay</c>, and removes it afterwards, so it cannot read, replace or delete an
+    /// operator's key. Window tests never reach this store: they inject a fake (see <c>AnalystKeySettingsTests</c>).
+    /// </summary>
+    [Fact]
+    public void TheWindowsCredentialManagerKeepsAndRemovesAKeyUnderAThrowawayName()
+    {
+        var provider = "test-" + Guid.NewGuid().ToString("N")[..12];
+        Assert.DoesNotContain(provider, AnalystSettings.Providers);
+        var credentials = new WindowsCredentialStore();
+        try
+        {
+            Assert.Null(credentials.Read(provider));
+            Assert.Null(credentials.SavedAt(provider));
+            credentials.Save(provider, SavedKey);
+            Assert.Equal(SavedKey, credentials.Read(provider));
+            Assert.NotNull(credentials.SavedAt(provider));
+            Assert.True(credentials.Remove(provider));
+            Assert.Null(credentials.Read(provider));
+            Assert.False(credentials.Remove(provider));
+        }
+        finally
+        {
+            credentials.Remove(provider);
+        }
+    }
 }
