@@ -103,7 +103,8 @@ internal sealed record AnalystDisclosure(string Provider, Uri? RelayUrl, bool De
 /// <param name="KeyProblem">The Credential Manager could not be read.</param>
 internal sealed record AnalystStatus(AnalystConfiguration Configuration, AnalystDisclosure Disclosure, string? KeyVariable,
     bool KeyPresent, bool MachineScoped, AnalystUsage Usage, string? ConnectionBlocker, string? RunBlocker, DateTimeOffset? LastReport,
-    string? KeySource = null, DateTimeOffset? KeySavedAt = null, bool BothKeys = false, string? KeyProblem = null);
+    string? KeySource = null, DateTimeOffset? KeySavedAt = null, bool BothKeys = false, string? KeyProblem = null,
+    string? KeyVariableProblem = null);
 
 internal sealed record PreparedAnalystQuestion(AnalystQuestion Question, AnalystDisclosure Disclosure, string Message,
     DateTimeOffset PreparedAt, long? ConversationId);
@@ -138,7 +139,7 @@ internal sealed class AnalystService(AnalystHost host, string path)
         }
         return new(configuration, disclosure, key.Variable, key.Source is not null,
             key.Variable is not null && key.Source == AnalystKeyLookup.Environment && host.MachineScoped(key.Variable),
-            usage, blocker, blocker ?? budgetBlocker, reports?.LatestStarted(), key.Source, key.SavedAt, key.Both, key.Problem);
+            usage, blocker, blocker ?? budgetBlocker, reports?.LatestStarted(), key.Source, key.SavedAt, key.Both, key.Problem, key.VariableProblem);
     }
 
     public (bool Spanish, IReadOnlyList<AnalystReport> Recent, int Count) Reports(int last)

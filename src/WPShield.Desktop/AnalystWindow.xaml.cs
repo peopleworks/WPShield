@@ -321,6 +321,14 @@ public partial class AnalystWindow : Window
         if (config.Provider == "relay" && config.RelayUrl is null)
             return L("analyst.relay_url is not set. Enter your HTTPS Relay URL in Settings.",
                 "analyst.relay_url no está definido. Escribe la URL HTTPS de tu Relay en Ajustes.");
+        if (snapshot.KeyVariableProblem is { } unusable && snapshot.KeyVariable is { } variable)
+            return L($"{variable} in this program's environment is not a usable key: {text.Line(unusable, 160)}. It is read before a saved key, " +
+                    $"so nothing is sent. Remove it with [Environment]::SetEnvironmentVariable('{variable}', $null, 'User'), then close and " +
+                    "reopen the desktop: a program keeps the environment it started with, and Refresh does not change it.",
+                $"{variable} en el entorno de este programa no es una clave válida: tiene un espacio, un salto de línea u otro carácter " +
+                    "invisible, o un largo imposible. Se lee antes que la clave guardada, así que no se envía nada. Quítala con " +
+                    $"[Environment]::SetEnvironmentVariable('{variable}', $null, 'User') y después cierra y vuelve a abrir el escritorio: " +
+                    "un programa conserva el entorno con el que arrancó, y Actualizar no lo cambia.");
         if (!snapshot.KeyPresent)
         {
             var problem = snapshot.KeyProblem is { } error
