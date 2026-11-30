@@ -28,7 +28,7 @@ internal static class AnalystCommand
         and recommends; it never blocks, unblocks or changes a setting.
 
         Usage:
-          wpshield analyst status                     settings, key present (yes/no), today's usage, and
+          wpshield analyst status                     settings, where the key comes from, today's usage, and
                                                       what leaves this host for the chosen provider
           wpshield analyst test                       check the provider and the key without a model call
                                                       where the provider allows it (Relay: whoami)
@@ -49,8 +49,9 @@ internal static class AnalystCommand
         Off by default. Before a run: an elevated prompt, and
           wpshield settings set analyst.provider anthropic --reason "..."   (or relay, with analyst.relay_url)
           wpshield settings set analyst.enabled true --reason "..."
-          the key in this account's environment: ANTHROPIC_API_KEY or RELAY_API_KEY (see the docs for
-          setting it with Read-Host -AsSecureString). Never on the command line, never in a file.
+          the key: wpshield analyst key set <provider> (asked for without showing it, saved in this
+          account's Windows Credential Manager), or ANTHROPIC_API_KEY / RELAY_API_KEY in this account's
+          environment, which is read first. Never on the command line, never in a file.
 
         Bounds: 12 tool calls, 16,000 output tokens per turn and 5 minutes per run; Ctrl+C cancels.
         analyst.daily_runs (10) and analyst.daily_input_tokens (2,000,000) per UTC day. A run past a
