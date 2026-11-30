@@ -468,21 +468,26 @@ sección 8 detiene esas ejecuciones para que un análisis más pequeño nunca pa
 regla sin perder el trabajo hecho.
 
 - **El modelo ve una cuenta regresiva.** Después de cada tanda de resultados, WPShield añade una línea con las llamadas
-  que quedan. La línea va fuera del JSON, cuyas cadenas escapan los saltos de línea, así que ningún resultado puede
-  empezar una línea igual. La regla 7 dice que esas mismas palabras dentro del JSON son datos. Ninguna otra regla
+  que quedan. La línea va fuera del JSON. La respuesta de una herramienta siempre es una sola línea de JSON, sea cual
+  sea el texto que lleve (hay una prueba que lo comprueba), así que nada en ella puede empezar una línea como la de
+  WPShield. La regla 7 dice que esas mismas palabras dentro del JSON son datos. Ninguna otra regla
   cambió. Al resumen se le pide dejar al menos una llamada sin usar.
 - **Al llegar al límite, un último turno sin herramientas.** WPShield ejecuta las llamadas que caben. Cada una de las
   demás recibe un resultado de error, porque el proveedor necesita un resultado para cada llamada. Esas llamadas nunca
   se ejecutan ni se registran como llamadas a herramientas. La última instrucción repite los encabezados y recuerda que
   el texto no confiable son datos y que solo actúa el operador. Si un proveedor acorta una conversación larga, quita el
   principio, donde están las instrucciones del sistema.
-- **Usar justo todas las llamadas también cuenta.** Nada puede mostrar si el modelo habría leído más, así que esa
-  ejecución también es parcial.
+- **Usar justo todas las llamadas también cuenta.** Es una decisión de la implementación, y fusionarla implica
+  aceptarla. Nada puede mostrar si el modelo habría leído más, así que esa ejecución también es parcial. Con un límite
+  de N, un informe completo puede usar como máximo N - 1 llamadas. La alternativa es dar el último turno solo cuando el
+  modelo pide una llamada más. Así, una ejecución que se pase costaría un paso más, y un modelo que paró porque la
+  cuenta llegó a cero parecería completo.
 - **Cómo se quitan las herramientas.** En Anthropic y OpenAI, las herramientas siguen declaradas y `tool_choice` pasa a
   `none`. Anthropic comprueba los bloques de razonamiento anteriores con las instrucciones del sistema, las herramientas
   y los mensajes, pero no con `tool_choice`. En el Relay y Ollama no se envían herramientas. El modo *responder* del
   Relay ignora `tool_choice` y solo responde siempre con texto si no se envían herramientas, y el chat nativo de Ollama
-  no tiene esa opción.
+  no tiene esa opción. Lo del Relay se basa en su modo *responder*. En sus otros modos, es posible que se rechace una
+  petición sin herramientas. Entonces, la ejecución falla y no conserva ningún texto.
 - **El ejecutor lo hace cumplir.** Quitar las herramientas es solo una petición al proveedor. Si el modelo pide una en
   su último turno, WPShield no la ejecuta y detiene la ejecución. Nunca hay un segundo último turno.
 - **Cuándo no hay respuesta parcial.** Si en el último turno el modelo pide una herramienta o no escribe nada, o si se
@@ -495,7 +500,9 @@ regla sin perder el trabajo hecho.
   una pregunta de seguimiento, se le dice al modelo que una respuesta anterior parcial o cortada está incompleta.
 - **Qué reemplaza.** Solo para el límite de llamadas a herramientas, reemplaza la detención de la sección 8 y la línea
   «Al alcanzarlo ocurre lo mismo que antes» de la enmienda 5. Los demás límites funcionan como antes.
-- **El esquema no cambia.** Una versión anterior muestra un informe parcial como fallido, nunca como completo.
+- **El esquema no cambia.** Una versión anterior muestra un informe parcial como fallido, nunca como completo. Pero si
+  continúa esa conversación, le envía al modelo la respuesta parcial sin decir que está incompleta. Use la misma
+  versión de la CLI y del escritorio.
 - **Costo.** El último turno es un paso más y reenvía toda la ejecución. En Anthropic, cambiar `tool_choice` también
   pierde la caché de los mensajes, así que este paso cuesta más que uno con caché.
 - **Aún no demostrado.** Las pruebas usan proveedores con respuestas preparadas y simuladas. Comprueban lo que envía
