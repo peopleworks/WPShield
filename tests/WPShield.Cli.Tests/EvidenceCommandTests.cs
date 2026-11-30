@@ -11,6 +11,17 @@ public sealed class EvidenceCommandTests
     private const string Store = @"C:\evidence-test\wpshield-evidence.db";
 
     [Fact]
+    public void ForegroundValidationBuildsTheFullWindowsCollector()
+    {
+        using var output = new StringWriter();
+        var collector = EvidenceCommand.CreateCollector(Store, output);
+
+        Assert.Equal(Store, collector.StorePath);
+        Assert.NotNull(collector.Web);
+        Assert.NotNull(collector.HostFacts);
+    }
+
+    [Fact]
     public void WithoutElevation_ItRefusesBeforeCollecting()
     {
         var facts = new FakeFacts { Elevated = false };

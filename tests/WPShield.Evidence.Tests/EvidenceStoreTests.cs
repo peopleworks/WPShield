@@ -27,6 +27,42 @@ public sealed class EvidenceStoreTests : IDisposable
             account, reason, type, id ?? ++record);
 
     [Fact]
+    public void EveryCatalogSettingDeclaresAnEditorWithAnAcceptedExampleAndSpanishHelp()
+    {
+        Assert.All(SettingCatalog.All.Values, definition =>
+        {
+            var editor = Assert.IsType<SettingEditor>(definition.Editor);
+            Assert.NotEqual(SettingEditorKind.Json, editor.Kind);
+            Assert.False(string.IsNullOrWhiteSpace(editor.ExampleJson), definition.Key);
+            Assert.False(string.IsNullOrWhiteSpace(editor.DescriptionEs), definition.Key);
+            Assert.NotEqual(definition.Description, editor.DescriptionEs);
+            var example = JsonNode.Parse(editor.ExampleJson);
+            Assert.NotNull(example);
+            Assert.Null(definition.Validate(example));
+            Assert.Null(definition.ValidateDetailed(example));
+            Assert.Null(definition.Validate(definition.Default));
+            if (editor.Kind == SettingEditorKind.Number)
+            {
+                var min = Assert.IsType<int>(editor.Minimum);
+                var max = Assert.IsType<int>(editor.Maximum);
+                Assert.InRange(example.GetValue<int>(), min, max);
+                Assert.Equal(SettingProblemCode.OutOfRange, definition.ValidateDetailed(JsonValue.Create(max + 1))?.Code);
+            }
+            if (editor.Kind == SettingEditorKind.Choice)
+            {
+                var options = Assert.IsAssignableFrom<IReadOnlyList<SettingOption>>(editor.Options);
+                Assert.NotEmpty(options);
+                Assert.All(options, option =>
+                {
+                    Assert.Null(definition.Validate(JsonValue.Create(option.Value)));
+                    Assert.False(string.IsNullOrWhiteSpace(option.Meaning));
+                    Assert.False(string.IsNullOrWhiteSpace(option.MeaningEs));
+                });
+            }
+        });
+    }
+
+    [Fact]
     public void TheWriterNeverCreatesTheDirectory()
     {
         var missing = Path.Combine(directory, "missing", EvidenceStore.FileName);
@@ -120,6 +156,110 @@ public sealed class EvidenceStoreTests : IDisposable
     }
 
     [Fact]
+    public void NetworksRankIpv4AndIpv6ByTheirShareOfAllAttemptsAndCountUtcDays()
+    {
+        using (var store = EvidenceStore.OpenForWriting(DbPath))
+        {
+            var writer = new EvidenceWriter(store);
+            writer.Append([
+                Failure(10, "203.0.113.7", "sample-user", "unknown-account"),
+                Failure(20, "203.0.113.20"), Failure(24 * 60, "203.0.113.7"), Failure(24 * 60 + 2, "203.0.113.20"),
+                Failure(25, "2001:db8:1::7"), Failure(26, "2001:db8:1::20"),
+                Failure(30, "2001:db8:2::7"), Failure(31, "192.0.2.9")]);
+        }
+        using var reader = EvidenceStore.OpenReadOnly(DbPath);
+        var queries = new EvidenceQueries(reader);
+        var from = Now.AddDays(-2);
+        var result = queries.TopNetworks(from, Now);
+
+        Assert.True(result.Detailed);
+        Assert.False(result.Truncated);
+        Assert.Equal(queries.Summary(from, Now).Attempts, result.Attempts);
+        Assert.Equal(8, result.Attempts);
+        Assert.Equal(8, result.TopTenAttempts);
+        Assert.Equal(3, result.NetworksFor80Percent);
+        Assert.Equal(["203.0.113.0/24", "2001:db8:1::/64", "192.0.2.0/24", "2001:db8:2::/64"], result.Rows.Select(r => r.Network));
+        Assert.Equal([0.5, 0.75, 0.875, 1.0], result.Rows.Select(r => r.CumulativeShare));
+        Assert.Equal(1, result.Rows.Sum(r => r.Share));
+        var leading = result.Rows[0];
+        Assert.Equal(4, leading.Attempts);
+        Assert.Equal(2, leading.Addresses);
+        Assert.Equal(1, leading.UnknownAccount);
+        Assert.Equal(2, leading.DaysSeen);
+        Assert.Equal(Now.AddDays(-1).AddMinutes(-2), leading.First);
+        Assert.Equal(Now.AddMinutes(-10), leading.Last);
+        Assert.Equal(2, result.Rows[1].Addresses);
+        Assert.Equal(1, result.Rows[1].DaysSeen);
+        var limited = queries.TopNetworks(from, Now, 1);
+        Assert.True(limited.Truncated);
+        Assert.Equal(result.NetworksFor80Percent, limited.NetworksFor80Percent);
+        Assert.Equal(result.TopTenAttempts, limited.TopTenAttempts);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NetworkLimitsDoNotChangeTheRangeTotalAndCoverageIncludesGaps(bool prune)
+    {
+        using var store = EvidenceStore.OpenForWriting(DbPath);
+        var writer = new EvidenceWriter(store);
+        var from = Now.AddDays(-30);
+        writer.Append([Failure(20 * 24 * 60, "203.0.113.7", "sample-user", "unknown-account"),
+            Failure(7, "203.0.113.20"), Failure(15, "2001:db8:1::7"), Failure(8, null)]);
+        writer.BeginCoverage(EvidenceWriter.RawSource, from, from.AddDays(1));
+        writer.BeginCoverage(EvidenceWriter.RawSource, Now.AddHours(-1), Now);
+        if (prune) writer.Prune(Now, new EvidenceLimits());
+        var queries = new EvidenceQueries(store);
+
+        var result = queries.TopNetworks(from, Now, 1);
+
+        Assert.Equal(!prune, result.Detailed);
+        Assert.True(result.Truncated);
+        Assert.False(result.ScanTruncated);
+        Assert.Equal(2, result.NetworkCount);
+        Assert.Equal(4, result.Attempts);
+        Assert.Equal(1, result.WithoutAddress);
+        Assert.Equal(3, result.RankedAttempts);
+        Assert.Null(result.NetworksFor80Percent);
+        Assert.Equal(queries.Coverage(from, Now), result.Coverage);
+        Assert.Contains(result.Coverage, c => c.To == from.AddDays(1));
+        Assert.Contains(result.Coverage, c => c.From == Now.AddHours(-1));
+        var row = Assert.Single(result.Rows);
+        Assert.Equal(0.5, row.Share);
+        Assert.Equal(2, row.DaysSeen);
+        Assert.Equal(1, row.UnknownAccount);
+        Assert.Equal(Now.AddDays(-20), row.First);
+        Assert.Equal(Now.AddMinutes(-7), row.Last);
+        var address = Assert.Single(queries.TopSources(from, Now, 1, "2001:db8:1::/64"));
+        Assert.Equal("2001:db8:1::7", address.Address);
+        Assert.Equal(0, address.Neighbors);
+    }
+
+    [Fact]
+    public void NetworkScanReportsOmittedAddressesAndKeepsTheCompleteDenominator()
+    {
+        using var store = EvidenceStore.OpenForWriting(DbPath);
+        const int bound = 200_000;
+        var seen = EvidenceStore.ToMs(Now.AddMinutes(-10));
+        store.Execute("""
+            WITH RECURSIVE addresses(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM addresses WHERE n < $bound)
+            INSERT INTO auth_failures(ts, channel, record_id, address, account, reason)
+            SELECT $seen, $channel, n, printf('2001:db8:%x:%x::1', n / 65536, n % 65536), 'sample-user', 'bad-password'
+            FROM addresses;
+            """, null, ("$bound", bound), ("$seen", seen), ("$channel", AttemptPairing.SecurityChannel));
+        var queries = new EvidenceQueries(store);
+
+        var result = queries.TopNetworks(Now.AddHours(-1), Now, 1);
+
+        Assert.True(result.ScanTruncated);
+        Assert.True(result.Truncated);
+        Assert.Equal(bound + 1, result.Attempts);
+        Assert.Equal(bound, result.RankedAttempts);
+        Assert.Equal(1.0 / (bound + 1), Assert.Single(result.Rows).Share);
+        Assert.Null(result.NetworksFor80Percent);
+    }
+
+    [Fact]
     public void TimelineMarksWhatTheCollectorDidNotCover()
     {
         using var store = EvidenceStore.OpenForWriting(DbPath);
@@ -206,6 +346,26 @@ public sealed class EvidenceStoreTests : IDisposable
         var decision = Assert.Single(new EvidenceQueries(store).Decisions(Now.AddHours(-1), Now));
         Assert.Equal("would-block", decision.Action);
         Assert.Equal("monitor", decision.Mode);
+    }
+
+    [Fact]
+    public void DecisionCountsAreExactPerActionWhereAListStopsAtItsBound()
+    {
+        using var store = EvidenceStore.OpenForWriting(DbPath);
+        var writer = new EvidenceWriter(store);
+        for (var i = 0; i < EvidenceQueries.MaxSources + 5; i++)
+            writer.RecordDecision(new(Now.AddMinutes(-30).AddMilliseconds(i), "protected", "198.51.100.7", "HOST-AUTH-001", "monitor",
+                "10 failed logons", "security-4625", Now.AddHours(1)));
+        writer.RecordDecision(new(Now.AddMinutes(-10), "refused", "203.0.113.9", "HOST-AUTH-002", "monitor", "unreadable", null, null));
+        writer.RecordDecision(new(Now.AddHours(-30), "report", "203.0.113.10", "HOST-AUTH-004", "monitor", "older", null, null));
+
+        var queries = new EvidenceQueries(store);
+        var counts = queries.DecisionCounts(Now.AddHours(-24), Now);
+
+        Assert.Equal(EvidenceQueries.MaxSources + 5, counts["protected"]);
+        Assert.Equal(1, counts["refused"]);
+        Assert.False(counts.ContainsKey("report"));
+        Assert.Equal(EvidenceQueries.MaxSources, queries.Decisions(Now.AddHours(-24), Now, int.MaxValue).Count);
     }
 
     [Fact]

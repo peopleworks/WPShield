@@ -20,6 +20,8 @@ internal sealed class WPShieldMcpTools(EvidenceTools tools)
     private const string From = "Start of an explicit range, ISO-8601 UTC such as 2026-11-24T08:00:00Z. Needs to; at most 90 days before it.";
     private const string To = "End of an explicit range, ISO-8601 UTC. Needs from; not in the future.";
     private const string Limit = "How many rows to return, 1 to 100 (default 20). The answer says when more exist.";
+    private const string WebRange = "One of 1h, 6h, 24h, 7d, 30d (default 24h).";
+    private const string Site = "Only this IIS site, by its ID: the number of its W3SVC log folder. web_summary lists the IDs the sensor knows.";
 
     [McpServerTool(Name = "attacks_summary", Title = "Failed logons: summary", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Totals of failed Windows logons recorded on this server (Remote Desktop, SMB and other network logons): attempts, source addresses, attempts on nonexistent accounts, and from when the range was fully recorded." + Safety)]
@@ -100,6 +102,71 @@ internal sealed class WPShieldMcpTools(EvidenceTools tools)
     [McpServerTool(Name = "address_labels", Title = "Address labels", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("The operator's names for known addresses and networks, such as an office or a monitoring service. A label describes; it never allows or blocks." + Safety)]
     public CallToolResult AddressLabels() => Result("address_labels", tools.AddressLabels);
+
+    [McpServerTool(Name = "web_summary", Title = "Web requests: summary", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("What the IIS logs of this server's sites showed in a range (ADR 0011). First which sites' logs were read, which were not and why; then requests, client and server errors, findings of the request-path rules the gateway runs, and observations: WEB-OBS-001 a .php file that answered 2xx and is not a WordPress entry point (how a webshell answers), WEB-OBS-002 and -003 POSTs to wp-login.php and xmlrpc.php. Counts per rule and observation. Evidence only: nothing is decided or blocked from it. Site names only if the operator enabled mcp.detailed_records." + Safety)]
+    public CallToolResult WebSummary(
+        [Description(WebRange)] string? range = null,
+        [Description(Site)] int? site = null) =>
+        Result("web_summary", () => tools.WebSummary(range, site));
+
+    [McpServerTool(Name = "web_top_sources", Title = "Web requests: top source addresses", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("The addresses the IIS log evidence kept in a range, most flagged first: requests, client errors, rule findings, observations, POSTs to wp-login.php and xmlrpc.php, how many sites each reached, first and last request, their /24 or /64 network and how many other kept addresses share it, and the operator's label. An address is kept only when it was flagged or sent more than 50 client errors to one site in an hour." + Safety)]
+    public CallToolResult WebTopSources(
+        [Description(WebRange)] string? range = null,
+        [Description(Site)] int? site = null,
+        [Description(Limit)] int limit = EvidenceTools.DefaultLimit) =>
+        Result("web_top_sources", () => tools.WebTopSources(range, site, limit));
+
+    [McpServerTool(Name = "web_findings", Title = "Web requests: findings", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("The newest web findings and WEB-OBS-001 observations in a range, optionally for one site or one address: time, site ID, address, method, status, the rule and observation IDs and the score. The normalized path, the user agent and the site name are returned only if the operator enabled mcp.detailed_records; the answer says which." + Safety)]
+    public CallToolResult WebFindings(
+        [Description(WebRange)] string? range = null,
+        [Description(Site)] int? site = null,
+        [Description("Only findings from this IPv4 or IPv6 address.")] string? address = null,
+        [Description(Limit)] int limit = EvidenceTools.DefaultLimit) =>
+        Result("web_findings", () => tools.WebFindings(range, site, address, limit));
+
+    [McpServerTool(Name = "address_report", Title = "One address, every source", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Everything the evidence store holds about one address in a range, in one answer: its failed logons, the decisions about it or its /24 or /64 and the one in force now, its web requests, findings and observations, the operator's label, and whether the allow-list or a private range keeps the decision engine from deciding against it. Account names, site names and paths only if the operator enabled mcp.detailed_records." + Safety)]
+    public CallToolResult AddressReport(
+        [Description("One IPv4 or IPv6 address, such as 203.0.113.7.")] string address,
+        [Description("One of 1h, 6h, 24h, 7d, 30d (default 7d).")] string? range = null) =>
+        Result("address_report", () => tools.AddressReport(address, range));
+
+    private const string HostSnapshot =
+        " From the latest snapshot the WPShield collector took (ADR 0013), with its read time, its status and whether it is stale; no snapshot or an unreadable one means unknown, never none. This server never reads the host itself.";
+
+    private const string HostNames =
+        " Names of sites, pools, accounts, services and tasks, paths and addresses of this host are returned only if the operator enabled mcp.host_details; otherwise they read 'withheld'.";
+
+    [McpServerTool(Name = "host_health", Title = "Host: health and restarts", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("How this server is doing: uptime and last boot, CPU, memory, free space per volume (the IIS log volume marked), the evidence store's size, the patch level as Windows reports it (build, kernel file version, last cumulative update and failed installs; facts, never a verdict of outdated), the unexpected restarts of the last 30 days with their bugcheck codes, and CPU and memory per hour over the last 24 hours." + HostSnapshot + HostNames + Safety)]
+    public CallToolResult HostHealth() => Result("host_health", tools.HostHealth);
+
+    [McpServerTool(Name = "iis_sites", Title = "Host: IIS sites", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("The IIS sites of this server: ID, state, bindings (protocol, port, whether a binding answers every host name), the kind of identity each site's pool runs as and whether it is a local administrator, and whether the IIS log sensor reads the site's log. Counts by identity kind. No password is ever read." + HostSnapshot + HostNames + Safety)]
+    public CallToolResult IisSites() => Result("iis_sites", tools.IisSites);
+
+    [McpServerTool(Name = "iis_posture", Title = "Host: IIS posture", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("The latest IIS posture summary of 'wpshield audit': each finding's ID, severity and item count, pools running as an administrator out of all pools, PHP mapped at the server level, writable site folders, FTP overlaps, and the history of pools running as an administrator. IDs and counts only, never names; the remedies are changes an operator makes by hand." + HostSnapshot + Safety)]
+    public CallToolResult IisPosture() => Result("iis_posture", tools.IisPosture);
+
+    [McpServerTool(Name = "listening_ports", Title = "Host: listening ports and exposure", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("The TCP and UDP ports this server listens on, with the listening program's file name and an exposure verdict by the Windows Firewall rules (open-to-any, restricted, blocked, local-only, unknown); never 'reachable', because other network filters decide too. red marks SMB, RPC, SQL Server, MySQL, PostgreSQL, VNC and WinRM open to any address." + HostSnapshot + HostNames + Safety)]
+    public CallToolResult ListeningPorts() => Result("listening_ports", tools.ListeningPorts);
+
+    [McpServerTool(Name = "rdp_sessions", Title = "Host: Remote Desktop sessions and logons", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("The current sessions of this server and its Remote Desktop logons and reconnections in a range, with counts of users and source addresses. Source addresses come from the LocalSessionManager log, never from what a client reports about itself." + HostSnapshot + HostNames + Safety)]
+    public CallToolResult RdpSessions(
+        [Description("24h or 7d (default 7d). The snapshot holds the last 7 days of logons.")] string? range = null) =>
+        Result("rdp_sessions", () => tools.RdpSessions(range));
+
+    [McpServerTool(Name = "host_inventory", Title = "Host: accounts, services or tasks", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("One inventory of this server. accounts: local accounts, whether enabled, administrator or Remote Desktop user, last logon and password age, and whether attackers try a local account's full name (a yes or no and a count; the names are never stored). services and tasks: those that are not Microsoft's, with the kind of account they run as, the executable's file name, whether it is signed, and flags for what their arguments contained (the arguments are never stored). Each with the changes of the last 7 days." + HostSnapshot + HostNames + Safety)]
+    public CallToolResult HostInventory(
+        [Description("accounts, services or tasks.")] string kind) =>
+        Result("host_inventory", () => tools.HostInventory(kind));
 
     /// <summary>
     /// Every answer leaves as JSON text. An exception the tool logic did not expect becomes an explicit

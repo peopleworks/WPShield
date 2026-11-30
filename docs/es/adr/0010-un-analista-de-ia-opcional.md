@@ -131,7 +131,7 @@ que pida el modelo. Por defecto, el ADR 0008, sección 7, define ese contenido:
 | --- | --- | --- | --- |
 | Anthropic | API de mensajes, SDK oficial `Anthropic` para .NET | Anthropic, según los términos de la API del operador | Modelo por defecto `claude-opus-5-5`; pensamiento adaptativo; esfuerzo fijado explícitamente, `medium` por defecto. Herramientas `strict` con `tool_choice: auto`, porque los modelos actuales rechazan forzar la herramienta |
 | PeopleWorks Relay | El mismo SDK apuntado a `analyst.relay_url`, carril `/v1/messages` y solo en passthrough | El servidor del Relay, donde una terminal de Claude Code responde con **sus propias herramientas locales** | Su carril estilo OpenAI descarta las herramientas en silencio y se rechaza. Lo que el texto inyectado pueda hacerle hacer a esa terminal lo decide la configuración del Relay, no WPShield, y el aviso lo dice. Aquí su coste cuenta como cero, porque WPShield no lo paga |
-| OpenAI | Responses API, SDK oficial `OpenAI` para .NET | OpenAI, según los términos de la API del operador | Fase 2. Sin modelo por defecto: el operador nombra uno |
+| OpenAI | Responses API, [SDK oficial `OpenAI` 2.15.0 para .NET](https://github.com/openai/openai-dotnet/releases/tag/OpenAI_2.15.0) | OpenAI, según los términos de la API del operador | Fase 2 implementada. El operador elige el modelo |
 | Simulado | ninguno | ningún sitio | Pruebas y demostraciones |
 
 Cada SDK entra por la gestión central de paquetes y tiene su fila en `NOTICE.md`. `analyst.relay_url`
@@ -177,9 +177,26 @@ del servidor de Anthropic queda activado, y el informe nombra el modelo que resp
    - los papeles `test`, `digest`, `investigate` y `ask` en la CLI;
    - los presupuestos y el almacén de informes;
    - la vista de informes y el cuadro **Preguntar** del escritorio.
-2. OpenAI.
+2. OpenAI, implementado con la API Responses.
 3. El papel `tune`, y la comprobación de afirmaciones: toda dirección y todo recuento de un informe
    que no aparezca en ningún resultado de herramienta se marca como no verificado.
+
+**Implementación de la fase 2.** WPShield envía las peticiones a la dirección fija de Responses
+con `store: false`. Dentro de una ejecución, cada continuación vuelve a incluir las entradas,
+las llamadas a funciones, sus resultados y el razonamiento cifrado devuelto por el modelo. Si la
+continuación requiere un elemento de razonamiento cuyo contenido cifrado falta, la ejecución
+falla. Los elementos de razonamiento se mantienen en memoria durante la ejecución.
+[Guía de razonamiento de OpenAI](https://developers.openai.com/api/docs/guides/reasoning#preserve-reasoning-without-stored-responses)
+
+`low`, `medium` y `high` se envían tal cual. `xhigh` y `max` se traducen a `high` porque los
+niveles admitidos varían según el modelo y su consulta no los anuncia. El estado indica el valor
+enviado cuando difiere del configurado. El límite de salida incluye tokens de razonamiento.
+[Referencia de la API Responses](https://developers.openai.com/api/reference/resources/responses/methods/create)
+
+Las funciones usan `tool_choice: auto`. Un esquema es estricto si todos sus campos son
+obligatorios y se prohíben campos adicionales. Los demás usan `strict: false` para conservar los
+valores por defecto de los argumentos omitidos. Cada herramienta valida su entrada localmente.
+[Llamadas a funciones de OpenAI](https://developers.openai.com/api/docs/guides/function-calling#strict-mode)
 
 ## Consecuencias
 
@@ -210,8 +227,240 @@ del servidor de Anthropic queda activado, y el informe nombra el modelo que resp
   del servidor, lo que es una ventaja real. Queda para una enmienda posterior, cuando la fase 1 muestre
   qué calidad necesitan los papeles.
 
-## Cuándo revisar esta decisión
+## Enmienda 1 - la clave en el Administrador de credenciales de Windows (2026-11-30, aceptada por Pedro Hernández)
 
+El operador pidió poner la clave donde pone los demás ajustes del analista, oculta mientras la escribe. El motivo de
+la sección 4 sigue en pie: una clave en el catálogo de ajustes le llega al modelo por `list_settings` y queda para
+siempre en `settings_history`. Por eso la clave tiene su propio almacén y no es un ajuste.
+
+- **Dónde vive.** En el **Administrador de credenciales de Windows** de la cuenta que ejecuta el analista. Es una
+  credencial genérica llamada `WPShield/analyst/<proveedor>`, que Windows cifra en reposo para ese usuario. Es más
+  seguro que la variable de entorno de usuario de hoy, que `HKCU\Environment` guarda en texto plano.
+- **Dónde se escribe.**
+  - La ventana de Ajustes del escritorio tiene una sección **Analista**. La clave se escribe en un cuadro de
+    contraseña que oculta cada carácter y no tiene botón para mostrarla. La sección tiene **Guardar clave**,
+    **Quitar clave** y **Probar conexión**. Al guardar, el cuadro se vacía y la ventana solo muestra "guardada el
+    <fecha>", nunca la clave ni una parte de ella.
+  - La CLI tiene lo mismo: `wpshield analyst key set <proveedor>`, que lee la clave de un aviso que no la muestra, y
+    `wpshield analyst key remove <proveedor>`.
+- **Qué clave se usa.** Primero la variable de entorno de la sección 4, para que sigan funcionando las instalaciones
+  actuales y los resúmenes programados. Después, el Administrador de credenciales. `wpshield analyst status` y el
+  escritorio dicen de dónde salió la clave ("entorno" o "Administrador de credenciales de Windows") y avisan cuando
+  existen las dos, nunca qué contiene ninguna.
+- **Nunca:** en el almacén de evidencia, en un ajuste ni en su historial, en `appsettings*.json`, en una línea de
+  comandos, en el portapapeles, en un log, en un informe ni en el resultado de una herramienta. El limpiador la quita
+  de los mensajes del proveedor, venga de donde venga.
+- **Alcance.** Una cuenta de Windows. Los procesos de esa cuenta pueden leer la credencial, igual que la variable de
+  entorno. Se quita con el botón Quitar, con `key remove` o desde el propio Administrador de credenciales de Windows.
+  No hay credencial para toda la máquina.
+- **Un proveedor nuevo** añade un nombre a la lista de proveedores del catálogo y nada a este mecanismo.
+- **Cómo se construyó (2026-11-30): una variable que no puede ser una clave cuenta como no definida.** En el servidor
+  del operador, `RELAY_API_KEY` tenía un valor demasiado corto para ser una clave, probablemente de un pegado fallido,
+  y el analista se negó a ejecutarse sin probar la clave guardada.
+  - Un valor que no cumple las reglas de una clave guardada (por su largo, o por un espacio o carácter de control
+    dentro) nunca se envía. En su lugar se usa la clave guardada, y la ejecución se rechaza solo si no hay ninguna.
+  - El orden anterior no cambia para ningún valor que pueda ser una clave.
+  - Nunca ocurre en silencio: `status`, Ajustes y la ventana del analista nombran la variable ignorada, el motivo y
+    cómo quitarla, nunca su valor. WPShield nunca cambia el entorno.
+
+## Enmienda 2 - conversaciones (2026-11-30, aceptada por Pedro Hernández)
+
+El operador pidió un chat de verdad: seguir una respuesta con "¿y esa red atacó también la web?" sin repetir la
+pregunta. **Ask**, de la sección 6, ahora puede continuar una conversación.
+
+- **Una conversación es una secuencia de turnos, y cada turno es una ejecución.** Usa el mismo ciclo, las mismas 20
+  herramientas de solo lectura y los mismos límites: 12 llamadas a herramientas, el tope de salida y 5 minutos. Cada
+  turno cuenta contra `analyst.daily_runs` y el presupuesto diario de tokens. No se añade nada a las herramientas.
+- **Qué lleva una pregunta de seguimiento.**
+  - Las preguntas anteriores del operador y las respuestas anteriores del analista, como texto, acotadas a los 6
+    turnos más recientes y 24.000 caracteres. Salen primero las más antiguas, y el mensaje dice cuándo se dejaron
+    algunas fuera.
+  - **Los resultados de herramientas anteriores nunca se reenvían.** Contienen texto elegido por atacantes y detalle
+    de registros; el modelo vuelve a llamar a las herramientas cuando las necesita.
+  - Las respuestas anteriores van marcadas como opiniones anteriores del propio analista, que pueden citar datos no
+    confiables. El prompt de sistema no cambia, y su regla sobre el texto `untrusted` se aplica a ellas.
+- **Cada turno lo inicia una persona.** Cada turno es pulsar **Enviar** o escribir un comando. No hay seguimientos
+  automáticos ni otro ciclo aparte del ciclo de herramientas que ya existe. Un análisis guiado inicia una
+  conversación o añade un turno.
+- **Aviso y consentimiento una vez por conversación**, al principio, y otra vez cuando cambien los ajustes en los que
+  se apoya.
+- **Almacenamiento.** El almacén de informes pasa al esquema 2, de forma aditiva: cada informe gana un identificador
+  de conversación y un número de turno. Un almacén escrito con el esquema 1 conserva todos sus informes, y cada uno se
+  lee como una conversación de un turno. La retención sigue siendo de 90 días y 1.000 informes, contados por turno.
+- **Presentación.**
+  - El escritorio muestra cada llamada a herramienta en el momento y la respuesta cuando llega. Mostrar el texto de la
+    respuesta a medida que llega se permite donde el proveedor lo transmite así, solo para mostrarlo; el texto que se
+    guarda es el final.
+  - Las respuestas siguen siendo texto simple bajo la etiqueta "Análisis de IA: opinión, no evidencia", sin enlaces ni
+    nada ejecutable. Se pueden presentar listas y párrafos.
+- **La CLI:**
+  - `wpshield analyst ask --continue <id de conversación> "<pregunta>"`;
+  - `wpshield analyst conversations [--last 20]`.
+
+**Implementación.** La CLI y el servicio compartido del analista ofrecen conversaciones. La vista
+previa de un seguimiento usa el mensaje inicial exacto, incluida su fecha y hora. El límite de
+24.000 caracteres abarca la pregunta nueva y el formato del mensaje. Tras la purga, la conversación
+muestra la primera pregunta conservada, los números de los turnos restantes y un aviso sobre los
+turnos eliminados. El chat de escritorio se implementa por separado sobre la misma API del servicio.
+
+## Enmienda 3 - una respuesta con formato (2026-11-30, aceptada por Pedro Hernández)
+
+La primera respuesta real en el servidor fue correcta y difícil de leer: los títulos salieron como caracteres `#`, las
+cifras que se comparan quedaron dentro de frases y la cobertura ocupó la mitad de la página. El operador pidió una
+respuesta que se lea como un análisis con formato.
+
+**Qué reemplaza y qué no.** Reemplaza dos frases, y solo en la presentación:
+- "el escritorio muestra un informe como texto plano", de la sección 9;
+- "las respuestas siguen siendo texto plano ... se pueden maquetar listas y párrafos", de la enmienda 2.
+
+Todo lo demás sigue en pie:
+- la etiqueta "Análisis de IA: opinión, no evidencia";
+- ningún texto se convierte nunca en un enlace ni en un comando ejecutable;
+- un comando en un informe es texto para que el operador lo lea.
+
+- **Un formato cerrado, que interpreta WPShield.**
+  - **Lo que el modelo puede escribir:**
+    - títulos (`#`, `##`, `###`);
+    - párrafos;
+    - listas con viñetas y numeradas, de un nivel;
+    - **negrita** y *cursiva*;
+    - `código en línea`;
+    - tablas simples con `|`.
+  - **Nada más se interpreta.** Un enlace, una imagen, HTML, una nota al pie o un bloque de código cercado se muestran
+    como el texto que son, y una URL es texto.
+  - **Ninguna biblioteca de Markdown lo dibuja.** El intérprete propio de WPShield convierte el texto en un conjunto
+    pequeño de bloques, así que lo que se puede lograr que haga un dibujante queda acotado por ese conjunto.
+- **Un intérprete, varios dibujantes.**
+  - `WPShield.Analyst` es dueño del intérprete. Convierte el texto en títulos, párrafos, listas y tablas, y cada uno
+    lleva su línea de origen.
+  - El escritorio, la consola y más adelante un PDF dibujan esos bloques y nada más.
+  - Todo tramo de texto se limpia de caracteres de control y de formato.
+  - En la consola se escapa, o se escribe como texto plano, para que el texto del modelo nunca se convierta en marcado
+    de consola, en un color ni en un enlace.
+- **Nada se pierde ni se mueve.**
+  - Lo que el intérprete no reconoce se dibuja como un párrafo, con su texto intacto.
+  - Una tabla es una fila de encabezado, una fila separadora y filas con la misma cantidad de celdas que el
+    encabezado. Una fila con otra cantidad hace que toda la tabla se dibuje como texto. Eso es lo que provocaría un `|`
+    dentro de un nombre elegido por un atacante, y nunca debe poner una cifra bajo la columna equivocada.
+  - Las tablas tienen un tope de 8 columnas, 40 filas y 200 caracteres por celda. Por encima de eso se dibujan como
+    texto.
+- **El marcador de "puede aflojar la protección" sobrevive al formato.**
+  - El marcador de la sección 7 se aplica a cada línea de origen sin el marcado en línea, así que `defense.**allow**`
+    sigue coincidiendo.
+  - Una línea marcada conserva su resaltado, se dibuje como párrafo, como elemento de lista o como fila de tabla. Una
+    fila marcada se resalta entera.
+- **El texto guardado no cambia.**
+  - El almacén de informes guarda el texto del modelo exactamente como hoy, y el formato es solo presentación.
+  - La salida simple (`--plain`, o una consola redirigida) imprime el texto como hoy, byte por byte.
+- **La respuesta tiene una forma.** La regla 8 de las instrucciones del sistema pasa a ser un orden fijo, en el idioma
+  configurado:
+  1. una **respuesta corta** de una a tres frases, que dice cuándo la cobertura fue parcial;
+  2. los **hallazgos**, con una tabla donde se comparan cifras;
+  3. **qué revisar**, como una lista numerada de pasos manuales;
+  4. la **cobertura**, al final.
+
+  La regla 3 no cambia: se sigue nombrando todo hueco que deja el panorama incompleto. La cobertura pasa al final, y
+  el escritorio la muestra plegada, pero nunca se recorta. Las instrucciones del resumen y de la investigación
+  conservan su contenido y siguen este orden.
+- **Aceptación.** Ninguna prueba puede mostrar que un modelo sigue una forma. Una ejecución en el servidor del
+  operador, con `analyst.language` en su idioma, es parte de aceptar la implementación.
+## Enmienda 4 - Ollama, un proveedor local (2026-11-30, aceptada por Pedro Hernández)
+
+WPShield es un proyecto de la comunidad, y tiene que ser posible probar el analista sin pagarle a un proveedor. La
+sección 7 suma un cuarto proveedor: **Ollama**, un modelo que corre localmente. El orden recomendado no cambia:
+**primero Anthropic, después OpenAI, después los demás.** La lista de proveedores del catálogo y la documentación los
+presentan en ese orden, con Anthropic marcado como recomendado. El Relay de PeopleWorks va al final, como despliegue
+propio del operador.
+
+- **Protocolo.**
+  - La API de chat nativa de Ollama (`POST /api/chat`), con herramientas y sin transmisión progresiva, sobre
+    `HttpClient`. Ninguna dependencia nueva.
+  - Se elige la API nativa y no el punto compatible con OpenAI porque acepta el tamaño de contexto
+    (`options.num_ctx`).
+  - Las mismas 20 herramientas de solo lectura, el mismo envoltorio `untrusted` y las mismas instrucciones del sistema.
+- **Dirección.**
+  - `analyst.ollama_url`, por defecto `http://127.0.0.1:11434`.
+  - **`http` se acepta solo para una dirección local (loopback).** Cualquier otro servidor tiene que ser `https`: la
+    evidencia que lee el analista nunca cruza una red en texto plano, como ya exige `analyst.relay_url`.
+  - La dirección no lleva usuario, contraseña, consulta ni fragmento. Esta enmienda no tiene clave.
+- **Qué sale del servidor.**
+  - Con una dirección local, **nada sale de este servidor**, y el aviso lo dice así.
+  - Con cualquier otra dirección, la evidencia va a ese servidor, que WPShield no controla, y el aviso lo nombra.
+- **Modelo.**
+  - No hay modelo por defecto, igual que con OpenAI; el operador nombra uno. Para Ollama se rechaza un modelo
+    `claude-`.
+  - **Probar conexión comprueba** que Ollama responde, que el modelo nombrado está descargado y que el modelo declara
+    la capacidad de usar herramientas. Un modelo que no puede usarlas se rechaza con un mensaje que lo dice, porque el
+    analista no funciona sin sus herramientas.
+- **Contexto.**
+  - `analyst.ollama_context` fija `num_ctx`. Tiene un valor por defecto y límites, y como todo valor nuevo queda sin
+    medir hasta que una ejecución real lo mida.
+  - **Ollama recorta en silencio la entrada que no cabe**, y el recorte podría cortar las instrucciones del sistema,
+    que llevan la regla de `untrusted`. Por eso, antes de cada petición, WPShield estima la entrada con un margen
+    conservador. Cuando la estimación no cabe junto a la reserva de salida, la ejecución se detiene con un límite que
+    nombra el contexto, en vez de enviar algo que Ollama recortaría.
+  - Se registran los conteos de tokens de cada respuesta, para poder comparar la estimación con lo que informa Ollama.
+- **Tiempo.**
+  - Un modelo local es lento, así que una ejecución con Ollama tiene su propio límite de tiempo:
+    `analyst.ollama_timeout_minutes`, por defecto 15, con un tope de 60.
+  - Todos los demás límites de la sección 8 siguen igual: 12 llamadas a herramientas, el tope de salida, la
+    cancelación y `analyst.daily_runs`.
+- **Costo.**
+  - El operador no paga por token, así que la ejecución cuenta como costo cero, igual que con el Relay.
+  - No aplica el presupuesto diario de tokens de entrada, que existe para los proveedores que paga el operador.
+- **Calidad, dicho claramente.** La documentación y el texto de la opción del proveedor dicen que un modelo local
+  suele seguir las reglas y usar las herramientas peor que los proveedores recomendados, así que sus respuestas
+  merecen más revisión.
+  - Un modelo pequeño también es más fácil de dirigir con texto inyectado.
+  - El analista solo lee y solo aconseja, así que lo peor posible es un informe engañoso.
+  - El marcador de "aflojar la protección" de la sección 7 se le aplica exactamente igual que a cualquier otro
+    proveedor.
+- **Razonamiento.** `analyst.effort` se traduce a la opción `think` de Ollama donde el modelo la admite, y si no, se
+  ignora. `wpshield analyst status` dice cuál de los dos casos aplica.
+
+**Tal como se implementó.** El control estima la entrada como el tamaño en UTF-8 de la solicitud
+de chat serializada dividido entre tres, redondeado hacia arriba, más 32 tokens por mensaje
+y 256 para la plantilla de chat. Se aplica antes de cada llamada, incluido el reintento sin
+`think`. WPShield también envía `truncate: false` y `shift: false` para las versiones de Ollama
+que admiten esos controles. La reserva que se envía como `options.num_predict` es el menor valor entre 16.000 tokens
+y la mitad del contexto configurado. Así queda espacio para la entrada en contextos pequeños.
+La estimación y el contexto por defecto aún no se han medido con un modelo real.
+
+El esquema 3 del almacén de informes añade las mediciones por llamada de chat. El almacén
+sigue leyendo y migrando los esquemas 1 y 2. `wpshield analyst status` lee localmente el último
+informe medido del modelo seleccionado y muestra su modo de razonamiento y los dos recuentos
+de entrada. `test` consulta las capacidades actuales sin llamar al chat. En el primer turno,
+`/api/show` recibe solo el nombre del modelo. WPShield usa los niveles o el valor booleano
+que anuncia el modelo y reintenta una vez sin `think` si la opción se rechaza expresamente.
+[API de Ollama](https://github.com/ollama/ollama/blob/main/docs/api.md) · [Razonamiento](https://docs.ollama.com/capabilities/thinking) · [Campos de la API de chat nativa](https://github.com/ollama/ollama/blob/main/api/types.go)
+
+El aviso de loopback presupone un modelo local en el servidor configurado. WPShield se conecta
+directamente sin seguir redirecciones y rechaza los modelos que Ollama identifica como modelos
+de nube antes de enviar evidencia. El modo local de Ollama desactiva estas funciones en el
+servidor. [Modo local de Ollama](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+
+El aviso existente del chat del escritorio puede mostrar el mensaje genérico de selección de
+proveedor cuando se rechaza una ejecución de Ollama. La CLI y el panel de Ajustes del
+escritorio dan mensajes específicos de Ollama.
+
+## Enmienda 5 - un límite configurable de llamadas a herramientas (2026-11-30, solicitada por Pedro Hernández)
+
+El primer resumen en el servidor del operador se detuvo sin dar una respuesta: el límite era de 12 llamadas a
+herramientas y el modelo pidió 13. El operador pidió dejar 12 por defecto y que cada instalación pueda cambiarlo.
+
+- **El ajuste.** `analyst.max_tool_calls` es el número de llamadas a herramientas que puede hacer una ejecución: 12 por
+  defecto, de 5 a 30. Reemplaza el 12 fijo de la sección 8 y de las enmiendas 2 y 4. Se lee al empezar cada ejecución.
+- **Un tope en el código.** El ejecutor nunca permite más de 30, diga lo que diga el almacén, así que ninguna ejecución
+  queda sin límite. El rango aún no se ha medido en ejecuciones reales.
+- **Un solo número.** Las instrucciones del sistema le dicen al modelo el mismo límite que aplica el ejecutor.
+- **Al alcanzarlo ocurre lo mismo que antes.** La ejecución se detiene, nombra el límite y el ajuste, y no conserva nada
+  del texto del modelo, para que un análisis más pequeño nunca parezca completo.
+- **Costo.** Cada paso reenvía lo anterior, así que los tokens de entrada crecen más rápido que el número de llamadas.
+  El ajuste lo dice. Los límites de tiempo, de salida y diarios no cambian.
+- **Ejecuciones guardadas.** El código que lee o muestra una ejecución guardada usa el tope y no el ajuste, porque pudo
+  hacerse con un límite más alto.
+
+## Cuándo revisar esta decisión
 - Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el
   operador encontró a mano, y el gasto con los presupuestos.
 - Cuando exista un ADR de acciones: decidir si alguna recomendación puede convertirse en una acción

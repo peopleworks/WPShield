@@ -126,8 +126,9 @@ public sealed class IisWriteBoundaryTests
 
         Assert.True(directory is not null, "The repository could not be located from the test output directory.");
 
-        var source = Path.Combine(directory!.FullName, "src", "WPShield.Cli");
-        var files = Directory.GetFiles(source, "*.cs", SearchOption.AllDirectories)
+        var source = Path.Combine(directory!.FullName, "src");
+        var files = new[] { "WPShield.Cli", "WPShield.Host" }
+            .SelectMany(project => Directory.GetFiles(Path.Combine(source, project), "*.cs", SearchOption.AllDirectories))
             .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
             .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
             .ToArray();

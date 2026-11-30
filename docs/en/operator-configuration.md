@@ -425,7 +425,7 @@ says why somewhere an operator will find it.
 
 ## Evidence store
 
-The `Evidence` section controls the collector that records failed Windows logons into the local
+The `Evidence` section controls the collector that records failed Windows logons, IIS W3C evidence and host facts into the local
 evidence store ([ADR 0007](adr/0007-local-evidence-store.md); what it records and how it reports
 gaps is in [deployment](deployment.md#the-evidence-collector-and-event-log-readers)).
 
@@ -439,6 +439,7 @@ gaps is in [deployment](deployment.md#the-evidence-collector-and-event-log-reade
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `Enabled` | `false` in code, `true` in the shipped `appsettings.json` | Whether the service collects at all. |
+| `CollectorOnly` | `false` | Enables Windows collection with zero traffic routes. Requires `Enabled: true`. Ignores all site entries, including inherited entries. |
 | `Path` | `%ProgramData%\WPShield\evidence\wpshield-evidence.db` | The database file. Must be absolute and name a file. |
 
 `Enabled` follows the same split as `Logging:File:Enabled`, for the same reason: a deployment reads
@@ -456,8 +457,8 @@ other invalid setting.
 Retention is not set here. It is a setting stored in the evidence database itself (`retention.*`,
 validated against its catalog and audited), read again at every hourly pruning pass.
 
-Collection runs on Windows only. On another platform an enabled section is reported at startup and
-nothing is collected.
+Collection runs on Windows only. Collector-only mode refuses startup on another platform.
+In gateway mode on another platform, startup reports that collection is unavailable.
 
 ## Configuration is not hot-reloaded
 

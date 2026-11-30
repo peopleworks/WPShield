@@ -19,13 +19,25 @@ public partial class ListenerWindow : Window
     private AuditReferenceWindow? auditWindow;
     private AttacksWindow? attacksWindow;
     private SettingsWindow? settingsWindow;
+    private ProtectionWindow? protectionWindow;
     private IReadOnlyList<LocalListenerInventory.Table> latest = [];
 
-    public ListenerWindow()
+    internal CommandCenterView Home { get; }
+
+    public ListenerWindow() : this(App.Spanish(), new CommandCenterView())
     {
-        spanish = App.Spanish();
+    }
+
+    internal ListenerWindow(bool spanish, CommandCenterView home)
+    {
+        this.spanish = spanish;
+        Home = home;
         InitializeComponent();
-        Title = "WPShield | " + L("Local network monitor", "Monitor de red local");
+        HomeSlot.Content = Home;
+        HomeButton.Content = L("Command center", "Centro de mando");
+        ListenersButton.Content = L("Local ports", "Puertos locales");
+        Home.OpenTile = OpenCommandTile;
+        Title = "WPShield | " + HomeButton.Content;
         Heading.Text = L("Local ports", "Puertos locales");
         SourceLabel.Text = L("Network monitor  /  Windows", "Monitor de red  /  Windows");
         NavLabel.Text = L("Inventory", "Inventario");
@@ -33,18 +45,21 @@ public partial class ListenerWindow : Window
         PortTrafficButton.Content = L("Port traffic", "Tráfico por puertos");
         AuditButton.Content = L("Audit references", "Referencias de auditoría");
         AttacksButton.Content = L("Attacks", "Ataques");
+        AnalystButton.Content = L("Analyst", "Analista");
         SettingsButton.Content = L("Settings", "Ajustes");
+        ProtectionButton.Content = L("Protection", "Protección");
         AllProtocols.Content = L("All protocols", "Todos los protocolos");
         PreviewLabel.Text = L("Research preview", "Vista previa de investigación");
         RefreshButton.Content = L("Refresh", "Actualizar");
         TcpLabel.Text = L("TCP listeners", "Escuchas TCP");
         UdpLabel.Text = L("Bound UDP sockets", "Sockets UDP vinculados");
         SearchLabel.Content = L("_Search", "_Buscar");
-        Search.ToolTip = L("Address, exact port, PID, process or port name", "Dirección, puerto exacto, PID, proceso o nombre de puerto");
+        Search.ToolTip = L("Address, port, PID, process or port name", "Dirección, puerto, PID, proceso o nombre de puerto");
         AutoRefresh.Content = L("Every 5 s", "Cada 5 s");
         string[] headers = [L("Protocol", "Protocolo"), L("Local address", "Dirección local"), L("Port", "Puerto"),
             L("Family", "Familia"), L("Port name", "Nombre de puerto"), L("Process · PID", "Proceso · PID")];
         for (int i = 0; i < headers.Length; i++) Rows.Columns[i].Header = headers[i];
+        GridTable.Attach(Rows, "listeners", spanish, Search);
         timer.Tick += OnRefresh;
         initialized = true;
     }
@@ -85,17 +100,70 @@ public partial class ListenerWindow : Window
         }
     }
 
-    private async void OnLoaded(object sender, RoutedEventArgs e)
+    private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        // "Reopen as administrator" in the attacks and settings views relaunches with --attacks or
-        // --settings to land there again.
+        // "Reopen as administrator" in the attacks, settings and protection views relaunches with
+        // --attacks, --web, --settings or --protection to land there again.
         var args = Environment.GetCommandLineArgs();
-        if (args.Contains("--attacks")) OpenAttacks(this, e);
+        if (args.Contains("--protection")) OpenProtection(this, e);
+        if (args.Contains("--web")) ShowAttacks(web: true);
+        else if (args.Contains("--attacks")) OpenAttacks(this, e);
         if (args.Contains("--settings")) OpenSettings(this, e);
+    }
+
+    private void OpenHome(object sender, RoutedEventArgs e)
+    {
+        Title = "WPShield | " + HomeButton.Content;
+        Listeners.Visibility = Protocols.Visibility = Visibility.Collapsed;
+        Home.Visibility = Visibility.Visible;
+        timer.Stop();
+    }
+
+    private async void OpenListeners(object sender, RoutedEventArgs e)
+    {
+        Title = "WPShield | " + ListenersButton.Content;
+        Home.Visibility = Visibility.Collapsed;
+        Listeners.Visibility = Protocols.Visibility = Visibility.Visible;
+        timer.IsEnabled = AutoRefresh.IsChecked == true;
         await RefreshAsync();
     }
 
-    private void OpenAttacks(object sender, RoutedEventArgs e)
+    private void OpenCommandTile(CommandTile tile)
+    {
+        switch (tile.Section)
+        {
+            case CommandSection.Protection: OpenProtection(this, new RoutedEventArgs()); break;
+            case CommandSection.Attacks: ShowAttacks(web: false); break;
+            case CommandSection.Web: ShowAttacks(web: true); break;
+            case CommandSection.Analyst: AnalystWindow.Open(this, spanish); break;
+            case CommandSection.Exposure: Home.ShowDetails(tile, () => OpenListeners(this, new RoutedEventArgs())); break;
+            default: Home.ShowDetails(tile); break;
+        }
+    }
+
+    private void OpenProtection(object sender, RoutedEventArgs e)
+    {
+        if (protectionWindow is null)
+        {
+            // Its links open this window's own Attacks and Settings, never a second copy of either.
+            protectionWindow = new ProtectionWindow(spanish, () => OpenAttacks(this, new RoutedEventArgs()),
+                () => OpenSettings(WPShield.Evidence.Decisions.DefenseSettings.Allow));
+            protectionWindow.Owner = this;
+            protectionWindow.Closed += (_, _) => protectionWindow = null;
+            protectionWindow.Show();
+        }
+        else
+        {
+            if (protectionWindow.WindowState == WindowState.Minimized) protectionWindow.WindowState = WindowState.Normal;
+            protectionWindow.Activate();
+        }
+    }
+
+    private void OpenAttacks(object sender, RoutedEventArgs e) => ShowAttacks(web: false);
+
+    private void OpenAnalyst(object sender, RoutedEventArgs e) => AnalystWindow.Open(this, spanish);
+
+    private void ShowAttacks(bool web)
     {
         if (attacksWindow is null)
         {
@@ -108,13 +176,18 @@ public partial class ListenerWindow : Window
             if (attacksWindow.WindowState == WindowState.Minimized) attacksWindow.WindowState = WindowState.Normal;
             attacksWindow.Activate();
         }
+        if (web) attacksWindow.OpenWebView();
+        else attacksWindow.OpenAttacksView();
     }
 
-    private void OpenSettings(object sender, RoutedEventArgs e)
+    private void OpenSettings(object sender, RoutedEventArgs e) => OpenSettings(null);
+
+    /// <summary>Opens Settings, or brings it forward, with <paramref name="key"/> selected when one is named.</summary>
+    private void OpenSettings(string? key)
     {
         if (settingsWindow is null)
         {
-            settingsWindow = new SettingsWindow(spanish) { Owner = this };
+            settingsWindow = new SettingsWindow(spanish, key) { Owner = this };
             settingsWindow.Closed += (_, _) => settingsWindow = null;
             settingsWindow.Show();
         }
@@ -122,11 +195,14 @@ public partial class ListenerWindow : Window
         {
             if (settingsWindow.WindowState == WindowState.Minimized) settingsWindow.WindowState = WindowState.Normal;
             settingsWindow.Activate();
+            if (key is not null) _ = settingsWindow.Select(key);
         }
     }
 
-    private void OpenPortTraffic(object sender, RoutedEventArgs e)
+    private async void OpenPortTraffic(object sender, RoutedEventArgs e)
     {
+        if (latest.Count == 0) await RefreshAsync();
+        if (closed) return;
         if (portTrafficWindow is null)
         {
             portTrafficWindow = new PortTrafficWindow(spanish, () => inventory.Select(row => row.Port)) { Owner = this };
@@ -235,16 +311,13 @@ public partial class ListenerWindow : Window
     private void ShowRows()
     {
         string? protocol = Protocols.SelectedIndex switch { 1 => "TCP", 2 => "UDP", _ => null };
-        var previous = (Rows.SelectedItem as ListenerRow)?.Key;
-        var query = Search.Text.Trim();
-        var visible = inventory.Where(row => row.Matches(protocol, query)).ToArray();
-        Rows.ItemsSource = visible;
-        if (previous.HasValue) Rows.SelectedItem = visible.FirstOrDefault(row => row.Key == previous.Value);
+        var observed = inventory.Where(row => row.Matches(protocol, "")).ToArray();
+        GridRefresh.Replace(Rows, observed, static item => (item as ListenerRow)?.Key);
         var hasReadableTable = latest.Any(t => (protocol is null || t.Protocol == protocol) && t.Status != "unavailable");
         Empty.Text = hasReadableTable ? L("No matches in the observed rows", "Sin coincidencias en las filas observadas") :
             L("Socket table unavailable", "Tabla de sockets no disponible");
-        Empty.Visibility = visible.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Footer.Text = L($"{visible.Length} of {inventory.Length} observed sockets", $"{visible.Length} de {inventory.Length} sockets observados");
+        Empty.Visibility = observed.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Footer.Text = L($"{observed.Length} of {inventory.Length} observed sockets", $"{observed.Length} de {inventory.Length} sockets observados");
     }
 
     private void OnAutoChanged(object sender, RoutedEventArgs e) => timer.IsEnabled = AutoRefresh.IsChecked == true;

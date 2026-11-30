@@ -6,15 +6,26 @@
 
 | Question | First command | Requirements and evidence |
 | --- | --- | --- |
+| Which build am I running? | `wpshield version` | Prints the version and the commit the build came from, such as `WPShield 0.2.0 (commit 9f82520)`. Every package of a release line says the same version, so the commit is what tells an old copy from a new one. PowerShell runs `wpshield.exe` from the `PATH` unless you type `.\wpshield.exe`; `(Get-Command wpshield.exe).Source` shows which copy it runs. |
+| How is the server doing right now? | Open the desktop monitor's **Command center** | The home view shows collector and sensor status, logon and web activity, server health, IIS posture and firewall exposure from the evidence store. Select a tile for details. [Command center](#desktop-command-center) |
 | Which rule fired on my IIS-hosted WordPress site? | `wpshield watch --plain` | Start the gateway in Monitor on loopback and read its evidence log. [Request evidence](request-evidence.md) |
 | Which local ports are in use? | `wpshield network-monitor --listeners` | Use `--protocol tcp --local-address 127.0.0.1` to find sockets bound to IPv4 loopback. Add `--port-hints` for conventional port names or `--owners` for the observed PID. [Listener inventory](network-sensor-design.md#local-listener-inventory) |
 | Can I see local ports in a window? | `dotnet run --project src/WPShield.Desktop -c Release` | Browse TCP listeners and bound UDP sockets in a Windows desktop window, with the process name when its start time confirms the observed PID. Search by address, port, PID, process or port name. [Desktop monitor](network-sensor-design.md#desktop-monitor) |
 | Who is trying to log in to this server? | Open **Attacks** in the desktop monitor | Failed Remote Desktop, SMB and network logons from the last 24 hours, then live: totals, a timeline, one row per source address and a slide-in detail with the accounts tried and other attackers in the same network. **7 d** and **30 d** read the WPShield service's evidence store. Needs administrator rights, and says so instead of showing an empty board. [Attacks view](network-sensor-design.md#attacks) |
+| What did IIS record for each site and address? | Open **Attacks → Web** in the desktop monitor | Check coverage and remedies, then filter by period or site. Select an address to see rules, observations and cleaned paths. [Desktop Web tab](#desktop-web-tab) |
+| Which networks account for most failed logons or web attack signals? | Open **Attacks → Networks** in the desktop monitor | Compare **Logons**, **Web** and networks observed in **Both** channels. [Desktop Networks tab](#desktop-networks-tab) |
 | Who attacked this server last week? | `wpshield attacks --range 7d` | Totals and top source addresses from the evidence store, or one address's history with `--source`. Says when an answer comes from hourly aggregates and lists unrecorded time as "no data", never zero. Elevated prompt; `--json` for scripts. [Attack history](network-sensor-design.md#attack-history-from-the-command-line) |
+| What did the web logs show: who probed my sites, and did a PHP file answer that should not? | `wpshield web --range 24h` | The WPShield service collects from each site's readable IIS W3C log. The command shows coverage, remedies, hourly totals, path rules and observations. Use an elevated prompt with optional `--site`, `--source` or `--json`. Use [`--site` with `--markdown`](#wpshield-web) for a report that omits source addresses. [Web evidence](network-sensor-design.md#web-evidence-from-the-iis-logs) |
+| Which pools run as an administrator, which web sites run PHP, and which web roots are broadly writable or overlap FTP folders? | `wpshield audit` (elevated) | Lists which WordPress sites should keep PHP and warns when other web sites run it, including through site-level mappings. For pools that use a named account, move every pool off the account before changing its password. Apply the remedies by hand. [Audit](audit.md) |
+| How is this server doing: restarts, posture, exposure, sessions, what it runs? | `wpshield host` (elevated) | The host facts the collector snapshots (ADR 0013): health with unexpected restarts and their bugcheck codes and the patch level (build, kernel version, last cumulative update and the days since), IIS sites, the audit's posture ("pools as an administrator: N of M"), listening ports with their exposure *by the Windows Firewall rules* (red for SMB, RPC, SQL Server, MySQL, PostgreSQL, VNC and WinRM open to any address, each with the rules that open it), how far back the System, Security and Application logs reach and what fills them, RDP sessions with their source address, and non-Microsoft accounts, services (flagged when stuck in a start loop) and tasks with what changed. Arguments are never stored, only flags; account full names are only compared, never stored. Every fact shows its age and status; `--live` reads now and writes nothing; `--all` adds the rules behind every open port (`ports`) or the quiet Microsoft tasks (`inventory tasks`). Read-only: nothing on the server changes. [Host facts](host-facts.md) |
 | What would WPShield block, and why? | `wpshield decisions --active` | The decision engine's records in Monitor: nothing is blocked. `would-block`, `protected`, `refused`, `report` and `expire`, with the rule, the counts and the expiry; without `--active`, a range of them with its coverage. Thresholds and the allow-list are `defense.*` settings. Elevated prompt; `--json` for scripts. [Decisions](network-sensor-design.md#decisions-monitor) |
+| What should I block myself, and how? | `wpshield proposals` (elevated) | ADR 0014. Proposals built over the engine's would-block decisions: a target the engine decided against is `proposed` when it attacked on `proposals.return_days` (2) distinct days, active or not, or when it was observed for `proposals.observe_days` (7) and is still active within `proposals.still_active_hours` (48); two proposed addresses of one /24 or /64 become one proposal for the network. Never proposed (`refused`): anything on your allow-list, this host's addresses, a private range, an address holding a Remote Desktop session, or anything when the session table cannot be read. `blocked` when one of your rules covers it: group `WPShield`, or a name starting with `WPShield`. `--commands powershell` or `netsh` prints each block with its undo and a review date (`--ports 3389` limits it); `--export cidr` or `csv` prints the list for a provider's network firewall. **WPShield never runs a command and never changes the firewall: you do.** |
+| What is WPShield doing on this server right now? | Open **Protection** in the desktop monitor | Whether the collector is recording (from the evidence store), the `WPShield` service beside it (read only), the mode (Monitor: nothing is blocked), which sensors record, and the decision engine's records in force, of the last 24 hours and of 30 days, with search. Every count is `—` when nobody could look, never 0. [Protection](network-sensor-design.md#protection) |
+| Can I label or allow an address where I see it? | Select it in **Attacks**, then **Label…** or **Allow…** | Sets that exact address's label, or adds the exact address (never its network) to `defense.allow` after a confirmation that says the engine will never decide against it and warns with counts when it looks like an attacker. Needs elevation and a reason, recorded like a Settings change. [Label and Allow](network-sensor-design.md#attacks) |
 | How do I name my office's address? | Open **Settings** in the desktop monitor, or `wpshield settings set labels.addresses --value-file labels.json --reason "..."` | Labels appear next to matching addresses in `wpshield attacks` and the Attacks view; they never allow or block. The window edits every setting without a JSON file; **My current connection** adds the address this server sees for your Remote Desktop session. Changing a setting needs elevation and a reason, is recorded with who and why, and says when it takes effect. [Settings window](network-sensor-design.md#settings-window) · [Settings](network-sensor-design.md#settings) |
 | Who is trying to log in to this server? | Open **Attacks** in the desktop monitor | Failed Remote Desktop, SMB and network logons from the last 24 hours, then live: totals, a timeline, one row per source address and a slide-in detail with the accounts tried and other attackers in the same network. Needs administrator rights to read the Security log, and says so instead of showing an empty board. [Attacks view](network-sensor-design.md#attacks) |
-| Can I ask an assistant who attacked this server? | `wpshield mcp`, started by Claude Desktop or Claude Code | A read-only MCP server over the evidence store: totals, top sources, one address's history, a timeline, coverage and block decisions. Opens no port and changes nothing. The assistant must run elevated on the server, and its answers go to its model provider; account names only if you allow them. [MCP server](mcp-server.md) |
+| Can I ask an assistant who attacked this server? | `wpshield mcp`, started by Claude Desktop or Claude Code | A read-only MCP server over the evidence store: totals, top sources, one address's history, a timeline, coverage and block decisions, the IIS log evidence, and the host facts (health and unexpected restarts, IIS sites and posture, listening ports, RDP sessions, accounts, services and tasks) from the collector's snapshots. Opens no port and changes nothing. The assistant must run elevated on the server, and its answers go to its model provider; account names only if you allow them (`mcp.detailed_records`), and this server's own names only if you allow them (`mcp.host_details`). [MCP server](mcp-server.md) |
+| Can WPShield itself write me a digest of the attacks? | Open **Analyst** in the desktop, or run `wpshield analyst digest` after `wpshield analyst status` | An optional AI analyst, off by default, with Anthropic, OpenAI, Ollama or the PeopleWorks Relay. Ollama needs no key. Other providers read it from your account's environment or Windows Credential Manager. The desktop previews guided questions before you choose to send them. Evidence goes to the provider you choose. It never blocks or changes anything, and each report is an opinion, not evidence. Requires elevation. [AI analyst](analyst.md) · [OpenAI setup](analyst.md#openai-setup) · [Ollama setup](analyst.md#ollama-setup) |
 | How busy is one network adapter? | Open **Adapter traffic** in the desktop monitor | Compare received and sent bytes per second for one Windows interface. Works without Npcap. [Adapter traffic](network-sensor-design.md#adapter-traffic) |
 | How much traffic involves selected TCP or UDP ports? | Open **Port traffic** in the desktop monitor | Type ports or add them from the port list, then select a capture adapter. The chart shows observed IP bytes per second and coverage for each interval. Requires Npcap and administrator privileges. [Traffic history](network-sensor-design.md#traffic-history) |
 | How do I copy one record from a saved audit? | Open **Audit references** in the desktop monitor | Open one WPShield JSON snapshot, select the row with the arrow keys and press Ctrl+C to copy its reference. [Selected audit reference](network-sensor-design.md#selected-audit-reference) |
@@ -22,6 +33,203 @@
 | Which record confirms a login? | `wpshield network-monitor --sql-instance MSSQLSERVER --json` | Read the local Application log for SQL. For RDP, add `--rdp-port` and its local port number to a flow capture that includes that port. [Login evidence](network-sensor-design.md#remote-desktop-logon-evidence) · [Export one audit reference](network-sensor-design.md#selected-audit-reference) |
 
 An instance-level SQL login can be verified even when its TCP flow attribution remains `unknown`. [Guía del operador en español](../es/diseno-sensor-red.md)
+
+### Analyst conversations
+
+In **Analyst**, use **New conversation** or choose a saved conversation, review what leaves the
+host and what will be sent, then press **Send**. The desktop asks for consent per conversation and
+again if the provider, model, Relay or Ollama address, or disclosure settings change. Every turn counts
+against the UTC budget. **Stop** cancels the active turn. [Desktop chat](analyst.md#from-the-desktop)
+
+Use `wpshield analyst conversations [--last 20]` from an elevated prompt to find a conversation ID.
+Continue it with `wpshield analyst ask --continue <conversation id> "<question>"`. Use
+`wpshield analyst show <report id>` to read a report and see its conversation and turn. A follow-up
+sends bounded previous question and answer text to the selected provider and consumes a run from
+the daily budget. [Conversations and disclosure](analyst.md#conversations)
+
+Answers are requested in the order **Short answer → Findings → What to check → Coverage**. The
+desktop collapses coverage without removing it. Interactive `ask`, `digest`, `investigate` and
+`show` format the answer; use `--plain` or redirect stdout to keep the previous text output.
+[Answer format](analyst.md#answer-format)
+
+### Desktop command center
+
+The desktop opens on **Command center**. **Local ports** in the sidebar opens the socket inventory.
+The WPShield service continuously collects logon failures, IIS evidence and host facts. The home
+view reads the store every 30 seconds while visible and pauses when minimized. Use an elevated
+`wpshield evidence collect` with the service stopped for foreground validation. [Collector-only mode and read grants](deployment.md#collect-without-a-traffic-route)
+
+- **WPShield, RDP / SMB attacks and Web** show sensor status and recorded activity. The logon
+  baseline averages the recorded whole hours of the last seven days. Web request rates use the last
+  complete UTC hour plus the current hour so far. `WEB-OBS-001` turns red for a recorded observation,
+  green after zero observations with full coverage for every site, and grey when zero cannot be
+  established.
+- **Server health, IIS posture and Exposure** show the latest snapshots. Health includes 24-hour
+  trends, recorded restarts with bugcheck codes and patch facts. Posture tracks the share of pools
+  moved off administrator identities. Exposure reports the verdict **by the Windows Firewall rules**.
+  Missing and unreadable facts show their status, and snapshots past their next scheduled read show
+  **STALE** with their age.
+- **AI analyst** opens the same window as the main navigation. Check the provider, today's budget
+  and what leaves the host before sending a question. **Analyze with AI…** on an Attacks,
+  Networks or Web row fills in its source without sending anything. The conversation list and
+  transcripts use the same report store as the CLI.
+  [From the desktop](analyst.md#from-the-desktop).
+- Outbound connections from web processes are marked **Not measured yet**.
+
+Select a tile to open its detailed view. All host and web facts shown here come from recorded
+evidence. [Host facts](host-facts.md)
+
+### Desktop Web tab
+
+Start the WPShield service on the IIS host and review its site coverage. In the desktop monitor,
+open **Attacks → Web**, or launch the desktop executable with `--web`. The tab opens
+the evidence store read-only. If the store is from before schema 2, the current collector
+migrates it when it opens it for writing. Refresh the tab after that.
+
+Select **1 h**, **6 h**, **24 h**, **7 d** or **30 d** and choose **All sites** or a site by name.
+**Live** re-reads the store every 10 seconds while the tab is open. **Refresh** reads it on demand.
+Coverage lists sites whose logs were unavailable and their recorded remedies. Gaps show as **no
+data**. Request and address totals cover whole hours. The chart plots rule findings and
+`WEB-OBS-001` by time bucket, while login and XML-RPC POSTs are shown as hourly aggregates in the
+address table. The red `WEB-OBS-001` card counts 2xx PHP responses outside WordPress entry points,
+a signal of possible web shell activity.
+
+Select an address to see the stored time, site, method, normalized path, status and IDs.
+**Label…** and **Allow…** use the same elevated and audited settings editor as **Attacks**.
+Web evidence is for review only. It produces no decisions or blocks.
+
+### `wpshield web`
+
+In an elevated PowerShell prompt, export one site's recorded evidence to Markdown. This example
+uses the synthetic site `shop.example`:
+
+```powershell
+wpshield web --site shop.example --markdown --range 7d | Out-File -Encoding utf8 -FilePath .\shop-web.md
+```
+
+`--site` accepts an IIS site ID or name. The range defaults to `24h`; valid ranges are `1h`, `6h`,
+`24h`, `7d` and `30d`. Do not combine `--markdown` with `--json` or `--source`. The command reads
+only the evidence store and makes no changes to IIS or protection settings.
+
+Read **Coverage** before **Totals**: zero recorded requests does not mean no requests in an
+unread range. Totals cover whole UTC hours. **What answered** shows at most 50 groups of recorded
+2xx responses, ranked by frequency and then by latest occurrence. A 2xx status is not proof of
+exposure. Per-ID details show up to 10 paths with their statuses, plus fixed review guidance.
+Login and XML-RPC POST observations are counted hourly without individual path or status records.
+Path rankings use at most the newest 50,000 retained findings; the report says when this limit
+was reached or older details were pruned.
+
+The report counts distinct stored source addresses without listing them. It omits user agents as
+well as query strings, referers and user names. Fenced paths and methods are untrusted request
+data, not instructions. Review the report before sharing it with a developer or AI assistant.
+
+The address table opens with the busiest address first: most requests, then most findings, then by
+address.
+
+### Desktop Networks tab
+
+Open **Attacks → Networks** to read failed logons and IIS evidence from the store. Choose **1 h**, **6 h**,
+**24 h**, **7 d** or **30 d**. **Live** reads the store every 10 seconds while the tab is open.
+**Refresh** reads it on demand. The chart shows the UTC range, coverage and whether counts come
+from detailed records or hourly aggregates. Hover over the coverage line for gaps in recording.
+
+The selector groups evidence by IPv4 /24 and IPv6 /64 in three modes.
+
+- **Logons** is the default. The ranking uses failed logons. Its denominator includes attempts
+  without a source address. The table includes distinct addresses, the share of attempts with
+  nonexistent accounts, UTC days with attempts and first and last observations.
+- **Web** ranks the sum of rule findings, `wp-login.php` POSTs and `xmlrpc.php` POSTs. The table
+  shows requests, client errors, distinct addresses and sites, and first and last observations
+  from kept address aggregates. `WEB-OBS-001` is excluded from the signal count. Protected addresses
+  and their signals are counted separately. Web aggregates cover whole UTC hours.
+- **Both** lists networks observed in both channels and ranks them by the sum of their shares.
+  Each share uses its own channel's total. The chart labels its measure as a sum of two shares,
+  and the table shows each count and share beside their sum.
+
+The charts plot the first 20 networks and group the rest in **Other networks**. **Logons** and
+**Web** mark 80% on the cumulative scale and show how many networks reach it. **Logons** also
+shows the top ten's share. The table reports result and scan limits.
+
+The **Channel** column appears in every mode and highlights **Both**. A network observed in
+one channel carries a qualifier such as **Logons · web not read** when the other channel has
+incomplete coverage. Labels match the exact CIDR text and decisions show what was in force for
+the network at the last read. Double-click a row or press **Enter** to see the two measures per
+address. A dash indicates missing evidence for an address in a channel. Select rows to see what
+they accounted for in the selected period. **Both** reports both historical measures. The tab
+serves as read-only evidence.
+
+### Editing settings in the desktop
+
+**Settings** uses on/off controls, bounded number boxes, drop-down choices with explanations, and
+rows for allow-lists, address labels and IIS sites. Site suggestions come from the last recorded IIS
+snapshot; you can also type a name. An invalid value disables **Save** and shows how to fix it, with
+an example. **Advanced (JSON)** uses the same validation. Before saving, check the old and new
+values and when the change takes effect. Saving requires administrator rights and an audited reason.
+
+Select any `analyst.*` setting to open **Analyst key**. The masked field never reveals the key. It
+is saved separately in Windows Credential Manager for the account shown, without elevation, and
+**Remove key** asks first. An environment variable still takes precedence and is never changed.
+**Test connection** uses the saved provider configuration and reports which source supplied the key.
+
+### Desktop tables: sorting and CSV export
+
+**Working with tables.** Click a header to sort, then click again to reverse the order. Hold
+**Shift** and click another header to add it to the sort; numbers by the arrows show the priority.
+Addresses and networks sort numerically, with IPv4 before IPv6, and the leading address or network
+stays visible when you scroll sideways. Double-click a header divider to fit the column to its
+contents. Right-click a header to show or hide columns or choose **Reset columns**. Widths, hidden
+columns and sort are saved per table when you close the window in
+`%LOCALAPPDATA%\WPShield\desktop-grids.json`, not in the evidence store.
+
+Type in the filter box (**Search** in Attacks, Protection and Local ports) or press **Ctrl+F** to jump to it.
+It matches the cleaned text of visible columns; the status line shows the number of rows displayed
+and the sort. Choose **Clear** to remove the filter. Refreshing keeps the filter, layout and sort,
+as well as the scroll position and selected rows that are still present.
+
+Select rows and press **Ctrl+C** for tab-separated text with headers, in table order. The row menu
+also offers **Copy cell** and **Copy rows**. Clipboard text uses the same spreadsheet formula
+protection as CSV.
+
+Right-click a table and choose **Export CSV…** to save exactly what it shows: the visible columns,
+the rows in their current sort, and the headers in the window's language. The same applies to the
+**Audit references** list. A save dialog opens in **Documents** with a name such as
+`wpshield-web-2026-11-26-1830.csv`. Nothing but the file you choose is written.
+
+The file is UTF-8 with a byte order mark, so Excel reads accents. Fields are quoted per RFC 4180 and
+lines end in CRLF. If Excel puts everything in one column, which happens with a semicolon list
+separator, open the file through **Data → From Text/CSV**.
+
+Numbers, times (UTC, as `yyyy-MM-dd HH:mm:ss`) and shares (as fractions, `0.93`) are written as
+values. Every text cell is treated as attacker-chosen, because many are: paths, attempted account
+names, user agents and labels. Each text cell is cleaned like the window cleans it, with control and
+format characters replaced and the length bounded. It also gets a leading `'` when, after leading
+spaces, it starts with `=`, `+`, `-`, `@`, a tab or a carriage return, or their full-width forms. A
+spreadsheet then reads `=HYPERLINK(...)` or `+cmd|...` as text, never as a formula. The choice
+follows the column's type, not the value: a text column holding `-2+3` is still text.
+
+### Regenerate desktop screenshots
+
+From the repository root on Windows with the .NET 10 SDK and a desktop session, run:
+
+```powershell
+dotnet run --project tools/WPShield.Desktop.Demo -c Release
+```
+
+The tool generates a temporary evidence store at the current schema and a synthetic audit snapshot.
+It renders command center, Attacks, Web, Protection, Settings, Audit references and the AI analyst in English and
+Spanish at 1440 × 900 and 96 DPI. It replaces the PNGs in `docs/assets/screenshots/` after all views
+render and removes the temporary data. The capture contains only WPF content fed by the synthetic
+fixture. It uses the desktop's native light palette. The AI analyst capture is a scripted conversation: two read-only tools run against the synthetic store and the answer is built from the same synthetic failures, so nothing is sent anywhere. The social preview card, `assets/social-preview.png`, is rendered from `tools/social-preview/social-preview.html` at exactly 1280 × 640 in any headless Chromium; render it again after the English analyst capture changes.
+
+To keep a demo database for CLI queries, choose a new filename in an existing directory:
+
+```powershell
+dotnet run --project tools/WPShield.Desktop.Demo -c Release -- --store "$env:TEMP\wpshield-demo-example.db"
+```
+
+The fixture clock is fixed at 2026-11-26 12:42 UTC. Use that date when querying the demo database.
+The generator rejects existing files and the default WPShield evidence directory. The tool is
+available from the source checkout.
 
 ## Project status
 
@@ -71,7 +279,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 2,210 tests across twelve projects — 251 for the abstractions, 90 for the core, 98 for the Windows rules, 293 for the WordPress rules, 544 for the CLI, 176 for the desktop monitor, 475 for the gateway, 41 for the network sensor, 14 for the network filter, 95 for the security monitor, 128 for the evidence store and 5 for integration. Runtime depends on the machine; the gateway suite includes timeout and cancellation scenarios.
+The suite is 3,474 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 870 for the CLI, 390 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 65 for the network filter, 116 for the security monitor, 317 for the evidence store, 67 for the IIS log sensor, 183 for the analyst and 12 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 
@@ -162,6 +370,7 @@ WPShield/
 |   |-- WPShield.Logging/            JSON Lines file logging, kept out of the gateway
 |   `-- WPShield.Gateway/            Loopback-only M1 HTTP gateway
 |   `-- WPShield.NetworkSensor/     Passive network metadata capture (Npcap, operator-named ports)
+|   `-- WPShield.WebEvidence/       IIS W3C log sensor: path rules and observations (portable)
 |-- tests/                            xUnit test projects
 |-- scripts/                          Read-only operator scripts: triage, IIS validation
 |-- assets/                           Hero and social images

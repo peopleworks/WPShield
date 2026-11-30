@@ -14,6 +14,195 @@ must complete first.
 
 ### Added
 
+- `analyst.max_tool_calls` sets how many tool calls one analyst run may make: 12 by default, from 5 to 30 (ADR 0010, amendment 5). The model is told the same limit, and a stopped run names the setting. `wpshield analyst status` shows it, and the desktop shows every call of a saved run even after the limit is lowered.
+- A social preview card for the repository and the landing page (`assets/social-preview.png`, 1280 × 640): the research-preview badge, the WPShield wordmark and message, and the AI analyst window, rendered from `tools/social-preview/social-preview.html`. It replaces an early SVG card that described only the upload rules.
+- The AI analyst looks like the rest of the desktop: the short answer is a card with a teal rule, tables have banded rows, hairline rules and columns sized to their content, a line that may loosen protection is amber with its marker, the loosening notice is a callout, guided analyses are pills, **Send** is the primary button, and the day's runs show as a bar. Tool chips show times as the desktop does (`2026-11-23 12:42 UTC`). In the console the short answer is a rounded panel, headings are rules and tables have rounded borders. The screenshot tool renders the analyst too, in English and Spanish, from a scripted conversation over the synthetic store, and the README and the landing page show it.
+- The optional analyst supports Ollama with its native chat API and read-only tools. It needs no
+  key, defaults to loopback, and requires HTTPS for a remote host. `wpshield analyst test` checks
+  reachability, the installed model and tool support without a chat. The Ollama context guard and
+  run timeout are configurable. Reports record estimated and measured context per chat and Ollama
+  usage is excluded from the paid token budget.
+
+- The optional analyst supports OpenAI through the Responses API with `store: false`. Select
+  an OpenAI model explicitly and use `wpshield analyst key set openai` or `OPENAI_API_KEY`.
+  OpenAI uses the same read-only tools, budgets and reports.
+
+- The analyst now requests a short answer, findings, manual checks and coverage in that order. The
+  desktop and interactive console share a closed format with tables and visible loosening warnings.
+  The desktop collapses coverage; `--plain` and redirected output retain the previous text format.
+- The desktop **AI analyst** opens a conversation list and chat. Each turn requires an explicit
+  send and uses the existing UTC budgets. Consent is per conversation and disclosure, and the exact
+  follow-up message can be reviewed before sending. The transcript shows live read-only tool
+  calls, then the labelled plain-text answer or the reason the turn stopped.
+- `wpshield version` names the commit the build came from (`WPShield 0.2.0 (commit 9f82520) - research preview, not approved for production traffic`), since every package of a release line carries the same version number. `unknown` when the build carries no commit.
+- **Analyst key** in desktop Settings saves or removes a masked key in Windows Credential Manager
+  for the displayed Windows account, independently of the evidence store and without elevation.
+  The section shows which source takes precedence and can test the saved provider configuration.
+- Continue saved analyst conversations with `wpshield analyst ask --continue <id> "<question>"`
+  and list them with `wpshield analyst conversations`. Schema-1 reports remain readable and migrate
+  to individual conversations. Follow-ups carry bounded question and answer text, and guided
+  previews now show the opening message for their selected role.
+- Desktop grids share a style with visible multi-column sorting, row counts, typed columns and
+  share bars. Quick filters search cleaned text in visible columns; copying rows uses the CSV
+  formula guard. Column widths, visibility and sort are saved per viewer, outside the evidence store.
+- **Settings** uses catalog-defined toggles, bounded numbers, explained choices, validated text and
+  list editors in English and Spanish. IIS site suggestions come from the last recorded snapshot,
+  with manual input still available. Inline corrections include examples; a preview shows the old
+  and new values and when they apply. **Advanced (JSON)** and audited, administrator-only writes
+  remain available, and CLI validation messages are unchanged.
+- The analyst's provider key can be saved in the user's **Windows Credential Manager** (ADR 0010, amendment 1):
+  `wpshield analyst key set <provider>` asks for it at a prompt that shows a star per character and stores it as
+  `WPShield/analyst/<provider>`, encrypted by Windows; `key remove` deletes it. The environment variable is still read first,
+  `status` names which source the key came from and never what it holds, and a saved key is scrubbed from provider
+  messages like an environment key. The key is never a setting, an argument or anything a tool returns.
+- **AI analyst** in the desktop shares the CLI's read-only tools, provider checks, UTC budgets and
+  saved reports. Seven bilingual guided analyses preview the message and require consent before
+  the first run in each window. **Analyze with AI…** opens a source investigation from Attacks,
+  Networks or Web without sending anything. Reports are read-only plain text and highlight
+  recommendations that would loosen protection.
+- `wpshield proposals` also proposes **returners** (ADR 0014, amendment 1): a target the engine decided against that had
+  failed logons on `proposals.return_days` (2) distinct days within the lookback is proposed whether it is active now or
+  not. The days come from the stored hourly attempts, which reach back further than the engine's decisions; on the first
+  real host every attacker had decisions on one day only, so the 7-day observation proposed nothing. Every row now shows
+  its days with attempts beside its days with decisions.
+- The WPShield Windows service continuously collects failed logons, IIS W3C evidence and host
+  facts. `Evidence:CollectorOnly` starts the service on loopback with zero traffic routes. The
+  installer prints optional IIS read grants by SID, and access failures show coverage gaps or
+  unavailable snapshots with remedies.
+- The desktop **Networks** tab adds **Web** and **Both** alongside **Logons**. Web ranks IIS attack
+  signals and counts protected addresses separately. Both ranks networks seen in the two channels
+  by the sum of their two shares. The sortable **Channel** column identifies gaps in the other
+  channel, and the address detail shows both measures.
+- `wpshield proposals` (ADR 0014): what WPShield proposes you block, built over the engine's would-block decisions with a
+  persistence window - `candidate`, `proposed`, `quiet`, `blocked` by one of your rules (group or name prefix `WPShield`),
+  or `refused` because it could lock you out. `--commands powershell|netsh` prints each block with its undo and a review
+  date, built from parsed values only; `--export cidr|csv` prints the list for a provider's network firewall. Proposals are
+  never decisions and never reach the engine, and WPShield never runs a command: a source scan fails the build if the
+  proposal code can start a process or reach the firewall's COM interface. Six `proposals.*` settings join the catalog.
+- **Networks** in the desktop **Attacks** window ranks recorded failed logons by IPv4 /24 or IPv6
+  /64. Its Pareto chart shows the top 20, the rest together and the 80% reference. The table shows
+  exact CIDR labels, decisions in force and the historical share of selected networks. It opens a
+  network's sources in the shared detail panel and reports coverage gaps and scan limits.
+- `wpshield web --site <id|name> --markdown` exports a read-only, per-site IIS evidence report.
+  Coverage comes first, then UTC-hour totals, recorded 2xx responses and fixed review guidance by
+  rule or observation. The report omits source addresses and user agents and confines request
+  paths and methods to bounded code blocks.
+- A source-only tool generates a synthetic evidence store and renders the six desktop views in
+  English and Spanish at a fixed size and DPI. The README and landing page use those captures.
+- Host facts refined after the first real `wpshield host` run (ADR 0013, as built), all read-only and bounded:
+  - `listening_ports` names, for each port open to any address, the enabled allow rules that open it (at most five, a
+    program rule on any port marked as such) or why no rule was needed; `wpshield host ports` prints them under each red
+    port and, with `--all`, under every port open to any address. In MCP (`opened_by`) they are host details behind
+    `mcp.host_details`.
+  - `host_health` records how far back the System, Security and Application logs reach, their size, and the event that fills
+    the newest 5,000 records; a log shorter than a week is called out with the manual `wevtutil` remedy. An unreadable log is
+    unknown, never empty. In MCP (`event_logs`) the dominant provider is a host detail.
+  - When the Windows Update log names no cumulative update, the patch level adds the newest installed hotfix from
+    `Win32_QuickFixEngineering`, labelled with that source; an unreadable list is unknown. A kernel file revision a little
+    below the `UBR` is stated as normal, because not every update replaces `ntoskrnl.exe`.
+  - The services inventory flags `not-running` (automatic, but start-pending, paused, or stopped after a failure in 24 hours),
+    `start-pending` and `flapping` (ten or more state changes in an hour), from at most 5,000 System records.
+  - `wpshield host inventory tasks` folds the Microsoft-signed tasks under `\Microsoft\Windows\` that are listed only for
+    running a script host into one counted line; `--all` shows them. They are still read and stored.
+- **Export CSV…** on every desktop table (right-click): **Attacks**, **Web**, **Protection**, **Local ports**,
+  **Port traffic**, the **Settings** history and the **Audit references** list. It writes exactly what the table shows
+  (visible columns, rows in their current sort, headers in the window's language) to the one file chosen in a save
+  dialog that starts in Documents. The file is UTF-8 with a BOM, RFC 4180 quoted, with CRLF line ends. Numbers and UTC
+  times are written as values. Every text cell is cleaned like the window cleans it and bounded, and gets a leading `'`
+  when it would start a spreadsheet formula (`=`, `+`, `-`, `@`, tab, carriage return or their full-width forms). The
+  rule follows the column's type, never the value, because paths, attempted account names and labels are
+  attacker-chosen.
+- Six read-only host tools in `wpshield mcp`, which the AI analyst gets too (ADR 0013 as built, ADR 0008 table):
+  `host_health` (uptime, CPU, memory, disk, the patch level as Windows reports it, the unexpected restarts of the last 30 days
+  with their bugcheck codes, and the last 24 hours), `iis_sites`, `iis_posture` (the audit's summary and the history of pools
+  running as an administrator), `listening_ports` (verdicts by the Windows Firewall rules, red marked), `rdp_sessions` (`24h` or
+  `7d`) and `host_inventory` (a required `kind`: `accounts`, `services` or `tasks`, with flags and the changes of 7 days).
+  - They answer only from the collector's snapshots through `HostFactsQueries`; none reads the host. Every answer starts with the
+    snapshot it read: read time, age, whether it is stale, and its status with the reason and remedy. A remedy, and a reason
+    that is not a fixed code, can name a path or a site, so without `mcp.host_details` only the reason code is returned and the
+    remedy reads "withheld (mcp.host_details); run `wpshield host` on the server to see it". A fact never read is
+    `no-snapshot-yet` with `null` values, and restarts are counted only once the collector has recorded reading the System log
+    (`HostFactsQueries.RestartsReadUntil`): unknown is never none.
+  - The new gate `mcp.host_details` (default `false`, read when the server starts, separate from `mcp.detailed_records`) decides
+    whether the names of sites, pools, accounts, services and tasks, host names, paths, local addresses and RDP source addresses
+    leave the host. Without it they read `withheld`; counts, verdicts, port numbers, executable file names, restart times,
+    bugcheck codes and the full-name indicator are always returned. With it, every name comes back as untrusted text, because on
+    a compromised host the attacker names tasks and services. `list_settings` shows when a change waits for a restart.
+  - The analyst is offered 24 optional parameters across 20 tools, exactly the strict-tool-use limits: the host tools add only the
+    range of `rdp_sessions`. A test pins both numbers.
+- The bilingual desktop **Command center** opens as the home view. It reads recorded collector,
+  logon, IIS and host facts every 30 seconds while visible and pauses when minimized. The tiles
+  link to detailed views and show coverage, staleness, restart codes, health and posture trends,
+  and exposure by the Windows Firewall rules. A zero `WEB-OBS-001` count turns green only with
+  full coverage for every site. The Web address table fits at the default width and keeps full
+  column names in tooltips.
+
+- The bilingual **Web** tab in the desktop's **Attacks** window reads IIS evidence by time range
+  and site through `WebEvidenceQueries`. It shows site coverage, remedies and time gaps before
+  totals, a timeline and an address table. A red `WEB-OBS-001` card flags 2xx PHP responses outside
+  WordPress entry points. Address details show cleaned paths and reuse the audited **Label…** and
+  **Allow…** actions. Web evidence produces no decisions or blocks.
+- Four read-only tools in `wpshield mcp`, which the AI analyst gets too (ADR 0008 table, ADR 0011 as built):
+  - `web_summary`: the IIS log evidence of a range, coverage first (every site the sensor knows, read or not and why), then requests, findings and the observations `WEB-OBS-001` to `-003`, per rule and observation;
+  - `web_top_sources`: the addresses the web evidence kept, most flagged first;
+  - `web_findings`: the newest findings, for one site or one address if asked;
+  - `address_report`: one address across failed logons, decisions (with the one in force now), web evidence, its label and whether the allow-list or a private range keeps the engine from deciding against it.
+  The web tools take the ranges `wpshield web` takes (`1h` to `30d`) and a site by its ID. Site names, request paths, user agents and site remedies leave the host only with `mcp.detailed_records`, wrapped as untrusted; without it an answer carries site IDs, counts and rule and observation IDs. Web evidence stays evidence only: nothing is decided or blocked from it.
+- Host facts (ADR 0013), **read-only**: nothing on the server is changed, and every remedy is text.
+  - `wpshield evidence collect` takes bounded snapshots of the host on fixed cadences and stores them in the evidence store:
+    health every 5 minutes (uptime, CPU, memory, free space per volume, store size, and the patch level: `CurrentBuild`, `UBR`
+    and `DisplayVersion` from the registry, the `ntoskrnl.exe` version, the newest successful cumulative update from the Windows
+    Update log with its date, and failed installs in 30 days - facts only, never an "outdated" verdict, and `unknown` when the
+    log is unreadable); unexpected restarts at start and every 15
+    minutes, from System log events 41, 6008 and 1001, each crash recorded once with its bugcheck code and kept even if the log is
+    cleared (`host.unexpected-restart`); IIS sites, listening ports and RDP sessions every 15 minutes; the audit's posture and the
+    inventory of non-Microsoft accounts, services and tasks at start and every 6 hours. Reads run in the background, one at a time,
+    each within a time budget; failed-logon collection never waits for them, and nothing they read reaches the decision engine.
+  - Listening ports get an exposure verdict **by the Windows Firewall rules** (`open-to-any`, `restricted`, `blocked`,
+    `local-only`, `unknown`), never "reachable". SMB, RPC, SQL Server, MySQL, PostgreSQL, VNC and WinRM open to any address are red.
+  - The inventory never stores arguments: they become flags (`has-arguments`, `encoded-command`, `contains-url`,
+    `user-writable-path`). Microsoft-signed items are left out unless they run a script host or carry one of those flags.
+    Authenticode (embedded and catalog) is checked without revocation, cached, at most 300 per snapshot. Changes between
+    snapshots are recorded as `host.inventory-change`, at most 500 a day per kind, the overflow counted.
+  - The full-name indicator: attempted account names (the detailed attempts still kept, 14 days by default, 30 at most) are
+    compared in memory with the local accounts' full names, ignoring case, accents and spacing, and only whether any matched,
+    and how many, is stored. The full names are never stored, logged or shown.
+  - ADR 0013 records what was built differently in an "As built" section (en/es).
+  - RDP sessions take their source address from LocalSessionManager 21 and 25, never from the client-reported address.
+  - `wpshield host [health|sites|posture|ports|sessions|inventory <kind>] [--live] [--json]` shows them, each with its age and
+    status; a stale snapshot is marked, a fact never read says so, and `--live` reads now and writes nothing.
+  - `wpshield audit` records its summary (finding IDs, severities and counts, never names) as a posture snapshot in WPShield's own
+    store, and says so in its last line. An incomplete run is never recorded.
+  - The new audited setting `mcp.host_details` (off by default) will decide whether the MCP tools of the next phase may return
+    the host's names; it changes nothing yet.
+  - The read API `HostFactsQueries`, for the desktop command center and the MCP tools that come next.
+  - The evidence store's schema 3 adds `host_snapshots` and `host_health_hourly`. The migration is additive: a schema-2 store keeps
+    every row, which a test checks against the schema-2 tables written out literally. Like schema 2, it is one-way: update the CLI
+    and the desktop together.
+- `wpshield audit` reports web roots that share a path with an FTP root or virtual directory, or
+  where either folder contains the other (`AUDIT-007`). The remedy is to separate the folders or
+  verify FTP user isolation by hand.
+- Web evidence from the IIS logs (ADR 0011, **accepted**, with amendment 1). **It is evidence only: nothing is decided from it and nothing is blocked.**
+  - `wpshield evidence collect` reads each site's W3C log as IIS writes it. Sites and log folders come from the IIS configuration, read-only, at start and every 15 minutes. At start it reads the last 15 minutes of each log as history, then it follows the files.
+  - Every logged request runs the gateway's own request-path rules, from one catalog the gateway now registers too (`RequestPathRuleCatalog`).
+  - It also runs three observations, which have no score and are never rules:
+    - `WEB-OBS-001`: a 2xx answer to a `.php` file that is not a WordPress entry point, stored per request;
+    - `WEB-OBS-002`: a POST to `wp-login.php`, counted per address and hour;
+    - `WEB-OBS-003`: a POST to `xmlrpc.php`, counted per address and hour.
+  - The URI query, the referer and the user name are never read: their columns are skipped by position before any string exists. A test searches the database files, the log output and every reader answer for markers placed there.
+  - Only the normalized path and a cleaned user agent are stored.
+  - Requests are counted per site and hour. An address is kept per hour only when flagged or after more than 50 client errors.
+  - Each site's coverage is recorded with a reason and a remedy: `access-denied` prints the manual `icacls` grant for `NT SERVICE\WPShield`, and there are reasons for a missing W3C field, central logging, an FTP-only site and a folder no site owns.
+  - Addresses of this host, the allow-list, loopback, link-local, private ranges and sites in the new audited setting `http.proxied_sites` are recorded but never counted against.
+- `wpshield web [--range 1h|6h|24h|7d|30d] [--site <id|name>] [--source <ip>] [--store PATH] [--json]`, read-only. It shows coverage per site first, then the totals over whole hours, the rules and observations, the addresses kept and the newest findings, with paths labelled as untrusted text.
+- The read API `WebEvidenceQueries`, for the desktop's Web tab and the MCP tools that come next.
+- The evidence store's schema 2 adds the `web_*` tables. The migration is additive: a schema-1 store keeps every row it holds, which a test checks against the schema-1 tables written out literally. A reader of this build opens a store once a writer of this build has migrated it.
+- The new project `WPShield.WebEvidence` is portable and tested on the Linux leg.
+
+- The desktop monitor's **Protection** window, first in its navigation (`--protection` opens it and its elevated relaunch lands there), shows what WPShield is recording and deciding on the host, read-only, refreshed off the interface thread every 15 seconds. The collector's state comes from the store: **Recording** by the same definition that decides what is in force, **Running, not recording** when a collector is alive but cannot read the Security log, **Stopped - last recorded** with the time, or **Could not read the store** with the remedy. Beside it, the Windows service `WPShield` as the service controller reports it, worded so it never contradicts the store (a recording store with the service stopped or absent is `wpshield evidence collect` in the foreground); the mode from `defense.mode`, **Monitor - nothing is blocked**, with Block drawn dotted and disabled; and sensor chips whose dot is earned: Windows logons green when recorded within two minutes, amber when blind or its coverage reports a problem, with the remedy in the tooltip, grey otherwise; SQL Server logins and requests to the sites marked **planned**. The decisions block counts would-block in force and protected, refused and report records of the last 24 hours exactly, lists them in **In force**, **Last 24 h** and **30 days** tabs with search over target, label and rule, and links to Attacks and to Settings on `defense.allow`. Nobody could look, or a period nobody recorded, is `—`, never 0. `EvidenceQueries.DecisionCounts` counts a range's records per action, because a list read stops at its bound.
+- A source's detail in the desktop's **Attacks** view can **Label…** the address (its own entry in `labels.addresses`) or **Allow…** it (the exact address, never its network, appended to `defense.allow`), through the Settings window's door: elevated only, one change per open, checked against the value read when the editor opened, validated by the catalog and recorded with the Windows user and a reason. Allow's confirmation says the decision engine will never decide against the address, and that no decision is made about its /24 or /64 either; a warning gives the counts when the address tried nonexistent accounts in the range shown or has a would-block decision in force. A value changed elsewhere meanwhile is not overwritten: the panel says who changed it, reads it again and keeps the text. Without elevation or a readable store both are disabled and say why.
+- `wpshield analyst`, an optional AI analyst over the evidence store (ADR 0010, accepted; phase 1), **off by default, and advisory only: it reads and recommends, and never blocks, unblocks or changes a setting.** `status` shows the settings, whether the key is present (yes or no, never the key), today's usage against the budgets and what leaves the host for the chosen provider; `test` checks the provider without a model call where it can (the Relay's `/v1/auth/whoami`, which names the token's project); `digest [--since 24h]`, `investigate <address or network>` and `ask "<question>"` run one analysis; `reports [--last N]` and `show <id>` print stored ones. Providers: the Anthropic API through the official `Anthropic` .NET SDK 13.7.0 (Apache-2.0), default model `claude-opus-5-5`, adaptive thinking, explicit effort (`medium`), `strict` tools with `tool_choice: auto`, and server-side fallback on a refusal; the PeopleWorks Relay's `/v1/messages` lane through the same SDK at `analyst.relay_url` (https only), with no fallback and its cost counted as zero; and a simulated provider (`--simulated`) that sends nothing. Its tools are the MCP server's ten tool functions called in-process, so the `{"untrusted": ...}` wrapping and the `mcp.detailed_records` gate are the server's own; the explicit `from`/`to` range is offered on four of them, because strict tool schemas allow 24 optional parameters in all. Keys come only from `ANTHROPIC_API_KEY` or `RELAY_API_KEY` in the running account's environment, and provider messages, model text and tool arguments are scrubbed of them. Each run is bounded at 12 tool calls, 16,000 output tokens per turn and 5 minutes, and Ctrl+C cancels it; `analyst.daily_runs` (10) and `analyst.daily_input_tokens` (2,000,000) are counted per UTC day and checked before anything is sent, and a bound refuses or stops a run by name, never shortens it. Nothing event-driven starts a run. Reports go to `wpshield-analyst.db` beside the evidence store (never creating the folder), with the provider, the model asked and the model that answered, the role, the question, the tokens, the stop reason, every tool call and the cleaned text (64 KB at most), for 90 days and 1,000 reports. A printed report starts with "AI analysis: opinion, not evidence" ("Análisis de IA: opinión, no evidencia" in Spanish), marks every line that would loosen protection - also when the model did not - and shows a refusal as a refusal with its category. Setting an `analyst.*` key while the analyst is on prints what will leave the host. The gateway references neither the analyst nor the SDK, and a test asserts it.
+- New settings, validated and audited: `analyst.enabled`, `analyst.provider` (empty until chosen), `analyst.model`, `analyst.effort`, `analyst.language`, `analyst.relay_url` (no default host; no user name, query or `/v1`), `analyst.daily_runs` and `analyst.daily_input_tokens`, read at each run. None can hold a key.
 - A decision engine (ADR 0009, proposed) inside the evidence collector, **in Monitor only: nothing is enforced anywhere.** It turns live, paired failed logons into records in the store's `decisions` table: `HOST-AUTH-001` (one address, 10 failures in 10 minutes, 60 minutes), `-002` (one address, 4 nonexistent account names in 10 minutes, 6 hours), `-003` (8 addresses of one /24 or /64 in 10 minutes, the network for 60 minutes) and `-004` (one existing account from 10 addresses, report only). A repeat within 7 days of a decision's end doubles its duration, up to 7 days. Actions are `would-block`, `protected`, `report`, `expire` and `refused`, mode `monitor`, and reasons give the counts. It never decides against the allow-list, the host's own addresses, loopback, link-local or unspecified addresses, private ranges (unless `defense.include_private`) or an address holding a Remote Desktop session. The RDP port comes from `RDP-Tcp\PortNumber` and is never assumed, and an unreadable connection table refuses the decision. It sees no catch-up record, not even those that pass through the pairing buffer, and reads nothing back from the store. Its state is in memory, bounded (100,000 entries and 1,000,000 items per map, least recently seen evicted, at most 10,000 decisions in force) and ends with the process; a stop ends every decision on the record. No account name reaches a target or a reason.
 - New settings, validated and audited like the others: `defense.mode` (only `monitor`, next start), `defense.allow` (canonical addresses and networks, none wider than /16 or /48), `defense.include_private`, and each rule's count, window and duration (`defense.failures.*`, `defense.unknown_accounts.*`, `defense.network.*`, `defense.shared_account.*`), read at each evaluation.
 - `wpshield decisions [--range 1h|6h|24h|7d|30d] [--active] [--target IP] [--store PATH] [--json]`, read-only like `attacks`. It lists a range's decisions with counts per action and the coverage they were made under (`no data` where nothing was recorded), or with `--active` what is in force now: made since the engine last started, unexpired, while the collector is recording. Every answer says Monitor: nothing is blocked.
@@ -90,6 +279,20 @@ must complete first.
 
 ### Changed
 
+- Refreshed the README and bilingual landing page to distinguish recorded evidence, Monitor-only
+  decisions and proposals in development. Added an English and Spanish first-week operator guide.
+- Desktop tables keep the operator's sort, its header arrow, the selected row and the scroll position across a
+  refresh. Before, every Live tick replaced the rows and the sort snapped back. This applies to **Attacks**, **Web**,
+  **Protection**, **Local ports**, **Port traffic** and the **Settings** history, through one shared helper, and the
+  sort is remembered through an empty or "not read" state in between. **Local ports** can now be sorted too.
+  Addresses and networks sort as numbers (`203.0.113.7` before `203.0.113.20`, IPv4 before IPv6). The **Web**
+  address table opens with the busiest address first: requests, then findings, then address.
+- The AI analyst is offered fewer optional tool parameters than an MCP client, so fourteen tools fit the strict-schema budget of 24 (23 used): `limit` only on `top_sources`, no timeline `bucket`, no `site` on the web tools and no address filter on `web_findings`. The tool's own default applies to what is left out, and MCP clients still see every parameter.
+- `wpshield audit` leads the `AUDIT-002` remedy with the HTTP 503 risk of changing a password before
+  moving every pool that uses it. `AUDIT-004` lists the WordPress sites that should keep PHP and
+  checks effective site mappings even after the server-level handler is removed. Sites without
+  HTTP or HTTPS bindings appear on a separate line and do not count as running PHP.
+- The gateway registers its request-path rules from `RequestPathRuleCatalog`, the list the IIS log sensor evaluates, instead of one registration per rule. The rules, their order and their scores are unchanged; a test proves the gateway's set equals the catalog.
 - `WPShield.SecurityMonitor` targets `net10.0` with an assembly-level `SupportedOSPlatform("windows")` instead of `net10.0-windows`, so the gateway can host the evidence collector; the platform analyzer still refuses any unguarded caller.
 - The README and bilingual GitHub Pages landing page now organize the gateway, host flow monitor
   and login evidence by operator task. A synthetic example shows the limits of SQL flow attribution.
@@ -147,6 +350,47 @@ must complete first.
 
 ### Fixed
 
+- In the analyst window, the confirmation that **Send** needs was hidden when **What leaves the host** was collapsed, and nothing said so. The checkbox now stays visible, a line above **Send** says what is missing, and **Review and confirm** opens the section and goes to the checkbox without checking it. Guided questions now use the desktop's language instead of `analyst.language`, and the header names the answer language.
+- A key variable that cannot be a key, such as the one invisible character a failed paste leaves, no longer hides a good saved key. It is never sent and counts as not set: the analyst uses the key saved in the Windows Credential Manager, and `status`, `key set`, Settings and the analyst window say the variable is ignored and why. A run is refused only when no key is saved either. The removal hint also says when the variable is set for the whole machine.
+- An analyst table aligns each column as its separator row states, or right when every cell is a count, amount or percentage. In Spanish an address such as `203.0.113.21` was right-aligned, because a Spanish number parser reads it as 203,011,321. The conversation list showed only its first line: a fixed row height hid each conversation's date, turns and status.
+- The desktop's analyst chat says when the key variable in its own environment is unusable, instead of "No key for relay". It names the variable, the command that removes it, and that the desktop must be closed and reopened: a program keeps the environment it started with, and Refresh does not change it. `AnalystStatus` carries the reason, never the value.
+- A Relay refusal says what the Relay said. `wpshield analyst test` read only Anthropic's `error.message` and printed `400 Bad Request: no error message` for anything else; it now also reads a bare `error` string, `message`/`mensaje`, `detail`/`detalle` and `title`, and otherwise shows a cleaned excerpt of the answer, HTML pages reduced to their text. Always scrubbed of the key.
+- A provider key in an environment variable that carries an invisible character - a line break or a `^V` left by pasting - is refused with the reason and the command that removes it, in `status`, every run and the desktop's key panel, instead of being sent and earning a `400 Bad Request` with no explanation. Surrounding whitespace is trimmed, as a pasted key is. The value is never shown.
+- `wpshield analyst key set <provider> <something>` says that nothing was saved because the key is never typed on the command line, how to paste it at the prompt, and that PowerShell kept the line in its history file. It never echoes what was typed.
+- A read of the Security log that fails part-way - the log wrapping under brute force, which Windows reports as a failed
+  query - keeps the records it read and is `limited` by that failure, instead of turning the whole read into "the Security
+  log could not be read". A query that read nothing is asked once more within the same budget. The Attacks window then says
+  how far back it read and keeps following the log, and the collector's log line carries Windows' own words for the failure,
+  which the stored code `query-failed` never did.
+- A firewall rule scoped to a service counts only for the process that hosts it. Windows' FTP passive rule names `svchost.exe`
+  and every port from 1024, so it was listed under Remote Desktop's port and the dynamic RPC ports, which other services in
+  other `svchost.exe` processes own. `listening_ports` now reads which running services each process hosts, read-only, and
+  keeps the rule when it cannot; a block rule for a service decides a verdict only when the services are known.
+- `wpshield network-monitor --owners` (or `--port-hints`) without `--listeners` says what it goes with, instead of the
+  capture mode's list of unknown options.
+- `listening_ports` names the program behind a listener whose process refuses to be opened, as some service processes do
+  even to an elevated collector, from the kernel's own image name, which needs no access to the process. Such a listener
+  read `unknown`, so every program and app-container rule on any port was listed beside the port rule that really opens it.
+  A name that maps to no drive letter stays `unknown`, never a guessed path.
+- With the owning program unknown, a block rule scoped to a program, an app container or a user no longer makes a verdict
+  `blocked`: nothing says it applies. Measured on a workstation, two such rules decided `blocked` for every listener whose
+  owner could not be read. Allow rules for programs are still taken to apply, the open direction.
+- The owner of a listener bound to a link-local IPv6 address (`fe80::...%5`) is found. The owner tables carry the scope ID in
+  host byte order, not the network order their documentation states, so those listeners read `not-observed`.
+- A task action that names a program without a folder (`xcopy`, `sc.exe`) is judged for `user-writable-path` where Windows
+  finds it - the system folder, then `PATH` - instead of in the folder the collector was started from, which marked every
+  bare name when that folder was writable by users. A name found nowhere is not judged.
+- An exposure verdict no longer lets a per-user firewall rule (`LocalUserOwner`, the kind store apps install) or an
+  app-container rule (`LocalAppPackageId`) open a port the kernel owns, such as SMB's 139 and 445: those rules admit their
+  own app only. An owner nobody could read still keeps every rule, as before.
+- `RateLimiterTests` no longer sleep on the real clock: the limiter takes a `TimeProvider`, and the tests move a manual one,
+  so `RefillsOverTime` cannot fail on a busy machine. The limiter's behaviour is unchanged.
+- `WEB-OBS-001` no longer fires on a GET or HEAD of WordPress core's three "Silence is golden"
+  placeholders (`wp-content/index.php`, `wp-content/plugins/index.php`, `wp-content/themes/index.php`),
+  which scanners request to fingerprint WordPress and every healthy install answers with 200. A POST to
+  one, an `index.php` inside a plugin or theme, and path-info after a placeholder are still observed
+  (ADR 0011, amendment 2).
+- The desktop's **Port traffic** window and `wpshield network-monitor --list-interfaces` said "Check Npcap and access permissions" for every failure to list capture adapters, which an operator without Npcap reads as a permissions problem. They now name the cause: Npcap is not installed (and only traffic capture needs it; installing the driver is the operator's decision), the installed Npcap could not be loaded, Npcap refused access, or another failure shown by its exception type name, never by a native message. The window also says under its heading what it measures, and that it shows how much traffic there is, not who is attacking.
 - The evidence timeline treats only the failed-logon collector's own coverage as covering failed logons; another source's coverage no longer hides a gap. Pairing a 4625 with its RdpCoreTS 140 compares each record with at most 256 earlier ones, so a flood of failures in one instant cannot make the collector or the desktop quadratic.
 - An evidence-store timeline drew its newest bucket as "no data" while the collector was running, and a day with a service restart as "no data" even when the two recorded intervals touched. The newest bucket now allows the same two minutes `CoveredFrom` does, and touching intervals of one source are joined; a real gap is still never bridged.
 - The desktop listener inventory checks process start time against each observed PID before displaying or searching by name. It also identifies PIDs skipped at the per-refresh lookup limit.
@@ -156,6 +400,16 @@ must complete first.
 - Adapter, capture-device and process names are shown with control and bidirectional-format characters replaced, keeping accented letters.
 - Spanish desktop views no longer show English reason codes such as `access-denied` or `not-observed`.
 - The desktop sidebar no longer truncates "Referencias de auditoría" or shows a horizontal scrollbar.
+
+- **The triage tool's two false alarms on a real incident night.** `TRIAGE-010` reported Microsoft
+  Defender's own maintenance tasks as running from a suspect location, because Defender's platform
+  binary lives under `ProgramData`; it is now exempt by exact shape - `MpCmdRun.exe` in a versioned
+  `Platform` folder - and nothing else under `ProgramData` is. And `powershell -File ... -SitePath
+  'a','b'` failed with "Site path does not exist" and nothing about why, because `-File` hands a
+  list over as one comma-joined string; the tool now recognises that shape when every part exists,
+  reads it as the list and says so, keeps a real folder whose name contains a comma, and otherwise
+  stops with a message that names `-File` and shows the form that works. Both decisions are now
+  functions with no side effects, exercised by `Test-WPShieldScripts.ps1` under PowerShell 7 and 5.1.
 
 - **Concurrent multipart capacity now stays reserved through forwarding**, until its bounded
   in-memory buffer is disposed. Previously a slow backend could retain buffers after the inspection
@@ -218,6 +472,49 @@ must complete first.
   `wpshield preflight` and deleted it. It now names the verbs that exist, `preflight` then `setup`.
 
 ### Added
+
+- **Nine request-path rules for what a scan asks every site for - WordPress or not.** Before these,
+  none of the requests a scan sends at every site on a shared host met a rule. They were chosen against
+  a week of real IIS logs, and that decided their shape: a rule built from a scanner catalogue's list
+  of paths missed about 84% of the `.env` probes in those logs, so every rule here matches a segment
+  in any position. `EXPOSE-PATH-001` dotenv files, `002` version-control folders, `003` credential
+  stores and deploy-tool state, `004` backup copies of a named file and `IIS-PATH-002` IIS and ASP.NET
+  configuration score 100; so does `PHP-PATH-001`, PHPUnit's `eval-stdin.php` (CVE-2017-9841), still
+  asked for every day. `EXPOSE-PATH-005` database dumps, `NET-PATH-001` ASP.NET Core settings and
+  `PHP-PATH-002` `phpinfo` pages observe at 30 and never block alone: a dataset may be published on
+  purpose, a Blazor WebAssembly client loads its `appsettings.json` on every page, and real
+  installations keep a `test.php`. Against the same logs the twelve path rules put about 110,000
+  requests at the block threshold, and none of the sites' answers among them was a legitimate page -
+  each was a catch-all page, an empty answer to a departed client, or a script the path rules exist
+  to refuse. See
+  [the exposure family](docs/en/m2-5-request-path-inspection.md#the-exposure-family).
+
+  **The silent cases are asserted as carefully as the firing ones.** `.well-known/acme-challenge/`,
+  `.gitignore`, `.github`, `.envrc`, `sitemap.xml.gz`, `photo.bak.jpg`, and a corpus of ordinary .NET
+  and Blazor requests score zero. **`/admin` is deliberately not a rule**, with `/login`, `/dashboard`
+  and `/signin`: each is a real route on real sites, and a test asserts they score zero so covering
+  one later is a decision.
+
+  **Every shipped rule is now asserted to run.** `RuleRegistrationTests` compares the rules the
+  gateway resolves with the rules both packages ship, found by reflection, so a forgotten registration
+  fails a test rather than shipping a rule that never evaluates. The ordinary-traffic corpus likewise
+  runs every path rule, discovered rather than listed.
+- **`wpshield audit` - a read-only posture audit of the IIS server itself.** A web shell in one site
+  is an incident; four common configurations of a shared IIS host turn it into a compromised server,
+  and no scan of the sites reports any of them. The audit does: application pools that run as
+  `LocalSystem` or as a member of the local Administrators group (`AUDIT-002`), pools that share
+  `NetworkService` or `LocalService` (`AUDIT-003`), PHP mapped for the whole server with the sites
+  that run it without WordPress (`AUDIT-004`), site folders that `Everyone`, `Users`,
+  `Authenticated Users` or `IIS_IUSRS` can write into (`AUDIT-005`), and a site that answers any host
+  name while its folder contains other sites' folders (`AUDIT-006`) - which is how a stopped site's
+  files stay on the internet. See [Audit](docs/en/audit.md).
+
+  **It could not look is never a clean report.** Unelevated, or with IIS unreadable, the run is
+  marked incomplete, prints so, and exits `1`; an unresolvable pool account or unreadable folder
+  permissions are warnings to check by hand, never passes. Groups are found by SID, so it works on a
+  Spanish Windows. It never repairs - every remedy is a change made by hand, asserted by a test - and
+  it never reads a password: a pool's account name is read, the password beside it is not, and a
+  test scans the source for any read of that attribute.
 
 - **`wpshield setup` - the five steps between an unpacked artifact and a first finding, in order.**
   The operator took the artifact to a real server, ran `watch`, and got a blank console. Seeing
@@ -1121,6 +1418,34 @@ must complete first.
 
 ### Known limitations
 
+- Host facts do not measure outbound connections from web worker processes yet: a snapshot misses a two-second callback.
+  They get their own ADR and sensor. Host facts run in `evidence collect` only, not yet in the service-hosted collector.
+  The exposure verdict reads the Windows Firewall rules and leans open when unsure (with the owner unknown, a program-scoped
+  allow rule is taken to apply and a program-scoped block rule is not; a remote-address list other than `*` or `Internet` reads as restricted); WFP filters from
+  other products are not considered.
+- **A per-user firewall rule is taken to apply to every listener but `System`'s,** because the user a listener's process
+  runs as is not read. On a workstation with store apps, their per-user "any port" rules make most listeners
+  `open-to-any` and are named under each red port; on a server without them nothing changes. Reading the process's user
+  would narrow it.
+- **Web evidence is read by `wpshield evidence collect` only.** The collector the gateway hosts as the service does not read IIS logs yet: the IIS configuration reader lives in the CLI, and the service account would first need the manual read grant on the log folders.
+- **On a site without WordPress, every PHP file that answers is a `WEB-OBS-001` observation, legitimate PHP included.** That is why an observation decides nothing; the first week measures how much it catches.
+- **A request whose attack is in its query string is invisible to the web evidence,** because the query is never read. Inspecting it without storing it is the gateway's job.
+- **The triage tool does not know about the exposure family yet.** Its model of the gateway covers
+  `WP-PATH-001`, `WP-PATH-002` and `IIS-PATH-001`, so a request the gateway now refuses - a `.env` on
+  disk, `vendor/phpunit/.../eval-stdin.php` - reads as `not-applicable` or `not-covered` in a triage
+  report, and a `phpinfo.php` it now observes reads as `not-covered`. That is the less harmful
+  direction - the report understates coverage rather than inventing it - but it is exactly the drift
+  the vocabulary check exists for. The list-shaped parts (`vendor/phpunit`, the credential and
+  `phpinfo` names) can join that check; the shapes, such as a `.env` segment in any position, need a
+  different guarantee.
+- `wpshield audit` covers IIS only. It does not yet verify module or system binary signatures (most
+  Windows binaries are catalog-signed, which .NET has no API to check), read the host beyond IIS -
+  WMI subscriptions, cleared event logs, open firewall rules, Defender - or look for a web shell's
+  signature in the IIS logs. Listening ports and Remote Desktop logon outcomes are read by
+  `wpshield network-monitor`, not by the audit. Membership in the local Administrators group is
+  direct only, and deny entries are compared by group rather than by mask. Its checks are tested
+  against constructed snapshots; the reader that builds a snapshot from a live server has not yet
+  run against a real IIS host. See [Audit](docs/en/audit.md#what-it-does-not-check-yet).
 - `PHP-CONTENT-001` searches a bounded UTF-8 sample and can be evaded by placing the tag beyond the
   sample window, encoding as UTF-16, or splitting it across the boundary. It is a supporting signal,
   never a sole reason to block.

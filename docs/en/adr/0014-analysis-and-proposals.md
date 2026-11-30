@@ -1,0 +1,314 @@
+# ADR 0014 — Analysis and proposals: WPShield proposes, the operator blocks
+
+- **Status:** Accepted (2026-11-29, Pedro Hernández), with the eight decisions recorded at the end
+- **Deciders:** Pedro Hernández (maintainer)
+- **Affects:**
+  - `WPShield.Evidence`: a proposals read API;
+  - `wpshield`: a new `proposals` verb and a `host blocks` view;
+  - the desktop's Networks tab;
+  - the settings catalog.
+
+  **Not affected:** the decision engine of ADR 0009, the enforcer of ADR 0006 and the MCP tools.
+
+## Context
+
+On the first real host, blocking 10 addresses by hand removed about 95% of the Remote Desktop
+attempts.
+
+- **How the operator found them:** he exported tables and ranked them in a spreadsheet.
+- **How he blocked them:** with `netsh` rules he typed himself.
+- **What he does not have:** a record of what he blocked, when or why, or whether each block still
+  matters.
+
+What he asks for next:
+- the analysis inside the tool;
+- the block command written for him;
+- the blocks gathered in one group, and read back as a list;
+- statistics on what each block changed;
+- a candidate rule of his own: an address that tries accounts that do not exist four times is a
+  candidate, is watched for seven days, and is then blocked;
+- a list he can paste into the hosting provider's network firewall, which drops traffic before it
+  reaches the server.
+
+What exists today:
+
+- **Analysis.** The Networks tab (#166) ranks attacking networks and draws their Pareto. "N networks
+  make 80% of the attempts" is answered.
+- **Decisions.** The engine of ADR 0009 turns live failed logons into decisions: a rule, a target, a
+  reason and an expiry. They are recorded as "would block" in Monitor. They live in the process and are
+  never restored from history: a block nobody decided must never outlive the process that made it.
+- **Firewall.** Every firewall change is manual (AGENTS.md, ADR 0005). WPShield reads the firewall
+  rules, read-only, for the exposure verdict (ADR 0013).
+
+What is missing is the step the operator already takes by hand, every day, with no record: from what
+the evidence showed over days to a block he makes himself. This ADR gives that step a method, a
+record and a measurement. It changes neither of the two guarantees above.
+
+## Decision
+
+**WPShield proposes; the operator blocks.**
+- A proposal is computed from the decisions the engine already recorded, over days.
+- It is never written to `decisions`, never reaches the engine, and WPShield never runs anything.
+- WPShield prints the command and its undo, and the operator runs it.
+- WPShield then reads the operator's rules back, read-only, and reports what they changed.
+
+### 1. A proposal is not a decision
+
+"History is never the source of a block" (AGENTS.md) and ADR 0009's rejection of persisted blocks
+protect the *automatic* path. There, nobody decides, so nothing may outlive the process. Here a person
+decides each block by running a command, and WPShield's part ends at text.
+
+The resulting rule is as permanent as any rule an administrator writes. To keep it from turning a past
+mistake into a permanent one, every generated rule carries a review date. The read-back flags rules
+whose date has passed (section 6). Removing a rule is the operator's call.
+
+When the enforcer of ADR 0006 exists:
+- its blocks stay engine-made and process-lifetime;
+- it never creates, changes or removes a rule that section 5 calls the operator's;
+- proposals never feed it.
+
+### 2. Candidates and proposals, from the engine's own decisions
+
+There is no second threshold vocabulary. A proposal is built on the would-block decisions the engine
+already records (`HOST-AUTH-001`, `-002` and `-003`). They come with the engine's thresholds, its
+protected list and its tuning in Monitor. The operator's rule is `HOST-AUTH-002` (four nonexistent
+account names within 10 minutes) plus persistence over days. Persistence is the part this ADR adds.
+
+Each target is an address, or a /24 (IPv4) or /64 (IPv6) network, and is in exactly one state:
+
+| State | When | Default (unmeasured) |
+| --- | --- | --- |
+| `candidate` | At least one would-block decision about it within the lookback | lookback 7 days |
+| `proposed` | Its first decision is at least `observe_days` old, and it had a decision within the last `still_active_hours` | 7 days, 48 hours |
+| `quiet` | It was a candidate, and had no decision within `still_active_hours` | — |
+| `blocked` | An operator rule (section 5) covers it | — |
+| `refused` | Section 3 forbids proposing it; the reason is shown | — |
+
+- **Network roll-up.** A network is proposed instead of its addresses in two cases: when
+  `network_rollup` of its addresses are proposed (default 2), or when `HOST-AUTH-003` decided against
+  the network itself. That means fewer rules, and it matches how attackers rent ranges.
+- **`observe_days = 0`** proposes at the first decision, for an operator who prefers speed to
+  certainty.
+- **Every default is unmeasured.** The weeks of Monitor decisions already stored on the real host are
+  what tune them, in a dated amendment.
+- **Coverage.** A target whose observation window has a coverage gap says so. "Quiet" during a period
+  nobody recorded is not quiet.
+
+### 3. Never against the operator
+
+**In the Windows Firewall a block rule wins over an allow rule.** So a proposed /24 that contains the
+operator's own address would beat his own Remote Desktop allow rule. A target is therefore `refused`,
+and no command is ever printed for it, when it is or contains:
+
+- an address or network in `defense.allow`, or an address bound on the host itself;
+- a private, loopback, link-local or unspecified address (ADR 0009, section 4);
+- an address that holds a Remote Desktop session now. If the session table cannot be read, every
+  target is refused: "nobody could look" is not "nobody is connected";
+- the address of the operator's current connection, when the surface can know it. The desktop can, as
+  in its Settings window.
+
+Two more limits:
+- **Nothing wider than a /24 or a /64** is ever proposed.
+- **A label describes an address and never allows or blocks one** (AGENTS.md). A labelled target is
+  shown with its label but not treated differently. The operator protects his own addresses with the
+  allow-list, which the desktop's **Allow…** action already writes.
+
+### 4. The command, built from parsed values only
+
+One rule per target. PowerShell is the default form:
+
+```powershell
+New-NetFirewallRule -DisplayName "WPShield block 203.0.113.0/24" -Group "WPShield" -Direction Inbound -Action Block `
+  -RemoteAddress 203.0.113.0/24 -Profile Any `
+  -Description "WPShield proposal: 1284 attempts 2026-11-20..2026-11-29 (HOST-AUTH-002); review by 2027-02-27"
+# Undo:
+Remove-NetFirewallRule -DisplayName "WPShield block 203.0.113.0/24"
+```
+
+`netsh` cannot set a group. Its form is the same rule with the same name, and the name prefix is what
+makes it the operator's (section 5).
+
+- **Only generated values reach a command.** The address is parsed and printed again in canonical
+  form. Numbers and dates are formatted invariant. No account name, path, user agent or other stored
+  text reaches a command: attacker-chosen text in a command is an injection into an elevated shell.
+- **Scope.** By default the rule blocks all inbound traffic from the target, because failed logons
+  arrive on more than one service; Remote Desktop with Network Level Authentication logs a network
+  logon. `--ports` narrows the rule to the ports the operator names.
+- **Web cross-check (ADR 0011).** When the target also sent ordinary web requests in the lookback,
+  the proposal says so before the command: *"this network also visited your sites: N requests on M
+  sites; an all-ports block blocks those too."*
+- **Bound.** At most `max_commands` per run (default 50), ranked by share of attempts.
+- **WPShield never runs them.** The proposal code starts no process and calls no firewall-writing
+  API. A test checks the assembly for both, as the IIS write-boundary test does.
+
+### 5. Reading the operator's rules back
+
+- **Which rules are the operator's.** A rule is the operator's when its group is `WPShield` or its
+  name starts with `WPShield`, ignoring case. That includes rules written before this ADR, such as a
+  `netsh` rule named `WPShield_RDP_Block`.
+- **How they are read.** Through the same read-only firewall read as `listening_ports` (ADR 0013), on
+  its 15-minute cadence. They become a new fact, `firewall_blocks`, with:
+  - name, group, enabled, direction and action;
+  - the remote addresses, parsed; what does not parse reads `unknown`;
+  - the ports;
+  - the review date, when the description carries one in the generated form.
+- **Names and descriptions are text the operator can edit.** They are cleaned and bounded, and never
+  trusted. A review date that does not parse is no review date.
+- **Windows keeps no creation date for a rule.** WPShield records when its snapshots first saw each
+  one.
+- **A rule that is the operator's but allows traffic, is disabled, or is outbound** is listed as what
+  it is, never counted as a block.
+
+### 6. Impact, honestly
+
+- **Before: measured.** For each operator rule, the attempts its addresses made in the 7 days before
+  WPShield first saw the rule, and their share of all attempts then.
+- **After: not visible in the logon evidence.** A firewall block drops the traffic before Windows logs
+  a logon, so the evidence cannot see what the blocked addresses keep trying. It says "not visible",
+  never 0.
+- **Overall.** Attempts per day across the range, with a marker where each rule appeared. This is the
+  trend the operator saw by eye.
+- **Later phase.** If the operator turns on Windows Firewall logging of dropped packets, WPShield reads
+  that log, read-only, and counts the drops per operator rule. That is the only honest "after", and it
+  needs a manual step, whose command WPShield prints.
+- **Review.** A rule past its review date is flagged *review*. So is a rule whose addresses made no
+  attempt in the 30 days before it was seen.
+
+### 7. A list for the provider's network firewall
+
+- **Contents.** One canonical CIDR per line, ranked by share, at most `max_commands`. Beside it, a CSV
+  with share, attempts, first and last seen. Section 3's refusals apply.
+- **No provider API and no credentials.** The provider's own rule limits apply. The list is ordered so
+  that when the limit is reached, what is cut is what mattered least.
+
+### 8. Surfaces
+
+- **`wpshield proposals`** reads the store:
+  - `[--range 7d] [--json]`;
+  - `[--commands powershell|netsh] [--ports <list>]` prints each command with its undo, under a header
+    saying *"run these yourself, elevated; WPShield never runs them"*;
+  - `[--export cidr|csv]` prints the provider list.
+- **`wpshield host blocks`** shows the `firewall_blocks` fact with its impact.
+- **Desktop.**
+  - The Networks tab shows each row's state.
+  - **Copy command** puts the command on the clipboard; nothing runs.
+  - A **Blocked by you** list shows the impact chart.
+- **MCP and the analyst.** No new tool, because the analyst's strict-schema budget is full. When a
+  later amendment frees room, the analyst may explain proposals in prose. It never creates a proposal,
+  a rule or a command. A detection rule an AI suggests is text in a report, reviewed by a person and
+  shipped through a pull request like any other rule.
+
+### 9. Settings
+
+New catalog entries, audited, all `NextUse`:
+
+| Setting | Default |
+| --- | --- |
+| `proposals.lookback_days` | 7 |
+| `proposals.observe_days` | 7 |
+| `proposals.still_active_hours` | 48 |
+| `proposals.network_rollup` | 2 |
+| `proposals.max_commands` | 50 |
+| `proposals.review_days` | 90 |
+
+## Consequences
+
+- **The operator gets a record he can read:** what he blocked, when, why, and whether it still matters.
+- **Hand-made rules are permanent until removed.** Review dates and the *review* flag are the answer.
+  Removal stays a person's call.
+- **After a block, its attempts are invisible to the logon evidence** until drop logging is read.
+  WPShield says so instead of drawing a zero.
+- **An all-ports block of a /24 can block legitimate visitors from it.** The web cross-check shows
+  when that is likely, and `--ports` narrows the rule.
+- **The firewall grows.** That growth is bounded per run, and the network roll-up limits it.
+
+## Alternatives considered
+
+- **WPShield writes the rules itself.** Rejected. AGENTS.md and ADR 0005 keep the firewall manual. An
+  elevated tool that writes firewall rules is a lever an attacker wants, and one wrong rule locks out
+  the operator. A later ADR may revisit this, with a confirmation outside the model (ADR 0008,
+  section 2).
+- **Thresholds counted directly over failed logons.** Rejected: a second vocabulary beside the
+  engine's, tuned separately, disagreeing at the edges.
+- **A country allow-list for Remote Desktop.** Deferred.
+  - It needs address-to-country data, which a later map ADR brings, offline.
+  - It is blunt: automated attacks also come from cloud ranges inside allowed countries.
+  - On-demand access is the stronger answer for Remote Desktop, and gets its own ADR.
+- **The provider's firewall API.** Deferred. It needs credentials stored on the host.
+- **Shared block lists or reputation feeds.** Rejected, as ADR 0009 rejected them: somebody else's
+  observation, not this host's evidence.
+
+## Decisions on acceptance (2026-11-29)
+
+Pedro Hernández accepted all eight decisions as recommended:
+
+1. Proposals are built over the engine's decisions, with the states and unmeasured defaults of
+   section 2.
+2. The refusals of section 3, including the operator's current connection and nothing wider than /24
+   or /64.
+3. The default scope is all inbound traffic; `--ports` narrows it; the web cross-check warns.
+4. A rule is the operator's by group `WPShield` or name prefix `WPShield`; it is read back as the fact
+   `firewall_blocks` every 15 minutes.
+5. A review date 90 days out in every generated rule, and the *review* flag.
+6. Impact: "before" is measured and "after" says "not visible"; reading the firewall drop log is a
+   later phase.
+7. The provider list is plain CIDRs, at most 50, with no provider API.
+8. No new MCP tool now.
+
+## As built (2026-11-29)
+
+`wpshield proposals` ships first, with the six settings. These are the departures from the text above:
+
+- **The read-back as a fact comes next.** The `firewall_blocks` fact, `wpshield host blocks` and the impact view
+  (section 6) arrive in the following change. Until then, `blocked` comes from a read-only read of the firewall at the
+  moment the verb runs.
+- **The web cross-check (section 4) is narrower than written, and comes with the read-back.** The web evidence keeps a
+  row per address only for addresses it counts against: findings, observations or many client errors (ADR 0011).
+  Ordinary visitors from a network are counted per site and hour, never per address. The warning will say what the
+  web evidence kept for the target and that ordinary visitors are not counted, rather than imply a measurement it
+  cannot make.
+- **The operator's current connection (section 3)** is checked where the surface can know it: the desktop, when it
+  shows proposals. The CLI relies on the Remote Desktop check, which protects an operator connected over Remote Desktop
+  and refuses every target when the session table cannot be read.
+- **A network the engine decided against, still only observed,** is proposed as soon as `network_rollup` of its
+  addresses are proposed. Its addresses are listed as its members.
+- **A mask in a rule's remote addresses is read only when it is dotted** (`203.0.113.0/255.255.255.0`).
+  `IPAddress.TryParse("24")` reads `24` as the address `0.0.0.24`, so a prefix length must never be read as a
+  mask.
+
+## Amendment 1 - returners, measured over the attempts (2026-11-29, accepted by Pedro Hernández)
+
+**What the first real run measured.** On the first real host, every target had a decision on exactly one day: attackers
+came in one-day bursts and left. With `observe_days` at 7, nothing was ever proposed. Widening the lookback to 30 days
+changed nothing either, for two reasons:
+- the engine is younger than the evidence: it started recording decisions on 2026-11-25;
+- it decides only while the collector runs, and the store showed dozens of coverage gaps.
+
+The stored attempts reach further back. Three addresses of one /24 had attempts from before the engine existed, so they
+had come back, and a view built on decisions alone could not see it.
+
+**Decision.** Persistence is measured over the attempts; the decision stays the way in.
+
+- **The decision is still the gate.** A target is considered only if the engine decided against it within the lookback.
+  That keeps the engine's thresholds and its protected list.
+- **A new way to `proposed`.** A target that had attempts on at least `proposals.return_days` distinct UTC days within
+  the lookback is a **returner**, proposed whether it is active now or not. The days come from the hourly aggregates,
+  which reach back as far as the store does. A returner that is quiet today is what a standing rule is for. Its reason
+  reads *came back: attempts on N days*.
+- **The observation path of section 2 stays:** first decision at least `observe_days` old, and a decision within
+  `still_active_hours`.
+- **The roll-up, the refusals and `blocked` are unchanged.** A network rolled up from returners counts the distinct days
+  of all its addresses.
+- **New setting:** `proposals.return_days`, default 2, from 2 to 30, `NextUse`.
+- **Every surface shows both measures:** days with attempts and days with decisions.
+
+## Revisiting this decision
+
+- After the first month of proposals on the real host: compare what was proposed with what the
+  operator blocked, and tune the defaults in a dated amendment.
+- When reading the firewall drop log is built, which is the honest "after".
+- When the enforcer of ADR 0006 passes its validation.
+- When the Networks tab shows networks that attack through both the logons and the web. On acceptance,
+  the operator asked for both in one view. A network seen in both is a stronger signal than either alone,
+  but proposals are built over logon decisions only (section 2). Weighing the web side needs an amendment,
+  and it still never reaches the engine (ADR 0011).

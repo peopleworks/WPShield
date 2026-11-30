@@ -16,7 +16,15 @@ public enum SettingEffect
 
 /// <summary>One setting the store accepts. Anything not in <see cref="SettingCatalog"/> is refused.</summary>
 public sealed record SettingDefinition(string Key, string Description, JsonNode Default, SettingEffect Effect,
-    Func<JsonNode, string?> Validate);
+    Func<JsonNode, string?> Validate)
+{
+    public SettingEditor? Editor { get; init; }
+
+    internal Func<JsonNode, SettingProblem?>? StructuredValidator { get; init; }
+
+    public SettingProblem? ValidateDetailed(JsonNode node) => StructuredValidator is { } validate ? validate(node)
+        : Validate(node) is { } problem ? new(SettingProblemCode.Legacy, problem) : null;
+}
 
 public sealed record SettingValue(string Key, JsonNode Value, bool IsDefault, long Version, DateTimeOffset? UpdatedAt,
     string? UpdatedBy, SettingEffect Effect, string Description);
@@ -33,39 +41,50 @@ public static class SettingCatalog
 {
     public static readonly IReadOnlyDictionary<string, SettingDefinition> All = new[]
     {
-        Int("retention.raw_days", "Days of detailed failed logons kept.", 14, 1, 90),
-        Int("retention.aggregate_days", "Days of hourly aggregates and decisions kept.", 400, 30, 1000),
-        Int("retention.event_days", "Days of other evidence events kept.", 90, 1, 400),
-        Int("retention.max_megabytes", "Size the database file may reach before detailed rows are pruned.", 2048, 100, 20000),
-        new SettingDefinition("attacks.default_range", "Range the attacks view opens with: 1h, 6h, 24h, 7d or 30d.",
-            JsonValue.Create("24h"), SettingEffect.NextUse,
-            node => node is JsonValue v && v.TryGetValue<string>(out var s) && s is "1h" or "6h" or "24h" or "7d" or "30d"
-                ? null : "one of 1h, 6h, 24h, 7d, 30d"),
-        new SettingDefinition("labels.addresses",
+        SettingDefinitions.Number("retention.raw_days", "Days of detailed failed logons kept.",
+            "Días que el almacén conserva el detalle de los inicios de sesión fallidos.", 14, 1, 90, SettingUnit.Days),
+        SettingDefinitions.Number("retention.aggregate_days", "Days of hourly aggregates and decisions kept.",
+            "Días que el almacén conserva los agregados por hora y las decisiones.", 400, 30, 1000, SettingUnit.Days),
+        SettingDefinitions.Number("retention.event_days", "Days of other evidence events kept.",
+            "Días que el almacén conserva los demás eventos de evidencia.", 90, 1, 400, SettingUnit.Days),
+        SettingDefinitions.Number("retention.max_megabytes", "Size the database file may reach before detailed rows are pruned.",
+            "Tamaño que puede alcanzar la base de datos antes de podar las filas detalladas.", 2048, 100, 20000, SettingUnit.Megabytes),
+        SettingDefinitions.Choice("attacks.default_range", "Range the attacks view opens with: 1h, 6h, 24h, 7d or 30d.",
+            "Periodo con el que se abre la vista Ataques.", "24h", "24h", "one of 1h, 6h, 24h, 7d, 30d",
+            [new("1h", "Last hour", "Última hora"), new("6h", "Last six hours", "Últimas seis horas"),
+             new("24h", "Last 24 hours", "Últimas 24 horas"), new("7d", "Last seven days", "Últimos siete días"),
+             new("30d", "Last 30 days", "Últimos 30 días")]),
+        SettingDefinitions.Create("labels.addresses",
             "Names for known addresses and networks, for example your office or your own connection. Labels describe; they never allow or block.",
-            new JsonObject(), SettingEffect.NextUse, ValidateLabels),
-        new SettingDefinition("mcp.detailed_records",
+            new JsonObject(), SettingEffect.NextUse,
+            new(SettingEditorKind.AddressTable, """{"203.0.113.7":"Office"}""",
+                "Nombres para direcciones y redes conocidas. Las etiquetas describen; no permiten ni bloquean."), ValidateLabels),
+        SettingDefinitions.Boolean("mcp.detailed_records",
             "Whether the MCP server may return single attempts and account names, or only aggregates. Answers leave the host.",
-            JsonValue.Create(false), SettingEffect.NextStart,
-            node => node is JsonValue v && v.TryGetValue<bool>(out _) ? null : "true or false"),
-    }.Concat(Decisions.DefenseSettings.Definitions()).ToDictionary(d => d.Key, StringComparer.Ordinal);
+            "Si el servidor MCP puede devolver intentos individuales y nombres de cuenta o solo agregados. Las respuestas salen del servidor.",
+            SettingEffect.NextStart),
+        // ADR 0013, section 5: the host's own inventory is different content from evidence detail, so it has
+        // its own switch. Off, the MCP tools return counts, verdicts and gauges, and "withheld" for names.
+        SettingDefinitions.Boolean("mcp.host_details",
+            "Whether the MCP tools and the analyst may return this host's own names: sites, accounts, services, tasks, paths and RDP source addresses. Answers leave the host.",
+            "Si las herramientas MCP y el analista pueden devolver nombres de sitios, cuentas, servicios, tareas, rutas y direcciones de origen RDP. Las respuestas salen del servidor.",
+            SettingEffect.NextStart),
+    }.Concat(Decisions.DefenseSettings.Definitions()).Concat(AnalystSettings.Definitions())
+      .Concat(WebSettings.Definitions()).Concat(Proposals.ProposalSettings.Definitions())
+      .ToDictionary(d => d.Key, StringComparer.Ordinal);
 
     public const int MaxLabels = 1000;
 
-    private static SettingDefinition Int(string key, string description, int value, int min, int max) =>
-        new(key, description, JsonValue.Create(value), SettingEffect.NextUse,
-            node => node is JsonValue v && v.TryGetValue<int>(out var n) && n >= min && n <= max
-                ? null : $"a whole number from {min} to {max}");
-
-    private static string? ValidateLabels(JsonNode node)
+    private static SettingProblem? ValidateLabels(JsonNode node)
     {
-        if (node is not JsonObject map) return "an object of address or network to label";
-        if (map.Count > MaxLabels) return $"at most {MaxLabels} labels";
+        if (node is not JsonObject map) return new(SettingProblemCode.AddressTable, "an object of address or network to label");
+        if (map.Count > MaxLabels) return new(SettingProblemCode.TooMany, $"at most {MaxLabels} labels", Maximum: MaxLabels);
         foreach (var (key, value) in map)
         {
-            if (!IsAddressOrNetwork(key)) return $"'{EvidenceText.Clean(key, 64)}' is not an IP address or network";
+            if (!IsAddressOrNetwork(key)) return new(SettingProblemCode.InvalidAddress,
+                $"'{EvidenceText.Clean(key, 64)}' is not an IP address or network", Subject: EvidenceText.Clean(key, 64));
             if (value is not JsonValue v || !v.TryGetValue<string>(out var label) || label.Length is 0 or > 64)
-                return "each label is text of 1 to 64 characters";
+                return new(SettingProblemCode.LabelLength, "each label is text of 1 to 64 characters", 1, 64);
         }
         return null;
     }
@@ -84,8 +103,8 @@ public static class SettingCatalog
 /// <summary>
 /// Reads and changes settings. Every change is validated against the catalog, versioned, and recorded
 /// in <c>settings_history</c> with who made it and why. Writing needs a store opened for writing, so
-/// an elevated operator tool or the service. The desktop writes settings only from its elevated
-/// Settings window; the MCP server only reads.
+/// an elevated operator tool or the service. The desktop writes settings only when elevated, from its
+/// Settings window and the Attacks view's Label and Allow actions; the MCP server only reads.
 /// </summary>
 public sealed class EvidenceSettings
 {

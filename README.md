@@ -1,19 +1,34 @@
 # WPShield
 
-WPShield (Windows Power Shield) watches IIS and WordPress sites on Windows Server so you can see the requests that reach your sites, follow failed logons to the host and ask an assistant about the recorded evidence.
-
 > [!IMPORTANT]
 > **Research preview. WPShield is not approved for production traffic.** Keep the gateway on loopback during M1 and M2 and leave public IIS bindings in place.
 
-[Attacks on the host](#attacks-on-the-host) · [Requests to the sites](#requests-to-the-sites) · [Ask about it](#ask-about-it) · [Español](docs/es/)
+WPShield (Windows Power Shield) watches IIS and WordPress sites on Windows Server so you can see the requests that reach your sites, follow failed logons to the host and ask an assistant about the recorded evidence.
+
+**[Project site: peopleworks.github.io/WPShield](https://peopleworks.github.io/WPShield/)** · [Español](docs/es/)
+
+[Command center](#command-center) · [Attacks on the host](#attacks-on-the-host) · [Requests to the sites](#requests-to-the-sites) · [Ask about it and the AI analyst](#ask-about-it)
+
+## Command center
+
+The desktop opens on the **Command center**, with collector coverage, logon and IIS evidence,
+health, posture and firewall exposure on one screen. The captures below use a synthetic evidence
+store. [Desktop guide](docs/en/operator-reference.md#desktop-command-center) · [Regenerate the captures](docs/en/operator-reference.md#regenerate-desktop-screenshots)
+
+![The command center highlights an IIS PHP observation and an open SMB port while showing the collector, health and posture readings beside them.](docs/assets/screenshots/command-center-en.png)
 
 ## Attacks on the host
 
 The desktop’s **Attacks** view shows failed RDP, SMB and other network logons from the last 24 hours and updates live. The **7 d** and **30 d** views use the evidence store. Address labels help identify known sources in the desktop and in `wpshield attacks`. [Attacks guide](docs/en/network-sensor-design.md#attacks)
 
-![The Attacks view charts synthetic failed logons over time and groups them by source address, with an operator label beside the matching addresses.](docs/assets/attacks-en.png)
+![The Attacks view groups failed logons by source and network, with labels and would-block decisions beside the matching addresses.](docs/assets/screenshots/attacks-en.png)
 
 ## Requests to the sites
+
+The desktop’s **Web** tab shows which IIS logs were read, groups findings by address and highlights
+`WEB-OBS-001`, a PHP response outside WordPress entry points. [Web tab guide](docs/en/operator-reference.md#desktop-web-tab)
+
+![The Web tab shows an unreadable IIS site above the timeline and highlights a recorded PHP observation in red.](docs/assets/screenshots/web-en.png)
 
 In the lab, the gateway sits in front of IIS and runs in **Monitor** by default. It records findings for executable uploads, `web.config` and suspicious request paths. [Gateway reference](docs/en/gateway-reference.md)
 
@@ -21,6 +36,17 @@ In the lab, the gateway sits in front of IIS and runs in **Monitor** by default.
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/site-requests-dark.svg">
   <img src="docs/assets/site-requests-light.svg" alt="In Monitor mode, the gateway forwards the request to its assigned IIS site and records the upload rule that fired.">
 </picture>
+
+<details>
+<summary>Protection, Settings and Audit references</summary>
+
+![Protection shows the collector and its active would-block decisions while WPShield is in Monitor mode.](docs/assets/screenshots/protection-en.png)
+
+![Settings shows the demo allow-list, its audit history and the controls that require a reason before saving.](docs/assets/screenshots/settings-en.png)
+
+![Audit references shows the coverage of a synthetic audit and previews the JSON for the selected record.](docs/assets/screenshots/audit-references-en.png)
+
+</details>
 
 ## Ask about it
 
@@ -31,32 +57,49 @@ Use the read-only `wpshield mcp` server with Claude Desktop or Claude Code to as
   <img src="docs/assets/ask-evidence-light.svg" alt="An assistant asks about a synthetic address and receives its recorded history and coverage from the read-only evidence store.">
 </picture>
 
+Or ask from the desktop. The optional **AI analyst**, off by default, answers in a fixed shape: a short answer, a table of findings, manual checks and the coverage gaps. It flags any line that would loosen protection, and it never acts. Anthropic is the recommended provider; OpenAI and a local Ollama model also work. [Analyst guide](docs/en/analyst.md)
+
+![The AI analyst answers which address attacked the most with a short-answer card, a table of failed logons with addresses left and counts right, and two lines flagged in amber as possibly loosening protection.](docs/assets/screenshots/analyst-en.png)
+
 ## Quick start
 
-1. Download the research-preview ZIP and matching `.sha256` file from [Releases](https://github.com/peopleworks/WPShield/releases) when available. The CLI steps require `wpshield.exe`. If Releases is empty or offers only the gateway, [build the gateway and CLI together on a machine with the SDK](docs/en/operator-reference.md#build-the-release-to-carry-to-the-server).
-2. Replace `preview.zip` with the archive’s filename. Compare the displayed hash with the matching `.sha256` file before extracting.
+[First week on a server](docs/en/first-week.md) · [Primera semana en un servidor](docs/es/primera-semana.md)
+
+Use an elevated PowerShell prompt on the IIS host. This sequence observes the host without putting
+the gateway in the traffic path.
+
+1. Get the research-preview ZIP and matching `.sha256` file from [Releases](https://github.com/peopleworks/WPShield/releases) when available. If there is no CLI artifact, [build it on a machine with the SDK](docs/en/operator-reference.md#build-the-release-to-carry-to-the-server). Replace `preview.zip` with the archive's filename and compare the hash with the `.sha256` file before extracting.
 
    ```powershell
    Get-FileHash -LiteralPath .\preview.zip -Algorithm SHA256
    ```
 
-3. On the lab host, open an elevated PowerShell session in the extracted folder. Run the read-only preflight and review its report before evaluating the gateway.
+2. From the extracted CLI folder, run preflight and review its blockers. It does not repair or change IIS.
 
    ```powershell
    .\wpshield.exe preflight
    ```
 
-4. To watch live logons from a source checkout on the lab host, start the desktop from an elevated prompt and open **Attacks**.
+3. Read the audit findings and remedies. If moving pools off a shared identity, change its password only after every dependent pool has been moved and verified.
 
    ```powershell
-   dotnet run --project src/WPShield.Desktop -c Release
+   .\wpshield.exe audit
    ```
 
-   Or, from the extracted folder, collect from an elevated prompt while the WPShield service is stopped or absent. Run the query in a second elevated prompt after evidence is recorded. If the service is already collecting, use the query by itself.
+4. Install and start the Windows service in [collector-only mode](docs/en/deployment.md#collect-without-a-traffic-route) for continuous logon, IIS and host evidence. Use elevated `wpshield evidence collect` with the service stopped to [validate the same collector](docs/en/deployment.md#validate-collection-in-the-foreground).
+
+5. In an elevated prompt, review recorded evidence and coverage.
 
    ```powershell
-   .\wpshield.exe evidence collect
    .\wpshield.exe attacks --range 24h
+   .\wpshield.exe host
+   .\wpshield.exe web --range 24h
+   ```
+
+6. Use `wpshield web --site <id|name> --markdown` to prepare a report for one site's maintainer. Check coverage and review the report before sharing. For example, with the synthetic IIS site `shop.example`:
+
+   ```powershell
+   .\wpshield.exe web --site shop.example --markdown | Out-File -Encoding utf8 -FilePath .\shop-web.md
    ```
 
 ## Current limits
@@ -66,12 +109,16 @@ Use the read-only `wpshield mcp` server with Claude Desktop or Claude Code to as
 
 ## Status
 
-| Capability | Status |
+| Capability | Status on `main` |
 | --- | --- |
-| Host observation | Desktop Attacks, CLI history and a local evidence store |
-| Site request inspection | Loopback gateway with Monitor as the default |
-| Assistant queries | Read-only MCP over the local evidence store |
-| Validation | Tested in CI |
+| Host observation | Desktop Attacks and Networks Pareto, with CLI history ([ADR 0007](docs/en/adr/0007-local-evidence-store.md)). |
+| IIS web evidence | Per-site W3C log coverage, findings and Markdown reports ([ADR 0011](docs/en/adr/0011-http-evidence-from-iis-logs.md)). |
+| Host facts and command center | Recorded health, IIS posture and firewall exposure ([ADR 0013](docs/en/adr/0013-host-facts-and-the-command-center.md)). |
+| Decisions in Monitor | Records `would-block` decisions; no enforcement ([ADR 0009](docs/en/adr/0009-deciding-what-to-block.md)). |
+| MCP server | Read-only queries over the local evidence store ([ADR 0008](docs/en/adr/0008-read-only-mcp-server.md)). |
+| Optional AI analyst | Off by default; reads evidence and offers advice, never acts ([ADR 0010](docs/en/adr/0010-an-optional-ai-analyst.md)). |
+| Proposals | `wpshield proposals` lists what to block yourself, with each command and its undo; WPShield never runs them. The read-back of your rules and the desktop view are being built ([ADR 0014](docs/en/adr/0014-analysis-and-proposals.md)). |
+| Validation | Windows build and tests; portable projects also tested on Linux ([CI](.github/workflows/build.yml)). |
 
 See the [roadmap](ROADMAP.md) for milestones, validation and production activation criteria.
 
@@ -81,3 +128,8 @@ See the [roadmap](ROADMAP.md) for milestones, validation and production activati
 - [Project site](https://peopleworks.github.io/WPShield/) · [Changelog](CHANGELOG.md) · [Support](SUPPORT.md)
 - [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security policy](SECURITY.md) · [Threat model](THREAT_MODEL.md)
 - [MIT License](LICENSE) · [Third-party notices](NOTICE.md) · Created by [Pedro Hernández at PeopleWorks](https://github.com/peopleworks)
+
+## Made by PeopleWorks
+
+WPShield is free and open source under the [MIT License](LICENSE), and will remain so.
+PeopleWorks Services builds and maintains WPShield and also makes [Security Factor 365](https://sf.peopleworksservices.com/), a separate application security platform.

@@ -99,6 +99,15 @@ Before modifying code:
   legitimate HTTP caller. `assets`, `css`, `js`, `media` and `vendor` are excluded from the asset
   directory list on purpose — older plugins really do serve generated CSS and JS from PHP — and adding
   a name for which that sentence stops being true makes the score wrong, not the list longer.
+- **An exposure rule matches a shape, never a scanner's list of paths.** A `.env` segment in any
+  position, a `.git` folder anywhere: measured against real logs, a list taken from a scanner
+  catalogue missed most of the probes, because scanners walk every folder name they can guess. Score
+  by whether the shape can have a legitimate caller, never by how often it was seen - which is why
+  `NET-PATH-001` (Blazor WebAssembly loads `appsettings.json` by design), `EXPOSE-PATH-005` and
+  `PHP-PATH-002` observe at 30. `/admin`, `/login`, `/dashboard` and `/signin` are deliberately not
+  rules: each is a real route on real sites, and a test asserts they score zero.
+- **Every shipped rule must be a rule the gateway runs.** `RuleRegistrationTests` compares the
+  registered rules with the ones the packages contain; a new rule fails it until it is registered.
 - **Path rules implement `IRequestPathRule`, never `IInspectionRule`.** The separation is what keeps a
   path rule out of the per-file pass, where it would be evaluated once per uploaded file and
   contribute its score several times for one path, and keeps an upload rule from being asked to decide
@@ -136,9 +145,10 @@ Before modifying code:
 - Add unit tests and appropriate integration tests.
 - Use English for code identifiers and localize user-facing messages.
 - Preserve multi-site isolation.
-- `WPShield.Abstractions`, `WPShield.Core`, `WPShield.Rules.Windows`, `WPShield.Rules.WordPress` and
-  `WPShield.Evidence` must stay free of ASP.NET Core, YARP, IIS and Windows-only dependencies. The Linux
-  CI leg builds and tests exactly those five so the claim is falsifiable rather than asserted. `Rules.Windows` names the
+- `WPShield.Abstractions`, `WPShield.Core`, `WPShield.Rules.Windows`, `WPShield.Rules.WordPress`,
+  `WPShield.Evidence` and `WPShield.WebEvidence` must stay free of ASP.NET Core, YARP, IIS and Windows-only
+  dependencies. The Linux CI leg builds and tests exactly those six so the claim is falsifiable rather than
+  asserted. The IIS log sensor reads W3C files; which sites exist is read from IIS by the CLI and handed in. `Rules.Windows` names the
   attack surface its rules understand, not a platform it depends on - which is precisely why it is
   on this list.
 - **The rule packages layer one way: `Rules.WordPress` references `Rules.Windows`, never the reverse.**
@@ -156,8 +166,8 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
 - **One writer for evidence at a time: the WPShield service.** `wpshield evidence collect` runs the
   same collector in the foreground for validation, and refuses unless the service is stopped. Readers
   open the store read-only. Settings are the one exception: an elevated operator tool may write them
-  through `EvidenceSettings`, never a reader. `wpshield settings set` and the desktop's elevated
-  **Settings** window are such tools; both open the store through `EvidenceAccess.OpenForSettings`,
+  through `EvidenceSettings`, never a reader. `wpshield settings set`, the desktop's elevated
+  **Settings** window and the Attacks view's **Label…** and **Allow…** actions are such tools; all open the store through `EvidenceAccess.OpenForSettings`,
   which never creates the file, and only for the length of one change.
 - **The writer never creates the directory.** `wpshield install` creates it with replaced permissions
   (SYSTEM, Administrators, the service SID, by SID); a directory created by the writer would inherit
@@ -176,8 +186,38 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
 - **Settings come from the catalog.** A new setting is a `SettingCatalog` entry with a type, bounds and
   its effect (`NextUse` or `NextStart`); unknown keys are refused and every change is audited in
   `settings_history`. A label describes an address; it never allows or blocks one.
+- **`wpshield audit` is the second exception, for one row.** After a complete run it records its posture
+  summary - finding IDs, severities and counts, never names - as one `iis_posture` snapshot, through
+  `EvidenceAccess.OpenForSettings`. An incomplete run is never recorded: it would replace a real reading
+  with "nobody could look".
 - **New kinds of evidence go to `events`** with a lowercase kind and a bounded JSON detail. A dedicated
   table is added only when a query needs it, with a migration that bumps `EvidenceStore.SchemaVersion`.
+  **A migration is additive:** a store written by an earlier build keeps every row, and a test builds the
+  earlier schema literally and opens it with the new code. Schema 2 added the `web_*` tables of ADR 0011.
+- **The IIS log sensor (ADR 0011) never reads the query string, the referer or the user name of a
+  request.** Those W3C columns are skipped by position before any string exists for them, and a test
+  puts markers in them and searches the database files, the log output and every reader answer. Only
+  the normalized path is stored, never the logged stem. Its observations (`WEB-OBS-*`) are evidence
+  only: no score, never a rule, and nothing from web evidence reaches the decision engine until an
+  amendment to ADR 0009 says so.
+- **The gateway and the sensor run one rule catalog,** `RequestPathRuleCatalog`. A path rule is added
+  there, once; both registration tests compare it with the rules the packages contain.
+- **Host facts (ADR 0013) are snapshots the collector takes; readers never trigger a live read.** Only
+  `wpshield host --live` reads the host directly, and it writes nothing. Schema 3 added the `host_*` tables.
+  Every fact carries its status, and anything but `ok` names a reason and a remedy: unknown is never shown
+  as none. Reads run in the background within a time budget; nothing they read reaches the decision engine.
+- **The inventory never stores a command line's arguments, a password, a description or a full name.**
+  Arguments become flags (`has-arguments`, `encoded-command`, `contains-url`, `user-writable-path`) and are
+  dropped. Local full names are compared in memory with attempted account names, and only the count of
+  matches is stored. A test searches the database files and the log output for a full name.
+- **An exposure verdict is "by the Windows Firewall rules", never "reachable"**, and it leans open when
+  unsure. Other WFP filters decide too; the label says where the verdict comes from.
+- **The host's own names leave only behind `mcp.host_details`.** The MCP host tools (and so the analyst)
+  return site, pool, account, service and task names, host names, paths, local addresses and RDP source
+  addresses as `withheld` unless that setting is true, and under `untrusted` when it is. It is separate
+  from `mcp.detailed_records` on purpose, frozen when the server starts, and never reused for evidence
+  detail. The analyst's strict-schema budget is full (24 optional parameters, 20 tools): a new tool or
+  parameter must make room, and `McpAnalystToolsTests` says so.
 
 ## Operator scripts
 
@@ -202,6 +242,15 @@ there.
   effect of asking a question. The only write either makes is its own report, through a single
   `StreamWriter`, and every `[System.IO.File]::Open` asks for read access only. **Preflight prints
   the suggested configuration; it does not write it.**
+- **`wpshield audit` reads and reports on the same terms, and never reads a password.** It names
+  the fix for a pool running as an administrator, a site folder anyone can write, PHP mapped for
+  every site or a catch-all site over the others, and every remedy is a change made by hand, one
+  pool or one site at a time. A pool that runs as a named account keeps the password beside the
+  account name in the IIS configuration; the audit reads the name and never the password, its data
+  has no field for one, and a test scans its source for any read of the attribute. Its documentation describes these weaknesses in general
+  terms and never as the state of a named server: a public repository must not publish the open
+  weaknesses of a host that still has them. Its one write is to WPShield, never to the server: a posture
+  summary in WPShield's own evidence store (ADR 0013), which its last line reports.
 - **A preflight blocker carries a remedy, and the absence of a finding is never rendered as a
   finding.** When IIS cannot be read, say so as a blocker rather than printing an empty site list:
   on a readiness check "there are no sites" and "nobody could look" must not look alike, because the
@@ -305,9 +354,12 @@ must not contradict that, because a download is read by more people than a warni
   referenced through `<picture>` with `prefers-color-scheme`. Never update one variant without the
   other. A single-variant edit is invisible in review and leaves half the readers looking at a figure
   that contradicts the text.
-- The synthetic Attacks screenshots (`docs/assets/attacks-en.png` and `docs/assets/attacks-es.png`)
-  are exempt from the theme pair. They show the desktop in its native light palette because this view
-  has no dark theme. The English capture also serves as the landing page’s social preview.
+- **Desktop screenshots** use synthetic evidence and the desktop's native light palette. Regenerate
+  the English and Spanish captures in `docs/assets/screenshots/` with the
+  [screenshot command](docs/en/operator-reference.md#regenerate-desktop-screenshots).
+  The repository's social preview and the landing page's `og:image` are `assets/social-preview.png`, rendered
+  at 1280 x 640 from `tools/social-preview/social-preview.html` with the English analyst capture; re-render it when that
+  capture changes, and keep its research-preview badge.
 - Alt text states the figure's argument in a full sentence, not its title. A figure whose argument
   only exists in the pixels is unavailable to a screen reader and to every renderer that is not
   GitHub.

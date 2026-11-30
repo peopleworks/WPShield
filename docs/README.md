@@ -16,10 +16,13 @@ Usa este índice para encontrar las guías del operador y las referencias técni
 
 | Topic · Tema | English | Español |
 | --- | --- | --- |
+| First week on a server · Primera semana en un servidor | [From preflight to reviewing Monitor decisions](en/first-week.md) | [De la verificación previa a la revisión de decisiones en Monitor](es/primera-semana.md) |
 | Operator experience research | [NETworkManager evaluation](en/networkmanager-evaluation.md) | [Evaluación de NETworkManager](es/evaluacion-networkmanager.md) |
 | Windows service protection | [RdpGuard comparison and benchmark plan](en/host-protection-benchmark.md) | [Comparación con RdpGuard y plan de evaluación](es/evaluacion-proteccion-servidor.md) |
 | Offline IIS login evidence | [Read a W3C log by site](en/iis-login-evidence.md) | [Verificar accesos IIS por sitio](es/evidencia-accesos-iis.md) |
+| Server posture audit · Auditoría de postura del servidor | [Audit](en/audit.md) | [Auditoría](es/auditoria.md) |
 | Host observation · Observación del servidor | [Listeners, flows, and attacks](en/network-sensor-design.md) | [Puertos, flujos y ataques](es/diseno-sensor-red.md) |
+| Host facts · Datos del host | [Health, restarts, posture, exposure, sessions and inventory](en/host-facts.md) | [Salud, reinicios, postura, exposición, sesiones e inventario](es/datos-del-host.md) |
 | Network filter · Filtro de red | [Design](en/network-filter-design.md) · [VM validation](en/network-filter-vm-validation.md) | [Diseño](es/diseno-filtro-red.md) · [Validación en VM](es/validacion-filtro-red-vm.md) |
 | Gateway reference · Referencia del gateway | [Findings, architecture, inspection, rules, evidence, configuration, responses, and troubleshooting](en/gateway-reference.md) | [Hallazgos, arquitectura, inspección, reglas, evidencia, configuración, respuestas y resolución de problemas](es/referencia-gateway.md) |
 | Operator reference · Referencia del operador | [Tasks, detailed status, local evaluation, source builds, repository layout, and milestones](en/operator-reference.md) | [Tareas, estado detallado, evaluación local, compilación, estructura e hitos](es/referencia-operador.md) |
@@ -34,10 +37,12 @@ Usa este índice para encontrar las guías del operador y las referencias técni
 | M2 upload rules · Reglas de carga M2 | [Upload rules](en/m2-upload-rules.md) | [Reglas de carga](es/m2-reglas-carga.md) |
 | Triage tool · Herramienta de triage | [Triage tool](en/triage-tool.md) | [Herramienta de triage](es/herramienta-de-triage.md) |
 | Preflight · Verificación previa | [Preflight](en/preflight.md) | [Verificación previa](es/verificacion-previa.md) |
+| Audit · Auditoría | [Audit](en/audit.md) | [Auditoría](es/auditoria.md) |
 | Deployment · Despliegue | [Deployment](en/deployment.md) | [Despliegue](es/despliegue.md) |
 | Request evidence · Evidencia de solicitudes | [Traceability and completeness](en/request-evidence.md) | [Trazabilidad y completitud](es/evidencia-solicitudes.md) |
 | Offline policy preview · Vista previa offline | [Policy preview](en/policy-preview.md) | [Vista previa de políticas](es/vista-previa-politicas.md) |
 | MCP server · Servidor MCP | [Ask an assistant about the evidence](en/mcp-server.md) | [Preguntarle a un asistente por la evidencia](es/servidor-mcp.md) |
+| AI analyst · Analista de IA | [An AI analyst over the evidence](en/analyst.md) | [Un analista de IA sobre la evidencia](es/analista.md) |
 | TelltaleDNS evaluation (proposal) · Evaluación (propuesta) | [Evaluation](en/telltaledns-evaluation.md) | [Evaluación](es/evaluacion-telltaledns.md) |
 | Reader-1 evaluation plan (proposal) · Plan de evaluación (propuesta) | [Evaluation plan](en/reader-1-evaluation-plan.md) | [Plan de evaluación](es/plan-evaluacion-reader-1.md) |
 | ADR 0001 — production traffic path · Ruta de tráfico en producción | [Production traffic path](en/adr/0001-production-traffic-path.md) | [Ruta de tráfico en producción](es/adr/0001-ruta-de-trafico-en-produccion.md) |
@@ -50,6 +55,10 @@ Usa este índice para encontrar las guías del operador y las referencias técni
 | ADR 0008 — read-only MCP server · Servidor MCP de solo lectura | [A read-only MCP server over the evidence store](en/adr/0008-read-only-mcp-server.md) | [Un servidor MCP de solo lectura sobre el almacén de evidencia](es/adr/0008-servidor-mcp-de-solo-lectura.md) |
 | ADR 0009 — deciding what to block · Decidir qué bloquear | [Deciding what to block](en/adr/0009-deciding-what-to-block.md) | [Decidir qué bloquear](es/adr/0009-decidir-que-bloquear.md) |
 | ADR 0010 — an optional AI analyst · Un analista de IA opcional | [An optional AI analyst](en/adr/0010-an-optional-ai-analyst.md) | [Un analista de IA opcional](es/adr/0010-un-analista-de-ia-opcional.md) |
+| ADR 0011 — HTTP evidence from the IIS logs · Evidencia HTTP desde los logs de IIS | [HTTP evidence from the IIS logs](en/adr/0011-http-evidence-from-iis-logs.md) | [Evidencia HTTP desde los logs de IIS](es/adr/0011-evidencia-http-desde-los-logs-de-iis.md) |
+| ADR 0012 — WPShield Packs · WPShield Packs | [WPShield Packs: data, never code](en/adr/0012-wpshield-packs.md) | [WPShield Packs: datos, nunca código](es/adr/0012-wpshield-packs.md) |
+| ADR 0013 — host facts and the command center · Datos del host y centro de mando | [Host facts and the command center](en/adr/0013-host-facts-and-the-command-center.md) | [Datos del host y centro de mando](es/adr/0013-datos-del-host-y-centro-de-mando.md) |
+| ADR 0014 — analysis and proposals · Análisis y propuestas | [WPShield proposes, the operator blocks](en/adr/0014-analysis-and-proposals.md) | [WPShield propone, el operador bloquea](es/adr/0014-analisis-y-propuestas.md) |
 
 The threat model's English original sits at the repository root, because `README.md`, `SECURITY.md`
 and `AGENTS.md` all point readers there; its Spanish translation lives here with the other pairs.

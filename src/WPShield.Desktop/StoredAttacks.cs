@@ -13,6 +13,11 @@ internal sealed record StoredAttacks(AttackRange Range, EvidenceWindow Window, E
     IReadOnlyList<EvidenceSource> Sources, IReadOnlyList<EvidenceBucket> Timeline, long? LastHour, CoverageReport Coverage,
     AddressLabels Labels);
 
+internal sealed record StoredNetworks(EvidenceWindow Window, NetworkChannelComparison Channels, CoverageReport LogonCoverage,
+    string WebCoverage, AddressLabels Labels, ActiveDecisions Decisions);
+
+internal sealed record StoredNetworkAddresses(IReadOnlyList<EvidenceSource> Logons, WebNetworkAddresses Web);
+
 /// <summary>
 /// The evidence store, as the attacks view asks it. Every call opens the store read-only, asks through
 /// <see cref="EvidenceQueries"/> and closes it again, so no connection is ever shared between threads
@@ -29,6 +34,10 @@ internal interface IAttackStore
     StoredAttacks Read(AttackRange range, DateTimeOffset now);
 
     EvidenceSourceHistory History(string address, EvidenceWindow window);
+
+    StoredNetworks Networks(AttackRange range, DateTimeOffset now);
+
+    StoredNetworkAddresses NetworkSources(EvidenceWindow window, string network);
 }
 
 internal sealed class EvidenceAttackStore(string path, Func<bool> elevated) : IAttackStore
@@ -66,6 +75,24 @@ internal sealed class EvidenceAttackStore(string path, Func<bool> elevated) : IA
     {
         using var store = EvidenceAccess.OpenReadOnly(path, elevated());
         return new EvidenceQueries(store).SourceHistory(address, window.From, window.To);
+    }
+
+    public StoredNetworks Networks(AttackRange range, DateTimeOffset now)
+    {
+        using var store = EvidenceAccess.OpenReadOnly(path, elevated());
+        var window = EvidenceRanges.Window(StoredAttackBoard.Name(range), now);
+        var queries = new EvidenceQueries(store);
+        var channels = new WebEvidenceQueries(store).CompareNetworks(window.From, window.To, EvidenceQueries.MaxSources);
+        return new(window, channels, CoverageReport.Analyse(channels.Logons.Coverage, window.From, window.To),
+            EvidenceWebStore.AllSiteCoverage(window, channels.Web.Coverage, channels.Web.Sites),
+            AddressLabels.Read(store), queries.ActiveDecisions(now));
+    }
+
+    public StoredNetworkAddresses NetworkSources(EvidenceWindow window, string network)
+    {
+        using var store = EvidenceAccess.OpenReadOnly(path, elevated());
+        return new(new EvidenceQueries(store).TopSources(window.From, window.To, EvidenceQueries.MaxSources, network),
+            new WebEvidenceQueries(store).TopNetworkSources(window.From, window.To, network, WebEvidenceQueries.MaxSources));
     }
 }
 
@@ -131,7 +158,7 @@ internal static class StoredAttackBoard
     internal static AttackSource Source(EvidenceSource source, AddressLabels labels) =>
         new(source.Address, Int(source.Attempts), source.First, source.Last, source.Accounts is long accounts ? Int(accounts) : null,
             NotAsked, source.Attempts == 0 ? 0 : (double)source.UnknownAccount / source.Attempts, NotAsked, source.Network,
-            Int(source.Neighbors), AttackBoard.LabelFor(labels, source.Address));
+            Int(source.Neighbors), AttackBoard.LabelFor(labels, source.Address), UnknownAttempts: Int(source.UnknownAccount));
 
     internal static AttackBucket Bucket(EvidenceBucket bucket) =>
         new(bucket.Start, bucket.End, Int(bucket.UnknownAccount), Int(bucket.Attempts - bucket.UnknownAccount), bucket.Covered);

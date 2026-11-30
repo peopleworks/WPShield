@@ -17,16 +17,18 @@
 <meta property="og:url" content="https://peopleworks.github.io/WPShield/">
 <meta property="og:title" content="WPShield — Windows Server and IIS evidence">
 <meta property="og:description" content="Research preview for Windows Server. See failed host logons, inspect WordPress requests on IIS, and ask an assistant about the recorded evidence.">
-<meta property="og:image" content="https://peopleworks.github.io/WPShield/assets/attacks-en.png">
-<meta property="og:image:alt" content="The Attacks view shows a timeline of synthetic failed Windows logons and groups them by source.">
+<meta property="og:image" content="https://peopleworks.github.io/WPShield/assets/social-preview.png">
+<meta property="og:image:alt" content="WPShield, a research preview: the wordmark and a shield beside the AI analyst window, which ranks failed logons by source, with attempt trails stopping at the shield.">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
 <meta property="og:locale" content="en_US">
 <meta property="og:locale:alternate" content="es_ES">
 
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="WPShield — Windows Server and IIS evidence">
 <meta name="twitter:description" content="Research preview for Windows Server. See failed host logons, inspect WordPress requests on IIS, and ask an assistant about the recorded evidence.">
-<meta name="twitter:image" content="https://peopleworks.github.io/WPShield/assets/attacks-en.png">
-<meta name="twitter:image:alt" content="The Attacks view shows a timeline of synthetic failed Windows logons and groups them by source.">
+<meta name="twitter:image" content="https://peopleworks.github.io/WPShield/assets/social-preview.png">
+<meta name="twitter:image:alt" content="WPShield, a research preview: the wordmark and a shield beside the AI analyst window, which ranks failed logons by source, with attempt trails stopping at the shield.">
 
 <style>
 /* ------------------------------------------------------------------ tokens */
@@ -472,6 +474,7 @@ tr.is-fp td { background: color-mix(in srgb, var(--warn) 9%, transparent); }
 .note strong { color: var(--ink-muted); }
 
 .guide-link { padding-block: 2.5rem; }
+#status table { min-width: 0; }
 
 .links { display: grid; gap: 1.6rem 2.4rem; margin-top: 2.3rem; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); }
 .links h3 { color: var(--ink); }
@@ -603,6 +606,28 @@ footer p { max-width: 46rem; }
   </section>
 
   <section id="capabilities" aria-label="WPShield">
+    <article class="capability" id="command-center">
+      <div>
+        <h2 lang="en">Command center</h2>
+        <h2 lang="es">Centro de mando</h2>
+        <p lang="en">The desktop home view brings together collector coverage, logon and IIS evidence, server health, posture and firewall exposure.</p>
+        <p lang="es">La vista inicial del escritorio reúne la cobertura del recolector, la evidencia de acceso y de IIS, la salud del servidor, la postura y la exposición según el firewall.</p>
+        <a lang="en" href="https://github.com/peopleworks/WPShield/blob/main/docs/en/operator-reference.md#desktop-command-center">Command center guide</a>
+        <a lang="es" href="https://github.com/peopleworks/WPShield/blob/main/docs/es/referencia-operador.md#centro-de-mando-del-escritorio">Guía del centro de mando</a>
+      </div>
+      <figure class="figure">
+        <div class="fig-frame">
+          <picture lang="en">
+            <img src="assets/screenshots/command-center-en.png" width="1440" height="900" loading="lazy" alt="The command center highlights an IIS PHP observation and an open SMB port while showing the collector, health and posture readings beside them.">
+          </picture>
+          <picture lang="es">
+            <img src="assets/screenshots/command-center-es.png" width="1440" height="900" loading="lazy" alt="El centro de mando destaca una observación PHP en IIS y un puerto SMB abierto junto al estado del recolector, la salud y la postura.">
+          </picture>
+        </div>
+        <figcaption lang="en">Desktop command center with synthetic evidence.</figcaption>
+        <figcaption lang="es">Centro de mando con evidencia sintética.</figcaption>
+      </figure>
+    </article>
     <article class="capability" id="attacks">
       <div>
         <h2 lang="en">Attacks on the host</h2>
@@ -615,14 +640,36 @@ footer p { max-width: 46rem; }
       <figure class="figure">
         <div class="fig-frame">
         <picture lang="en">
-          <img src="assets/attacks-en.png" loading="lazy" alt="The Attacks view charts synthetic failed logons over time and groups them by source address, with an operator label beside the matching addresses.">
+          <img src="assets/screenshots/attacks-en.png" width="1440" height="900" loading="lazy" alt="The Attacks view groups failed logons by source and network, with labels and would-block decisions beside the matching addresses.">
         </picture>
         <picture lang="es">
-          <img src="assets/attacks-es.png" loading="lazy" alt="La vista Ataques muestra la evolución de intentos fallidos sintéticos y los agrupa por dirección de origen, con una etiqueta junto a las direcciones que coinciden.">
+          <img src="assets/screenshots/attacks-es.png" width="1440" height="900" loading="lazy" alt="La vista Ataques agrupa los intentos fallidos por origen y red, con etiquetas y decisiones de Monitor junto a las direcciones correspondientes.">
         </picture>
         </div>
       <figcaption lang="en">Desktop Attacks view with synthetic logon records.</figcaption>
       <figcaption lang="es">Vista Ataques con registros sintéticos de acceso.</figcaption>
+      </figure>
+    </article>
+    <article class="capability" id="iis-evidence">
+      <div>
+        <h2 lang="en">Web evidence</h2>
+        <h2 lang="es">Evidencia web</h2>
+        <p lang="en">Open <strong>Attacks → Web</strong> to check IIS log coverage, filter by site and review findings and observations by source address.</p>
+        <p lang="es">Abre <strong>Ataques → Web</strong> para revisar la cobertura de los logs de IIS, filtrar por sitio y consultar los hallazgos y las observaciones por dirección.</p>
+        <a lang="en" href="https://github.com/peopleworks/WPShield/blob/main/docs/en/operator-reference.md#desktop-web-tab">Web tab guide</a>
+        <a lang="es" href="https://github.com/peopleworks/WPShield/blob/main/docs/es/referencia-operador.md#pestaña-web-del-escritorio">Guía de la pestaña Web</a>
+      </div>
+      <figure class="figure">
+        <div class="fig-frame">
+          <picture lang="en">
+            <img src="assets/screenshots/web-en.png" width="1440" height="900" loading="lazy" alt="The Web tab shows an unreadable IIS site above the timeline and highlights a recorded PHP observation in red.">
+          </picture>
+          <picture lang="es">
+            <img src="assets/screenshots/web-es.png" width="1440" height="900" loading="lazy" alt="La pestaña Web muestra un sitio IIS sin lectura encima de la gráfica y destaca en rojo una observación PHP registrada.">
+          </picture>
+        </div>
+        <figcaption lang="en">Desktop Web tab with synthetic IIS evidence.</figcaption>
+        <figcaption lang="es">Pestaña Web con evidencia sintética de IIS.</figcaption>
       </figure>
     </article>
     <article class="capability" id="requests">
@@ -669,6 +716,54 @@ footer p { max-width: 46rem; }
         </div>
       </figure>
     </article>
+    <article class="capability" id="analyst">
+      <div>
+        <h2 lang="en">The AI analyst</h2>
+        <h2 lang="es">El analista de IA</h2>
+        <p lang="en">Off by default, the optional analyst reads the evidence through the same read-only tools and answers in a fixed shape: a short answer, a table of findings, manual checks and the coverage gaps. It flags any line that would loosen protection, and it never acts. Anthropic is recommended; OpenAI and a local Ollama model also work.</p>
+        <p lang="es">Desactivado por defecto, el analista opcional lee la evidencia con las mismas herramientas de solo lectura y responde con una forma fija: una respuesta corta, una tabla de hallazgos, comprobaciones manuales y los huecos de cobertura. Marca toda línea que aflojaría la protección y nunca actúa. Se recomienda Anthropic; también funcionan OpenAI y un modelo local con Ollama.</p>
+        <a lang="en" href="https://github.com/peopleworks/WPShield/blob/main/docs/en/analyst.md">Analyst guide and what leaves the host</a>
+        <a lang="es" href="https://github.com/peopleworks/WPShield/blob/main/docs/es/analista.md">Guía del analista y qué sale del servidor</a>
+      </div>
+      <figure class="figure">
+        <div class="fig-frame">
+        <picture lang="en">
+          <img src="assets/screenshots/analyst-en.png" width="1440" height="900" loading="lazy" alt="The AI analyst answers which address attacked the most with a short-answer card, a table of failed logons with addresses left and counts right, and two lines flagged in amber as possibly loosening protection.">
+        </picture>
+        <picture lang="es">
+          <img src="assets/screenshots/analyst-es.png" width="1440" height="900" loading="lazy" alt="El analista de IA responde qué dirección atacó más con una tarjeta de respuesta corta, una tabla de inicios de sesión fallidos con las direcciones a la izquierda y las cifras a la derecha, y dos líneas marcadas en ámbar porque podrían aflojar la protección.">
+        </picture>
+        </div>
+      <figcaption lang="en">Desktop AI analyst with a scripted answer over synthetic evidence; nothing was sent.</figcaption>
+      <figcaption lang="es">Analista de IA del escritorio con una respuesta guionizada sobre evidencia sintética; no se envió nada.</figcaption>
+      </figure>
+    </article>
+    <details class="card">
+      <summary><span lang="en">Protection, Settings and Audit references</span><span lang="es">Protección, Ajustes y Referencias de auditoría</span></summary>
+      <div class="grid grid--3">
+        <figure class="figure">
+          <div class="fig-frame">
+            <picture lang="en"><img src="assets/screenshots/protection-en.png" width="1440" height="900" loading="lazy" alt="Protection shows the collector and its active would-block decisions while WPShield is in Monitor mode."></picture>
+            <picture lang="es"><img src="assets/screenshots/protection-es.png" width="1440" height="900" loading="lazy" alt="Protección muestra el recolector y las decisiones vigentes de bloqueo simulado en modo Monitor."></picture>
+          </div>
+          <figcaption lang="en">Protection</figcaption><figcaption lang="es">Protección</figcaption>
+        </figure>
+        <figure class="figure">
+          <div class="fig-frame">
+            <picture lang="en"><img src="assets/screenshots/settings-en.png" width="1440" height="900" loading="lazy" alt="Settings shows the demo allow-list, its audit history and the controls that require a reason before saving."></picture>
+            <picture lang="es"><img src="assets/screenshots/settings-es.png" width="1440" height="900" loading="lazy" alt="Ajustes muestra la lista de permitidas de demostración, su historial y los controles que requieren un motivo para guardar."></picture>
+          </div>
+          <figcaption lang="en">Settings</figcaption><figcaption lang="es">Ajustes</figcaption>
+        </figure>
+        <figure class="figure">
+          <div class="fig-frame">
+            <picture lang="en"><img src="assets/screenshots/audit-references-en.png" width="1440" height="900" loading="lazy" alt="Audit references shows the coverage of a synthetic audit and previews the JSON for the selected record."></picture>
+            <picture lang="es"><img src="assets/screenshots/audit-references-es.png" width="1440" height="900" loading="lazy" alt="Referencias de auditoría muestra la cobertura de una auditoría sintética y la vista previa del JSON del registro seleccionado."></picture>
+          </div>
+          <figcaption lang="en">Audit references</figcaption><figcaption lang="es">Referencias de auditoría</figcaption>
+        </figure>
+      </div>
+    </details>
   </section>
 
   <section id="tasks">
@@ -1412,17 +1507,98 @@ footer p { max-width: 46rem; }
   </section>
 
   <section id="status" class="reveal guide-link">
-    <h2 lang="en">Current limits</h2>
-    <h2 lang="es">Límites actuales</h2>
-    <p class="wide" lang="en">Host-wide WFP blocking is a research preview for disposable Windows Server VMs. Monitor is the default. See the <a href="https://github.com/peopleworks/WPShield/blob/main/ROADMAP.md">roadmap</a> for validation milestones and production activation criteria.</p>
-    <p class="wide" lang="es">El bloqueo WFP de todo el servidor está en vista preliminar para VM desechables de Windows Server. Monitor es el modo predeterminado. Consulta el <a href="https://github.com/peopleworks/WPShield/blob/main/ROADMAP.md">plan publicado</a> para los hitos de validación y los criterios de activación en producción.</p>
+    <h2 lang="en">Status on main</h2>
+    <h2 lang="es">Estado en main</h2>
+    <p class="wide" lang="en">Monitor is the default. Host-wide WFP blocking is a research preview for disposable Windows Server VMs, and the decision engine never blocks. See the <a href="https://github.com/peopleworks/WPShield/blob/main/ROADMAP.md">roadmap</a> for the remaining validation and production activation criteria.</p>
+    <p class="wide" lang="es">Monitor es el modo predeterminado. El bloqueo WFP de todo el servidor es una vista preliminar para VM desechables de Windows Server, y el motor de decisiones nunca bloquea. Consulta el <a href="https://github.com/peopleworks/WPShield/blob/main/ROADMAP.md">plan publicado</a> para ver la validación pendiente y los criterios de activación en producción.</p>
+
+    <div class="table-scroll">
+      <table lang="en">
+        <thead>
+          <tr><th scope="col">Capability</th><th scope="col">Status</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Host observation</th>
+            <td>Desktop Attacks and Networks Pareto, with CLI history (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/en/adr/0007-local-evidence-store.md">ADR 0007</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">IIS web evidence</th>
+            <td>Per-site W3C log coverage, findings and Markdown reports (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/en/adr/0011-http-evidence-from-iis-logs.md">ADR 0011</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Host facts and command center</th>
+            <td>Recorded health, IIS posture and firewall exposure (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/en/adr/0013-host-facts-and-the-command-center.md">ADR 0013</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Decisions in Monitor</th>
+            <td>Records <code>would-block</code> decisions; no enforcement (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/en/adr/0009-deciding-what-to-block.md">ADR 0009</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">MCP server</th>
+            <td>Read-only queries over the local evidence store (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/en/adr/0008-read-only-mcp-server.md">ADR 0008</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Optional AI analyst</th>
+            <td>Off by default; reads evidence and offers advice, never acts (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/en/adr/0010-an-optional-ai-analyst.md">ADR 0010</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Proposals</th>
+            <td><code>wpshield proposals</code> lists what to block yourself, with each command and its undo; WPShield never runs them. The read-back of your rules and the desktop view are being built (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/en/adr/0014-analysis-and-proposals.md">ADR 0014</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Validation</th>
+            <td>Windows build and tests; portable projects also tested on Linux (<a href="https://github.com/peopleworks/WPShield/blob/main/.github/workflows/build.yml">CI</a>).</td>
+          </tr>
+        </tbody>
+      </table>
+      <table lang="es">
+        <thead>
+          <tr><th scope="col">Capacidad</th><th scope="col">Estado</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Observación del host</th>
+            <td>Ataques y Pareto de Redes en el escritorio, con historial en la CLI (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/adr/0007-almacen-local-de-evidencia.md">ADR 0007</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Evidencia web de IIS</th>
+            <td>Cobertura de logs W3C, hallazgos e informes Markdown por sitio (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/adr/0011-evidencia-http-desde-los-logs-de-iis.md">ADR 0011</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Datos del host y centro de mando</th>
+            <td>Estado del servidor, postura de IIS y exposición según el firewall, todo registrado (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/adr/0013-datos-del-host-y-centro-de-mando.md">ADR 0013</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Decisiones en Monitor</th>
+            <td>Registra decisiones <code>would-block</code> (bloquearía) sin aplicarlas (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/adr/0009-decidir-que-bloquear.md">ADR 0009</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Servidor MCP</th>
+            <td>Consultas de solo lectura sobre el almacén local de evidencia (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/adr/0008-servidor-mcp-de-solo-lectura.md">ADR 0008</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Analista de IA opcional</th>
+            <td>Desactivado por defecto; lee evidencia y da recomendaciones, nunca actúa (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/adr/0010-un-analista-de-ia-opcional.md">ADR 0010</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Propuestas</th>
+            <td><code>wpshield proposals</code> lista qué bloquear tú mismo, con cada comando y cómo deshacerlo; WPShield nunca los ejecuta. La lectura de tus reglas y la vista del escritorio están en desarrollo (<a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/adr/0014-analisis-y-propuestas.md">ADR 0014</a>).</td>
+          </tr>
+          <tr>
+            <th scope="row">Validación</th>
+            <td>Compilación y pruebas en Windows; los proyectos portables también se prueban en Linux (<a href="https://github.com/peopleworks/WPShield/blob/main/.github/workflows/build.yml">CI</a>).</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </section>
 
   <section id="deploy" class="reveal guide-link">
     <h2 lang="en">Evaluate in a lab</h2>
     <h2 lang="es">Evalúa en un laboratorio</h2>
-    <p class="wide" lang="en">Follow the <a href="https://github.com/peopleworks/WPShield/blob/main/README.md#quick-start">quick start</a> to obtain and verify the preview and run preflight. The <a href="https://github.com/peopleworks/WPShield/blob/main/docs/en/m1-lab-gateway.md">M1 lab guide</a> covers the loopback gateway.</p>
-    <p class="wide" lang="es">Consulta la <a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/referencia-operador.md#primeros-pasos">guía de inicio</a> para compilar y verificar la vista previa y ejecutar la comprobación previa. La <a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/m1-gateway-laboratorio.md">guía de laboratorio M1</a> describe el gateway en loopback.</p>
+    <p class="wide" lang="en">Follow the <a href="https://github.com/peopleworks/WPShield/blob/main/docs/en/first-week.md">first-week guide</a> from verifying the preview to reviewing Monitor decisions. The <a href="https://github.com/peopleworks/WPShield/blob/main/docs/en/m1-lab-gateway.md">M1 lab guide</a> covers the loopback gateway.</p>
+    <p class="wide" lang="es">Sigue la <a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/primera-semana.md">guía de la primera semana</a>, desde verificar la vista previa hasta revisar las decisiones en Monitor. La <a href="https://github.com/peopleworks/WPShield/blob/main/docs/es/m1-gateway-laboratorio.md">guía de laboratorio M1</a> describe el gateway en loopback.</p>
   </section>
 
   <section id="cli" class="reveal guide-link">
@@ -1518,16 +1694,16 @@ footer p { max-width: 46rem; }
     </div>
 
     <div class="note" lang="en">
-      Contributions are most useful right now in bounded multipart parsing, false-positive research
-      against real WordPress and plugin traffic, Elementor and Google Site Kit compatibility
+      Contributions are most useful right now in local IIS lab validation, false-positive research
+      with sanitized WordPress and plugin traffic, Elementor and Google Site Kit compatibility
       testing, and Spanish documentation. Read
       <a href="https://github.com/peopleworks/WPShield/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>,
       <a href="https://github.com/peopleworks/WPShield/blob/main/SECURITY.md">SECURITY.md</a> and
       <a href="https://github.com/peopleworks/WPShield/blob/main/AGENTS.md">AGENTS.md</a> first.
     </div>
     <div class="note" lang="es">
-      Ahora mismo las contribuciones más útiles están en el análisis acotado de multipart, la
-      investigación de falsos positivos contra tráfico real de WordPress y de plugins, las pruebas de
+      Ahora mismo las contribuciones más útiles están en la validación local de IIS en laboratorio, la
+      investigación de falsos positivos con tráfico saneado de WordPress y de plugins, las pruebas de
       compatibilidad con Elementor y Google Site Kit, y la documentación en español. Lee primero
       <a href="https://github.com/peopleworks/WPShield/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>,
       <a href="https://github.com/peopleworks/WPShield/blob/main/SECURITY.md">SECURITY.md</a> y
@@ -1542,11 +1718,15 @@ footer p { max-width: 46rem; }
     Built by <a href="https://github.com/peopleworks">Pedro Hernández</a> at PeopleWorks Services,
     for people running WordPress on Windows Server. Available under the
     <a href="https://github.com/peopleworks/WPShield/blob/main/LICENSE">MIT License</a>.
+    <a href="https://sf.peopleworksservices.com/">Security Factor 365</a> is a separate application
+    security platform from PeopleWorks Services.
   </p>
   <p lang="es">
     Construido por <a href="https://github.com/peopleworks">Pedro Hernández</a> en PeopleWorks
     Services, para quienes ejecutan WordPress sobre Windows Server. Disponible bajo la
     <a href="https://github.com/peopleworks/WPShield/blob/main/LICENSE">licencia MIT</a>.
+    <a href="https://sf.peopleworksservices.com/">Security Factor 365</a> es una plataforma
+    independiente de seguridad de aplicaciones de PeopleWorks Services.
   </p>
 
   <p class="footer__note" lang="en"><a href="https://github.com/peopleworks/WPShield/blob/main/NOTICE.md">Third-party notices</a></p>

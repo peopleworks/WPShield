@@ -5,9 +5,11 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using Microsoft.Data.Sqlite;
 using WPShield.Cli;
+using WPShield.Cli.Analyst;
 using WPShield.Evidence;
 
 namespace WPShield.Desktop;
@@ -30,15 +32,16 @@ internal sealed class SettingRow(string key, string name, string summary, Settin
 /// <summary>One change from <c>settings_history</c>, cleaned for display.</summary>
 internal sealed record SettingHistoryRow(string When, string Who, string Old, string New, string Reason);
 
+internal sealed record SettingChoiceRow(string Value, string Display);
+
 /// <summary>
 /// The evidence store's settings (ADR 0007, amendment), listed from <see cref="SettingCatalog"/> and
 /// edited in place, so no setting needs a JSON file or a path on the server.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Every key in the catalog is listed, and its editor follows the shape of its default
-/// (<see cref="SettingEditors"/>), so a key added to the catalog later appears and can be changed
-/// without a change here. Whether a value is acceptable is the catalog's answer, shown as it gives it.
+/// Every key uses its catalog editor, falling back to the default's shape when no editor is
+/// declared. The catalog also decides whether the proposed value is acceptable.
 /// </para>
 /// <para>
 /// Writing is the exception ADR 0007 allows an elevated operator tool. Without elevation the window
@@ -54,8 +57,11 @@ public partial class SettingsWindow : Window
     private static readonly JsonSerializerOptions Readable = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private readonly bool spanish;
+    private readonly SettingPresentation presentation;
     private readonly ISettingsStore store;
     private readonly Func<OwnConnection> remote;
+    private readonly TimeProvider clock;
+    private readonly string? initialKey;
     private SettingsSnapshot? snapshot;
     private SettingRow? shown;
     private SettingEdit? edit;
@@ -66,17 +72,31 @@ public partial class SettingsWindow : Window
     private bool busy;
     private bool closed;
 
-    public SettingsWindow(bool spanish) : this(spanish,
-        new EvidenceSettingsStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, EvidenceAccess.CurrentUser), OwnConnectionReader.Read)
+    public SettingsWindow(bool spanish) : this(spanish, null)
     {
     }
 
-    internal SettingsWindow(bool spanish, ISettingsStore store, Func<OwnConnection> remote)
+    /// <param name="initialKey">The setting selected when the window first loads, such as <c>defense.allow</c>.</param>
+    public SettingsWindow(bool spanish, string? initialKey) : this(spanish,
+        new EvidenceSettingsStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, EvidenceAccess.CurrentUser), OwnConnectionReader.Read,
+        AnalystHost.System.Keys, initialKey, analystHost: AnalystHost.System)
+    {
+    }
+
+    internal SettingsWindow(bool spanish, ISettingsStore store, Func<OwnConnection> remote, IAnalystKeyStore analystKeys,
+        string? initialKey = null, TimeProvider? clock = null, AnalystHost? analystHost = null, string? account = null)
     {
         this.spanish = spanish;
+        presentation = new(spanish);
         this.store = store;
         this.remote = remote;
+        this.initialKey = initialKey;
+        this.clock = clock ?? TimeProvider.System;
         InitializeComponent();
+        var keyHost = analystHost ?? new AnalystHost(store.Path, () => false, _ => null, _ => false, this.clock,
+            (_, _) => throw new InvalidOperationException("No connection provider was configured."));
+        AnalystKey.Initialize(spanish, keyHost with { Keys = analystKeys }, store.Path,
+            account ?? Environment.UserDomainName + "\\" + Environment.UserName);
         Title = "WPShield | " + L("Settings", "Ajustes");
         SourceLabel.Text = L("Evidence store  /  settings", "Almacén de evidencia  /  ajustes");
         Heading.Text = L("Settings", "Ajustes");
@@ -90,20 +110,24 @@ public partial class SettingsWindow : Window
         EditorLabel.Text = L("New value", "Valor nuevo");
         AddressHeader.Text = L("Address or network", "Dirección o red");
         LabelHeader.Text = L("Label", "Etiqueta");
-        ToggleEditor.Content = L("On (true)", "Activado (true)");
+        AutomationProperties.SetName(NumberDown, L("Decrease value", "Reducir valor"));
+        AutomationProperties.SetName(NumberUp, L("Increase value", "Aumentar valor"));
+        AutomationProperties.SetName(SiteSuggestions, L("IIS sites from the last snapshot", "Sitios IIS de la última instantánea"));
+        AddSiteButton.Content = L("Add selected site", "Añadir sitio seleccionado");
         ReasonLabel.Content = L("_Reason for the change (required, recorded in the history)", "_Motivo del cambio (obligatorio, queda en el historial)");
         SaveButton.Content = L("Save", "Guardar");
         ResetButton.Content = L("Reset to default", "Volver al valor por defecto");
         ResetButton.ToolTip = L("Removes the stored value so the default applies again. Needs a reason too.",
             "Quita el valor guardado para que vuelva a regir el valor por defecto. También necesita un motivo.");
         ConnectionButton.Content = L("My current connection", "Mi conexión actual");
-        JsonSwitch.Content = L("Edit as JSON", "Editar como JSON");
+        JsonSwitch.Content = L("Advanced (JSON)", "Avanzado (JSON)");
         JsonSwitch.ToolTip = L("Edits the value as JSON text. The same check decides whether it can be saved.",
             "Edita el valor como texto JSON. La misma comprobación decide si se puede guardar.");
         HistoryLabel.Text = L("History of this setting", "Historial de este ajuste");
         string[] headers = [L("When (UTC)", "Cuándo (UTC)"), L("Who", "Quién"), L("Old value", "Valor anterior"),
             L("New value", "Valor nuevo"), L("Reason", "Motivo")];
         for (var i = 0; i < headers.Length; i++) HistoryRows.Columns[i].Header = headers[i];
+        GridTable.Attach(HistoryRows, "settings-history", spanish);
         RemoveText = L("Remove this row", "Quitar esta fila");
         ShowNothingSelected();
     }
@@ -135,19 +159,22 @@ public partial class SettingsWindow : Window
         {
             // The connection is read alongside the store: the session log may take up to two seconds.
             var own = Task.Run(ReadConnection);
-            var read = await Task.Run(store.Read);
+            var read = await Task.Run(store.ReadForEditor);
             connection = await own;
             if (closed) return;
             snapshot = read;
             ShowAccess(read);
             var values = read.Values.ToDictionary(v => v.Key, StringComparer.Ordinal);
+            AnalystKey.UseConfiguredProvider(values.GetValueOrDefault(AnalystSettings.Provider)?.Value is JsonValue value &&
+                value.TryGetValue<string>(out var provider) ? provider : null);
             var rows = store.Catalog.Values.OrderBy(d => d.Key, StringComparer.Ordinal)
                 .Select(d => Row(d, values.GetValueOrDefault(d.Key))).ToArray();
-            var keep = shown?.Key;
+            var keep = shown?.Key ?? initialKey;
             Keys.ItemsSource = rows;
             Keys.SelectedItem = rows.FirstOrDefault(r => r.Key == keep) ?? rows.FirstOrDefault();
+            var readAt = clock.GetUtcNow();
             Footer.Text = read.Read
-                ? L($"{rows.Length} settings, read {DateTimeOffset.UtcNow:HH:mm:ss} UTC.", $"{rows.Length} ajustes, leídos a las {DateTimeOffset.UtcNow:HH:mm:ss} UTC.")
+                ? L($"{rows.Length} settings, read {readAt:HH:mm:ss} UTC.", $"{rows.Length} ajustes, leídos a las {readAt:HH:mm:ss} UTC.")
                 : L($"{rows.Length} settings this version knows. Their values were not read.",
                     $"{rows.Length} ajustes que conoce esta versión. Sus valores no se leyeron.");
             if (historyRead is not null) await historyRead;
@@ -242,6 +269,7 @@ public partial class SettingsWindow : Window
         shown = null;
         if (edit is not null) edit.Edited -= OnEdited;
         edit = null;
+        AnalystKey.SetShown(false);
         DetailPanel.Visibility = Visibility.Collapsed;
     }
 
@@ -250,9 +278,10 @@ public partial class SettingsWindow : Window
         var sameKey = shown?.Key == row.Key;
         shown = row;
         DetailPanel.Visibility = Visibility.Visible;
+        AnalystKey.SetShown(row.Key.StartsWith("analyst.", StringComparison.Ordinal));
         DetailName.Text = row.Name;
         DetailKey.Text = DisplayText.Clean(row.Key, 80);
-        DetailDescription.Text = SettingNames.Description(row.Key, row.Definition.Description, spanish);
+        DetailDescription.Text = DisplayText.Clean(spanish ? row.Definition.Editor?.DescriptionEs ?? row.Definition.Description : row.Definition.Description, 600);
         DefaultValue.Text = Pretty(row.Definition.Default);
         EffectValue.Text = SettingNames.Effect(row.Definition.Effect, spanish);
         var value = row.Value;
@@ -279,7 +308,6 @@ public partial class SettingsWindow : Window
             ShowEditor();
             edit.Edited += OnEdited;
         }
-        UpdateState();
         historyRead = LoadHistoryAsync(row);
     }
 
@@ -291,12 +319,28 @@ public partial class SettingsWindow : Window
         try
         {
             var kind = edit.Kind;
+            var metadata = edit.Definition.Editor;
             ToggleEditor.Visibility = kind == SettingEditorKind.Toggle ? Visibility.Visible : Visibility.Collapsed;
-            ValueEditor.Visibility = kind is SettingEditorKind.Number or SettingEditorKind.Text or SettingEditorKind.Json
+            ChoiceEditor.Visibility = kind == SettingEditorKind.Choice ? Visibility.Visible : Visibility.Collapsed;
+            ChoiceEditor.ItemsSource = kind == SettingEditorKind.Choice
+                ? metadata?.Options?.Select(option => new SettingChoiceRow(option.Value, presentation.Option(option))).ToArray() : null;
+            ChoiceEditor.SelectedValue = kind == SettingEditorKind.Choice ? edit.Text : null;
+            ValueEditor.Visibility = kind is SettingEditorKind.Number or SettingEditorKind.Text or SettingEditorKind.HttpsUrl or SettingEditorKind.Json
                 ? Visibility.Visible : Visibility.Collapsed;
+            var boundedNumber = kind == SettingEditorKind.Number && metadata is { Minimum: not null, Maximum: not null };
+            NumberActions.Visibility = boundedNumber ? Visibility.Visible : Visibility.Collapsed;
+            NumberRange.Text = boundedNumber ? presentation.Help(metadata!) : "";
+            EditorHelp.Text = metadata is not null && kind is (SettingEditorKind.AddressList or SettingEditorKind.SiteList)
+                ? presentation.Help(metadata) : "";
+            EditorHelp.Visibility = EditorHelp.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             AddressEditor.Visibility = kind == SettingEditorKind.AddressTable ? Visibility.Visible : Visibility.Collapsed;
-            ListEditor.Visibility = kind == SettingEditorKind.StringList ? Visibility.Visible : Visibility.Collapsed;
-            RowActions.Visibility = kind is SettingEditorKind.AddressTable or SettingEditorKind.StringList ? Visibility.Visible : Visibility.Collapsed;
+            ListEditor.Visibility = SettingEditors.IsList(kind) ? Visibility.Visible : Visibility.Collapsed;
+            RowActions.Visibility = kind == SettingEditorKind.AddressTable || SettingEditors.IsList(kind) ? Visibility.Visible : Visibility.Collapsed;
+            ConnectionButton.Visibility = HasConnectionAction(kind) ? Visibility.Visible : Visibility.Collapsed;
+            var suggestions = kind == SettingEditorKind.SiteList ? snapshot?.SiteSuggestions : null;
+            SiteActions.Visibility = suggestions is { Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+            SiteSuggestions.ItemsSource = suggestions;
+            SiteSuggestions.SelectedIndex = -1;
             var json = kind == SettingEditorKind.Json;
             ValueEditor.AcceptsReturn = json;
             ValueEditor.TextWrapping = json ? TextWrapping.Wrap : TextWrapping.NoWrap;
@@ -315,6 +359,7 @@ public partial class SettingsWindow : Window
         {
             filling = false;
         }
+        UpdateState();
     }
 
     private void OnJsonSwitch(object sender, RoutedEventArgs e)
@@ -329,8 +374,8 @@ public partial class SettingsWindow : Window
         JsonSwitch.IsChecked = edit.AsJson;
         filling = false;
         StatusText.Text = edit.AsJson
-            ? L("This JSON does not have the form of the table or list editor, or is not valid JSON. Correct it, or keep editing it as JSON.",
-                "Este JSON no tiene la forma del editor de tabla o lista, o no es JSON válido. Corríjalo o siga editándolo como JSON.")
+            ? L("The friendly editor cannot represent this JSON. Correct it or keep editing it as JSON.",
+                "El editor guiado no puede representar este JSON. Corrígelo o sigue editándolo como JSON.")
             : L("Correct the value first.", "Corrija primero el valor.");
     }
 
@@ -344,18 +389,25 @@ public partial class SettingsWindow : Window
         Editors.IsEnabled = writable;
         JsonSwitch.IsEnabled = writable;
         ReasonBox.IsEnabled = writable;
-        var (_, problem) = edit.Proposed();
+        var proposal = edit.Proposed();
+        var (json, problem) = proposal;
         ValidationText.Text = problem ?? "";
         ValidationText.Visibility = problem is null ? Visibility.Collapsed : Visibility.Visible;
-        SaveButton.IsEnabled = edit.CanSave(writable);
+        ToggleEditor.Content = presentation.Toggle(edit.Toggle);
+        var changed = json is not null && json != edit.CurrentJson;
+        ChangePreview.Text = changed && problem is null
+            ? presentation.Preview(edit.Definition, value.Value, JsonNode.Parse(json!)!) : "";
+        ChangePreview.Visibility = ChangePreview.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        SaveButton.IsEnabled = edit.CanSave(writable, proposal);
         ResetButton.IsEnabled = edit.CanReset(writable, value.IsDefault);
         SaveButton.ToolTip = !writable ? NotWritable()
             : problem is not null ? L("Correct the value first.", "Corrija primero el valor.")
-            : !edit.Changed ? L("Nothing has changed yet.", "Todavía no ha cambiado nada.")
+            : !changed ? L("Nothing has changed yet.", "Todavía no ha cambiado nada.")
             : !edit.HasReason ? L("Give a reason: every change is recorded with who made it and why.",
                 "Indique un motivo: cada cambio queda registrado con quién lo hizo y por qué.")
             : L("Saves the value in the evidence store and records the change.", "Guarda el valor en el almacén de evidencia y registra el cambio.");
-        ShowConnection(writable);
+        if (HasConnectionAction(edit.Kind)) ShowConnection(writable);
+        AddSiteButton.IsEnabled = writable && SiteSuggestions.SelectedItem is string;
     }
 
     private string NotWritable() => busy
@@ -436,9 +488,12 @@ public partial class SettingsWindow : Window
         var shown = string.Join(", ", connection.Peers.Take(10).Select(p => DisplayText.Clean(p, 64)));
         return connection.Peers.Count > 10 ? shown + L($" and {connection.Peers.Count - 10} more", $" y {connection.Peers.Count - 10} más") : shown;
     }
+    /// <summary>A history row is the same row across reloads when its time, author and reason match.</summary>
+    private static object? HistoryKey(object row) => row is SettingHistoryRow r ? (r.When, r.Who, r.Reason) : null;
+
     private async Task LoadHistoryAsync(SettingRow row)
     {
-        HistoryRows.ItemsSource = Array.Empty<SettingHistoryRow>();
+        GridRefresh.Replace(HistoryRows, Array.Empty<SettingHistoryRow>(), HistoryKey);
         if (snapshot is not { Read: true })
         {
             HistoryEmpty.Text = L("The history was not read either.", "Tampoco se leyó el historial.");
@@ -455,7 +510,7 @@ public partial class SettingsWindow : Window
                 c.OldValue is null ? L("default", "por defecto") : Shown(c.OldValue),
                 c.NewValue is null ? L("default (reset)", "por defecto (restablecido)") : Shown(c.NewValue),
                 DisplayText.Clean(c.Reason, 200))).ToArray();
-            HistoryRows.ItemsSource = rows;
+            GridRefresh.Replace(HistoryRows, rows, HistoryKey);
             HistoryEmpty.Text = rows.Length == 0 ? L("Never changed in this store.", "Nunca se cambió en este almacén.") : "";
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -468,6 +523,30 @@ public partial class SettingsWindow : Window
     private void OnToggle(object sender, RoutedEventArgs e)
     {
         if (!filling && edit is not null) edit.Toggle = ToggleEditor.IsChecked == true;
+    }
+
+    private void OnChoice(object sender, SelectionChangedEventArgs e)
+    {
+        if (!filling && edit is not null && ChoiceEditor.SelectedValue is string selected) edit.Text = selected;
+    }
+
+    private void OnStepNumber(object sender, RoutedEventArgs e)
+    {
+        if (edit is null || !Writable) return;
+        edit.Step(ReferenceEquals(sender, NumberUp) ? 1 : -1);
+        ValueEditor.Text = edit.Text;
+    }
+
+    private void OnSiteSuggestion(object sender, SelectionChangedEventArgs e)
+    {
+        if (!filling) AddSiteButton.IsEnabled = Writable && SiteSuggestions.SelectedItem is string;
+    }
+
+    private void OnAddSite(object sender, RoutedEventArgs e)
+    {
+        if (edit?.Kind != SettingEditorKind.SiteList || !Writable || SiteSuggestions.SelectedItem is not string site) return;
+        if (!edit.Items.Any(row => string.Equals(row.Value, site, StringComparison.OrdinalIgnoreCase))) edit.AddItem(site);
+        SiteSuggestions.SelectedIndex = -1;
     }
 
     private void OnValueText(object sender, TextChangedEventArgs e)
@@ -498,10 +577,13 @@ public partial class SettingsWindow : Window
 
     private void OnAddConnection(object sender, RoutedEventArgs e) => AddConnection();
 
+    private static bool HasConnectionAction(SettingEditorKind kind) =>
+        kind is SettingEditorKind.AddressTable or SettingEditorKind.AddressList or SettingEditorKind.StringList;
+
     /// <summary>Adds a row with the address this server sees for this session. Never the client's own report.</summary>
     internal void AddConnection()
     {
-        if (edit is null || connection.Address is not { } address || !Writable) return;
+        if (edit is null || !HasConnectionAction(edit.Kind) || connection.Address is not { } address || !Writable) return;
         var present = edit.Kind == SettingEditorKind.AddressTable
             ? edit.Addresses.Any(r => r.Address.Trim() == address)
             : edit.Items.Any(r => r.Value.Trim() == address);
@@ -511,8 +593,7 @@ public partial class SettingsWindow : Window
             return;
         }
         if (edit.Kind == SettingEditorKind.AddressTable) edit.AddAddress(address);
-        else if (edit.Kind == SettingEditorKind.StringList) edit.AddItem(address);
-        else return;
+        else edit.AddItem(address);
         StatusText.Text = L($"Added {address}, the address this server sees for this session. Give a reason, then save.",
             $"Se añadió {address}, la dirección que este servidor ve para esta sesión. Indique un motivo y guarde.");
     }
@@ -524,12 +605,13 @@ public partial class SettingsWindow : Window
     /// <summary>Stores the edited value. On failure the edit stays in the window and the reason is shown.</summary>
     internal Task SaveAsync()
     {
-        if (edit is null || shown?.Value is not { } value || !edit.CanSave(Writable)) return Task.CompletedTask;
-        var json = edit.Proposed().Json!;
+        if (edit is null || shown?.Value is not { } value) return Task.CompletedTask;
+        var proposal = edit.Proposed();
+        if (!edit.CanSave(Writable, proposal)) return Task.CompletedTask;
         var reason = edit.Reason.Trim();
         var stamp = SettingStamp.Of(value);
         var key = shown.Key;
-        return ChangeAsync(() => store.Save(key, json, reason, stamp));
+        return ChangeAsync(() => store.Save(key, proposal.Json!, reason, stamp));
     }
 
     /// <summary>Removes the stored value so the default applies again. Needs a reason like any change.</summary>
@@ -628,7 +710,11 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void OnClosed(object? sender, EventArgs e) => closed = true;
+    private void OnClosed(object? sender, EventArgs e)
+    {
+        closed = true;
+        AnalystKey.Close();
+    }
 
     private string Short(JsonNode? node) => node switch
     {

@@ -6,14 +6,25 @@
 
 | Pregunta | Primer comando | Requisitos y evidencia |
 | --- | --- | --- |
+| ¿Qué compilación estoy ejecutando? | `wpshield version` | Imprime la versión y el commit del que salió la compilación, por ejemplo `WPShield 0.2.0 (commit 9f82520)`. Todos los paquetes de una misma línea dicen la misma versión, así que el commit es lo que distingue una copia vieja de una nueva. PowerShell ejecuta el `wpshield.exe` del `PATH` salvo que escriba `.\wpshield.exe`; `(Get-Command wpshield.exe).Source` muestra cuál ejecuta. |
+| ¿Cómo está el servidor ahora? | Abre el **Centro de mando** del escritorio | La vista inicial muestra el estado del recolector y los sensores, la actividad de inicio de sesión y web, la salud del servidor, la postura de IIS y la exposición según el firewall. Selecciona una tarjeta para ver el detalle. [Centro de mando](#centro-de-mando-del-escritorio) |
 | ¿Qué regla se activó en mi sitio WordPress en IIS? | `wpshield watch --plain` | Arranca el gateway en Monitor sobre loopback y lee la [evidencia de solicitudes](evidencia-solicitudes.md). |
 | ¿Qué puertos locales están en uso? | `wpshield network-monitor --listeners` | Usa `--protocol tcp --local-address 127.0.0.1` para sockets TCP en loopback IPv4. Añade `--port-hints` para nombres convencionales o `--owners` para el PID. [Inventario](diseno-sensor-red.md#inventario-de-puertos-locales) |
 | ¿Puedo ver los puertos en una ventana? | `dotnet run --project src/WPShield.Desktop -c Release` | Ventana para TCP y UDP con el nombre del proceso si su hora de inicio confirma el PID. Busca dirección, puerto, PID, proceso o nombre de puerto. [Monitor de escritorio](diseno-sensor-red.md#monitor-de-escritorio) |
 | ¿Quién intenta acceder al servidor? | Abre **Ataques** en el escritorio | Fallos de RDP, SMB y de red de las últimas 24 horas, con actualizaciones en vivo, totales, cronología y detalle por origen. **7 d** y **30 d** usan el almacén de evidencia. Requiere permisos de administrador y avisa si faltan. [Ataques](diseno-sensor-red.md#ataques) |
+| ¿Qué registró IIS por sitio y dirección? | Abre **Ataques → Web** en el escritorio | Revisa la cobertura y los remedios, y filtra por periodo o sitio. Selecciona una dirección para ver reglas, observaciones y rutas depuradas. [Pestaña Web del escritorio](#pestaña-web-del-escritorio) |
+| ¿Qué redes concentran más accesos fallidos o señales de ataque web? | Abre **Ataques → Redes** en el escritorio | Compara **Accesos**, **Web** y las redes observadas en **Ambos** canales. [Pestaña Redes del escritorio](#pestaña-redes-del-escritorio) |
 | ¿Quién intentó acceder la semana pasada? | `wpshield attacks --range 7d` | Totales y orígenes principales desde el almacén, o historial de un origen con `--source`. Identifica agregados por hora y muestra periodos sin cobertura como «sin datos». Ejecuta con elevación y usa `--json` para scripts. [Historial](diseno-sensor-red.md#historial-de-ataques-desde-la-línea-de-comandos) |
+| ¿Qué mostraron los logs web: quién sondeó mis sitios, y respondió un PHP que no debía? | `wpshield web --range 24h` | El servicio WPShield recolecta los logs W3C de IIS que puede leer. El comando muestra cobertura, remedios, totales por hora, reglas de ruta y observaciones. Usa una consola elevada con `--site`, `--source` o `--json` si los necesitas. Usa [`--site` con `--markdown`](#wpshield-web) para un informe que omite las direcciones de origen. [Evidencia web](diseno-sensor-red.md#evidencia-web-desde-los-logs-de-iis) |
+| ¿Qué pools de aplicaciones se ejecutan como administrador, qué sitios web ejecutan PHP y qué raíces web tienen permisos amplios de escritura o se solapan con carpetas FTP? | `wpshield audit` (elevado) | Enumera los sitios WordPress que deben conservar PHP y advierte cuando otros sitios web lo ejecutan, incluso mediante asignaciones a nivel de sitio. Cambia la contraseña de una cuenta solo después de migrar todos los pools que la usan. Aplica los remedios a mano. [Auditoría](auditoria.md) |
+| ¿Cómo está este servidor: reinicios, postura, exposición, sesiones, qué ejecuta? | `wpshield host` (elevado) | Los datos del host que fotografía el recolector (ADR 0013): salud con los reinicios inesperados y su código de pantallazo y el nivel de parches (compilación, versión del kernel, última actualización acumulativa y los días transcurridos), sitios de IIS, la postura del audit ("grupos como administrador: N de M"), puertos en escucha con su exposición *según las reglas del Firewall de Windows* (rojo para SMB, RPC, SQL Server, MySQL, PostgreSQL, VNC y WinRM abiertos a cualquier dirección, cada uno con las reglas que lo abren), hasta dónde llegan los logs de Sistema, Seguridad y Aplicación y qué los llena, sesiones RDP con su dirección de origen, y las cuentas, servicios (marcados cuando están atascados en un bucle de arranque) y tareas que no son de Microsoft, con lo que cambió. Los argumentos nunca se guardan, solo marcas; los nombres completos de las cuentas solo se comparan, nunca se guardan. Cada dato muestra su antigüedad y estado; `--live` lee ahora y no escribe nada; `--all` añade las reglas detrás de todo puerto abierto (`ports`) o las tareas tranquilas de Microsoft (`inventory tasks`). Solo lectura: nada del servidor cambia. [Datos del host](datos-del-host.md) |
 | ¿Qué bloquearía WPShield y por qué? | `wpshield decisions --active` | Los registros del motor de decisiones en Monitor: no se bloquea nada. `would-block`, `protected`, `refused`, `report` y `expire`, con la regla, los recuentos y el vencimiento; sin `--active`, los de un rango con su cobertura. Los umbrales y la lista de permitidas son ajustes `defense.*`. Ejecuta con elevación y usa `--json` para scripts. [Decisiones](diseno-sensor-red.md#decisiones-monitor) |
+| ¿Qué debería bloquear yo, y cómo? | `wpshield proposals` (elevado) | ADR 0014. Propuestas construidas sobre las decisiones de "bloquearía" del motor: un objetivo contra el que decidió el motor queda `proposed` cuando atacó en `proposals.return_days` (2) días distintos, esté activo o no, o cuando lleva `proposals.observe_days` (7) observado y sigue activo en las últimas `proposals.still_active_hours` (48); dos direcciones propuestas de una misma /24 o /64 se convierten en una sola propuesta para la red. Nunca se propone (`refused`): nada de tu lista permitida, las direcciones de este servidor, un rango privado, una dirección con una sesión de Escritorio remoto, ni nada cuando la tabla de sesiones no se puede leer. `blocked` cuando lo cubre una regla tuya: grupo `WPShield`, o un nombre que empieza por `WPShield`. `--commands powershell` o `netsh` imprime cada bloqueo con cómo deshacerlo y una fecha de revisión (`--ports 3389` lo limita); `--export cidr` o `csv` imprime la lista para el firewall de red de un proveedor. **WPShield nunca ejecuta un comando ni cambia el firewall: lo haces tú.** |
+| ¿Qué está haciendo WPShield en este servidor ahora? | Abre **Protección** en el escritorio | Si el recolector registra (según el almacén de evidencia), el servicio `WPShield` al lado (solo lectura), el modo (Monitor: no se bloquea nada), qué sensores registran y los registros del motor de decisiones vigentes, de las últimas 24 horas y de 30 días, con búsqueda. Cada recuento es `—` si nadie pudo mirar, nunca 0. [Protección](diseno-sensor-red.md#protección) |
+| ¿Puedo etiquetar o permitir una dirección donde la veo? | Selecciónala en **Ataques** y elige **Etiquetar…** o **Permitir…** | Asigna la etiqueta de esa dirección exacta, o añade la dirección exacta (nunca su red) a `defense.allow` tras una confirmación que dice que el motor nunca decidirá contra ella y avisa con recuentos si parece un atacante. Requiere elevación y un motivo, y se registra como un cambio de Ajustes. [Etiquetar y Permitir](diseno-sensor-red.md#ataques) |
 | ¿Cómo pongo un nombre a la dirección de mi oficina? | Abre **Ajustes** en el escritorio, o `wpshield settings set labels.addresses --value-file labels.json --reason "..."` | Las etiquetas aparecen en la CLI y en Ataques. Solo anotan direcciones. La ventana edita cada ajuste sin archivo JSON; **Mi conexión actual** añade la dirección que este servidor ve para tu sesión de Escritorio remoto. Cambiar un ajuste requiere elevación y un motivo, y se registra quién lo hizo, por qué y cuándo surte efecto. [Ventana de ajustes](diseno-sensor-red.md#ventana-de-ajustes) · [Ajustes](diseno-sensor-red.md#ajustes) |
-| ¿Puedo preguntar a un asistente? | `wpshield mcp`, iniciado por Claude Desktop o Claude Code | MCP de solo lectura para totales, orígenes, historial, cronología, cobertura y decisiones registradas. Trabaja sin puertos. El asistente requiere elevación en el servidor y envía las respuestas a su proveedor de modelo. Los nombres de cuentas requieren autorización en los ajustes. [Servidor MCP](servidor-mcp.md) |
+| ¿Puedo preguntar a un asistente? | `wpshield mcp`, iniciado por Claude Desktop o Claude Code | MCP de solo lectura para totales, orígenes, historial, cronología, cobertura y decisiones registradas, la evidencia de los logs de IIS y los datos del host (salud y reinicios inesperados, sitios y postura de IIS, puertos a la escucha, sesiones RDP, cuentas, servicios y tareas) desde las instantáneas del recolector. Trabaja sin puertos. El asistente requiere elevación en el servidor y envía las respuestas a su proveedor de modelo. Los nombres de cuentas requieren autorización en los ajustes (`mcp.detailed_records`), y los nombres del propio servidor también (`mcp.host_details`). [Servidor MCP](servidor-mcp.md) |
+| ¿Puede WPShield escribirme un resumen de los ataques? | Abre **Analista** en el escritorio o ejecuta `wpshield analyst digest` después de `wpshield analyst status` | Un analista de IA opcional, apagado por defecto, con Anthropic, OpenAI, Ollama o el Relay de PeopleWorks. Ollama no requiere clave. Los demás la leen del entorno o del Administrador de credenciales de Windows de tu cuenta. El escritorio previsualiza las preguntas guiadas antes de que decidas enviarlas. La evidencia va al proveedor que elijas. Nunca bloquea ni cambia nada y cada informe es una opinión, no evidencia. Requiere elevación. [Analista de IA](analista.md) · [Configurar OpenAI](analista.md#configurar-openai) · [Configurar Ollama](analista.md#configurar-ollama) |
 | ¿Cuánto tráfico usa un adaptador? | Abre **Tráfico por adaptador** | Compara bytes recibidos y enviados por segundo en una interfaz de Windows sin depender de Npcap. [Monitor de escritorio](diseno-sensor-red.md#monitor-de-escritorio) |
 | ¿Cuánto tráfico pasa por ciertos puertos TCP o UDP? | Abre **Tráfico por puerto** | Escribe o selecciona puertos y elige un adaptador de captura. La gráfica muestra bytes IP por segundo y cobertura por intervalo. Requiere Npcap y elevación. [Historial de tráfico](diseno-sensor-red.md#historial-de-tráfico) |
 | ¿Cómo copio un registro de una auditoría guardada? | Abre **Referencias de auditoría** | Abre un JSON de WPShield, selecciona con las flechas y copia con Ctrl+C. [Referencias de auditoría](diseno-sensor-red.md#referencia-de-auditoría-seleccionada) |
@@ -21,6 +32,222 @@
 | ¿Qué registro confirma un acceso? | `wpshield network-monitor --sql-instance MSSQLSERVER --json` | Lee el registro Aplicación para SQL Server. Para RDP, añade `--rdp-port` y el puerto local a una captura que lo incluya. [Evidencia de acceso](diseno-sensor-red.md#evidencia-de-inicios-de-sesión-por-escritorio-remoto) |
 
 Un acceso SQL puede verificarse por instancia aunque el flujo TCP asociado permanezca `unknown`.
+
+### Conversaciones del analista
+
+En **Analista**, elige **Nueva conversación** o una conversación guardada, revisa qué sale del
+servidor y qué se enviará, y pulsa **Enviar**. El escritorio pide confirmación por conversación
+y de nuevo si cambia el proveedor, el modelo, la dirección del Relay o de Ollama, o los ajustes de privacidad.
+Cada turno cuenta para el presupuesto UTC. **Detener** cancela el turno activo.
+[Chat del escritorio](analista.md#desde-el-escritorio)
+
+Ejecuta `wpshield analyst conversations [--last 20]` desde una consola elevada para ver los ID.
+Usa `wpshield analyst ask --continue <id de conversación> "<pregunta>"` para continuar. Con
+`wpshield analyst show <id de informe>` puedes leer el informe y ver su conversación y turno.
+Un seguimiento envía al proveedor el texto acotado de preguntas y respuestas previas y consume una
+ejecución del presupuesto diario. [Conversaciones y divulgación](analista.md#conversaciones)
+
+El analista recibe el orden **Respuesta corta → Hallazgos → Qué revisar → Cobertura**. El escritorio
+pliega la cobertura sin quitarla. En una terminal interactiva `ask`, `digest`, `investigate` y `show`
+dan formato a la respuesta; usa `--plain` o redirige la salida estándar para conservar la salida
+de texto anterior. [Formato de la respuesta](analista.md#formato-de-la-respuesta)
+
+### Centro de mando del escritorio
+
+El escritorio abre el **Centro de mando**. **Puertos locales** en la barra lateral abre el inventario
+de sockets. El servicio WPShield recolecta continuamente los accesos fallidos, la evidencia de IIS
+y los datos del host. La vista inicial lee el almacén cada 30 segundos mientras está visible y se
+pausa al minimizar. Para validar en primer plano, ejecuta `wpshield evidence collect` con elevación
+y con el servicio detenido. [Modo de solo recolección y permisos](despliegue.md#recolectar-sin-ruta-de-tráfico)
+
+- **WPShield, Ataques RDP / SMB y Web** muestran el estado de los sensores y la actividad registrada.
+  La media de intentos usa las horas completas registradas de los últimos siete días. La tasa web
+  abarca la última hora UTC completa y la parte transcurrida de la actual. `WEB-OBS-001` se pone rojo
+  si se registra una observación, verde si se registran cero con cobertura completa de todos los
+  sitios y gris si no se puede establecer el cero.
+- **Salud del servidor, Postura de IIS y Exposición** muestran las últimas instantáneas. Salud
+  incluye tendencias de 24 horas, reinicios registrados con sus códigos y datos de actualizaciones.
+  Postura sigue la proporción de pools que dejaron de usar una identidad administradora. Exposición
+  muestra el resultado **según las reglas del Firewall de Windows**. Las lecturas ausentes o
+  ilegibles indican su estado. Si pasó la hora prevista de la próxima lectura, la instantánea se
+  marca **CADUCADA** y muestra su antigüedad.
+- **Analista de IA** abre la misma ventana que la navegación principal. Revisa el proveedor, el
+  presupuesto de hoy y qué sale del servidor antes de enviar una pregunta. **Analizar con IA…** en
+  una fila de Ataques, Redes o Web rellena el origen sin enviar nada. La lista de conversaciones y
+  su contenido usan el mismo almacén de informes que la CLI.
+  [Desde el escritorio](analista.md#desde-el-escritorio).
+- Las conexiones salientes de procesos web aparecen como **Aún sin medición**.
+
+Selecciona una tarjeta para abrir su detalle. Los datos del host y de la web proceden de evidencia
+registrada. [Datos del host](datos-del-host.md)
+
+### Pestaña Web del escritorio
+
+Inicia el servicio WPShield en el servidor IIS y revisa su cobertura por sitio.
+En el escritorio, abre **Ataques → Web** o inicia el ejecutable con `--web`. La pestaña abre
+el almacén de evidencia en modo de solo lectura. Si el almacén es anterior al esquema 2, el
+recolector actual lo migra al abrirlo para escritura. Después, actualiza la pestaña.
+
+Selecciona **1 h**, **6 h**, **24 h**, **7 d** o **30 d** y elige **Todos los sitios** o un sitio por
+nombre. **En vivo** vuelve a leer el almacén cada 10 segundos mientras la pestaña está abierta.
+**Actualizar** lo lee bajo demanda. La cobertura enumera los sitios cuyos logs no se pudieron leer
+y los remedios registrados. Los huecos aparecen como **sin datos**. Los totales de peticiones y
+direcciones abarcan horas completas. La gráfica muestra hallazgos de reglas y `WEB-OBS-001` por
+intervalo. La tabla por dirección muestra los POST de inicio de sesión y XML-RPC como agregados
+por hora. La tarjeta roja de `WEB-OBS-001` cuenta las respuestas 2xx de PHP fuera de los puntos de
+entrada de WordPress, una señal de posible actividad de un web shell.
+
+Selecciona una dirección para ver la hora, el sitio, el método, la ruta normalizada, el estado y
+los identificadores registrados. **Etiquetar…** y **Permitir…** usan el mismo editor de ajustes
+elevado y auditado que **Ataques**. La evidencia web sirve para revisión y no genera decisiones
+ni bloqueos.
+
+### `wpshield web`
+
+En PowerShell con elevación, exporta a Markdown la evidencia registrada para un solo sitio. Este
+ejemplo usa el sitio sintético `shop.example`:
+
+```powershell
+wpshield web --site shop.example --markdown --range 7d | Out-File -Encoding utf8 -FilePath .\shop-web.md
+```
+
+`--site` acepta el ID o el nombre del sitio en IIS. El periodo predeterminado es `24h`; se aceptan
+`1h`, `6h`, `24h`, `7d` y `30d`. No combines `--markdown` con `--json` ni `--source`. El comando
+solo lee el almacén de evidencia y no modifica IIS ni los ajustes de protección.
+
+Lee **Coverage** (cobertura) antes de **Totals** (totales): cero solicitudes registradas no
+significa que no hubiera solicitudes en un periodo sin lectura. Los totales abarcan horas UTC
+completas. **What answered** muestra hasta 50 grupos de respuestas 2xx registradas, ordenados
+por frecuencia y luego por la última vez que se vieron. Una respuesta 2xx no demuestra una
+exposición. Cada identificador muestra hasta 10 rutas con sus códigos de estado y recomendaciones
+fijas de revisión. Los POST de inicio de sesión y XML-RPC se cuentan por hora, sin guardar rutas
+ni estados individuales. La clasificación de rutas usa hasta los 50 000 hallazgos conservados
+más recientes; el informe avisa si se superó ese límite o se eliminaron detalles antiguos.
+
+El informe cuenta las direcciones de origen distintas conservadas sin enumerarlas. También
+omite los agentes de usuario, cadenas de consulta, referers y nombres de usuario. Las rutas y
+los métodos en bloques de código son datos no confiables de las solicitudes, no instrucciones.
+Revisa el informe antes de compartirlo con un desarrollador o un asistente de IA.
+
+La tabla por dirección abre con la dirección más activa primero: más peticiones, luego más
+hallazgos, luego por dirección.
+
+### Pestaña Redes del escritorio
+
+Abre **Ataques → Redes** para consultar los accesos fallidos y la evidencia de IIS en el almacén. Selecciona
+**1 h**, **6 h**, **24 h**, **7 d** o **30 d**. **En vivo** lee el almacén cada 10 segundos mientras
+la pestaña está abierta. **Actualizar** lo lee bajo demanda. La gráfica muestra el periodo en UTC,
+la cobertura y si los recuentos provienen de registros detallados o agregados por hora. Pasa el
+puntero sobre la línea de cobertura para ver los huecos de registro.
+
+El selector agrupa la evidencia por redes IPv4 /24 e IPv6 /64 en tres modos.
+
+- **Accesos** es el modo predeterminado. La clasificación usa los accesos fallidos. El total
+  incluye los intentos sin dirección de origen. La tabla muestra las direcciones distintas,
+  la proporción de intentos con cuentas inexistentes, los días con intentos en UTC y la primera
+  y última observación.
+- **Web** clasifica por la suma de hallazgos de reglas, POST a `wp-login.php` y POST a `xmlrpc.php`.
+  La tabla muestra peticiones, errores de cliente, direcciones y sitios distintos, y la primera y
+  última observación a partir de los agregados por dirección conservados. El recuento de señales
+  excluye `WEB-OBS-001`. Las direcciones protegidas y sus señales se cuentan aparte. Los agregados
+  web abarcan horas completas en UTC.
+- **Ambos** lista las redes observadas en los dos canales y las ordena por la suma de sus
+  proporciones. Cada proporción usa el total de su canal. La gráfica identifica la medida como
+  la suma de dos proporciones y la tabla muestra los dos recuentos y proporciones junto a la suma.
+
+Las gráficas muestran las primeras 20 redes y agrupan el resto en **Otras redes**. **Accesos** y
+**Web** marcan el 80 % en la escala acumulada e indican cuántas redes lo alcanzan. **Accesos**
+muestra además la proporción de las diez primeras. La tabla avisa de los límites de lectura y de
+filas.
+
+La columna **Canal** aparece en los tres modos y resalta **Ambos**. Una red observada en un solo
+canal lleva una indicación como **Accesos · web sin leer** si la cobertura del otro canal es
+incompleta. Las etiquetas coinciden con el texto CIDR exacto. Las decisiones indican qué estaba
+vigente para la red al leer el almacén. Haz doble clic en una fila o pulsa **Intro** para ver las
+dos medidas por dirección. Un guion indica que falta evidencia de esa dirección en un canal.
+Selecciona filas para ver qué proporción representaron en el periodo. **Ambos** muestra las dos
+medidas históricas. La pestaña ofrece evidencia de solo lectura.
+
+### Editar ajustes en el escritorio
+
+**Ajustes** usa controles de activado o desactivado, cuadros numéricos con límites, opciones
+desplegables con explicaciones y filas para direcciones permitidas, etiquetas y sitios IIS. Los
+sitios sugeridos vienen de la última instantánea de IIS guardada; también puedes escribir el nombre.
+Un valor inválido deshabilita **Guardar** y muestra cómo corregirlo, con un ejemplo.
+**Avanzado (JSON)** usa la misma validación. Antes de guardar, revisa el valor anterior, el nuevo y
+cuándo surte efecto el cambio. Para guardar se requieren permisos de administrador y un motivo que
+queda en el historial.
+
+Selecciona cualquier ajuste `analyst.*` para abrir **Clave del analista**. El campo nunca revela la
+clave. Se guarda aparte, en el Administrador de credenciales de Windows de la cuenta que se muestra,
+sin elevación, y **Quitar clave** pide confirmación. La variable de entorno conserva la prioridad y
+no se modifica. **Probar conexión** usa la configuración guardada del proveedor e indica de dónde
+leyó la clave.
+
+### Tablas del escritorio: orden y exportación a CSV
+
+**Uso de las tablas.** Haz clic en un encabezado para ordenar y vuelve a hacer clic para invertir el
+orden. Mantén pulsada **Mayús** y haz clic en otro encabezado para añadirlo al orden; los números junto
+a las flechas indican la prioridad. Las direcciones y las redes se ordenan numéricamente, con IPv4
+antes de IPv6, y la primera dirección o red sigue visible al desplazarte hacia los lados. Haz doble
+clic en el separador del encabezado para ajustar la columna al contenido. Haz clic derecho en un
+encabezado para mostrar u ocultar columnas o elige **Restablecer columnas**. Los anchos, las columnas
+ocultas y el orden se guardan por tabla al cerrar la ventana en
+`%LOCALAPPDATA%\WPShield\desktop-grids.json`, no en el almacén de evidencia.
+
+Escribe en el filtro (**Buscar** en Ataques, Protección y Puertos locales) o pulsa **Ctrl+F** para ir a él.
+El filtro busca en el texto limpio de las columnas visibles; la línea de estado indica cuántas filas
+se muestran y el orden. Elige **Limpiar** para quitar el filtro. Al actualizar se conservan el filtro,
+la disposición, el orden, la posición de desplazamiento y las filas seleccionadas que sigan presentes.
+
+Selecciona filas y pulsa **Ctrl+C** para copiar texto separado por tabuladores con encabezados, en
+el orden de la tabla. El menú de la fila también ofrece **Copiar celda** y **Copiar filas**. El texto
+del portapapeles usa la misma protección contra fórmulas de hoja de cálculo que CSV.
+
+Haz clic derecho en una tabla y elige **Exportar CSV…** para guardar exactamente lo que muestra: las
+columnas visibles, las filas en su orden actual y los encabezados en el idioma de la ventana. Lo
+mismo vale para la lista de **Referencias de auditoría**. Se abre un cuadro de guardado en
+**Documentos** con un nombre como `wpshield-web-2026-11-26-1830.csv`. No se escribe nada más que el
+archivo que elijas.
+
+El archivo es UTF-8 con marca de orden de bytes, para que Excel lea los acentos. Los campos van
+entre comillas según RFC 4180 y las líneas terminan en CRLF. Si Excel pone todo en una columna, cosa
+que pasa cuando el separador de listas es el punto y coma, ábrelo con **Datos → Desde el
+texto/CSV**.
+
+Los números, las horas (UTC, como `yyyy-MM-dd HH:mm:ss`) y las proporciones (como fracciones,
+`0.93`) se escriben como valores. Toda celda de texto se trata como elegida por el atacante, porque
+muchas lo son: rutas, nombres de cuenta probados, agentes de usuario y etiquetas. Cada celda de
+texto se limpia igual que en la ventana: se sustituyen los caracteres de control y de formato y se
+acota la longitud. Además, recibe un `'` delante cuando, tras los espacios iniciales, empieza por
+`=`, `+`, `-`, `@`, un tabulador o un retorno de carro, o por sus formas de ancho completo. Así, una
+hoja de cálculo lee `=HYPERLINK(...)` o `+cmd|...` como texto, nunca como fórmula. La decisión sigue
+el tipo de la columna, no el valor: una columna de texto con `-2+3` sigue siendo texto.
+
+### Regenerar las capturas del escritorio
+
+Desde la raíz del repositorio, en Windows con el SDK de .NET 10 y una sesión de escritorio, ejecuta:
+
+```powershell
+dotnet run --project tools/WPShield.Desktop.Demo -c Release
+```
+
+La herramienta genera un almacén temporal con el esquema actual y un informe de auditoría sintético.
+Renderiza Centro de mando, Ataques, Web, Protección, Ajustes, Referencias de auditoría y el Analista de IA en inglés y
+español a 1440 × 900 y 96 DPI. Reemplaza los PNG de `docs/assets/screenshots/` cuando termina de
+renderizar todas las vistas y elimina los datos temporales. La captura contiene solo el contenido
+WPF alimentado por los datos sintéticos y usa la paleta clara nativa del escritorio. La captura del Analista de IA es una conversación guionizada: dos herramientas de solo lectura consultan la base sintética y la respuesta se arma con esos mismos fallos sintéticos, así que no se envía nada a ningún lado. La tarjeta para redes, `assets/social-preview.png`, se renderiza desde `tools/social-preview/social-preview.html` a exactamente 1280 × 640 en cualquier Chromium sin interfaz; vuelve a renderizarla cuando cambie la captura del analista en inglés.
+
+Para conservar una base de demostración y consultarla desde la CLI, elige un nombre de archivo
+nuevo en una carpeta existente:
+
+```powershell
+dotnet run --project tools/WPShield.Desktop.Demo -c Release -- --store "$env:TEMP\wpshield-demo-example.db"
+```
+
+El reloj de la demostración está fijado en el 26 de noviembre de 2026 a las 12:42 UTC. Usa esa fecha
+al consultar la base de demostración. El generador rechaza archivos existentes y la carpeta de
+evidencia predeterminada de WPShield. La herramienta está disponible en el código fuente.
 
 ## Estado del proyecto
 
@@ -156,6 +383,7 @@ WPShield/
 |   |-- WPShield.Logging/            Logs JSON Lines fuera del gateway
 |   |-- WPShield.Gateway/            Gateway HTTP M1 de loopback
 |   `-- WPShield.NetworkSensor/     Captura pasiva de metadatos con Npcap
+|   `-- WPShield.WebEvidence/       Sensor de logs W3C de IIS: reglas de ruta y observaciones (portable)
 |-- tests/                           Proyectos xUnit
 |-- scripts/                         Triage y validación IIS de solo lectura
 |-- assets/                          Imágenes de portada y redes sociales

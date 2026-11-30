@@ -76,8 +76,8 @@ the shorter ranges work as before.
 **Labels.** The `labels.addresses` setting names addresses and networks you know: your office, your
 own connection, a scanner network you have already reported. A label appears next to a matching
 address in the table, in the detail and among the neighbours, in every range. An exact address
-wins over a network, and a longer prefix over a shorter one. Labels are set in the
-[Settings window](#settings-window) or with
+wins over a network, and a longer prefix over a shorter one. Labels are set from a source's detail
+(**Label…**, below), in the [Settings window](#settings-window) or with
 [`wpshield settings`](#attack-history-from-the-command-line). **A label describes an address; it
 never allows or blocks one.**
 
@@ -91,6 +91,27 @@ read with each load or **Refresh** while the rows update live, so each mark is c
 expiry when it is drawn. A source's detail lists the decisions
 about it and its network over the last 30 days, with rule, expiry and the reason the engine wrote.
 **Monitor only: nothing is blocked.** The view never says "blocked".
+
+**Label and Allow.** A source's detail can act on the address where you see it:
+
+- **Label…** opens an editor under the address with the label (1 to 64 characters) and a reason. It
+  sets or replaces that exact address's entry in `labels.addresses`; a label the address shows from a
+  network entry stays as it is.
+- **Allow…** adds the exact address to `defense.allow`, with a reason, after a confirmation that says
+  what it gives up: **the decision engine will never decide against this address**, and because a
+  decision about a network stops when any address in it is protected, none is made about its /24 or
+  /64 (`HOST-AUTH-003`) either. When the address tried accounts that do not exist in the range shown,
+  or a **would block** decision is in force about it or its network, a warning gives those counts
+  first. Its network is never offered: to allow a network, use the Settings window. An address the
+  list already covers says so instead.
+
+Both write the way the Settings window writes: only elevated, opening the store for that one change,
+against the value read when the editor opened, checked by the catalog and recorded with your Windows
+user name and the reason. A value changed elsewhere in between is not overwritten: the editor says
+who changed it, reads it again and keeps your text, and a second save applies it on top. Without
+elevation, or when the store cannot be read, both are disabled and the panel says why. After a save
+the labels and the decisions in force are read again. An allowed address takes effect at the next
+evaluation; a decision already in force is not withdrawn and ends at its expiry.
 
 What the view will not do:
 
@@ -107,9 +128,53 @@ What the view will not do:
   same way.
 - **Present aggregates as detail.** A period answered from hourly aggregates says so; the counts
   are exact and the names are gone.
-- **Decide or block anything.** It reads and shows. Decisions are made by the service's engine, in
-  Monitor, and the view only reads them. Live records are applied once a second and memory holds at
-  most 100,000 records, dropping the oldest and moving the "no data" line with them.
+- **Decide or block anything.** Decisions are made by the service's engine, in Monitor, and the view
+  only reads them. What it writes is a label or an allow-list entry, from a source's detail, through
+  the Settings window's checks. Live records are applied once a second and memory holds at most
+  100,000 records, dropping the oldest and moving the "no data" line with them.
+
+### Protection
+
+Open **Protection**, first in the main navigation, to see what WPShield is recording and deciding on
+this host, in the shape of RdpGuard's main window but only with what is true. `--protection` opens it
+directly, and **Reopen as administrator** relaunches it elevated on this view. It reads the evidence
+store read-only and the Windows service controller, off the interface thread, every 15 seconds while
+it is open.
+
+The header holds three facts:
+
+- **The collector, from the store.** **Recording** (green) while its coverage reaches within two
+  minutes of now, the same definition that decides what is in force. **Running, not recording**
+  (amber) when a collector is alive but cannot read the Security log, so it extends an `unavailable`
+  interval and records nothing. **Stopped - last recorded** and the time (grey). **Could not read the
+  store** (amber), with the remedy in a notice: reopen as administrator, install the service, or use
+  the desktop that came with it.
+- **The Windows service `WPShield`, read only.** Running, stopped, not installed, or could not be
+  read. Nothing here starts or stops it. It never contradicts the collector: when the store shows
+  recording and the service is stopped or not installed, the window says the recording comes from
+  `wpshield evidence collect` in the foreground (or a service that stopped in the last two minutes).
+- **The mode, from `defense.mode`:** **Monitor - nothing is blocked**. **Block** is drawn dotted and
+  disabled; it does not exist until the enforcer of ADR 0006 passes its validation.
+
+**Sensors.** Each chip's dot is earned, never toggled. **Windows logons (Remote Desktop, SMB,
+network)** is green when it recorded within the allowance; amber when it is configured but blind or
+its coverage reports a problem, with a tooltip that names the cause and the remedy (for an unreadable
+Security log: add `NT SERVICE\WPShield` to Event Log Readers and restart the service, or run
+`wpshield evidence collect` elevated when there is no service); grey when nothing is recording or the
+store could not be read. **SQL Server logins** and **Requests to the sites (gateway)** are drawn
+dotted and disabled, marked **planned**: [ADR 0007](adr/0007-local-evidence-store.md) names both as
+later sources of the evidence store, but neither is recorded into it yet, so the engine does not see
+them.
+
+**Decisions (Monitor).** Four counts: **would block** decisions in force now, and **protected**,
+**refused** and **report** records of the last 24 hours, counted exactly in the store. **In force**,
+**Last 24 h** and **30 days** list the records with target, label, rule, action, reason, since and
+until, newest first, at most 500 per tab (the tab's count is still exact, and the footer says when the
+list is shorter). A network target shows its own label or that of a broader entry, never the label of
+one address inside it. Search matches a target, a label or a rule. When the store cannot be read every
+count is `—`, never 0; a period the collector did not record is `—` as well; and an empty **In force**
+says why: nothing is in force, the engine has never run, or the service is not recording. **Open
+Attacks** and **Open Settings (defense.\*)** open those windows, Settings on `defense.allow`.
 
 ### Settings window
 
@@ -119,11 +184,12 @@ including ones added after this page was written - with its value and whether it
 Select one to see what it does, its current value, who changed it last and when, its default, when
 it takes effect, and its history: when, who, the old and new value, and the reason.
 
-Each setting is edited with a control that fits its type: a check box for on and off, a box for a
-number or a word, a table of **Address or network** and **Label** for `labels.addresses`, and a list
-of entries for a list of addresses. Any other shape is edited as JSON, and **Edit as JSON** switches any
-editor to JSON text and back, for a value the table or the list cannot hold. Whether a value is acceptable
-is decided by the same check `wpshield settings set` uses, and its answer appears under the editor.
+Each setting declares its editor in the catalog: on/off, a bounded whole number, fixed choices with
+explanations, an HTTPS URL or other text, or rows for allowed addresses, labels and IIS site names.
+Site suggestions come from the last stored IIS snapshot; free entry is always available.
+**Advanced (JSON)** switches to JSON text without bypassing the check `wpshield settings set` uses.
+The window shows a correction and example under an invalid value, and previews a valid change with
+its old value, new value and when it takes effect.
 **Save** stays disabled until the value is valid, differs from the current one, and has a
 **reason**. **Reset to default** removes the stored value and needs a reason too. Every change is
 recorded with your Windows user name and the reason, exactly as the command line records it.
@@ -256,6 +322,13 @@ wpshield settings history
 | `defense.allow` | `[]` | next use | Addresses and networks the engine never decides against |
 | `defense.include_private` | `false` | next use | Whether private ranges may be decided against |
 | `defense.<rule>.*` | see [Decisions](#decisions-monitor) | next use | Each rule's count, window and duration |
+| `proposals.lookback_days` | `7` | next use | Days of engine decisions `wpshield proposals` looks at (ADR 0014) |
+| `proposals.observe_days` | `7` | next use | Days a target is observed before it is proposed; `0` proposes at its first decision |
+| `proposals.still_active_hours` | `48` | next use | Hours within which a target must have had a decision to be proposed; older is `quiet` |
+| `proposals.network_rollup` | `2` | next use | Proposed addresses of one /24 or /64 that make the network the proposal |
+| `proposals.max_commands` | `50` | next use | Most commands or list entries one run prints |
+| `proposals.review_days` | `90` | next use | Days to the review date written into every generated rule |
+| `proposals.return_days` | `2` | next use | Days with attempts that make a decided target a returner, proposed whether active or not |
 
 `list`, `get` and `history` open the store read-only and fail, rather than print the defaults, when
 it cannot be opened. `set` and `reset` need an elevated prompt and a `--reason`. They refuse a key
@@ -284,8 +357,8 @@ The WPShield service runs a decision engine
 ([ADR 0009](adr/0009-deciding-what-to-block.md), proposed) inside its evidence collector. It turns
 failed logons into decisions with a rule, a reason and an expiry, and writes each one to the evidence
 store's `decisions` table. **This version runs in Monitor only. Nothing is enforced anywhere:** every
-decision is a record of what Block mode would have done. Block mode needs the enforcer of ADR 0006 (in
-PR #86), which does not exist yet; `defense.mode` accepts only `monitor` until it does.
+decision is a record of what Block mode would have done. Block mode needs the enforcer of ADR 0006 to
+pass its VM validation, and a separate decision to connect it. `defense.mode` accepts only `monitor` until then.
 
 **What it sees.** Only live failed logons, after a 4625 and a 140 of the same attempt have been
 paired, and only records that arrived after the service started. The catch-up read at start is stored
@@ -351,8 +424,9 @@ is logged with its type, and collection continues. The attempts are stored eithe
 
 **In force.** A decision counts as in force when it is the newest record about its target, is
 unexpired, was made since the engine last started, and the collector is still recording. A decision
-never outlives the process that made it, and a crash writes no `expire`. The CLI, the desktop and any
-later Protection panel all use this one definition (`EvidenceQueries.ActiveDecisions`).
+never outlives the process that made it, and a crash writes no `expire`. The CLI, the desktop's
+Attacks view and its [Protection](#protection) window all use this one definition
+(`EvidenceQueries.ActiveDecisions`).
 
 ### `wpshield decisions`
 
@@ -393,6 +467,86 @@ compare the `would-block` and `protected` records with what you expected, adjust
 settings with `wpshield settings set`, and they apply at the next evaluation. Known gap: a botnet
 that sends one attempt per address triggers no per-address rule, and `HOST-AUTH-003` catches it only
 when its addresses share a /24 or /64.
+
+## Web evidence from the IIS logs
+
+[ADR 0011](adr/0011-http-evidence-from-iis-logs.md). The WPShield service reads each site's IIS
+W3C log as it is written, besides the Security log, and runs two things on every logged request:
+
+- **The request-path rules,** the same catalog the gateway runs (`WP-PATH-001`, `IIS-PATH-001`, the
+  exposure family...).
+- **Three observations,** which see the status code no path rule sees:
+
+| ID | What | Kept |
+| --- | --- | --- |
+| `WEB-OBS-001` | A 2xx answer to a `.php` file that is not a WordPress entry point (`index.php`, `wp-login.php`, `xmlrpc.php`, `wp-cron.php`, `wp-comments-post.php`, `wp-trackback.php`, `wp-signup.php`, `wp-activate.php`, `wp-mail.php`, `wp-links-opml.php`, `wp-admin/*.php`). Never anything under `wp-content` or `wp-includes`. | One finding row per request, with its method |
+| `WEB-OBS-002` | A POST to `wp-login.php` | Counted per address and hour |
+| `WEB-OBS-003` | A POST to `xmlrpc.php` | Counted per address and hour |
+
+**Evidence only.** An observation has no score and is never a rule. Nothing from the web logs reaches
+the decision engine; web rules for it come from a week of this evidence, in an amendment to ADR 0009.
+
+**What is never read:** the URI query, the referer and the user name. Their columns are skipped by
+position before any string exists for them. The path is stored normalized, never as logged; the user
+agent cleaned and bounded at 256 characters.
+
+**What is kept:**
+
+- every request is counted per site and hour: requests, 4xx, 5xx and bytes received;
+- an address is kept per hour only when a rule or an observation flagged it, or it sent more than 50
+  client errors;
+- findings are kept like detailed failed logons (`retention.raw_days`), and the hourly counts like the
+  other aggregates.
+
+**At start** it reads the last 15 minutes of each log, as history. Then it follows each file, reads
+about every 10 seconds, and picks up a new site within 15 minutes. HTTP.sys flushes its buffer about
+once a minute, so evidence is up to a minute late.
+
+**Coverage, per site.** The collector logs one line per site it cannot read, with the reason and
+the remedy, and the store keeps each site's state. For example:
+
+```text
+The IIS log of site 7 is not read (access-denied). Grant the NT SERVICE\WPShield SID read access to the site log folder "C:\IISLogs\W3SVC7". The deployment guide lists the optional grant.
+```
+
+| Reason | Meaning |
+| --- | --- |
+| `access-denied` | The log folder refuses this account. The remedy is the manual grant above. |
+| `no-log-folder`, `no-log-file` | IIS has not logged a request for the site yet. |
+| `missing-field: <field>` | The site's W3C fields lack one the sensor needs (`date`, `time`, `c-ip`, `cs-method`, `cs-uri-stem`, `sc-status`). |
+| `logging-disabled`, `log-format-not-w3c` | Set in IIS Manager, Logging, by hand. |
+| `no-http-binding` | An FTP-only site: ignored, never counted as unread. |
+| `central-logging-mode` | IIS writes one file for every site, which this version does not read. |
+| `iis-configuration-unreadable` | Run elevated; the IIS configuration is read, never written. |
+
+Every few minutes the collector logs counts. The summary carries no paths, addresses or user agents.
+
+```text
+Web evidence recorded (evidence only - nothing is decided from it). Requests=18234 Findings=12 Observations=40 LoginPosts=310 XmlrpcPosts=95 Malformed=0 LongLinesSkipped=0
+```
+
+**Protection.** A finding from this host, the allow-list, loopback, link-local or a private range is
+recorded with that reason and never listed against the address. The same goes for a site named in
+`http.proxied_sites`, whose client address is a proxy's:
+
+```powershell
+Set-Content proxied.json '["shop.example"]'   # Windows PowerShell 5.1 drops quotes inside an argument
+wpshield settings set http.proxied_sites --value-file proxied.json --reason "behind ARR"
+```
+
+### `wpshield web`
+
+```powershell
+wpshield web                         # last 24 hours, every site
+wpshield web --range 7d --site 4     # one site, by ID or by name
+wpshield web --source 203.0.113.7    # one address
+wpshield web --json                  # paths and agents wrapped as untrusted
+```
+
+The answer starts with which sites were read and which were not, and why. Then come the totals over
+the whole hours that overlap the range, the rules and observations with their counts, the addresses
+kept, and the newest findings. Paths are labelled untrusted text and cleaned for the console. Exit 2
+means the sensor recorded nothing for the range: no data, never zero.
 
 ## Local listener inventory
 
@@ -593,6 +747,15 @@ for each rate. Unknown coverage still shows the measured rates.
 latest 30 intervals. **Stop** shows the final snapshot and releases the adapter. Closing this
 window also stops its capture. Capture data stays in memory. Live validation on Windows Server
 with Npcap remains pending. For whole-interface counters without Npcap, open [Adapter traffic](#adapter-traffic).
+
+The window says under its heading that it measures how much traffic there is, not who is
+attacking; the **Attacks** view answers that. When the adapters cannot be listed, the status line names the
+cause rather than a generic "check Npcap": Npcap is not installed (`wpcap.dll` could not be found;
+only this window and `wpshield network-monitor` need it, and installing a packet-capture driver
+is the operator's decision, after checking Npcap's license terms for use on servers), the installed
+Npcap could not be loaded (an incompatible or outdated version, or the wrong architecture), Npcap
+refused access, or another failure, shown by its exception type name only. `network-monitor
+--list-interfaces` prints the same causes.
 
 ### Remote Desktop logon evidence
 

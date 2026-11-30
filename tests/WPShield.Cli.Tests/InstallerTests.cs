@@ -241,6 +241,31 @@ public sealed class InstallerTests
         Assert.DoesNotContain(environment.Mutations, mutation => mutation.Contains("Group", StringComparison.OrdinalIgnoreCase));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OptionalIisReadGrantsArePrintedBySidAndNeverApplied(bool dryRun)
+    {
+        var environment = Ready();
+
+        Install(environment, options => options with { DryRun = dryRun });
+
+        Assert.Contains(environment.Lines, line => line.Contains(
+            @"([System.Security.Principal.NTAccount]'NT SERVICE\WPShield').Translate([System.Security.Principal.SecurityIdentifier]).Value", StringComparison.Ordinal));
+        var grants = environment.Lines.Select(line => line.Trim()).Where(line => line.StartsWith("icacls ", StringComparison.Ordinal)).ToArray();
+        Assert.Equal([
+            """icacls "$env:windir\System32\inetsrv\config\applicationHost.config" /grant ("*{0}:R" -f $wpshieldServiceSid)""",
+            """icacls "$env:windir\System32\inetsrv\config\redirection.config" /grant ("*{0}:R" -f $wpshieldServiceSid)""",
+            """icacls $wpshieldSiteLogFolder /grant ("*{0}:(OI)(CI)RX" -f $wpshieldServiceSid)"""
+        ], grants);
+        if (dryRun)
+            Assert.Empty(environment.Mutations);
+        else
+            Assert.Equal(3, environment.Rights.Count);
+        Assert.DoesNotContain(environment.Mutations, action => action.Contains("IISLogs", StringComparison.OrdinalIgnoreCase)
+            || action.Contains("inetsrv", StringComparison.OrdinalIgnoreCase));
+    }
+
     [Fact]
     public void TheServiceIsNotStartedUnlessAsked()
     {
@@ -252,7 +277,7 @@ public sealed class InstallerTests
     }
 
     /// <summary>
-    /// A gateway with no site configuration resolves no host, so starting it proves nothing.
+    /// An overlay is needed to choose site routing or collector-only operation.
     /// </summary>
     [Fact]
     public void StartIsSkippedWhenThereIsNoOperatorConfiguration()
@@ -262,7 +287,7 @@ public sealed class InstallerTests
         Install(environment, o => o with { Start = true });
 
         Assert.DoesNotContain("StartService", environment.Mutations);
-        Assert.Contains(environment.Lines, line => line.Contains("no real site to resolve", StringComparison.Ordinal));
+        Assert.Contains(environment.Lines, line => line.Contains("Evidence:CollectorOnly enabled", StringComparison.Ordinal));
     }
 
     [Fact]

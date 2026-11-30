@@ -122,6 +122,57 @@ public sealed class EvidenceCollectorTests : IDisposable
         Assert.Equal(Now.AddHours(-2), limited.To);
     }
 
+    /// <summary>
+    /// A catch-up that failed part-way keeps what it read and says why it stopped: the coverage carries the failure's
+    /// code, the log line carries Windows' own words, and the session goes on following the log instead of treating it
+    /// as unreadable for 15 minutes.
+    /// </summary>
+    [Fact]
+    public void ACatchUpThatFailedPartWayIsLimitedByItsFailureAndKeepsCollecting()
+    {
+        feed.Snapshot = (end, window) => new AuthFailureSnapshot(end - window, end, [Failure(-60, "203.0.113.1")],
+        [
+            new ChannelCoverage(AuthFailureFeed.SecurityChannel, "limited", "query-failed", Now.AddHours(-2), Now.AddDays(-30), 3_000)
+            {
+                Detail = "EventLogException 0x80131500: The event log file has changed between read operations."
+            },
+            new ChannelCoverage(AuthFailureFeed.RdpCoreChannel, "read", null, null, null, 0)
+        ]);
+
+        var session = Session();
+        Assert.True(session.SecurityReadable);
+        Assert.True(session.Tick(Now.AddMinutes(16)), "A log that was read in part is followed, not retried in 15 minutes.");
+        session.Stop(Now.AddMinutes(16));
+
+        var coverage = Coverage();
+        var limited = Assert.Single(coverage, c => c.Status == "limited");
+        Assert.Equal("security-4625: query-failed", limited.Reason);
+        Assert.Equal(Now.AddHours(-2), limited.To);
+        Assert.Equal(Now.AddHours(-2), Assert.Single(coverage, c => c.Status == "collected").From);
+        var warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Contains("changed between read operations", warning.Message, StringComparison.Ordinal);
+        Assert.Contains("3000", warning.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnUnreadableSecurityLogNamesWhatWindowsSaid()
+    {
+        feed.Snapshot = (end, window) => new AuthFailureSnapshot(end - window, end, [],
+        [
+            new ChannelCoverage(AuthFailureFeed.SecurityChannel, "unavailable", "query-failed", null, null, 0)
+            {
+                Detail = "EventLogException 0x80131500: The handle is invalid."
+            },
+            new ChannelCoverage(AuthFailureFeed.RdpCoreChannel, "read", null, null, null, 0)
+        ]);
+
+        Session().Stop(Now);
+
+        var warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Contains("query-failed; EventLogException 0x80131500: The handle is invalid.", warning.Message, StringComparison.Ordinal);
+        Assert.Equal("security-4625: query-failed", Assert.Single(Coverage()).Reason);
+    }
+
     [Fact]
     public void ALogThatStartsAfterTheWindowIsRecordedAsUnavailableBeforeIt()
     {
@@ -631,6 +682,82 @@ public sealed class EvidenceCollectorTests : IDisposable
     }
 
     // =============================================================================================
+    //  The IIS log sensor (ADR 0011): evidence only, never a decision, never in the way.
+    // =============================================================================================
+
+    private string WebLog(params string[] lines)
+    {
+        var logs = Path.Combine(directory, "LogFiles");
+        var folder = Path.Combine(logs, "W3SVC4");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "u_ex261124.log"),
+            "#Software: Microsoft Internet Information Services 10.0\r\n#Version: 1.0\r\n" +
+            "#Fields: date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) " +
+            "sc-status sc-substatus sc-win32-status sc-bytes cs-bytes time-taken\r\n" + string.Concat(lines.Select(l => l + "\r\n")));
+        return logs;
+    }
+
+    private static string Request(DateTimeOffset at, string stem, string ip, int status) =>
+        $"{at:yyyy-MM-dd HH:mm:ss} 192.0.2.10 GET {stem} - 443 - {ip} agent - {status} 0 0 100 400 15";
+
+    [Fact]
+    public void WebEvidenceIsRecordedAndNeverReachesTheDecisionEngine()
+    {
+        // Enough, from one address, that a web rule for the engine would surely fire - if one could.
+        var lines = Enumerable.Range(0, 30).Select(i => Request(Now.AddMinutes(-5).AddSeconds(i), $"/wp-content/uploads/x{i}.php", "203.0.113.66", 200))
+            .Concat(Enumerable.Range(0, 60).Select(i => Request(Now.AddMinutes(-4).AddSeconds(i), $"/probe{i}", "203.0.113.66", 404)))
+            .ToArray();
+        var logs = WebLog(lines);
+        var sensor = new WebEvidence.WebLogSensor(
+            () => new WebEvidence.IisLogConfiguration([new WebEvidence.IisLogSite(4, "shop.example", logs, true, "W3C", true)], null, null),
+            () => [], logger);
+        var collector = new EvidenceCollector(StorePath, logger, clock, feed.Read, feed.Watch, Protection, web: sensor);
+
+        var session = CollectorSession.Start(collector, Now);
+        clock.Now = Now.AddSeconds(30);
+        session.Tick(clock.Now);
+        session.Stop(clock.Now);
+
+        using (var store = EvidenceStore.OpenReadOnly(StorePath))
+        {
+            var web = new WebEvidenceQueries(store);
+            Assert.Equal(30, web.Findings(Now.AddHours(-1), Now.AddHours(1), limit: 500).Count);
+            Assert.Equal(90, web.Summary(Now.AddHours(-1), Now.AddHours(1)).Requests);
+        }
+        Assert.Empty(Decisions());
+        Assert.Equal(0, collector.Engine.ActiveCount);
+    }
+
+    [Fact]
+    public void AFailingWebSensorNeverStopsFailedLogonCollection()
+    {
+        var logs = WebLog(Request(Now.AddMinutes(-1), "/", "203.0.113.1", 200));
+        var sensor = new WebEvidence.WebLogSensor(
+            () => new WebEvidence.IisLogConfiguration([new WebEvidence.IisLogSite(4, "shop.example", logs, true, "W3C", true)], null, null),
+            () => [], new ThrowingLogger());
+        var collector = new EvidenceCollector(StorePath, logger, clock, feed.Read, feed.Watch, Protection, web: sensor);
+
+        var session = CollectorSession.Start(collector, Now);
+        feed.Deliver(Failure(1, "198.51.100.7"));
+        clock.Now = Now.AddMinutes(2);
+        session.Tick(clock.Now);
+        session.Stop(clock.Now);
+
+        Assert.Equal(1, Attempts(Now.AddHours(1)));
+        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Error && e.Message.Contains("Web evidence", StringComparison.Ordinal));
+    }
+
+    private sealed class ThrowingLogger : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            throw new InvalidOperationException("synthetic logger failure");
+    }
+
+    // =============================================================================================
     //  Helpers.
     // =============================================================================================
 
@@ -641,6 +768,28 @@ public sealed class EvidenceCollectorTests : IDisposable
     }
 
     /// <summary>Fake host facts: no test reads the real registry or TCP table.</summary>
+    [Fact]
+    public void HostFactsAreRecordedAndNeverReachTheDecisionEngine()
+    {
+        var source = new FakeHostFactSource();
+        var sensor = new HostFactsSensor(source, logger) { RunInBackground = work => Task.FromResult(work()) };
+        var collector = new EvidenceCollector(StorePath, logger, clock, feed.Read, feed.Watch, Protection, hostFacts: sensor);
+
+        var session = CollectorSession.Start(collector, Now);
+        for (var i = 1; i <= 10; i++)
+        {
+            clock.Now = Now.AddSeconds(2.0 * i);
+            session.Tick(clock.Now);
+        }
+        session.Stop(clock.Now);
+
+        using (var store = EvidenceStore.OpenReadOnly(StorePath))
+            Assert.Equal(8, new HostFactsQueries(store).LatestAll().Count);
+        Assert.Empty(Decisions());
+        Assert.Equal(0, collector.Engine.ActiveCount);
+        Assert.Contains(logger.Entries, e => e.Message.StartsWith("Host facts started", StringComparison.Ordinal));
+    }
+
     private AddressProtection Protection => new(() => [IPAddress.Parse("192.0.2.250")], () => RemoteDesktopSnapshot.Of([]));
 
     private EvidenceCollector Collector() => new(StorePath, logger, clock, feed.Read, feed.Watch, Protection);

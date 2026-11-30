@@ -134,6 +134,14 @@ not read as more than they claim:
 - [x] Run before the body is touched, so a refusal costs no buffer, no parse and no sample.
 - [x] Prove on real gateway traffic that Block refuses and Monitor forwards, and that ordinary
       WordPress, Elementor and Site Kit paths stay untouched in Block mode.
+- [x] **The exposure family**, chosen against a week of real IIS logs: `.env` (`EXPOSE-PATH-001`),
+      version control (`002`), credential stores (`003`), backup copies (`004`) and database dumps
+      (`005`, observes), IIS and ASP.NET configuration (`IIS-PATH-002`), ASP.NET Core settings
+      (`NET-PATH-001`, observes), PHPUnit (`PHP-PATH-001`) and `phpinfo` pages (`PHP-PATH-002`,
+      observes). Every one a shape in any segment, never a scanner catalogue's list of paths, and
+      ordinary .NET and Blazor traffic asserted to score zero. `/admin` is deliberately not a rule.
+- [x] Assert that every rule the packages ship is a rule the gateway runs, so a forgotten
+      registration fails a test instead of shipping a rule that never evaluates.
 
 ### What M2.5 does not cover
 
@@ -314,6 +322,19 @@ The standalone enforcer accepts operator entries. [Security monitor design](docs
 
 - [x] Select a saved RDP, SQL Server or IIS audit reference with the keyboard and copy its minimal JSON from the desktop monitor. [Selected audit reference](docs/en/network-sensor-design.md#selected-audit-reference)
 - [x] Plot interval history from the host monitor for one adapter and selected ports. Pausing the view keeps capture running. [Traffic history](docs/en/network-sensor-design.md#traffic-history)
+- [x] **Server posture, the dashboard's first data source.** `wpshield audit` reads, and never
+  changes, the IIS configuration that decides whether one compromised site stays one: pools running
+  as an administrator, pools sharing a built-in identity, PHP mapped for every site, site folders
+  anyone can write, and a catch-all site over the others. See [Audit](docs/en/audit.md). Its checks
+  are tested against constructed snapshots; the IIS reader has not yet run against a real IIS host.
+- [ ] Extend the posture audit beyond IIS: module and system binary signatures, WMI subscriptions,
+  cleared event logs, firewall rules open to any address, Defender history, and a web shell's
+  signature in the IIS logs. Read-only, like the rest. Listening ports with their owner PIDs and
+  live Remote Desktop logon outcomes already exist in the host monitor
+  ([local listener inventory](docs/en/network-sensor-design.md#local-listener-inventory),
+  [Remote Desktop logon evidence](docs/en/network-sensor-design.md#remote-desktop-logon-evidence));
+  the audit does not read them yet, compares no port with the firewall, and keeps no history of
+  sign-ins by source.
 - [ ] Bind management access to 127.0.0.1 initially.
 - [ ] Add English and Spanish views for summary, sites, events, rules, health, configuration, versions, export, and diagnostics.
 - [ ] Add CSRF protection and design Windows-authenticated administrative access before any remote use.

@@ -46,7 +46,8 @@ public sealed class SettingsWindowTests
     }
 
     private static SettingsWindow Window(string path, bool elevated = true, bool spanish = false, OwnConnection? remote = null) =>
-        new(spanish, new EvidenceSettingsStore(path, () => elevated, () => Operator), () => remote ?? Console);
+        new(spanish, new EvidenceSettingsStore(path, () => elevated, () => Operator), () => remote ?? Console,
+            new MemoryAnalystKeys(), account: Operator);
 
     private static JsonNode Stored(string path, string key)
     {
@@ -93,6 +94,59 @@ public sealed class SettingsWindowTests
         });
 
     [Fact]
+    public Task TheHistorySortSurvivesReadingAnotherSettingAndComingBack() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            var path = TempStore(store =>
+            {
+                var settings = new EvidenceSettings(store);
+                settings.Set("retention.raw_days", "30", "LAB\\bravo", "second opinion");
+                settings.Set("retention.raw_days", "45", "LAB\\alpha", "first opinion");
+                settings.Set("retention.raw_days", "60", "LAB\\charlie", "third opinion");
+            });
+            var window = Window(path);
+            try
+            {
+                window.Show();
+                await window.LoadAsync();
+                await window.Select("retention.raw_days");
+                Assert.Equal(3, window.HistoryRows.Items.Count);
+
+                await GridRefreshTests.ClickHeader(window.HistoryRows, 1);
+                await window.Select("mcp.detailed_records");
+                await window.Select("retention.raw_days");
+
+                Assert.Equal(["LAB\\alpha", "LAB\\bravo", "LAB\\charlie"], window.HistoryRows.Items.Cast<SettingHistoryRow>().Select(r => r.Who));
+                Assert.Equal(System.ComponentModel.ListSortDirection.Ascending, window.HistoryRows.Columns[1].SortDirection);
+            }
+            finally
+            {
+                window.Close();
+                Remove(path);
+            }
+        });
+
+    [Fact]
+    public Task OpenedFromProtectionItSelectsTheDefenseSettings() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            var path = TempStore();
+            var window = new SettingsWindow(false, new EvidenceSettingsStore(path, () => true, () => Operator), () => Console,
+                new MemoryAnalystKeys(), DefenseSettings.Allow, account: Operator);
+            try
+            {
+                window.Show();
+                await window.LoadAsync();
+                Assert.Equal(DefenseSettings.Allow, Assert.IsType<SettingRow>(window.Keys.SelectedItem).Key);
+            }
+            finally
+            {
+                window.Close();
+                Remove(path);
+            }
+        });
+
+    [Fact]
     public Task SaveStaysDisabledWithoutAReasonAndRecordsWhoAndWhy() =>
         DesktopDispatcher.RunAsync(async () =>
         {
@@ -104,7 +158,7 @@ public sealed class SettingsWindowTests
                 await window.LoadAsync();
                 await window.Select("attacks.default_range");
                 Assert.False(window.SaveButton.IsEnabled);
-                window.ValueEditor.Text = "7d";
+                window.ChoiceEditor.SelectedValue = "7d";
                 Assert.False(window.SaveButton.IsEnabled);
                 Assert.Contains("reason", (string)window.SaveButton.ToolTip, StringComparison.Ordinal);
                 Assert.True(ToolTipService.GetShowOnDisabled(window.SaveButton));
@@ -146,10 +200,276 @@ public sealed class SettingsWindowTests
                 window.ValueEditor.Text = "500";
                 window.ReasonBox.Text = "más días";
                 Assert.Equal(Visibility.Visible, window.ValidationText.Visibility);
-                Assert.Contains("a whole number from 1 to 90", window.ValidationText.Text, StringComparison.Ordinal);
+                Assert.Equal("Usa un número entero de 1 a 90, por ejemplo 14.", window.ValidationText.Text);
                 Assert.False(window.SaveButton.IsEnabled);
                 window.ValueEditor.Text = "60";
                 Assert.Equal(Visibility.Collapsed, window.ValidationText.Visibility);
+                Assert.True(window.SaveButton.IsEnabled);
+            }
+            finally
+            {
+                window.Close();
+                Remove(path);
+            }
+        });
+
+    [Theory]
+    [InlineData(false, "1 to 30 days", "Use a whole number from 1 to 30, for example 7.", "takes effect at its next use")]
+    [InlineData(true, "1 a 30 días", "Usa un número entero de 1 a 30, por ejemplo 7.", "surte efecto en su próximo uso")]
+    public Task NumberControlsClampAndPreviewTheExactChange(bool spanish, string range, string correction, string when) =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            const string Key = "proposals.lookback_days";
+            var path = TempStore();
+            var window = Window(path, spanish: spanish);
+            try
+            {
+                window.Show();
+                await window.LoadAsync();
+                await window.Select(Key);
+                Assert.Equal(Visibility.Visible, window.NumberActions.Visibility);
+                Assert.Equal(range, window.NumberRange.Text);
+                window.ReasonBox.Text = "fixture";
+                window.ValueEditor.Text = "31";
+                Assert.Equal(correction, window.ValidationText.Text);
+                Assert.Equal(Visibility.Collapsed, window.ChangePreview.Visibility);
+                Assert.False(window.SaveButton.IsEnabled);
+
+                window.NumberUp.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Assert.Equal("30", window.ValueEditor.Text);
+                window.NumberUp.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Assert.Equal("30", window.ValueEditor.Text);
+                window.NumberDown.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Assert.Equal("29", window.ValueEditor.Text);
+                window.NumberUp.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Assert.Equal(Visibility.Visible, window.ChangePreview.Visibility);
+                Assert.Equal($"{Key}: 7 → 30 · {when}", window.ChangePreview.Text);
+                Assert.True(window.SaveButton.IsEnabled);
+                await window.SaveAsync();
+                Assert.Equal("30", Stored(path, Key).ToJsonString());
+                Assert.Equal(Visibility.Collapsed, window.ChangePreview.Visibility);
+            }
+            finally
+            {
+                window.Close();
+                Remove(path);
+            }
+        });
+
+    [Fact]
+    public Task TogglesAndChoicesPreventInvalidValuesButAdvancedStillValidatesThem() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            const string Toggle = "mcp.host_details";
+            var path = TempStore();
+            var window = Window(path, spanish: true);
+            try
+            {
+                window.Show();
+                await window.LoadAsync();
+                await window.Select(DefenseSettings.Mode);
+                Assert.Equal(Visibility.Visible, window.ChoiceEditor.Visibility);
+                Assert.False(window.ChoiceEditor.IsEditable);
+                var monitor = Assert.IsType<SettingChoiceRow>(Assert.Single(window.ChoiceEditor.Items.Cast<object>()));
+                Assert.Equal("monitor", monitor.Value);
+                Assert.Contains("sin bloquear", monitor.Display, StringComparison.Ordinal);
+                window.JsonSwitch.IsChecked = true;
+                window.ValueEditor.Text = "\"block\"";
+                window.ReasonBox.Text = "fixture";
+                Assert.Contains("Elige un valor de la lista, por ejemplo monitor.", window.ValidationText.Text, StringComparison.Ordinal);
+                Assert.False(window.SaveButton.IsEnabled);
+                window.JsonSwitch.IsChecked = false;
+                Assert.True(window.JsonSwitch.IsChecked);
+                Assert.Equal("\"block\"", window.ValueEditor.Text);
+
+                await window.Select(Toggle);
+                Assert.Equal(Visibility.Visible, window.ToggleEditor.Visibility);
+                Assert.Equal("Desactivado (false)", window.ToggleEditor.Content);
+                window.JsonSwitch.IsChecked = true;
+                window.ValueEditor.Text = "\"true\"";
+                window.ReasonBox.Text = "fixture";
+                Assert.Equal("Usa true o false, por ejemplo true.", window.ValidationText.Text);
+                Assert.False(window.SaveButton.IsEnabled);
+                window.ValueEditor.Text = "false";
+                window.JsonSwitch.IsChecked = false;
+                window.ToggleEditor.IsChecked = true;
+                Assert.Equal("Activado (true)", window.ToggleEditor.Content);
+                Assert.Equal($"{Toggle}: false → true · surte efecto al próximo arranque", window.ChangePreview.Text);
+                Assert.True(window.SaveButton.IsEnabled);
+                await window.SaveAsync();
+                Assert.Equal("true", Stored(path, Toggle).ToJsonString());
+            }
+            finally
+            {
+                window.Close();
+                Remove(path);
+            }
+        });
+
+    [Theory]
+    [InlineData(false, "starting with https://", "Remove the user name", "Use a model name")]
+    [InlineData(true, "empiece con https://", "Quita el nombre de usuario", "Usa un nombre de modelo")]
+    public Task RelayAndModelTextExplainHowToFixInvalidInput(bool spanish, string scheme, string credentials, string model) =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            var path = TempStore();
+            var window = Window(path, spanish: spanish);
+            try
+            {
+                window.Show();
+                await window.LoadAsync();
+                await window.Select(AnalystSettings.RelayUrl);
+                Assert.Equal(Visibility.Visible, window.ValueEditor.Visibility);
+                window.ReasonBox.Text = "fixture";
+                window.ValueEditor.Text = "http://relay.example";
+                Assert.Contains(scheme, window.ValidationText.Text, StringComparison.Ordinal);
+                Assert.Contains("https://relay.example.", window.ValidationText.Text, StringComparison.Ordinal);
+                Assert.False(window.SaveButton.IsEnabled);
+                window.ValueEditor.Text = "https://fixture@relay.example";
+                Assert.Contains(credentials, window.ValidationText.Text, StringComparison.Ordinal);
+                Assert.DoesNotContain("fixture@", window.ValidationText.Text, StringComparison.Ordinal);
+                Assert.Equal(Visibility.Collapsed, window.ChangePreview.Visibility);
+                Assert.False(window.SaveButton.IsEnabled);
+                window.ValueEditor.Text = "https://relay.example";
+                Assert.True(window.SaveButton.IsEnabled);
+                await window.SaveAsync();
+                Assert.Equal("\"https://relay.example\"", Stored(path, AnalystSettings.RelayUrl).ToJsonString());
+
+                await window.Select(AnalystSettings.Model);
+                Assert.Equal(Visibility.Visible, window.ValueEditor.Visibility);
+                window.ReasonBox.Text = "fixture";
+                window.ValueEditor.Text = "invalid model";
+                Assert.Contains(model, window.ValidationText.Text, StringComparison.Ordinal);
+                Assert.False(window.SaveButton.IsEnabled);
+                window.ValueEditor.Text = "fixture:small-1";
+                Assert.True(window.SaveButton.IsEnabled);
+                await window.SaveAsync();
+                Assert.Equal("\"fixture:small-1\"", Stored(path, AnalystSettings.Model).ToJsonString());
+            }
+            finally
+            {
+                window.Close();
+                Remove(path);
+            }
+        });
+
+    [Theory]
+    [InlineData(false, "203.0.113.0/8 is wider than /16", "for example 203.0.113.0/24.")]
+    [InlineData(true, "203.0.113.0/8 es más ancha que /16", "por ejemplo 203.0.113.0/24.")]
+    public Task AllowRowsExplainAnOverwideNetworkWithoutAcceptingIt(bool spanish, string width, string example) =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            var path = TempStore();
+            var window = Window(path, spanish: spanish);
+            try
+            {
+                window.Show();
+                await window.LoadAsync();
+                await window.Select(DefenseSettings.Allow);
+                Assert.Equal(Visibility.Visible, window.ListEditor.Visibility);
+                Assert.Contains("/16 (IPv4)", window.EditorHelp.Text, StringComparison.Ordinal);
+                Assert.Contains("/48 (IPv6)", window.EditorHelp.Text, StringComparison.Ordinal);
+                window.AddRowButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                window.ReasonBox.Text = "fixture";
+                Assert.Equal(Visibility.Visible, window.ValidationText.Visibility);
+                Assert.False(window.SaveButton.IsEnabled);
+                var row = Assert.Single(window.Edit!.Items);
+                row.Value = "203.0.113.0/8";
+                Assert.StartsWith(width, window.ValidationText.Text, StringComparison.Ordinal);
+                Assert.EndsWith(example, window.ValidationText.Text, StringComparison.Ordinal);
+                Assert.False(window.SaveButton.IsEnabled);
+                row.Value = "203.0.113.0/24";
+                Assert.True(window.SaveButton.IsEnabled);
+                await window.SaveAsync();
+                Assert.Equal("""["203.0.113.0/24"]""", Stored(path, DefenseSettings.Allow).ToJsonString());
+            }
+            finally
+            {
+                window.Close();
+                Remove(path);
+            }
+        });
+
+    [Theory]
+    [InlineData(false, "without control characters")]
+    [InlineData(true, "sin caracteres de control")]
+    public Task SiteRowsSuggestOnlyTheLatestRecordedNamesAndAllowFreeEntry(bool spanish, string correction) =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            var path = TempStore(store =>
+            {
+                var writer = new HostFactsWriter(store);
+                var now = DateTimeOffset.UtcNow;
+                static HostSite Site(long id, string name) => new(id, name, "Started", [], "fixture", "ApplicationPoolIdentity", false);
+                writer.Write(HostFactReading.Of(HostFacts.Sites, null, now.AddMinutes(-15), new HostSites([Site(1, "old.example")])));
+                writer.Write(HostFactReading.Of(HostFacts.Sites, null, now, new HostSites(
+                    [Site(2, "shop.example"), Site(3, "SHOP.EXAMPLE"), Site(4, "hidden\u202e.example")])));
+            });
+            var window = Window(path, spanish: spanish, remote: Seen("203.0.113.7"));
+            try
+            {
+                window.Show();
+                await window.LoadAsync();
+                await window.Select(WebSettings.ProxiedSites);
+                Assert.Equal(Visibility.Visible, window.ListEditor.Visibility);
+                Assert.Equal(Visibility.Visible, window.SiteActions.Visibility);
+                Assert.Equal(Visibility.Collapsed, window.ConnectionButton.Visibility);
+                Assert.Equal("shop.example", Assert.Single(window.SiteSuggestions.Items.Cast<string>()));
+                window.SiteSuggestions.SelectedIndex = 0;
+                window.AddSiteButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Assert.Equal("shop.example", Assert.Single(window.Edit!.Items).Value);
+                window.AddRowButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                window.ReasonBox.Text = "fixture";
+                var free = window.Edit.Items[1];
+                free.Value = "new\u001b.example";
+                Assert.Contains(correction, window.ValidationText.Text, StringComparison.Ordinal);
+                Assert.DoesNotContain("\u001b", window.ValidationText.Text, StringComparison.Ordinal);
+                Assert.False(window.SaveButton.IsEnabled);
+                free.Value = "new\u202e.example";
+                Assert.Contains("new�.example", window.ChangePreview.Text, StringComparison.Ordinal);
+                Assert.DoesNotContain("\u202e", window.ChangePreview.Text, StringComparison.Ordinal);
+                free.Value = "new.example";
+                Assert.True(window.SaveButton.IsEnabled);
+                await window.SaveAsync();
+                Assert.Equal("""["shop.example","new.example"]""", Stored(path, WebSettings.ProxiedSites).ToJsonString());
+            }
+            finally
+            {
+                window.Close();
+                Remove(path);
+            }
+        });
+
+    [Fact]
+    public Task EveryCatalogSettingRoundTripsAnExampleThroughAdvancedJson() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            var path = TempStore();
+            var window = Window(path);
+            try
+            {
+                window.Show();
+                await window.LoadAsync();
+                foreach (var (key, definition) in SettingCatalog.All)
+                {
+                    await window.Select(key);
+                    Assert.Equal(Visibility.Visible, window.JsonSwitch.Visibility);
+                    window.JsonSwitch.IsChecked = true;
+                    Assert.Equal(SettingEditorKind.Json, window.Edit!.Kind);
+                    var json = definition.Editor!.ExampleJson;
+                    window.ValueEditor.Text = json;
+                    Assert.Null(window.Edit.Proposed().Problem);
+                    window.JsonSwitch.IsChecked = false;
+                    Assert.False(window.JsonSwitch.IsChecked == true, key);
+                    Assert.Equal(definition.Editor.Kind, window.Edit.Kind);
+                    Assert.Equal(JsonNode.Parse(json)!.ToJsonString(), window.Edit.Proposed().Json);
+                }
+
+                await window.Select(WebSettings.ProxiedSites);
+                Assert.Equal(Visibility.Collapsed, window.SiteActions.Visibility);
+                window.AddRowButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                window.Edit!.Items[0].Value = "manual.example";
+                window.ReasonBox.Text = "fixture";
                 Assert.True(window.SaveButton.IsEnabled);
             }
             finally
@@ -187,6 +507,8 @@ public sealed class SettingsWindowTests
                 edit.Addresses[^1].Label = "My \u202Econnection";
                 window.ReasonBox.Text = "name my own connection";
                 Assert.True(window.SaveButton.IsEnabled);
+                Assert.Contains("My �connection", window.ChangePreview.Text, StringComparison.Ordinal);
+                Assert.DoesNotContain("\u202E", window.ChangePreview.Text, StringComparison.Ordinal);
                 window.AddConnection();
                 Assert.Equal(2, edit.Addresses.Count);
 
@@ -254,8 +576,9 @@ public sealed class SettingsWindowTests
                 Assert.Equal("\"24h\"", window.CurrentValue.Text);
                 Assert.False(window.Editors.IsEnabled);
                 Assert.False(window.ReasonBox.IsEnabled);
-                window.Edit!.Text = "7d";
-                window.Edit.Reason = "would be a change";
+                window.ChoiceEditor.SelectedValue = "7d";
+                window.Edit!.Reason = "would be a change";
+                Assert.Equal(("\"7d\"", (string?)null), window.Edit.Proposed());
                 Assert.False(window.SaveButton.IsEnabled);
                 Assert.Contains("administrator", (string)window.SaveButton.ToolTip, StringComparison.Ordinal);
                 await window.SaveAsync();
@@ -384,7 +707,7 @@ public sealed class SettingsWindowTests
         DesktopDispatcher.RunAsync(async () =>
         {
             var fake = new FakeStore { Fail = new SqliteException("database is locked", 5) };
-            var window = new SettingsWindow(false, fake, () => Console);
+            var window = new SettingsWindow(false, fake, () => Console, new MemoryAnalystKeys(), account: Operator);
             try
             {
                 window.Show();
@@ -408,7 +731,7 @@ public sealed class SettingsWindowTests
         DesktopDispatcher.RunAsync(async () =>
         {
             var fake = new FakeStore();
-            var window = new SettingsWindow(true, fake, () => Seen("203.0.113.77"));
+            var window = new SettingsWindow(true, fake, () => Seen("203.0.113.77"), new MemoryAnalystKeys(), account: Operator);
             try
             {
                 window.Show();
@@ -490,7 +813,7 @@ public sealed class SettingsWindowTests
         {
             var path = TempStore();
             var window = new SettingsWindow(false, new EvidenceSettingsStore(path, () => true, () => Operator),
-                () => throw new InvalidOperationException("synthetic failure"));
+                () => throw new InvalidOperationException("synthetic failure"), new MemoryAnalystKeys(), account: Operator);
             try
             {
                 window.Show();
@@ -513,7 +836,7 @@ public sealed class SettingsWindowTests
         {
             var path = TempStore();
             var labels = Window(path);
-            var list = new SettingsWindow(false, new FakeStore(), () => Console);
+            var list = new SettingsWindow(false, new FakeStore(), () => Console, new MemoryAnalystKeys(), account: Operator);
             try
             {
                 labels.Show();

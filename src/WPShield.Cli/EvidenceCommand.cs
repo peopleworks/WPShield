@@ -4,6 +4,7 @@ using System.ServiceProcess;
 using Microsoft.Extensions.Logging;
 using WPShield.Cli.Install;
 using WPShield.Evidence;
+using WPShield.Host;
 using WPShield.SecurityMonitor;
 
 namespace WPShield.Cli;
@@ -20,9 +21,8 @@ namespace WPShield.Cli;
 internal static class EvidenceCommand
 {
     public const string Help = """
-        wpshield evidence collect - record failed Windows logons into the evidence store, in the
-        foreground, until Ctrl+C. The WPShield service does the same thing continuously; this is for
-        validating it on a host first.
+        wpshield evidence collect - validate collection of failed Windows logons, IIS logs and host
+        facts in the foreground until Ctrl+C. The WPShield service collects continuously.
 
         Usage: wpshield evidence collect [--store <file>]
 
@@ -34,6 +34,20 @@ internal static class EvidenceCommand
 
         It catches up from the Security and Remote Desktop logs since the last stored Security
         record, then follows them live, and records which periods it could and could not read.
+
+        It also reads the IIS W3C log of every site (ADR 0011): the request-path rules and the
+        observations run on each logged request, and findings and hourly counts are stored. It reads
+        the IIS configuration and the log files only; it never reads the query string, the referer
+        or the user name of a request. At start it reads the last 15 minutes of each log as history.
+        A site whose log cannot be read is recorded as not covered, with the reason and the remedy.
+        'wpshield web' shows what it found. Web evidence is never fed to a decision.
+
+        It also takes the host-fact snapshots of ADR 0013, read-only: health every 5 minutes (with
+        unexpected restarts and their bugcheck codes); IIS sites, listening ports with their exposure
+        by the Windows Firewall rules, and RDP sessions every 15 minutes; the audit's posture summary
+        and the inventory of non-Microsoft accounts, services and tasks every 6 hours. Arguments of
+        services and tasks are never stored, only flags. 'wpshield host' shows them. Nothing on the
+        server is changed.
 
         It refuses to run:
           - without elevation, because the Security log and the store's directory both need it;
@@ -112,7 +126,7 @@ internal static class EvidenceCommand
 
         output.WriteLine();
         output.WriteLine($"WPShield evidence collect - {store}");
-        output.WriteLine("Recording failed logons until Ctrl+C. Nothing is blocked.");
+        output.WriteLine("Recording failed logons, IIS log evidence and host facts until Ctrl+C. Nothing is blocked or changed.");
         output.WriteLine();
 
         using var cancellation = new CancellationTokenSource();
@@ -142,7 +156,10 @@ internal static class EvidenceCommand
             }
         },
         DirectoryExists: Directory.Exists,
-        Collect: (store, output, token) => new EvidenceCollector(store, new ConsoleLogger(output)).RunAsync(token));
+        Collect: (store, output, token) => CreateCollector(store, output).RunAsync(token));
+
+    internal static EvidenceCollector CreateCollector(string store, TextWriter output) =>
+        WindowsEvidenceCollector.Create(store, new ConsoleLogger(output));
 
     private static IDisposable WaitForCtrlC(CancellationTokenSource cancellation)
     {

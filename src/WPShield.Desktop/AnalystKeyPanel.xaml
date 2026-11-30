@@ -1,0 +1,38 @@
+<UserControl x:Class="WPShield.Desktop.AnalystKeyPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             HorizontalContentAlignment="Stretch">
+  <Border Background="#EFF3F6" BorderBrush="#CFDCE2" BorderThickness="1" CornerRadius="8" Padding="12">
+    <StackPanel>
+      <TextBlock x:Name="KeyHeading" FontWeight="SemiBold" FontSize="16" AutomationProperties.HeadingLevel="Level2"/>
+      <TextBlock x:Name="StorageText" TextWrapping="Wrap" Margin="0,3,0,0"/>
+      <TextBlock x:Name="AccountText" TextWrapping="Wrap" Margin="0,3,0,6"/>
+      <Label x:Name="ProviderLabel" Target="{Binding ElementName=KeyProvider}" Padding="0,0,0,3"/>
+      <ComboBox x:Name="KeyProvider" HorizontalAlignment="Left" MaxWidth="480" Padding="6,4"
+                DisplayMemberPath="Display" SelectedValuePath="Value" SelectionChanged="OnProviderChanged"/>
+      <TextBlock x:Name="SourceText" TextWrapping="Wrap" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
+      <TextBlock x:Name="SourceNote" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"/>
+      <Label x:Name="PasswordLabel" Target="{Binding ElementName=KeyPassword}" Padding="0,8,0,3"/>
+      <PasswordBox x:Name="KeyPassword" Padding="8,4" PasswordChar="•" AllowDrop="False">
+        <PasswordBox.CommandBindings>
+          <CommandBinding Command="ApplicationCommands.Copy" CanExecute="NoCopy"/>
+          <CommandBinding Command="ApplicationCommands.Cut" CanExecute="NoCopy"/>
+        </PasswordBox.CommandBindings>
+      </PasswordBox>
+      <TextBlock x:Name="KeyMessage" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"
+                 AutomationProperties.LiveSetting="Polite"/>
+      <WrapPanel Margin="0,8,0,0">
+        <Button x:Name="SaveKeyButton" Padding="10,5" Margin="0,0,6,4" Click="OnSaveKey"/>
+        <Button x:Name="RemoveKeyButton" Padding="10,5" Margin="0,0,6,4" Click="OnAskToRemove"/>
+        <Button x:Name="TestKeyButton" Padding="10,5" Margin="0,0,6,4" Click="OnTestKey"/>
+      </WrapPanel>
+      <StackPanel x:Name="RemoveConfirmation" Visibility="Collapsed" Margin="0,4,0,0">
+        <TextBlock x:Name="RemovePrompt" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+        <WrapPanel Margin="0,4,0,0">
+          <Button x:Name="ConfirmRemoveButton" Padding="10,4" Margin="0,0,6,0" Click="OnConfirmRemove"/>
+          <Button x:Name="CancelRemoveButton" Padding="10,4" Click="OnCancelRemove"/>
+        </WrapPanel>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

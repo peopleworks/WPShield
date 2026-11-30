@@ -34,7 +34,7 @@ internal static class ProgramMain
 
         if (IsVersion(args[0]))
         {
-            Console.WriteLine(GetVersion());
+            Console.WriteLine(VersionLine(InformationalVersion()));
             return 0;
         }
 
@@ -54,6 +54,7 @@ internal static class ProgramMain
             return command switch
             {
                 "preflight" => PreflightCommand.Run(options, Console.Out),
+                "audit" => AuditCommand.Run(options, Console.Out),
                 "install" => InstallCommand.Run(options, Console.Out),
                 "uninstall" => UninstallCommand.Run(options, Console.Out),
                 "publish" => PublishCommand.Run(options, Console.Out),
@@ -75,8 +76,13 @@ internal static class ProgramMain
                 "evidence" => EvidenceCommand.Run(options, Console.Out, rest.FirstOrDefault() ?? string.Empty),
                 "attacks" => AttacksCommand.Run(options, Console.Out, Console.Error),
                 "decisions" => DecisionsCommand.Run(options, Console.Out, Console.Error),
+                "proposals" => ProposalsCommand.Run(options, Console.Out, Console.Error),
+                "web" => WebCommand.Run(options, Console.Out, Console.Error),
+                // 'host' takes a section word and an inventory kind; it parses its own arguments.
+                "host" => HostCommand.Run(rest, Console.Out, Console.Error),
                 "settings" => SettingsCommand.Run(rest, Console.Out, Console.Error),
                 "mcp" => McpCommand.Run(options),
+                "analyst" => AnalystCommand.Run(rest, Console.Out, Console.Error),
                 _ => Fail($"Unknown command: {command}. Run 'wpshield --help' for the command list.")
             };
         }
@@ -102,11 +108,23 @@ internal static class ProgramMain
     private static bool IsVersion(string command) =>
         command is "version" or "--version" or "-v";
 
-    private static string GetVersion() =>
-        typeof(ProgramMain).Assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-            .Split('+')[0]
-        ?? "0.0.0";
+    internal static string? InformationalVersion() =>
+        typeof(ProgramMain).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+
+    private static string GetVersion() => InformationalVersion()?.Split('+')[0] ?? "0.0.0";
+
+    /// <summary>
+    /// What <c>wpshield version</c> prints: the version and the commit the build came from. Every build of a release
+    /// line carries the same version number, so the commit is what tells two packages apart.
+    /// </summary>
+    internal static string VersionLine(string? informational)
+    {
+        var parts = (informational ?? "").Split('+', 2);
+        var version = parts[0].Length > 0 ? parts[0] : "0.0.0";
+        var revision = parts.Length > 1 ? parts[1] : "";
+        var commit = revision.Length >= 7 && revision.All(Uri.IsHexDigit) ? revision[..7].ToLowerInvariant() : null;
+        return $"WPShield {version} (commit {commit ?? "unknown"}) - research preview, not approved for production traffic";
+    }
 
     private static int PrintVerbHelp(string command)
     {
@@ -114,6 +132,10 @@ internal static class ProgramMain
         {
             case "preflight":
                 Console.WriteLine(PreflightCommand.Help);
+                return 0;
+
+            case "audit":
+                Console.WriteLine(AuditCommand.Help);
                 return 0;
 
             case "install":
@@ -188,8 +210,20 @@ internal static class ProgramMain
                 Console.WriteLine(AttacksCommand.Help);
                 return 0;
 
+            case "proposals":
+                Console.WriteLine(ProposalsCommand.Help);
+                return 0;
+
             case "decisions":
                 Console.WriteLine(DecisionsCommand.Help);
+                return 0;
+
+            case "web":
+                Console.WriteLine(WebCommand.Help);
+                return 0;
+
+            case "host":
+                Console.WriteLine(HostCommand.Help);
                 return 0;
 
             case "settings":
@@ -198,6 +232,10 @@ internal static class ProgramMain
 
             case "mcp":
                 Console.WriteLine(McpCommand.Help);
+                return 0;
+
+            case "analyst":
+                Console.WriteLine(AnalystCommand.Help);
                 return 0;
 
             default:
@@ -223,7 +261,12 @@ internal static class ProgramMain
                           [--gateway-port 10000] [--private-port 8081,8082] [--site <names>]
                           [--install-path <dir>] [--log-path <dir>] [--output report.jsonl]
 
-              install     Install the gateway as a Windows service with a least-privilege identity
+              audit       Audit how this IIS server is put together: pools running as an
+                          administrator, PHP mapped for every site, site folders anyone can write,
+                          a catch-all site over the others. Reads and reports; changes nothing.
+                          [--output report.jsonl]
+
+              install    Install the gateway as a Windows service with a least-privilege identity
                           and restricted directories. Touches nothing in IIS.
                           --path <build> [--install-path <dir>] [--log-path <dir>]
                           [--config appsettings.Local.json] [--start] [--dry-run]
@@ -303,6 +346,22 @@ internal static class ProgramMain
                           in force now. Reads only; needs an elevated prompt.
                           [--range 1h|6h|24h|7d|30d] [--active] [--target <ip>] [--store <path>] [--json]
 
+              proposals   What WPShield proposes you block (ADR 0014), from the engine's decisions over
+                          days, with the commands to run yourself and their undo. Reads only; never
+                          changes the firewall. Needs an elevated prompt.
+                          [--commands powershell|netsh] [--ports <list>] [--export cidr|csv] [--store <path>] [--json]
+
+              web         What the IIS logs showed (ADR 0011): coverage per site, totals, the
+                          addresses rules and observations flagged, recent findings. Reads only;
+                          needs an elevated prompt. Use --site with --markdown for a shareable report.
+                          [--range 1h|6h|24h|7d|30d] [--site <id|name>] [--source <ip>] [--store <path>] [--json|--markdown]
+
+              host        What this server is (ADR 0013): health and unexpected restarts, IIS sites,
+                          posture, listening ports with their exposure by the Windows Firewall rules,
+                          RDP sessions, non-Microsoft accounts, services and tasks. From the collector's
+                          snapshots, read-only; --live reads now and writes nothing.
+                          [health|sites|posture|ports|sessions|inventory <kind>] [--live] [--json]
+
               settings    The evidence store's settings: retention, labels, the attacks range.
                           list | get <key> | history [<key>] read only; set <key> <value> and
                           reset <key> need elevation and --reason, and are recorded with who and why.
@@ -310,11 +369,16 @@ internal static class ProgramMain
               mcp         A read-only MCP server over the evidence store, for an assistant to start
                           on stdio. Opens no port; changes nothing. Needs elevation. [--store <path>]
 
+              analyst     An optional AI analyst over the evidence store: reads and recommends, never
+                          acts. Off by default; your key from the environment, bounded per run and day.
+                          status | test | digest [--since 24h] | investigate <ip|net> | ask "<q>"
+                          | reports [--last N] | show <id>
+
               publish    Build a self-contained win-x64 deployment, with a checksum. Runs on a
                           build machine, not on a server.
                           [--repository <dir>] [--output <dir>] [--skip-archive]
 
-              version     Print the version. --version and -v also work.
+              version     Print the version and the commit it was built from. --version and -v also work.
 
             Help:
               wpshield --help             This list. -h, -?, /? and help also work.
@@ -323,7 +387,7 @@ internal static class ProgramMain
             Exit codes:
               0   ready, healthy, or the command did what was asked
               1   an argument was wrong, the host is not ready, or a refusal fired
-              2   installed, and something about it is wrong
+              2   installed, and something about it is wrong; or the audit found a critical weakness
               3   nothing is installed
               4   a change was applied, the site did not answer, everything was reverted
 

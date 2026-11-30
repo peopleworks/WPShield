@@ -124,7 +124,7 @@ asks for. By default, ADR 0008, section 7 defines that content:
 | --- | --- | --- | --- |
 | Anthropic | Messages API, official `Anthropic` .NET SDK | Anthropic, under the operator's API terms | Default model `claude-opus-5-5`; adaptive thinking; effort set explicitly, default `medium`. Tools are `strict` with `tool_choice: auto`, because forced tool choice is rejected by current models |
 | PeopleWorks Relay | The same SDK pointed at `analyst.relay_url`, `/v1/messages` lane in passthrough only | The Relay's host, where a Claude Code terminal answers with **its own local tools** | Its OpenAI-style lane drops tools silently and is refused. What injected text can make that terminal do is decided by the Relay's configuration, not by WPShield, and the disclosure says so. Its cost is counted as zero here, because WPShield does not pay it |
-| OpenAI | Responses API, official `OpenAI` .NET SDK | OpenAI, under the operator's API terms | Phase 2. No default model: the operator names one |
+| OpenAI | Responses API, official [`OpenAI` .NET SDK 2.15.0](https://github.com/openai/openai-dotnet/releases/tag/OpenAI_2.15.0) | OpenAI, under the operator's API terms | Phase 2 built. The operator names the model |
 | Simulated | none | nowhere | Tests and demonstrations |
 
 Each SDK is added through central package management and gets a `NOTICE.md` row. `analyst.relay_url`
@@ -168,9 +168,23 @@ fallback is enabled, and the report names the model that actually answered.
    - the CLI roles `test`, `digest`, `investigate` and `ask`;
    - budgets and the report store;
    - the desktop's reports view and **Ask** box.
-2. OpenAI.
+2. OpenAI, built with the Responses API.
 3. The `tune` role, and checking claims: every address and count in a report that no tool result
    contained is marked unverified.
+
+**As built, phase 2.** WPShield posts to the fixed OpenAI Responses endpoint with `store: false`.
+Within a run it sends the input items, completed function calls, their results and any returned
+encrypted reasoning items again on each continuation. If a continuation needs a reasoning item
+that lacks encrypted content, the run fails. Reasoning items are held in memory for the run.
+[OpenAI reasoning guide](https://developers.openai.com/api/docs/guides/reasoning#preserve-reasoning-without-stored-responses)
+
+`low`, `medium` and `high` map directly. `xhigh` and `max` map to `high` because supported effort
+levels vary by model and the model lookup does not advertise them. Status shows the mapped value
+when it differs. The output limit includes reasoning tokens. [Responses API reference](https://developers.openai.com/api/reference/resources/responses/methods/create)
+
+Function tools use `tool_choice: auto`. A schema is strict when every field is required and extra
+fields are forbidden. The other schemas explicitly use `strict: false` to preserve the defaults
+for omitted arguments. Each tool still validates its input locally. [OpenAI function calling](https://developers.openai.com/api/docs/guides/function-calling#strict-mode)
 
 ## Consequences
 
@@ -201,8 +215,230 @@ fallback is enabled, and the report names the model that actually answered.
   which is a real advantage. It is left for a later amendment, once phase 1 shows what quality the
   roles need.
 
-## Revisiting this decision
+## Amendment 1 - the key in Windows Credential Manager (2026-11-30, accepted by Pedro Hernández)
 
+The operator asked to enter the key where every other analyst setting is entered, masked as he types it. The reason
+in section 4 still holds - a key in the settings catalog reaches the model through `list_settings` and stays forever
+in `settings_history` - so the key gets its own store, not a setting.
+
+- **Where it lives.** The **Windows Credential Manager** of the account that runs the analyst. It is a generic
+  credential named `WPShield/analyst/<provider>`, encrypted at rest by Windows for that user. That is safer than
+  today's user environment variable, which `HKCU\Environment` keeps in clear text.
+- **Where it is entered.**
+  - The desktop's Settings window gets an **Analyst** section. The key is entered in a password box that masks every
+    character and has no reveal button. The section has **Save key**, **Remove key** and **Test connection**. After
+    saving, the box is cleared and the window shows only "saved on <date>", never the key or any part of it.
+  - The CLI has the same: `wpshield analyst key set <provider>`, which reads the key from a prompt that does not
+    echo it, and `wpshield analyst key remove <provider>`.
+- **Which key is used.** The environment variable of section 4 is read first, so existing setups and scheduled
+  digests keep working. The Credential Manager comes second. `wpshield analyst status` and the desktop say which
+  source the key came from ("environment" or "Windows Credential Manager"), and say when both exist, never what
+  either holds.
+- **Never:** in the evidence store, in a setting or its history, in `appsettings*.json`, in a command line, in the
+  clipboard, in a log, in a report or in a tool result. The scrubber removes it from provider messages, whichever
+  source it came from.
+- **Scope.** One Windows account. A credential is readable by that account's own processes, as the environment
+  variable is. Removing it is the Remove button, `key remove`, or Windows' own Credential Manager. There is no
+  machine-wide credential.
+- **A new provider** adds a name to the catalog's provider list and nothing to this mechanism.
+- **As built (2026-11-30): a variable that cannot be a key counts as not set.** On the operator's server,
+  `RELAY_API_KEY` held a value too short to be a key, probably left by a failed paste, and the analyst refused to run
+  without trying the saved key.
+  - A value that fails the rules for a saved key (its length, or an inner space or control character) is never sent.
+    The saved key is used in its place, and the run is refused only when there is none.
+  - The order above is unchanged for any value that could be a key.
+  - It is never silent: `status`, Settings and the analyst window name the ignored variable, the reason and how to
+    remove it, never its value. WPShield never changes the environment.
+
+## Amendment 2 - conversations (2026-11-30, accepted by Pedro Hernández)
+
+The operator asked for a real chat: to follow an answer with "and did that network attack the web too?" without
+restating the question. Section 6's **Ask** can now continue a conversation.
+
+- **A conversation is a sequence of turns, and every turn is one run.** It uses the same loop, the same 20 read-only
+  tools and the same bounds: 12 tool calls, the output cap, a 5-minute timeout. Each turn counts against
+  `analyst.daily_runs` and the daily token budget. Nothing is added to the tool surface.
+- **What a follow-up carries.**
+  - The operator's earlier questions and the analyst's earlier answers, as text, bounded to the latest 6 turns and
+    24,000 characters. The oldest go first, and the message says when some were left out.
+  - **Earlier tool results are never resent.** They hold attacker-chosen text and record detail; the model calls the
+    tools again when it needs them.
+  - The earlier answers are labelled as the analyst's own earlier opinions, which may quote untrusted data. The
+    system prompt is unchanged, and its rule on `untrusted` text applies to them.
+- **A person starts every turn.** Every turn is a press of **Send** or a typed command. There are no automatic
+  follow-ups, and no loop beyond the existing tool loop. A guided analysis starts a conversation or adds a turn.
+- **Disclosure and consent once per conversation**, at its top, and again whenever the settings it rests on change.
+- **Storage.** The report store moves to schema 2, additively: each report gains a conversation ID and a turn number.
+  A store written by schema 1 keeps every report, each read as a one-turn conversation. Retention stays 90 days and
+  1,000 reports, counted per turn.
+- **Display.**
+  - The desktop shows each tool call as it happens and the answer when it arrives. Showing the answer's text as it
+    streams is allowed where the provider streams, as display only; the stored text is the final text.
+  - Answers stay plain text under the "AI analysis: opinion, not evidence" label, with no links and nothing
+    runnable. Lists and paragraphs may be laid out.
+- **The CLI:**
+  - `wpshield analyst ask --continue <conversation id> "<question>"`;
+  - `wpshield analyst conversations [--last 20]`.
+
+**As built.** The CLI and the shared analyst service expose conversations. The follow-up preview
+uses the exact opening message, including its timestamp. The 24,000-character limit includes the
+new question and the message formatting. After pruning, a conversation shows its first retained
+question, the remaining turn numbers and a notice about the removed turns. The desktop chat is a
+separate implementation on the same service API.
+
+## Amendment 3 - a formatted answer (2026-11-30, accepted by Pedro Hernández)
+
+The first real answer on the server was right and hard to read: headings came out as `#` characters, numbers that
+compare sat in sentences, and coverage took half the page. The operator asked for an answer that reads as a formatted
+analysis.
+
+**What this supersedes, and what it does not.** It supersedes two sentences, and only on layout:
+- section 9's "the desktop shows a report as plain text";
+- amendment 2's "answers stay plain text ... lists and paragraphs may be laid out".
+
+Everything else in them stands:
+- the "AI analysis: opinion, not evidence" label;
+- no text is ever turned into a link or a runnable command;
+- a command in a report is text for the operator to read.
+
+- **A closed format, parsed by WPShield.**
+  - **What the model may write:**
+    - headings (`#`, `##`, `###`);
+    - paragraphs;
+    - bullet and numbered lists, one level deep;
+    - **bold** and *italic*;
+    - `inline code`;
+    - simple pipe tables.
+  - **Nothing else is interpreted.** A link, an image, HTML, a footnote or a fenced code block shows as the text it
+    is, and a URL is text.
+  - **No Markdown library renders it.** WPShield's own parser turns the text into a small set of blocks, so what a
+    renderer can be made to do is bounded by that set.
+- **One parser, several renderers.**
+  - `WPShield.Analyst` owns the parser. It turns text into headings, paragraphs, lists and tables, each carrying its
+    source line.
+  - The desktop, the console and later a PDF draw those blocks and nothing else.
+  - Every run of text is cleaned of control and format characters.
+  - In the console it is escaped, or written as plain text, so model text can never become console markup, a color
+    or a link.
+- **Nothing is dropped or moved.**
+  - Anything the parser does not recognise renders as a paragraph, with its text intact.
+  - A table is a header row, a separator row and rows with the header's cell count. A row with any other count makes
+    the whole table render as text. That is what a `|` inside an attacker-chosen name would cause, and it must never
+    put a count under the wrong column.
+  - Tables are bounded at 8 columns, 40 rows and 200 characters a cell. Beyond that they render as text.
+- **The loosening marker survives formatting.**
+  - The marker of section 7 runs on each source line with inline markup removed, so `defense.**allow**` still
+    matches.
+  - A marked line keeps its highlight whether it renders as a paragraph, a list item or a table row. A marked row is
+    highlighted whole.
+- **The stored text does not change.**
+  - The report store keeps the model's text exactly as today, and formatting is display only.
+  - Plain output (`--plain`, or a redirected console) prints the text as today, byte for byte.
+- **The answer has a shape.** Rule 8 of the system prompt becomes a fixed order, in the configured language:
+  1. a **short answer** of one to three sentences, which says when coverage was partial;
+  2. the **findings**, with a table wherever numbers compare;
+  3. **what to check**, as a numbered list of manual steps;
+  4. **coverage**, last.
+
+  Rule 3 is unchanged: every gap that makes the picture incomplete is still named. Coverage moves to the end, and the
+  desktop shows it collapsed, but it is never shortened away. The digest and investigation instructions keep their
+  content and follow this order.
+- **Acceptance.** No test can show that a model follows a shape. One run on the operator's server, with
+  `analyst.language` set to the operator's language, is part of accepting the implementation.
+## Amendment 4 - Ollama, a local provider (2026-11-30, accepted by Pedro Hernández)
+
+WPShield is a community project, and the analyst must be possible to try without paying a provider. Section 7 gains
+a fourth provider: **Ollama**, a model running locally. The recommended order does not change: **Anthropic first,
+then OpenAI, then the others.** The catalog's provider list and the documentation present the providers in that
+order, with Anthropic marked as recommended. The PeopleWorks Relay is listed last, as the operator's own deployment.
+
+- **Protocol.**
+  - Ollama's native chat API (`POST /api/chat`) with tools and without streaming, over `HttpClient`. No new
+    dependency.
+  - The native API is chosen over Ollama's OpenAI-compatible endpoint because it accepts the context size
+    (`options.num_ctx`).
+  - The same 20 read-only tools, the same untrusted wrapping and the same system prompt.
+- **Address.**
+  - `analyst.ollama_url`, default `http://127.0.0.1:11434`.
+  - **`http` is accepted only for a loopback address.** Any other host must be `https`: the evidence the analyst reads
+    never crosses a network in clear text, as `analyst.relay_url` already requires.
+  - There is no user name, password, query or fragment in the address. There is no key in this amendment.
+- **What leaves the host.**
+  - With a loopback address, **nothing leaves this server**, and the disclosure says so.
+  - With any other address, the evidence goes to that host, which WPShield does not control, and the disclosure names
+    it.
+- **Model.**
+  - There is no default model, as for OpenAI; the operator names one. A `claude-` model is refused for Ollama.
+  - **Test connection checks** that Ollama answers, that the named model is pulled, and that the model reports the
+    tools capability. A model that cannot call tools is refused with a message that says so, because the analyst
+    cannot work without its tools.
+- **Context.**
+  - `analyst.ollama_context` sets `num_ctx`. It has a default and bounds, and like every new default it is
+    unmeasured until a real run measures it.
+  - **Ollama truncates input that does not fit, silently**, and truncation could cut the system prompt that carries
+    the untrusted rule. So before each request, WPShield estimates the input conservatively. When the estimate does
+    not fit beside the output reserve, the run stops with a bound that names the context, rather than send something
+    Ollama would cut.
+  - Every response's token counts are recorded, so the estimate can be checked against what Ollama reports.
+- **Time.**
+  - A local model is slow, so an Ollama run has its own timeout: `analyst.ollama_timeout_minutes`, default 15,
+    bounded at 60.
+  - Every other bound of section 8 applies unchanged: 12 tool calls, the output cap, cancellation and
+    `analyst.daily_runs`.
+- **Cost.**
+  - The operator does not pay per token, so the run counts as zero cost, as the Relay's does.
+  - The daily input-token budget, which exists for providers the operator pays, does not apply.
+- **Quality, said plainly.** The documentation and the provider's option text say that a local model usually follows
+  the rules and uses the tools less well than the recommended providers, so its answers deserve more checking.
+  - A small model is also easier to steer with injected text.
+  - The analyst is read-only and advisory, so the worst outcome is a misleading report.
+  - The loosening marker of section 7 applies to it exactly as to any other provider.
+- **Reasoning.** `analyst.effort` maps to Ollama's `think` option where the model supports it, and is otherwise
+  ignored. `wpshield analyst status` says which.
+
+**As built.** The guard estimates input as the UTF-8 length of the serialized chat request
+divided by three, rounded up, plus 32 tokens per message and 256 for the chat template.
+It runs before each chat, including the retry without `think`. WPShield also sends
+`truncate: false` and `shift: false` for Ollama versions that support these controls.
+The reserve sent as
+`options.num_predict` is the smaller of 16,000 tokens and half the configured context.
+That leaves room for input on smaller contexts. The estimate and default context remain
+unmeasured against a real model.
+
+The report store adds per-chat context measurements in schema 3. It still reads and migrates
+schemas 1 and 2. `wpshield analyst status` reads the last measured report for the selected
+model locally and shows its thinking mode and both prompt counts. `test` checks the current
+model's capabilities without a chat. On the first turn, `/api/show` receives only the model
+name. WPShield uses the advertised thinking levels or boolean support and retries once
+without `think` after an explicit rejection of the option.
+[Ollama API](https://github.com/ollama/ollama/blob/main/docs/api.md) · [Thinking](https://docs.ollama.com/capabilities/thinking) · [Native chat request fields](https://github.com/ollama/ollama/blob/main/api/types.go)
+
+The loopback disclosure assumes a local model on the configured host. WPShield connects
+directly without redirects and refuses models Ollama identifies as cloud-backed before
+sending evidence. Ollama's local-only mode disables its cloud features at the server.
+[Ollama local-only mode](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+
+The desktop chat's existing blocker can show the generic provider-selection message when
+an Ollama run is refused. The CLI and desktop Settings panel give Ollama-specific messages.
+
+## Amendment 5 - a configurable tool-call limit (2026-11-30, requested by Pedro Hernández)
+
+The first digest on the operator's server was stopped without an answer: the limit was 12 tool calls, and the model
+asked for 13. The operator asked to keep 12 as the default and let each installation change it.
+
+- **The setting.** `analyst.max_tool_calls` is the number of tool calls one run may make: 12 by default, from 5 to 30.
+  It replaces the fixed 12 in section 8 and in amendments 2 and 4. It is read when a run starts.
+- **A ceiling in code.** The runner never allows more than 30, whatever the store holds, so no run is unbounded. The
+  range has not been measured on real runs yet.
+- **One number.** The system prompt tells the model the same limit the runner enforces.
+- **Reaching it has the same effect as before.** The run stops, names the limit and the setting, and keeps none of the
+  model's text, so a smaller analysis never reads like a complete one.
+- **Cost.** Each step resends the run so far, so input tokens grow faster than the number of calls. The setting says
+  so. The time, output and daily limits do not change.
+- **Saved runs.** Code that reads or shows a saved run uses the ceiling, not the setting, because the run may have been
+  made with a higher limit.
+
+## Revisiting this decision
 - After phase 1 has run for two weeks on the incident host: compare the digests with what the
   operator found by hand, and the spend with the budgets.
 - When an action ADR exists: decide whether any recommendation may become a proposed action. A

@@ -1,0 +1,277 @@
+<Window x:Class="WPShield.Desktop.AnalystWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="1200" Height="870" MinWidth="780" MinHeight="620" WindowStartupLocation="CenterOwner"
+        Background="#EFF3F6" Foreground="#152C3D" FontFamily="Segoe UI" FontSize="14"
+        Loaded="OnLoaded" Activated="OnActivated" Closed="OnClosed" PreviewKeyDown="OnKey">
+  <Window.Resources>
+    <BooleanToVisibilityConverter x:Key="Shown"/>
+    <!-- One flat button shape for the whole window: rounded, a hairline border, a clear hover and a dimmed disabled state. -->
+    <Style TargetType="Button">
+      <Setter Property="Padding" Value="12,6"/>
+      <Setter Property="Margin" Value="0,0,6,4"/>
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="Foreground" Value="#152C3D"/>
+      <Setter Property="BorderBrush" Value="#C5D3DA"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Chrome" Property="BorderBrush" Value="#145856"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Chrome" Property="Background" Value="#E2EEEF"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Chrome" Property="Opacity" Value="0.45"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="#145856"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="BorderBrush" Value="#145856"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Padding" Value="18,6"/>
+    </Style>
+    <!-- A guided analysis is a pill: it fills the composer and never sends. -->
+    <Style x:Key="Chip" TargetType="ToggleButton">
+      <Setter Property="Padding" Value="11,4"/>
+      <Setter Property="Margin" Value="0,0,6,6"/>
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="Foreground" Value="#24435A"/>
+      <Setter Property="BorderBrush" Value="#C5D3DA"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToggleButton">
+            <Border x:Name="Pill" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="14" Padding="{TemplateBinding Padding}">
+              <ContentPresenter VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Pill" Property="BorderBrush" Value="#145856"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Pill" Property="Background" Value="#E2EEEF"/>
+                <Setter TargetName="Pill" Property="BorderBrush" Value="#145856"/>
+                <Setter Property="Foreground" Value="#145856"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Pill" Property="Opacity" Value="0.45"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="ReadOnly" TargetType="TextBox">
+      <Setter Property="IsReadOnly" Value="True"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="Padding" Value="8,5"/>
+      <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+    </Style>
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="BorderBrush" Value="#CFDCE2"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="Padding" Value="12"/>
+    </Style>
+    <Style x:Key="Bubble" TargetType="Border">
+      <Setter Property="Padding" Value="12,8"/>
+      <Setter Property="CornerRadius" Value="9"/>
+    </Style>
+  </Window.Resources>
+  <Grid Margin="18,12">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition/>
+    </Grid.RowDefinitions>
+    <StackPanel Margin="0,0,0,8">
+      <DockPanel>
+        <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+          <Button x:Name="TestButton" Click="OnTest" IsEnabled="False"/>
+          <Button x:Name="RefreshButton" Click="OnRefresh"/>
+        </WrapPanel>
+        <TextBlock x:Name="Heading" FontSize="26" FontWeight="SemiBold"/>
+      </DockPanel>
+      <TextBlock x:Name="StatusText" Foreground="#486475" TextWrapping="Wrap"/>
+      <ProgressBar x:Name="BudgetBar" Height="4" Width="260" HorizontalAlignment="Left" Margin="0,5,0,0"
+                   Foreground="#145856" Background="#DCE5EA" BorderThickness="0" Visibility="Collapsed"/>
+      <StackPanel x:Name="BlockerPanel" Margin="0,6,0,0" Visibility="Collapsed">
+        <TextBox x:Name="BlockerBox" Style="{StaticResource ReadOnly}" MaxHeight="88"
+                 Background="#FFF4DF" Foreground="#5E3F0B"/>
+        <Button x:Name="KeySettingsButton" HorizontalAlignment="Left" Margin="0,4,0,0"
+                Click="OnKeySettings" Visibility="Collapsed"/>
+      </StackPanel>
+    </StackPanel>
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="1*" MinWidth="210" MaxWidth="350"/>
+        <ColumnDefinition Width="12"/>
+        <ColumnDefinition Width="2.5*"/>
+      </Grid.ColumnDefinitions>
+      <Border Style="{StaticResource Card}">
+        <DockPanel>
+          <TextBlock x:Name="ConversationsLabel" DockPanel.Dock="Top" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,5"/>
+          <Button x:Name="NewButton" DockPanel.Dock="Top" HorizontalContentAlignment="Left" Click="OnNew"/>
+          <DockPanel DockPanel.Dock="Top" Margin="0,4,0,5">
+            <TextBox x:Name="ConversationFilter" Padding="6,4" MaxLength="120"
+                     AutomationProperties.LabeledBy="{Binding ElementName=ConversationsLabel}"/>
+          </DockPanel>
+          <DataGrid x:Name="ConversationsGrid" SelectionMode="Single" SelectionChanged="OnConversationSelected" RowHeight="NaN"
+                    HeadersVisibility="None" CanUserSortColumns="False" AutomationProperties.LabeledBy="{Binding ElementName=ConversationsLabel}">
+            <DataGrid.Columns>
+              <DataGridTemplateColumn Width="*" ClipboardContentBinding="{Binding SearchText}">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <StackPanel Margin="6,5" AutomationProperties.Name="{Binding SearchText}">
+                      <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold" MaxHeight="40" TextTrimming="CharacterEllipsis"/>
+                      <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" FontSize="12" Foreground="#5D7282" Margin="0,2,0,0"/>
+                    </StackPanel>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+            </DataGrid.Columns>
+          </DataGrid>
+        </DockPanel>
+      </Border>
+      <Border Grid.Column="2" Style="{StaticResource Card}">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
+          <StackPanel>
+            <TextBlock x:Name="ConversationTitle" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,5"/>
+            <TextBlock x:Name="RetentionNotice" Foreground="#70512B" TextWrapping="Wrap" Visibility="Collapsed"/>
+            <Expander x:Name="DisclosurePanel" Margin="0,0,0,4">
+              <TextBox x:Name="DisclosureBox" Style="{StaticResource ReadOnly}" MaxHeight="100" Margin="0,4,0,0"/>
+            </Expander>
+            <!-- Outside the section that collapses: Send needs this confirmation, so it must never be out of reach. -->
+            <CheckBox x:Name="ConsentBox" Margin="0,0,0,6" IsEnabled="False" Checked="OnConsent" Unchecked="OnConsent">
+              <TextBlock x:Name="ConsentText" TextWrapping="Wrap"/>
+            </CheckBox>
+          </StackPanel>
+          <ListBox x:Name="Transcript" Grid.Row="1" Background="Transparent" BorderThickness="0" Margin="0,2,0,4"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
+                   VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
+                   AutomationProperties.LabeledBy="{Binding ElementName=ConversationTitle}">
+            <ListBox.ItemContainerStyle>
+              <Style TargetType="ListBoxItem">
+                <Setter Property="IsTabStop" Value="False"/>
+                <Setter Property="Template">
+                  <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                      <ContentPresenter Margin="0,0,6,8"/>
+                    </ControlTemplate>
+                  </Setter.Value>
+                </Setter>
+              </Style>
+            </ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <StackPanel>
+                  <Border Style="{StaticResource Bubble}" Background="#145856" HorizontalAlignment="Right"
+                          MaxWidth="620" Margin="34,0,0,6" CornerRadius="12,12,2,12">
+                    <TextBlock Text="{Binding Question}" TextWrapping="Wrap" Foreground="White"
+                               AutomationProperties.Name="{Binding QuestionName}"/>
+                  </Border>
+                  <ItemsControl ItemsSource="{Binding Tools}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border Background="#F6F9FA" BorderBrush="#D8E2E7" BorderThickness="1" CornerRadius="10" Padding="8,2"
+                                Margin="0,0,5,5">
+                          <TextBlock Text="{Binding}" Foreground="#486475" FontSize="12" TextWrapping="Wrap"/>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Text="{Binding Notice}" Foreground="#5D6A75" TextWrapping="Wrap" Margin="0,1,20,3"/>
+                  <Border Style="{StaticResource Bubble}" Background="White" BorderBrush="#D8E2E7" BorderThickness="1"
+                          Padding="16,10" Margin="0,2,34,4" CornerRadius="12,12,12,2"
+                          Visibility="{Binding HasAnswer, Converter={StaticResource Shown}}">
+                    <StackPanel>
+                      <Border BorderBrush="#E9C27A" BorderThickness="0,0,0,1" Padding="0,0,0,5" Margin="0,0,0,4">
+                        <TextBlock Text="{Binding OpinionLabel}" FontWeight="SemiBold" FontSize="12" Foreground="#70421B"
+                                   TextWrapping="Wrap"/>
+                      </Border>
+                      <ContentControl Loaded="OnAnswerLoaded" DataContextChanged="OnAnswerChanged"
+                                      HorizontalContentAlignment="Stretch"/>
+                      <Button Content="{Binding CopyLabel}" Click="OnCopyAnswer" HorizontalAlignment="Left" Margin="0,3,0,0"/>
+                    </StackPanel>
+                  </Border>
+                  <TextBlock Text="{Binding Footer}" Foreground="#486475" FontSize="12" TextWrapping="Wrap"/>
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <StackPanel Grid.Row="2">
+            <TextBlock x:Name="ThinkingText" TextWrapping="Wrap" Foreground="#146662"
+                       AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
+            <TextBlock x:Name="OperationText" TextWrapping="Wrap" Foreground="#70512B" AutomationProperties.LiveSetting="Polite"/>
+            <Expander x:Name="PreviewPanel" Margin="0,4,0,5" IsExpanded="True">
+              <TextBox x:Name="QuestionPreview" MaxHeight="108" Style="{StaticResource ReadOnly}" Margin="0,4,0,0"/>
+            </Expander>
+            <StackPanel x:Name="Composer">
+              <WrapPanel x:Name="TemplateChips"/>
+              <WrapPanel>
+                <StackPanel x:Name="RangeField" Margin="0,0,8,4" Visibility="Collapsed">
+                  <Label x:Name="RangeLabel" Target="{Binding ElementName=Ranges}" Padding="0,0,0,2"/>
+                  <ComboBox x:Name="Ranges" MinWidth="76" SelectionChanged="OnGuideFieldChanged"/>
+                </StackPanel>
+                <StackPanel x:Name="TargetField" Margin="0,0,8,4" Visibility="Collapsed">
+                  <Label x:Name="TargetLabel" Target="{Binding ElementName=TargetBox}" Padding="0,0,0,2"/>
+                  <TextBox x:Name="TargetBox" Width="220" Padding="6,3" MaxLength="64" IsUndoEnabled="False"
+                           TextChanged="OnGuideFieldChanged"/>
+                </StackPanel>
+                <StackPanel x:Name="SiteField" Margin="0,0,8,4" Visibility="Collapsed">
+                  <Label x:Name="SiteLabel" Target="{Binding ElementName=SiteBox}" Padding="0,0,0,2"/>
+                  <TextBox x:Name="SiteBox" MinWidth="80" Padding="6,3" MaxLength="10" IsUndoEnabled="False"
+                           TextChanged="OnGuideFieldChanged"/>
+                </StackPanel>
+              </WrapPanel>
+              <TextBox x:Name="FreeBox" IsUndoEnabled="False" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="58"
+                       MaxHeight="105" Padding="8,5" VerticalScrollBarVisibility="Auto" TextChanged="OnComposerChanged"/>
+            </StackPanel>
+            <TextBlock x:Name="InputHint" TextWrapping="Wrap" Foreground="#7C350D"/>
+            <!-- Why Send is off. The button opens the disclosure and goes to the checkbox; it never checks it. -->
+            <Border x:Name="SendHintPanel" Background="#FFF4DF" BorderBrush="#E9C27A" BorderThickness="1" CornerRadius="6"
+                    Padding="10,5" Margin="0,5,0,0" Visibility="Collapsed">
+              <DockPanel>
+                <Button x:Name="ReviewConsentButton" DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center"
+                        Click="OnReviewConsent"/>
+                <TextBlock x:Name="SendHint" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="#5E3F0B"
+                           AutomationProperties.LiveSetting="Polite"/>
+              </DockPanel>
+            </Border>
+            <DockPanel Margin="0,5,0,0">
+              <WrapPanel DockPanel.Dock="Right">
+                <Button x:Name="SendButton" Click="OnSend" IsEnabled="False" Style="{StaticResource Primary}"/>
+                <Button x:Name="StopButton" Click="OnStop" IsEnabled="False"/>
+              </WrapPanel>
+              <TextBlock x:Name="Counter" Foreground="#486475" FontSize="12" VerticalAlignment="Center"/>
+            </DockPanel>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Grid>
+  </Grid>
+</Window>

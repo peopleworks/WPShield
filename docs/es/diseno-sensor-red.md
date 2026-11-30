@@ -83,8 +83,8 @@ emergente explica por qué; los rangos cortos funcionan como antes.
 **Etiquetas.** El ajuste `labels.addresses` pone nombre a direcciones y redes conocidas: su oficina,
 su propia conexión, una red de escaneo que ya denunció. La etiqueta aparece junto a la dirección que
 coincide en la tabla, en el panel y entre las vecinas, en todos los rangos. Una dirección exacta gana
-a una red, y un prefijo más largo a uno más corto. Las etiquetas se definen en la
-[ventana de ajustes](#ventana-de-ajustes) o con
+a una red, y un prefijo más largo a uno más corto. Las etiquetas se definen desde el panel de un
+origen (**Etiquetar…**, más abajo), en la [ventana de ajustes](#ventana-de-ajustes) o con
 [`wpshield settings`](#historial-de-ataques-desde-la-línea-de-comandos). **Una etiqueta describe
 una dirección; nunca la permite ni la bloquea.**
 
@@ -99,6 +99,27 @@ que cada marca se compara con su vencimiento al dibujarla. El panel de un origen
 enumera las decisiones sobre él y sobre su red de los últimos 30 días, con la regla, el vencimiento
 y el motivo que escribió el motor. **Solo Monitor: no se bloquea nada.** La vista nunca dice
 "bloqueada".
+
+**Etiquetar y Permitir.** El panel de un origen permite actuar sobre la dirección donde se ve:
+
+- **Etiquetar…** abre bajo la dirección un editor con la etiqueta (de 1 a 64 caracteres) y un motivo.
+  Asigna o reemplaza la entrada de esa dirección exacta en `labels.addresses`; la etiqueta que la
+  dirección muestra por una entrada de red queda como está.
+- **Permitir…** añade la dirección exacta a `defense.allow`, con un motivo, tras una confirmación que
+  dice lo que se cede: **el motor de decisiones nunca decidirá contra esta dirección**, y como una
+  decisión sobre una red se detiene cuando cualquier dirección de ella está protegida, tampoco se
+  decide sobre su /24 o /64 (`HOST-AUTH-003`). Si la dirección probó cuentas que no existen en el
+  rango mostrado, o hay una decisión **bloquearía** vigente sobre ella o su red, un aviso da antes esos
+  recuentos. Nunca se ofrece su red: para permitir una red, use la ventana de ajustes. Si la lista ya
+  cubre la dirección, lo dice en lugar de añadirla.
+
+Ambas escriben como la ventana de ajustes: solo con elevación, abriendo el almacén para ese único
+cambio, contra el valor leído al abrir el editor, comprobado por el catálogo y registrado con su
+usuario de Windows y el motivo. Un valor cambiado en otro lugar entretanto no se sobrescribe: el editor
+dice quién lo cambió, lo vuelve a leer y conserva su texto, y un segundo guardado lo aplica encima. Sin
+elevación, o si no se puede leer el almacén, ambas quedan deshabilitadas y el panel dice por qué. Tras
+guardar se vuelven a leer las etiquetas y las decisiones vigentes. Una dirección permitida surte efecto
+en la próxima evaluación; una decisión ya vigente no se retira y termina a su vencimiento.
 
 Lo que la vista no hace:
 
@@ -116,10 +137,56 @@ Lo que la vista no hace:
   igual.
 - **Presentar agregados como detalle.** Un periodo respondido con agregados por hora lo dice: los
   recuentos son exactos y los nombres ya no están.
-- **Decidir ni bloquear nada.** Lee y muestra. Las decisiones las toma el motor del servicio, en
-  Monitor, y la vista solo las lee. Los registros en vivo se aplican una vez por segundo y la memoria
-  guarda como máximo 100 000 registros: descarta los más antiguos y mueve con ellos la línea de
-  **sin datos**.
+- **Decidir ni bloquear nada.** Las decisiones las toma el motor del servicio, en Monitor, y la vista
+  solo las lee. Lo que escribe es una etiqueta o una entrada de la lista de permitidas, desde el panel
+  de un origen, con las comprobaciones de la ventana de ajustes. Los registros en vivo se aplican una
+  vez por segundo y la memoria guarda como máximo 100 000 registros: descarta los más antiguos y mueve
+  con ellos la línea de **sin datos**.
+
+### Protección
+
+Abra **Protección**, la primera de la navegación principal, para ver qué registra y decide WPShield en
+este servidor, con la forma de la ventana principal de RdpGuard pero solo con lo que es cierto.
+`--protection` la abre directamente, y **Abrir como administrador** la vuelve a abrir con elevación en
+esta vista. Lee el almacén de evidencia en solo lectura y el administrador de servicios de Windows,
+fuera del hilo de la interfaz, cada 15 segundos mientras está abierta.
+
+La cabecera reúne tres hechos:
+
+- **El recolector, según el almacén.** **Registrando** (verde) mientras su cobertura llega a menos de
+  dos minutos de ahora, la misma definición que decide qué está vigente. **En marcha, sin registrar**
+  (ámbar) cuando hay un recolector activo que no puede leer el registro de seguridad, así que extiende
+  un intervalo `unavailable` y no registra nada. **Detenido: último registro** y la hora (gris). **No se
+  pudo leer el almacén** (ámbar), con el remedio en un aviso: abrirla como administrador, instalar el
+  servicio o usar el monitor que vino con él.
+- **El servicio de Windows `WPShield`, en solo lectura.** En ejecución, detenido, no instalado o no se
+  pudo leer. Desde aquí no se inicia ni se detiene. Nunca contradice al recolector: si el almacén
+  muestra que se registra y el servicio está detenido o no instalado, la ventana dice que el registro
+  viene de `wpshield evidence collect` en primer plano (o de un servicio que se detuvo hace menos de dos
+  minutos).
+- **El modo, según `defense.mode`:** **Monitor: no se bloquea nada**. **Block** aparece punteado y
+  deshabilitado; no existe hasta que el aplicador de la ADR 0006 supere su validación.
+
+**Sensores.** El punto de cada chip se gana, nunca se activa a mano. **Inicios de sesión de Windows
+(Escritorio remoto, SMB, red)** está en verde si registró dentro del margen; en ámbar si está
+configurado pero a ciegas o su cobertura indica un problema, con una información emergente que nombra
+la causa y el remedio (para un registro de seguridad ilegible: añadir `NT SERVICE\WPShield` a Lectores
+del registro de eventos y reiniciar el servicio, o ejecutar `wpshield evidence collect` con elevación
+si no hay servicio); en gris si no se registra nada o no se pudo leer el almacén. **Inicios de sesión
+de SQL Server** y **Solicitudes a los sitios (gateway)** aparecen punteados y deshabilitados, marcados
+**planificado**: la [ADR 0007](adr/0007-almacen-local-de-evidencia.md) nombra ambos como fuentes
+futuras del almacén de evidencia, pero ninguno se registra aún en él, así que el motor no los ve.
+
+**Decisiones (Monitor).** Cuatro recuentos: decisiones **bloquearía** vigentes ahora, y registros
+**protegida**, **rechazada** e **informe** de las últimas 24 horas, contados con exactitud en el
+almacén. **Vigentes**, **Últimas 24 h** y **30 días** enumeran los registros con destino, etiqueta,
+regla, acción, motivo, desde y hasta, del más reciente al más antiguo, como máximo 500 por pestaña (el
+recuento de la pestaña sigue siendo exacto, y el pie avisa si la lista es más corta). Un destino de red
+muestra su propia etiqueta o la de una entrada más amplia, nunca la de una dirección suya. La búsqueda
+encuentra un destino, una etiqueta o una regla. Si no se puede leer el almacén, cada recuento es `—`,
+nunca 0; un periodo que el recolector no registró también es `—`; y **Vigentes** vacía dice por qué:
+no hay nada vigente, el motor nunca se ejecutó o el servicio no está registrando. **Abrir Ataques** y
+**Abrir Ajustes (defense.\*)** abren esas ventanas, la de ajustes en `defense.allow`.
 
 ### Ventana de ajustes
 
@@ -130,12 +197,12 @@ por defecto. Al elegir uno se ve qué hace, su valor actual, quién lo cambió p
 su valor por defecto, cuándo surte efecto y su historial: cuándo, quién, el valor anterior y el
 nuevo, y el motivo.
 
-Cada ajuste se edita con un control acorde a su tipo: una casilla para activado o desactivado, un
-cuadro para un número o una palabra, una tabla de **Dirección o red** y **Etiqueta** para
-`labels.addresses` y una lista de entradas para una lista de direcciones. Cualquier otra forma se
-edita como JSON, y **Editar como JSON** cambia cualquier editor a texto JSON y de vuelta, para un
-valor que la tabla o la lista no pueden contener. Si un valor es aceptable lo decide la misma
-comprobación que usa `wpshield settings set`, y su respuesta aparece bajo el editor. **Guardar** sigue
+Cada ajuste declara su editor en el catálogo: activado o desactivado, número entero con límites,
+opciones fijas con explicación, URL HTTPS u otro texto, o filas para direcciones permitidas,
+etiquetas y sitios IIS. Los sitios sugeridos vienen de la última instantánea de IIS guardada;
+siempre puedes escribir el nombre. **Avanzado (JSON)** permite editar el texto JSON con la misma
+validación que usa `wpshield settings set`. Si el valor es inválido, se indica cómo corregirlo con
+un ejemplo. Si es válido, se muestran el valor anterior, el nuevo y cuándo surte efecto. **Guardar** sigue
 deshabilitado hasta que el valor es válido, distinto del actual y tiene un **motivo**. **Volver al valor por defecto**
 quita el valor guardado y también necesita un motivo. Cada cambio queda registrado con su usuario de
 Windows y el motivo, igual que lo registra la línea de comandos.
@@ -276,6 +343,13 @@ wpshield settings history
 | `defense.allow` | `[]` | próximo uso | Direcciones y redes contra las que el motor nunca decide |
 | `defense.include_private` | `false` | próximo uso | Si se puede decidir contra rangos privados |
 | `defense.<regla>.*` | ver [Decisiones](#decisiones-monitor) | próximo uso | El recuento, la ventana y la duración de cada regla |
+| `proposals.lookback_days` | `7` | próximo uso | Días de decisiones del motor que mira `wpshield proposals` (ADR 0014) |
+| `proposals.observe_days` | `7` | próximo uso | Días que se observa un objetivo antes de proponerlo; `0` lo propone con su primera decisión |
+| `proposals.still_active_hours` | `48` | próximo uso | Horas en las que un objetivo debe haber tenido una decisión para proponerse; si no, `quiet` |
+| `proposals.network_rollup` | `2` | próximo uso | Direcciones propuestas de una /24 o /64 que convierten a la red en la propuesta |
+| `proposals.max_commands` | `50` | próximo uso | Máximo de comandos o entradas de lista que imprime una ejecución |
+| `proposals.review_days` | `90` | próximo uso | Días hasta la fecha de revisión escrita en cada regla generada |
+| `proposals.return_days` | `2` | próximo uso | Días con intentos que convierten a un objetivo decidido en reincidente, propuesto esté activo o no |
 
 `list`, `get` y `history` abren el almacén en solo lectura y, si no pueden abrirlo, fallan en lugar
 de mostrar los valores por defecto. `set` y `reset` necesitan una consola elevada y un `--reason`.
@@ -306,8 +380,8 @@ El servicio WPShield ejecuta un motor de decisiones
 Convierte los inicios de sesión fallidos en decisiones con una regla, un motivo y un vencimiento, y
 escribe cada una en la tabla `decisions` del almacén de evidencia. **Esta versión funciona solo en
 Monitor. No se aplica nada en ninguna parte:** cada decisión es un registro de lo que habría hecho el
-modo Block. El modo Block necesita el aplicador de la ADR 0006 (en el PR #86), que todavía no existe;
-hasta entonces `defense.mode` solo acepta `monitor`.
+modo Block. El modo Block necesita que el aplicador de la ADR 0006 pase su validación en una
+VM y otra decisión para conectarlo. Hasta entonces, `defense.mode` solo acepta `monitor`.
 
 **Qué ve.** Solo inicios de sesión fallidos en vivo, después de emparejar el 4625 y el 140 de un
 mismo intento, y solo los que llegaron después de arrancar el servicio. La lectura de puesta al día
@@ -379,8 +453,8 @@ guardan igualmente.
 
 **Vigente.** Una decisión está vigente si es el registro más reciente sobre su destino, no ha
 vencido, la tomó el motor desde su último arranque, y el recolector sigue registrando. Una decisión
-nunca sobrevive al proceso que la tomó, y un cierre inesperado no escribe ningún `expire`. La CLI, el
-escritorio y un futuro panel de Protección usan esta única definición
+nunca sobrevive al proceso que la tomó, y un cierre inesperado no escribe ningún `expire`. La CLI, la
+vista Ataques del escritorio y su ventana de [Protección](#protección) usan esta única definición
 (`EvidenceQueries.ActiveDecisions`).
 
 ### `wpshield decisions`
@@ -424,6 +498,90 @@ real, compare los registros `would-block` y `protected` con lo que esperaba, aju
 con `wpshield settings set`, y el cambio se aplica en la siguiente evaluación. Hueco conocido: una
 botnet que envía un intento por dirección no activa ninguna regla por dirección, y `HOST-AUTH-003`
 solo la detecta si sus direcciones comparten una /24 o /64.
+
+## Evidencia web desde los logs de IIS
+
+[ADR 0011](adr/0011-evidencia-http-desde-los-logs-de-iis.md). Además del log de seguridad,
+El servicio WPShield lee el log W3C de IIS de cada sitio a medida que se escribe y aplica dos
+cosas a cada petición registrada:
+
+- **Las reglas de ruta,** el mismo catálogo que ejecuta el gateway (`WP-PATH-001`, `IIS-PATH-001`, la
+  familia de exposición...).
+- **Tres observaciones,** que ven el código de estado que ninguna regla de ruta ve:
+
+| ID | Qué | Qué se guarda |
+| --- | --- | --- |
+| `WEB-OBS-001` | Una respuesta 2xx a un archivo `.php` que no es un punto de entrada de WordPress (`index.php`, `wp-login.php`, `xmlrpc.php`, `wp-cron.php`, `wp-comments-post.php`, `wp-trackback.php`, `wp-signup.php`, `wp-activate.php`, `wp-mail.php`, `wp-links-opml.php`, `wp-admin/*.php`). Nunca nada bajo `wp-content` o `wp-includes`. | Una fila de hallazgo por petición, con su método |
+| `WEB-OBS-002` | Un POST a `wp-login.php` | Recuento por dirección y hora |
+| `WEB-OBS-003` | Un POST a `xmlrpc.php` | Recuento por dirección y hora |
+
+**Solo evidencia.** Una observación no tiene puntuación y nunca es una regla. Nada de los logs web
+llega al motor de decisiones; las reglas web del motor saldrán de una semana de esta evidencia, en una
+enmienda del ADR 0009.
+
+**Lo que nunca se lee:** la consulta de la URI, el referer y el nombre de usuario. Sus columnas se
+saltan por posición antes de que exista una cadena para ellas. La ruta se guarda normalizada, nunca
+como se registró; el agente de usuario, limpio y acotado a 256 caracteres.
+
+**Lo que se guarda:**
+
+- cada petición se cuenta por sitio y hora: peticiones, 4xx, 5xx y bytes recibidos;
+- una dirección se guarda por hora solo si una regla o una observación la marcó, o si envió más de 50
+  errores de cliente;
+- los hallazgos se conservan como los intentos de inicio de sesión detallados (`retention.raw_days`), y
+  los recuentos por hora como los demás agregados.
+
+**Al arrancar** lee los últimos 15 minutos de cada log, como historial. Después sigue cada archivo, lee
+cada 10 segundos más o menos y detecta un sitio nuevo en 15 minutos como mucho. HTTP.sys vacía su
+búfer aproximadamente una vez por minuto, así que la evidencia llega con hasta un minuto de retraso.
+
+**Cobertura, por sitio.** El recolector escribe una línea por cada sitio que no puede leer, con el
+motivo y el remedio, y el almacén guarda el estado de cada sitio. Por ejemplo:
+
+```text
+The IIS log of site 7 is not read (access-denied). Grant the NT SERVICE\WPShield SID read access to the site log folder "C:\IISLogs\W3SVC7". The deployment guide lists the optional grant.
+```
+
+| Motivo | Qué significa |
+| --- | --- |
+| `access-denied` | La carpeta de logs rechaza a esta cuenta. El remedio es el permiso manual de arriba. |
+| `no-log-folder`, `no-log-file` | IIS todavía no ha registrado ninguna petición del sitio. |
+| `missing-field: <campo>` | A los campos W3C del sitio les falta uno que el sensor necesita (`date`, `time`, `c-ip`, `cs-method`, `cs-uri-stem`, `sc-status`). |
+| `logging-disabled`, `log-format-not-w3c` | Se cambia a mano en el Administrador de IIS, Registro. |
+| `no-http-binding` | Un sitio solo FTP: se ignora, y nunca cuenta como no leído. |
+| `central-logging-mode` | IIS escribe un único archivo para todos los sitios, que esta versión no lee. |
+| `iis-configuration-unreadable` | Ejecute con elevación; la configuración de IIS se lee y nunca se escribe. |
+
+Cada pocos minutos el recolector registra los recuentos, nunca una ruta, una dirección ni un
+agente:
+
+```text
+Web evidence recorded (evidence only - nothing is decided from it). Requests=18234 Findings=12 Observations=40 LoginPosts=310 XmlrpcPosts=95 Malformed=0 LongLinesSkipped=0
+```
+
+**Protección.** Un hallazgo de este servidor, de la lista de permitidas, de loopback, link-local o de
+un rango privado se registra con ese motivo y nunca se lista en contra de la dirección. Lo mismo vale
+para un sitio nombrado en `http.proxied_sites`, cuya dirección de cliente es la de un proxy:
+
+```powershell
+Set-Content proxied.json '["shop.example"]'   # Windows PowerShell 5.1 quita las comillas de un argumento
+wpshield settings set http.proxied_sites --value-file proxied.json --reason "detras de ARR"
+```
+
+### `wpshield web`
+
+```powershell
+wpshield web                         # últimas 24 horas, todos los sitios
+wpshield web --range 7d --site 4     # un sitio, por ID o por nombre
+wpshield web --source 203.0.113.7    # una dirección
+wpshield web --json                  # rutas y agentes envueltos como no confiables
+```
+
+La respuesta empieza por qué sitios se leyeron, cuáles no, y por qué. Después vienen los totales de las
+horas completas que se solapan con el rango, las reglas y observaciones con sus recuentos, las
+direcciones guardadas y los hallazgos más recientes. Las rutas se marcan como texto no confiable y se
+limpian para la consola. La salida 2 significa que el sensor no registró nada en el rango: sin datos,
+nunca cero.
 
 ## Inventario de puertos locales
 
@@ -638,6 +796,15 @@ ver los últimos 30 intervalos. **Detener** muestra la lectura final y libera el
 esta ventana también detiene su captura. Los datos permanecen en memoria. Queda pendiente validar
 la captura en vivo en Windows Server con Npcap. Para ver los contadores de toda la interfaz sin
 Npcap, abra [Tráfico por adaptador](#tráfico-por-adaptador).
+
+La ventana dice bajo su título que mide cuánto tráfico hay, no quién ataca; eso lo responde la
+vista **Ataques**. Cuando no puede leer la lista de adaptadores, la línea de estado
+nombra la causa en lugar de un genérico "compruebe Npcap": Npcap no está instalado (no se encontró
+`wpcap.dll`; solo esta ventana y `wpshield network-monitor` lo necesitan, e instalar un
+controlador de captura de paquetes es decisión del operador, tras revisar las condiciones de
+licencia de Npcap para servidores), no se pudo cargar el Npcap instalado (versión incompatible o
+antigua, o de otra arquitectura), Npcap negó el acceso, u otro fallo, del que solo se muestra el
+nombre del tipo de excepción. `network-monitor --list-interfaces` informa las mismas causas.
 
 ### Evidencia de inicios de sesión por Escritorio Remoto
 
