@@ -254,6 +254,14 @@ siempre en `settings_history`. Por eso la clave tiene su propio almacén y no es
   entorno. Se quita con el botón Quitar, con `key remove` o desde el propio Administrador de credenciales de Windows.
   No hay credencial para toda la máquina.
 - **Un proveedor nuevo** añade un nombre a la lista de proveedores del catálogo y nada a este mecanismo.
+- **Cómo se construyó (2026-11-30): una variable que no puede ser una clave cuenta como no definida.** En el servidor
+  del operador, `RELAY_API_KEY` tenía un valor demasiado corto para ser una clave, probablemente de un pegado fallido,
+  y el analista se negó a ejecutarse sin probar la clave guardada.
+  - Un valor que no cumple las reglas de una clave guardada (por su largo, o por un espacio o carácter de control
+    dentro) nunca se envía. En su lugar se usa la clave guardada, y la ejecución se rechaza solo si no hay ninguna.
+  - El orden anterior no cambia para ningún valor que pueda ser una clave.
+  - Nunca ocurre en silencio: `status`, Ajustes y la ventana del analista nombran la variable ignorada, el motivo y
+    cómo quitarla, nunca su valor. WPShield nunca cambia el entorno.
 
 ## Enmienda 2 - conversaciones (2026-11-30, aceptada por Pedro Hernández)
 

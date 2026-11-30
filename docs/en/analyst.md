@@ -105,6 +105,11 @@ never a command-line argument (shell history and process-creation auditing recor
 from `appsettings*.json` or any file, never logged and never written into a report. Provider messages,
 and the model's own text and tool arguments, are scrubbed of it before they are shown or stored.
 
+**A variable that cannot be a key is ignored.** A failed paste can leave a single invisible character in the
+variable. A value shorter than 8 characters, longer than 1,024, or with a space, a line break or a control character
+inside is never sent. The saved key is used instead, and `status`, Settings and the analyst window say so. A run is
+refused only when no key is saved either.
+
 Use the **user** scope, as above, not the machine scope: a machine variable is readable by every
 process on the host, and `status` warns when the key is also set there. A user variable is stored in
 that account's registry hive (`HKCU\Environment`) in clear text, readable by that account's own

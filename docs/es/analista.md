@@ -108,6 +108,11 @@ de comandos (el historial de la consola y la auditoría de creación de procesos
 lee de `appsettings*.json` ni de ningún archivo, nunca se registra en un log y nunca se escribe en un
 informe. Los mensajes del proveedor, y el propio texto del modelo y los argumentos de sus llamadas, se limpian de ella antes de mostrarse o guardarse.
 
+**Una variable que no puede ser una clave se ignora.** Un pegado fallido puede dejar un solo carácter invisible en la
+variable. Un valor de menos de 8 caracteres, de más de 1024, o con un espacio, un salto de línea o un carácter de
+control dentro nunca se envía. En su lugar se usa la clave guardada, y `status`, Ajustes y la ventana del analista lo
+dicen. Una ejecución se rechaza solo si tampoco hay una clave guardada.
+
 Use el ámbito de **usuario**, como arriba, y no el de máquina: cualquier proceso del servidor puede leer
 una variable de máquina, y `status` avisa cuando la clave también está ahí. Una variable de usuario se
 guarda en el registro de esa cuenta (`HKCU\Environment`) en texto claro, legible por los procesos de esa

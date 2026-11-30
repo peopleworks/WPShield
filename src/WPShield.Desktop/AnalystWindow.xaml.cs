@@ -13,6 +13,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using WPShield.Analyst;
 using WPShield.Cli;
+using WPShield.Cli.Analyst;
 using WPShield.Evidence;
 
 namespace WPShield.Desktop;
@@ -303,6 +304,9 @@ public partial class AnalystWindow : Window
         if (snapshot.MachineScoped)
             StatusText.Text += "\n" + L("The key is also set for the whole machine; keep it in user scope only.",
                 "La clave también está definida para todo el equipo; usa solo el ámbito de usuario.");
+        if (snapshot is { KeyPresent: true, KeyVariableProblem: { } ignored, KeyVariable: { } unused })
+            StatusText.Text += "\n" + L($"{unused} is set, but {text.Line(ignored, 160)}: it is ignored and the saved key is used.",
+                $"{unused} está definida, pero no es una clave válida: se ignora y se usa la clave guardada.");
         DisclosureBox.Text = text.Lines(string.Join('\n', snapshot.Disclosure.Lines(spanish)));
         var missingKey = config.Enabled && snapshot.KeyVariable is not null && !snapshot.KeyPresent;
         ShowBlocker(Blocker(snapshot), missingKey);
@@ -338,14 +342,20 @@ public partial class AnalystWindow : Window
         if (config.Provider == "relay" && config.RelayUrl is null)
             return L("analyst.relay_url is not set. Enter your HTTPS Relay URL in Settings.",
                 "analyst.relay_url no está definido. Escribe la URL HTTPS de tu Relay en Ajustes.");
-        if (snapshot.KeyVariableProblem is { } unusable && snapshot.KeyVariable is { } variable)
-            return L($"{variable} in this program's environment is not a usable key: {text.Line(unusable, 160)}. It is read before a saved key, " +
-                    $"so nothing is sent. Remove it with [Environment]::SetEnvironmentVariable('{variable}', $null, 'User'), then close and " +
-                    "reopen the desktop: a program keeps the environment it started with, and Refresh does not change it.",
+        if (snapshot is { KeyPresent: false, KeyVariableProblem: { } unusable, KeyVariable: { } variable })
+        {
+            var removal = AnalystKeys.VariableRemoval(variable, snapshot.KeyVariableMachineWide);
+            var unread = snapshot.KeyProblem is { } error ? text.Line(error, 240) : null;
+            return L($"{variable} in this program's environment is not a usable key: {text.Line(unusable, 160)}. It is ignored, and " +
+                    (unread is null ? "no key is saved for this Windows account. " : $"no saved key could be read: {unread} ") +
+                    "Save the key in Settings, Analyst key: the saved key is used instead, without reopening the desktop. " +
+                    $"To remove the variable: {removal.English}, then close and reopen the desktop.",
                 $"{variable} en el entorno de este programa no es una clave válida: tiene un espacio, un salto de línea u otro carácter " +
-                    "invisible, o un largo imposible. Se lee antes que la clave guardada, así que no se envía nada. Quítala con " +
-                    $"[Environment]::SetEnvironmentVariable('{variable}', $null, 'User') y después cierra y vuelve a abrir el escritorio: " +
-                    "un programa conserva el entorno con el que arrancó, y Actualizar no lo cambia.");
+                    "invisible, o un largo imposible. Se ignora, y " +
+                    (unread is null ? "no hay una clave guardada para esta cuenta de Windows. " : $"no se pudo leer la clave guardada: {unread} ") +
+                    "Guarda la clave en Ajustes, Clave del analista: se usará la guardada, sin volver a abrir el escritorio. " +
+                    $"Para quitar la variable: {removal.Spanish}, y después cierra y vuelve a abrir el escritorio.");
+        }
         if (!snapshot.KeyPresent)
         {
             var problem = snapshot.KeyProblem is { } error

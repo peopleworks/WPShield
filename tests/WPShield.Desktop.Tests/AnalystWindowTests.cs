@@ -61,6 +61,30 @@ public sealed class AnalystWindowTests
             Assert.Equal(0, fixture.ProvidersBuilt);
         });
 
+    [Theory]
+    [InlineData(false, "RELAY_API_KEY is set, but it is shorter than 8 characters: it is ignored and the saved key is used.")]
+    [InlineData(true, "RELAY_API_KEY está definida, pero no es una clave válida: se ignora y se usa la clave guardada.")]
+    public Task ASavedKeyAnswersAlthoughTheVariableHoldsOneLeftoverCharacter(bool spanish, string notice) =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            using var fixture = new Fixture { Key = "\u0016" };
+            fixture.Enable();
+            fixture.Keys.Save("relay", TestKey);
+            using var window = fixture.Window(spanish);
+            var view = window.Value;
+            await view.LoadAsync();
+
+            Assert.Contains(notice, view.StatusText.Text, StringComparison.Ordinal);
+            Assert.Equal(Visibility.Collapsed, view.BlockerPanel.Visibility);
+            Assert.True(view.TestButton.IsEnabled);
+            await Draft(view, "What happened at 203.0.113.7?");
+            view.ConsentBox.IsChecked = true;
+            Assert.True(view.SendButton.IsEnabled);
+            await view.SendAsync();
+            Assert.Equal(1, fixture.ProvidersBuilt);
+            Assert.Single(view.Transcript.Items);
+        });
+
     [Fact]
     public Task TwoTurnsUseOneConversationAndSendExactlyThePreviewIncludingEarlierOpinion() =>
         DesktopDispatcher.RunAsync(async () =>
@@ -605,6 +629,7 @@ public sealed class AnalystWindowTests
         public string ReportPath => AnalystReportStore.PathBeside(Store);
         public bool Elevated { get; set; } = true;
         public string? Key { get; set; }
+        public MemoryAnalystKeys Keys { get; } = new();
         public int ProvidersBuilt { get; private set; }
         public FixtureClock Clock { get; } = new();
         public SimulatedProvider Provider { get; set; } = SimulatedProvider.Scripted(SimulatedProvider.Turn("end_turn", "A synthetic opinion."));
@@ -621,7 +646,7 @@ public sealed class AnalystWindowTests
                     ProvidersBuilt++;
                     return Provider;
                 })
-            { Keys = new MemoryAnalystKeys() }, Store);
+            { Keys = Keys }, Store);
         }
 
         public void Set(string key, string json)

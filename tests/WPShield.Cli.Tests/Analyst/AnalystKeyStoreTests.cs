@@ -70,22 +70,84 @@ public sealed class AnalystKeyStoreTests : IDisposable
         Assert.Equal(new AnalystKeyLookup(EnvironmentKey, AnalystKeyLookup.Environment, true, null), host.ResolveKey("relay"));
     }
 
-    [Fact]
-    public void AVariableWithAnInvisibleCharacterIsRefusedWithTheReasonAndNeverSent()
+    /// <summary>Seen on a server: a value too short to be a key stopped the analyst before it tried the saved key.</summary>
+    [Theory]
+    [InlineData("\u0016", "shorter than 8 characters")]
+    [InlineData("pwr", "shorter than 8 characters")]
+    [InlineData("test-key-not-real\u0016-pasted", "invisible character")]
+    public async Task AVariableThatCannotBeAKeyIsIgnoredAndTheSavedKeyIsTheOneSent(string value, string reason)
     {
         Enable();
         keys.Values["relay"] = SavedKey;
+        environment["RELAY_API_KEY"] = value;
+        string? sent = null;
+        var host = Host() with
+        {
+            Providers = (_, key) =>
+            {
+                sent = key;
+                return SimulatedProvider.Scripted(SimulatedProvider.Turn("end_turn", "ok"));
+            }
+        };
+
+        var lookup = host.ResolveKey("relay");
+        Assert.Equal((SavedKey, AnalystKeyLookup.CredentialManager, false), (lookup.Key, lookup.Source, lookup.Both));
+        Assert.Contains(reason, lookup.VariableProblem, StringComparison.Ordinal);
+
+        var service = new AnalystService(host, store.Path);
+        Assert.Null(service.Status().RunBlocker);
+        var check = await service.TestAsync(CancellationToken.None);
+        Assert.Equal(AnalystKeyLookup.CredentialManager, check.KeySource);
+        Assert.True(sent == SavedKey, "The saved key must be the one sent, never the variable.");
+
+        var status = Run("status").Output;
+        Assert.Contains("present, from the Windows Credential Manager", status, StringComparison.Ordinal);
+        Assert.Contains("RELAY_API_KEY is also set, but it", status, StringComparison.Ordinal);
+        Assert.Contains("it is ignored and the saved key is used", status, StringComparison.Ordinal);
+        Assert.DoesNotContain("A run would be refused now", status, StringComparison.Ordinal);
+        Assert.DoesNotContain(SavedKey, status, StringComparison.Ordinal);
+        Assert.DoesNotContain("test-key-not-real", status, StringComparison.Ordinal);
+
+        typed = SavedKey;
+        Assert.Contains("it is ignored and the saved key is used", Run("key", "set", "relay").Output, StringComparison.Ordinal);
+        var removed = Run("key", "remove", "relay").Output;
+        Assert.Contains("the analyst ignores it", removed, StringComparison.Ordinal);
+        Assert.DoesNotContain("keeps using it", removed, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheRemovalNamesTheMachineScopeOnlyWhenTheVariableIsAlsoThere(bool machineWide)
+    {
+        Enable();
+        environment["RELAY_API_KEY"] = "\u0016";
+        var host = Host() with { MachineScoped = name => machineWide && name == "RELAY_API_KEY" };
+        using var opened = EvidenceStore.OpenReadOnly(store.Path);
+
+        var blocker = AnalystCommand.Blocker(AnalystConfiguration.Read(new EvidenceSettings(opened)), host);
+
+        Assert.Contains("SetEnvironmentVariable('RELAY_API_KEY', $null, 'User')", blocker, StringComparison.Ordinal);
+        Assert.Equal(machineWide, blocker!.Contains("'Machine'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AVariableThatCannotBeAKeyIsRefusedWithTheReasonWhenNoKeyIsSaved()
+    {
+        Enable();
         environment["RELAY_API_KEY"] = "test-key-not-real\u0016-pasted";
 
         var lookup = Host().ResolveKey("relay");
         Assert.Null(lookup.Key);
-        Assert.True(lookup.Both);
+        Assert.Null(lookup.Source);
         Assert.Contains("invisible character", lookup.VariableProblem, StringComparison.Ordinal);
 
         using var opened = EvidenceStore.OpenReadOnly(store.Path);
         var blocker = AnalystCommand.Blocker(AnalystConfiguration.Read(new EvidenceSettings(opened)), Host());
         Assert.NotNull(blocker);
         Assert.Contains("RELAY_API_KEY is set in this account's environment, but it contains", blocker, StringComparison.Ordinal);
+        Assert.Contains("no key is saved", blocker, StringComparison.Ordinal);
+        Assert.Contains("wpshield analyst key set relay", blocker, StringComparison.Ordinal);
         Assert.Contains("SetEnvironmentVariable('RELAY_API_KEY', $null, 'User')", blocker, StringComparison.Ordinal);
         Assert.DoesNotContain("not-real", blocker, StringComparison.Ordinal);
         Assert.Contains("RELAY_API_KEY is set in this account's environment", Run("status").Output, StringComparison.Ordinal);
