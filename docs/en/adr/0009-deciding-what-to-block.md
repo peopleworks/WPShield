@@ -1,6 +1,6 @@
 # ADR 0009 — Deciding what to block
 
-- **Status:** Accepted on 2026-11-25, with the as-built amendment below
+- **Status:** Accepted on 2026-11-25, with the amendments below
 - **Deciders:** Pedro Hernández (maintainer)
 - **Affects:** `WPShield.Evidence`, the evidence collector, the settings catalog, `wpshield`, the
   desktop's Attacks view and Protection window, the MCP `decisions` tool
@@ -67,7 +67,8 @@ Checked when a decision is made and again when it would be enforced:
 - every address **bound on the host itself**, loopback, link-local and unspecified addresses - sites
   on a shared host call the host's own public address;
 - **private ranges** (RFC 1918, ULA, CGNAT 100.64/10) unless `defense.include_private` is true;
-- an address that **holds a Remote Desktop session** at that moment (the lockout guard of ADR 0006).
+- an address that **holds a Remote Desktop session** at that moment (the lockout guard of ADR 0006;
+  amendment 2 says what counts as a session).
   If the connection table cannot be read, the decision is refused, not made: "nobody could look" is
   not "nobody is connected".
 
@@ -145,3 +146,74 @@ text left open; none widens what the engine may decide against.
 
 The settings, the action vocabulary and `wpshield decisions` are documented in
 [the network sensor design](../network-sensor-design.md).
+
+## Amendment 2 - a connection is not a session (2026-11-30, accepted by Pedro Hernández)
+
+**This amendment widens what the engine may decide against.** Section 4 protects an address that
+holds a Remote Desktop session. As built, any established connection to the Remote Desktop port
+counted as one, and an attacker's own attempt is such a connection.
+
+**What the real host measured.** In 7 days of Monitor with partial coverage, 34 decisions were
+reached, and this check stopped 10 of them (29%). Those 10 were about three single addresses, and
+nine were `HOST-AUTH-002`, names that do not exist. The operator says none of the three is theirs.
+Windows had recorded no Remote Desktop logon from them, or from their /24 or /64, in a log that
+covers all 7 days and reaches back before Windows last started. Coverage was partial, so 10 is a
+minimum. Why they were connected at that moment, through an attempt still open or a connection held
+on purpose, is not known.
+
+**Decision.** An address holds a Remote Desktop session when both are true:
+
+- it has an established connection to the Remote Desktop port **now**;
+- Windows recorded a logon (event 21) or a reconnection (25) from that address **since it started**,
+  in `Microsoft-Windows-TerminalServices-LocalSessionManager/Operational`.
+
+A network is protected when one address in it meets both. The rest of section 4 does not change, and
+unreadable connections still refuse the decision.
+
+**Unsure is never narrower.** Every connection counts as a session, as before, when:
+
+- the log cannot be read, is switched off, holds a record that does not fit its template, or takes
+  more than 2,000 records or 2 seconds to read;
+- the log may not reach back to when Windows started;
+- an open session matches no connection, as can happen behind a Remote Desktop Gateway, or its
+  address cannot be read. A console session (`LOCAL`) needs no connection.
+
+The decision is recorded as `protected` with its own reason, so this is never mistaken for a session
+that was checked: `connected to Remote Desktop; its logons could not be checked (access-denied)`, or
+`connected to Remote Desktop; an open session matches no connection`.
+
+**How it is read.**
+
+- It is a live read, made after the connections, at most once per evaluation and only when the target
+  has a connection. It never uses the `rdp_sessions` snapshot of ADR 0013: host facts do not reach
+  the engine.
+- A session is open when its newest logon, logoff (23), disconnection (24) or reconnection since
+  Windows started is a logon or a reconnection. The user name is never read.
+- A logon up to one day before the calculated start still counts. The start is the current time minus
+  the time since Windows started, so a clock corrected after a logon could place that logon before it.
+
+**Who reads it.** WPShield is a tool for administrators, and its requirements are met by one. That
+does not make the service an administrator: it also runs the gateway, which parses traffic from the
+Internet, so it stays `NT SERVICE\WPShield`. The requirement is the one the Security log already
+has: an administrator adds the service to Event Log Readers. On the Windows 11 PC where this was
+built, the log's permissions let that group and every service read it. The service on the real host
+has not been checked yet. If it cannot read the log, the reason says `access-denied` and the check
+works as before.
+
+**What it costs.**
+
+- Someone who fails many times **before** logging on is no longer protected by being connected. The
+  allow-list is the answer: add your address before any block is enforced, and update it when it
+  changes.
+- If the log was switched off when someone logged on and was switched back on later, their logon is
+  missing and nothing shows it.
+- An address shared by an operator who logged on and an attacker is still protected while either is
+  connected.
+- On the one host measured, the recorded address matched the connection, for one direct session.
+  Elsewhere the third case above is the safeguard, and it works only while that session is open.
+
+**Not changed here.** The enforcer of ADR 0006 is not in `main`. Its own lockout guard still counts
+any connection, and needs its own amendment and change.
+
+**Revisit** when the real host has run this for a week: compare the `would-block` and `protected`
+records with the numbers above, by reason.

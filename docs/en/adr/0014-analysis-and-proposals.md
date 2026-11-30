@@ -102,8 +102,8 @@ and no command is ever printed for it, when it is or contains:
 
 - an address or network in `defense.allow`, or an address bound on the host itself;
 - a private, loopback, link-local or unspecified address (ADR 0009, section 4);
-- an address that holds a Remote Desktop session now. If the session table cannot be read, every
-  target is refused: "nobody could look" is not "nobody is connected";
+- an address that holds a Remote Desktop session now (amendment 2). If the connections cannot be
+  read, every target is refused: "nobody could look" is not "nobody is connected";
 - the address of the operator's current connection, when the surface can know it. The desktop can, as
   in its Settings window.
 
@@ -301,6 +301,22 @@ had come back, and a view built on decisions alone could not see it.
   of all its addresses.
 - **New setting:** `proposals.return_days`, default 2, from 2 to 30, `NextUse`.
 - **Every surface shows both measures:** days with attempts and days with decisions.
+
+## Amendment 2 - the same session check as the engine (2026-11-30, accepted by Pedro Hernández)
+
+Section 3 refuses an address that holds a Remote Desktop session now. What counts as one is decided once, in
+[ADR 0009, amendment 2](0009-deciding-what-to-block.md): a connection now and a recorded logon or reconnection since
+Windows started. It changes proposals in two ways:
+
+- **More targets can be proposed.** Proposals count only would-block decisions. An attacker whose own attempt was open
+  when a rule fired was recorded as `protected`, so that decision never counted. It is now a would-block. Records
+  already stored do not change.
+- **A connection alone no longer refuses a target.** When `wpshield proposals` runs, a target that is connected but
+  has no recorded logon can still be proposed. When the logons cannot be checked, or an open session matches no
+  connection, every connected target is still refused, and the reason says why. When the connections cannot be read,
+  every target is still refused.
+
+The operator's own address still belongs on the allow-list, which is checked first.
 
 ## Revisiting this decision
 

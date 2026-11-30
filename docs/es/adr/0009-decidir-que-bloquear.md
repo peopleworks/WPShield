@@ -1,6 +1,6 @@
 # ADR 0009 — Decidir qué bloquear
 
-- **Estado:** Aceptada el 2026-11-25, con la enmienda de cómo se construyó, abajo
+- **Estado:** Aceptada el 2026-11-25, con las enmiendas de abajo
 - **Deciden:** Pedro Hernández (mantenedor)
 - **Afecta a:** `WPShield.Evidence`, el recolector de evidencia, el catálogo de ajustes, `wpshield`, la
   vista Ataques y la ventana Protección del escritorio, y la herramienta MCP `decisions`
@@ -74,8 +74,9 @@ Se comprueban al tomar la decisión y otra vez al aplicarla:
   los sitios de un servidor compartido llaman a la dirección pública del propio servidor;
 - los **rangos privados** (RFC 1918, ULA, CGNAT 100.64/10), salvo que `defense.include_private` sea true;
 - una dirección que **tiene una sesión de Escritorio remoto** en ese momento (la protección contra
-  quedarse fuera del ADR 0006). Si no se puede leer la tabla de conexiones, la decisión se rechaza, no
-  se toma: "nadie pudo mirar" no es "no hay nadie conectado".
+  quedarse fuera del ADR 0006; la enmienda 2 dice qué cuenta como sesión). Si no se puede leer la
+  tabla de conexiones, la decisión se rechaza, no se toma: "nadie pudo mirar" no es "no hay nadie
+  conectado".
 
 Una decisión que la lista detuvo se registra como `protected`, con el motivo, para que el operador vea
 qué le habría pasado a una dirección en la que confía.
@@ -156,3 +157,79 @@ hueco que el texto dejaba abierto; ninguna amplía contra qué puede decidir el 
 
 Los ajustes, el vocabulario de acciones y `wpshield decisions` están documentados en
 [el diseño del sensor de red](../diseno-sensor-red.md).
+
+## Enmienda 2 - una conexión no es una sesión (2026-11-30, aceptada por Pedro Hernández)
+
+**Esta enmienda amplía contra qué puede decidir el motor.** La sección 4 protege una dirección que
+tiene una sesión de Escritorio remoto. Tal como se construyó, contaba como sesión cualquier conexión
+establecida al puerto de Escritorio remoto, y el propio intento de un atacante es una de ellas.
+
+**Lo que midió el servidor real.** En 7 días de Monitor con cobertura parcial se llegó a 34
+decisiones, y esta comprobación detuvo 10 (el 29 %). Esas 10 eran sobre tres direcciones sueltas, y
+nueve eran de `HOST-AUTH-002`, nombres que no existen. El operador dice que ninguna de las tres es
+suya. Windows no había registrado ningún inicio de sesión de Escritorio remoto desde ellas, ni desde
+su /24 o /64, en un registro que cubre los 7 días y llega a antes del último arranque de Windows. La
+cobertura era parcial, así que 10 es un mínimo. No se sabe por qué estaban conectadas en ese momento:
+por un intento aún abierto o por una conexión mantenida a propósito.
+
+**Decisión.** Una dirección tiene una sesión de Escritorio remoto cuando se cumplen las dos cosas:
+
+- tiene **ahora** una conexión establecida al puerto de Escritorio remoto;
+- Windows registró **desde que arrancó** un inicio de sesión (evento 21) o una reconexión (25) desde
+  esa dirección, en `Microsoft-Windows-TerminalServices-LocalSessionManager/Operational`.
+
+Una red queda protegida cuando una de sus direcciones cumple las dos. El resto de la sección 4 no
+cambia, y si no se pueden leer las conexiones, la decisión se sigue rechazando.
+
+**Ante la duda, nunca se protege menos que antes.** Toda conexión cuenta como sesión, igual que antes,
+cuando:
+
+- el registro no se puede leer, está desactivado, contiene un evento que no encaja con su plantilla, o
+  hacen falta más de 2000 eventos o 2 segundos para leerlo;
+- es posible que el registro no llegue hasta el arranque de Windows;
+- una sesión abierta no coincide con ninguna conexión, como puede pasar detrás de una puerta de enlace
+  de Escritorio remoto, o no se puede leer su dirección. Una sesión de consola (`LOCAL`) no necesita
+  conexión.
+
+La decisión se registra como `protected` con un motivo propio, para que nunca se confunda con una
+sesión comprobada: `connected to Remote Desktop; its logons could not be checked (access-denied)` o
+`connected to Remote Desktop; an open session matches no connection`.
+
+**Cómo se lee.**
+
+- Es una lectura en vivo, después de leer las conexiones, como mucho una vez por evaluación y solo
+  cuando el objetivo tiene una conexión. Nunca usa la captura `rdp_sessions` del ADR 0013: los datos
+  del host no llegan al motor.
+- Una sesión está abierta cuando, entre sus inicios, cierres (23), desconexiones (24) y reconexiones
+  desde el arranque de Windows, lo más reciente es un inicio o una reconexión. El nombre de usuario
+  nunca se lee.
+- También cuenta un inicio de hasta un día antes del arranque calculado. El arranque es la hora actual
+  menos el tiempo que Windows lleva encendido, así que si el reloj se corrige después de un inicio,
+  ese inicio podría quedar antes del arranque.
+
+**Quién lo lee.** WPShield es una herramienta para administradores, y sus requisitos los cumple un
+administrador. Eso no convierte al servicio en administrador: también ejecuta el gateway, que procesa
+tráfico de Internet, así que sigue siendo `NT SERVICE\WPShield`. El requisito es el que ya tiene el
+registro de Seguridad: un administrador agrega el servicio a Lectores del registro de eventos. En el
+PC con Windows 11 donde se construyó, los permisos del registro permiten leerlo a ese grupo y a
+cualquier servicio. Todavía no se ha comprobado con el servicio en el servidor real. Si no puede
+leerlo, el motivo dice `access-denied` y la comprobación funciona como antes.
+
+**Lo que cuesta.**
+
+- Quien falle muchas veces **antes** de iniciar sesión ya no queda protegido por estar conectado. La
+  solución es la lista de permitidos: agrega tu dirección antes de que se aplique ningún bloqueo y
+  actualízala cuando cambie.
+- Si el registro estaba desactivado cuando alguien inició sesión y se activó después, falta ese inicio
+  y nada lo indica.
+- Una dirección compartida por un operador que inició sesión y un atacante sigue protegida mientras
+  cualquiera de los dos esté conectado.
+- En el único servidor medido, la dirección registrada coincidió con la conexión, en una sesión
+  directa. En otros, la protección es el tercer caso de arriba, y solo funciona mientras esa sesión
+  está abierta.
+
+**Lo que no cambia aquí.** El aplicador del ADR 0006 no está en `main`. Su propia protección contra
+quedarse fuera sigue contando cualquier conexión, y necesita su propia enmienda y su propio cambio.
+
+**Revisar** cuando el servidor real lleve una semana con esto: comparar los registros `would-block` y
+`protected` con los números de arriba, por motivo.

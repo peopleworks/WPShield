@@ -154,7 +154,11 @@ El historial guardado nunca restaura un bloqueo. El motor de decisiones de acces
 en Monitor. Los lectores de IIS y de datos del host solo registran evidencia.
 
 Para leer el evento 4625 de Seguridad, añade la cuenta del servicio a **Lectores del registro de
-eventos** desde PowerShell elevado. El SID funciona en cualquier idioma de Windows.
+eventos** desde PowerShell elevado. El SID funciona en cualquier idioma de Windows. En el PC con
+Windows 11 comprobado, este grupo también puede leer el registro de sesiones de Escritorio remoto,
+que el motor de decisiones usa para distinguir una sesión real de la conexión de un atacante. Si el
+servicio no puede leerlo, toda conexión cuenta como sesión y el motivo en `wpshield decisions` dice
+`access-denied`. **No ejecutes el servicio como administrador:** también ejecuta el gateway.
 
 ```powershell
 Add-LocalGroupMember -SID S-1-5-32-573 -Member 'NT SERVICE\WPShield'

@@ -152,7 +152,11 @@ Stored history never restores a block. The live logon decision engine remains in
 and host-fact readers write evidence only.
 
 To read Security event 4625, add the service account to **Event Log Readers** from elevated
-PowerShell. The SID works on every Windows language.
+PowerShell. The SID works on every Windows language. On the Windows 11 PC checked, this group can
+also read the Remote Desktop session log, which the decision engine uses to tell a real session from
+an attacker's connection. If the service cannot read that log, every connection counts as a session
+and the reason in `wpshield decisions` says `access-denied`. **Do not run the service as an
+administrator:** it also runs the gateway.
 
 ```powershell
 Add-LocalGroupMember -SID S-1-5-32-573 -Member 'NT SERVICE\WPShield'

@@ -395,7 +395,11 @@ decision as `protected`, with the reason, until the would-be block would have en
   is `true`;
 - an address holding a Remote Desktop session right now: an established TCP connection to the port
   in `HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp\PortNumber`, which is
-  never assumed to be 3389.
+  never assumed to be 3389, **and** a logon (21) or reconnection (25) from that address in the
+  LocalSessionManager log since Windows started. A connection alone is not a session: an attacker's
+  own attempt opens one. When that log cannot be read or may be incomplete, or an open session
+  matches no connection, every connection counts as a session and the reason says why. See
+  [ADR 0009, amendment 2](adr/0009-deciding-what-to-block.md).
 
 A network decision is stopped when any address in it would be. When the connection table, the port
 or the host's addresses cannot be read, the decision is `refused`, not made: "nobody could look" is
