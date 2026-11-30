@@ -39,7 +39,41 @@ public sealed class AnalystConversationTests : IDisposable
         connection.Open();
         using var command = connection.CreateCommand();
         command.CommandText = "PRAGMA user_version;";
-        Assert.Equal(2L, command.ExecuteScalar());
+        Assert.Equal(3L, command.ExecuteScalar());
+    }
+
+    [Fact]
+    public void SchemaTwoOpensReadOnlyAndMigratesWithoutChangingItsConversations()
+    {
+        var now = Fixtures.Now;
+        long first;
+        long second;
+        using (var original = AnalystReportStore.Open(directory.ReportStore))
+        {
+            first = original.Begin(Start(now, "First question"));
+            second = original.Begin(Start(now.AddSeconds(1), "Follow-up"), first);
+        }
+        using (var connection = new SqliteConnection($"Data Source={directory.ReportStore};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "DROP TABLE ollama_context; PRAGMA user_version = 2;";
+            command.ExecuteNonQuery();
+        }
+
+        var before = File.ReadAllBytes(directory.ReportStore);
+        using (var reader = AnalystReportStore.OpenReadOnly(directory.ReportStore)!)
+        {
+            Assert.Equal([first, second], reader.Turns(first).Select(report => report.Id));
+            Assert.Null(reader.LatestOllamaContext("fixture"));
+        }
+        Assert.Equal(before, File.ReadAllBytes(directory.ReportStore));
+
+        using var migrated = AnalystReportStore.Open(directory.ReportStore);
+        Assert.Equal([first, second], migrated.Turns(first).Select(report => report.Id));
+        Assert.Equal(3, migrated.Begin(Start(now.AddSeconds(2), "Continued"), first));
+        Assert.Equal([1, 2, 3], migrated.Turns(first).Select(report => report.Turn));
+        Assert.Null(migrated.LatestOllamaContext("fixture"));
     }
 
     [Fact]

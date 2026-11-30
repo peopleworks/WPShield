@@ -30,6 +30,43 @@ public sealed class AnalystSettingsTests
     }
 
     [Fact]
+    public void OllamaSettingsHaveDefaultsBoundsUnitsAndProviderOrder()
+    {
+        var provider = SettingCatalog.All[AnalystSettings.Provider].Editor!;
+        Assert.Equal(["", "anthropic", "openai", "ollama", "relay"], provider.Options!.Select(option => option.Value));
+        Assert.Contains("recommended", provider.Options![1].Meaning, StringComparison.Ordinal);
+        Assert.Contains("recomendado", provider.Options[1].MeaningEs, StringComparison.Ordinal);
+        var url = SettingCatalog.All[AnalystSettings.OllamaUrl];
+        Assert.Equal("http://127.0.0.1:11434", url.Default.GetValue<string>());
+        Assert.Equal(SettingEditorKind.HttpsUrl, url.Editor!.Kind);
+        var context = SettingCatalog.All[AnalystSettings.OllamaContext];
+        Assert.Equal(32_768, context.Default.GetValue<int>());
+        Assert.Equal(SettingUnit.Tokens, context.Editor!.Unit);
+        Assert.Contains("unmeasured", context.Description, StringComparison.Ordinal);
+        var timeout = SettingCatalog.All[AnalystSettings.OllamaTimeoutMinutes];
+        Assert.Equal(15, timeout.Default.GetValue<int>());
+        Assert.Equal(SettingUnit.Minutes, timeout.Editor!.Unit);
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:11434", null)]
+    [InlineData("http://127.55.1.1", null)]
+    [InlineData("http://[::1]:11434", null)]
+    [InlineData("http://localhost", null)]
+    [InlineData("https://ollama.example/ollama", null)]
+    [InlineData("https://192.168.1.1", null)]
+    [InlineData("http://192.168.1.1", SettingProblemCode.LoopbackOrHttpsUrl)]
+    [InlineData("http://ollama.example", SettingProblemCode.LoopbackOrHttpsUrl)]
+    [InlineData("http://localhost.example", SettingProblemCode.LoopbackOrHttpsUrl)]
+    [InlineData("http://[::2]", SettingProblemCode.LoopbackOrHttpsUrl)]
+    [InlineData("https://operator:fixture@ollama.example", SettingProblemCode.UrlCredentials)]
+    [InlineData("https://@ollama.example", SettingProblemCode.UrlCredentials)]
+    [InlineData("https://ollama.example/?x=y", SettingProblemCode.UrlSuffix)]
+    [InlineData("https://ollama.example/#fragment", SettingProblemCode.UrlSuffix)]
+    public void OllamaUrlRequiresLoopbackForHttpAndRejectsCredentialsAndSuffixes(string url, SettingProblemCode? problem) =>
+        Assert.Equal(problem, SettingCatalog.All[AnalystSettings.OllamaUrl].ValidateDetailed(JsonValue.Create(url)!)?.Code);
+
+    [Fact]
     public void NoSettingCouldHoldAKey()
     {
         Assert.DoesNotContain(SettingCatalog.All.Keys, k => k.Contains("key", StringComparison.OrdinalIgnoreCase) ||
@@ -50,6 +87,8 @@ public sealed class AnalystSettingsTests
     [InlineData(AnalystSettings.Model, "\"claude-opus-5-5\"", true)]
     [InlineData(AnalystSettings.Model, "\"\"", false)]
     [InlineData(AnalystSettings.Model, "\"claude opus\"", false)]
+    [InlineData(AnalystSettings.Model, "\"team/fixture:8b\"", true)]
+    [InlineData(AnalystSettings.Model, "\"team/../fixture\"", false)]
     [InlineData(AnalystSettings.Enabled, "true", true)]
     [InlineData(AnalystSettings.Enabled, "\"yes\"", false)]
     [InlineData(AnalystSettings.DailyRuns, "1", true)]
@@ -57,6 +96,15 @@ public sealed class AnalystSettingsTests
     [InlineData(AnalystSettings.DailyRuns, "1001", false)]
     [InlineData(AnalystSettings.DailyInputTokens, "9999", false)]
     [InlineData(AnalystSettings.DailyInputTokens, "100000000", true)]
+    [InlineData(AnalystSettings.OllamaContext, "8191", false)]
+    [InlineData(AnalystSettings.OllamaContext, "8192", true)]
+    [InlineData(AnalystSettings.OllamaContext, "262144", true)]
+    [InlineData(AnalystSettings.OllamaContext, "262145", false)]
+    [InlineData(AnalystSettings.OllamaTimeoutMinutes, "4", false)]
+    [InlineData(AnalystSettings.OllamaTimeoutMinutes, "5", true)]
+    [InlineData(AnalystSettings.OllamaTimeoutMinutes, "60", true)]
+    [InlineData(AnalystSettings.OllamaTimeoutMinutes, "61", false)]
+    [InlineData(AnalystSettings.OllamaTimeoutMinutes, "15.1", false)]
     public void EachValueIsValidated(string key, string json, bool accepted)
     {
         Assert.Equal(accepted, Validate(key, json) is null);

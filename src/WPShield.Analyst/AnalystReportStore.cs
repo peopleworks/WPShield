@@ -51,6 +51,8 @@ internal sealed record AnalystReport(
     int Turn)
 {
     public bool Spanish => Language == "es";
+
+    public IReadOnlyList<OllamaContextReading> OllamaContext { get; init; } = [];
 }
 
 /// <summary>The first retained question and start time, and the status of the latest retained turn.</summary>
@@ -88,13 +90,15 @@ internal sealed record ReportEnd(DateTimeOffset Finished, string Status, string?
 internal sealed class AnalystReportStore : IDisposable
 {
     public const string FileName = "wpshield-analyst.db";
-    public const int SchemaVersion = 2;
+    public const int SchemaVersion = 3;
     public const int MaxReports = 1000;
     public const int MaxArgumentChars = 2000;
     public static readonly TimeSpan Retention = TimeSpan.FromDays(90);
 
     private readonly SqliteConnection connection;
-    private bool legacySchema;
+    private long schemaVersion = SchemaVersion;
+
+    private bool LegacySchema => schemaVersion == 1;
 
     private AnalystReportStore(SqliteConnection connection, bool readOnly)
     {
@@ -135,9 +139,9 @@ internal sealed class AnalystReportStore : IDisposable
         try
         {
             var version = store.Scalar<long>("PRAGMA user_version;");
-            if (version is not (1 or SchemaVersion))
+            if (version is < 1 or > SchemaVersion)
                 throw new InvalidDataException($"The analyst's report store has schema {version}; this build reads schemas 1 through {SchemaVersion}.");
-            store.legacySchema = version == 1;
+            store.schemaVersion = version;
             return store;
         }
         catch
@@ -180,6 +184,23 @@ internal sealed class AnalystReportStore : IDisposable
         if (version == SchemaVersion) return;
         if (version > SchemaVersion)
             throw new InvalidDataException($"The analyst's report store has schema {version}, newer than this build ({SchemaVersion}).");
+        if (version < 2) MigrateConversations(transaction);
+        Execute("""
+            CREATE TABLE ollama_context (
+                id INTEGER PRIMARY KEY,
+                report_id INTEGER NOT NULL,
+                estimated_tokens INTEGER NOT NULL,
+                reported_tokens INTEGER NOT NULL,
+                output_reserve INTEGER NOT NULL,
+                thinking TEXT NOT NULL);
+            CREATE INDEX ix_ollama_context_report ON ollama_context(report_id, id);
+            PRAGMA user_version = 3;
+            """, transaction);
+        transaction.Commit();
+    }
+
+    private void MigrateConversations(SqliteTransaction transaction)
+    {
         Execute("""
             CREATE TABLE IF NOT EXISTS reports(
                 id INTEGER PRIMARY KEY,
@@ -225,9 +246,7 @@ internal sealed class AnalystReportStore : IDisposable
             INSERT INTO conversations(id, last_turn) SELECT id, 1 FROM reports;
             CREATE TABLE report_sequence(last_id INTEGER NOT NULL);
             INSERT INTO report_sequence(last_id) SELECT COALESCE(MAX(id), 0) FROM reports;
-            PRAGMA user_version = 2;
             """, transaction);
-        transaction.Commit();
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -274,11 +293,19 @@ internal sealed class AnalystReportStore : IDisposable
     public void AddTurn(long id, ProviderTurn turn)
     {
         ThrowIfReadOnly();
+        using var transaction = connection.BeginTransaction();
         Execute("""
             UPDATE reports SET input_tokens = input_tokens + $in, output_tokens = output_tokens + $out,
                 answered_by = $model, fell_back = MAX(fell_back, $fell) WHERE id = $id;
-            """, null, ("$in", turn.InputTokens), ("$out", turn.OutputTokens), ("$model", ReportText.Line(turn.Model, 100)),
+            """, transaction, ("$in", turn.InputTokens), ("$out", turn.OutputTokens), ("$model", ReportText.Line(turn.Model, 100)),
             ("$fell", turn.FellBack ? 1 : 0), ("$id", id));
+        if (turn.OllamaContext is { } context)
+            Execute("""
+                INSERT INTO ollama_context(report_id, estimated_tokens, reported_tokens, output_reserve, thinking)
+                SELECT $id, $estimate, $reported, $reserve, $think FROM reports WHERE id = $id;
+                """, transaction, ("$id", id), ("$estimate", context.EstimatedInputTokens), ("$reported", context.ReportedInputTokens),
+                ("$reserve", context.OutputReserve), ("$think", ReportText.Line(context.Thinking, 80)));
+        transaction.Commit();
     }
 
     public void AddToolCall(long id, int sequence, string name, string arguments, bool isError)
@@ -321,6 +348,7 @@ internal sealed class AnalystReportStore : IDisposable
         Execute("DELETE FROM reports WHERE id NOT IN (SELECT id FROM reports ORDER BY started_ts DESC, id DESC LIMIT $max);", transaction,
             ("$max", MaxReports));
         Execute("DELETE FROM tool_calls WHERE report_id NOT IN (SELECT id FROM reports);", transaction);
+        Execute("DELETE FROM ollama_context WHERE report_id NOT IN (SELECT id FROM reports);", transaction);
         Execute("DELETE FROM conversations WHERE id NOT IN (SELECT conversation_id FROM reports);", transaction);
     }
 
@@ -345,7 +373,7 @@ internal sealed class AnalystReportStore : IDisposable
 
     public IReadOnlyList<AnalystConversationSummary> Conversations(int last)
     {
-        var sql = legacySchema
+        var sql = LegacySchema
             ? """
                 SELECT id, question, started_ts, 1, status, 1 FROM reports
                 ORDER BY started_ts DESC, id DESC LIMIT $n;
@@ -378,7 +406,7 @@ internal sealed class AnalystReportStore : IDisposable
         return list;
     }
 
-    public IReadOnlyList<AnalystReport> Turns(long conversationId) => ReadReports(legacySchema
+    public IReadOnlyList<AnalystReport> Turns(long conversationId) => ReadReports(LegacySchema
         ? "SELECT id FROM reports WHERE id = $id LIMIT $n;"
         : "SELECT id FROM reports WHERE conversation_id = $id ORDER BY turn LIMIT $n;",
         ("$id", conversationId), ("$n", MaxReports));
@@ -386,7 +414,7 @@ internal sealed class AnalystReportStore : IDisposable
     /// <summary>Reads only the text eligible for the next prompt. The extra row detects omitted turns.</summary>
     public AnalystConversationContext History(long conversationId, DateTimeOffset now)
     {
-        var sql = legacySchema
+        var sql = LegacySchema
             ? "SELECT question, text, 1, 1 FROM reports WHERE id = $id AND started_ts >= $cutoff LIMIT $n;"
             : """
                 SELECT question, text, COUNT(*) OVER (), last_turn
@@ -428,6 +456,31 @@ internal sealed class AnalystReportStore : IDisposable
         return command.ExecuteScalar() is long timestamp ? FromMs(timestamp) : null;
     }
 
+    public (long Id, IReadOnlyList<OllamaContextReading> Readings)? LatestOllamaContext(string model)
+    {
+        if (schemaVersion < 3) return null;
+        using var transaction = connection.BeginTransaction(deferred: true);
+        var id = Scalar<long>("""
+            SELECT id FROM reports WHERE provider = 'ollama' AND model = $model
+                AND EXISTS (SELECT 1 FROM ollama_context WHERE report_id = reports.id)
+            ORDER BY started_ts DESC, id DESC LIMIT 1;
+            """, transaction, ("$model", model));
+        return id == 0 ? null : (id, ReadOllamaContext(id, transaction));
+    }
+
+    private IReadOnlyList<OllamaContextReading> ReadOllamaContext(long id, SqliteTransaction? transaction)
+    {
+        if (schemaVersion < 3) return [];
+        using var command = Command("""
+            SELECT estimated_tokens, reported_tokens, output_reserve, thinking
+            FROM ollama_context WHERE report_id = $id ORDER BY id LIMIT $max;
+            """, transaction, ("$id", id), ("$max", AnalystRunner.MaxToolCalls + 1));
+        using var reader = command.ExecuteReader();
+        var readings = new List<OllamaContextReading>();
+        while (reader.Read()) readings.Add(new(reader.GetInt32(0), reader.GetInt64(1), reader.GetInt32(2), reader.GetString(3)));
+        return readings;
+    }
+
     public AnalystReport? Get(long id) => Get(id, null);
 
     private AnalystReport? Get(long id, SqliteTransaction? transaction)
@@ -441,18 +494,22 @@ internal sealed class AnalystReportStore : IDisposable
             SELECT id, started_ts, finished_ts, provider, operator_pays, model, answered_by, role, subject, question, language, status,
                 stop_reason, bound, refusal_category, refusal_explanation, fell_back, input_tokens, output_tokens, error, text, text_truncated,
             """;
-        var sql = legacySchema
+        var sql = LegacySchema
             ? fields + " id, 1 FROM reports WHERE id = $id;"
             : fields + " conversation_id, turn FROM reports WHERE id = $id;";
         using var select = Command(sql, transaction, ("$id", id));
         using var row = select.ExecuteReader();
         if (!row.Read()) return null;
         string? Text(int i) => row.IsDBNull(i) ? null : row.GetString(i);
-        return new AnalystReport(
+        var report = new AnalystReport(
             row.GetInt64(0), FromMs(row.GetInt64(1)), row.IsDBNull(2) ? null : FromMs(row.GetInt64(2)), row.GetString(3), row.GetInt64(4) != 0,
             row.GetString(5), Text(6), row.GetString(7), Text(8), Text(9), row.GetString(10), row.GetString(11), Text(12), Text(13),
             Text(14), Text(15), row.GetInt64(16) != 0, row.GetInt64(17), row.GetInt64(18), Text(19), row.GetString(20), row.GetInt64(21) != 0,
             calls, row.GetInt64(22), row.GetInt32(23));
+        row.Close();
+        return report.Provider == OllamaProvider.ProviderName
+            ? report with { OllamaContext = ReadOllamaContext(id, transaction) }
+            : report;
     }
 
     private void ThrowIfReadOnly()

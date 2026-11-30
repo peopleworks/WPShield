@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using WPShield.Evidence;
 
@@ -36,6 +37,23 @@ internal static partial class SecretScrubber
         var redacted = !string.IsNullOrEmpty(key) && key.Length >= 8 ? text.Replace(key, Redacted, StringComparison.Ordinal) : text;
         return KeyShape().Replace(redacted, Redacted);
     }
+
+    // Decode before scrubbing so JSON escapes cannot hide a key in an argument.
+    public static JsonObject RedactArguments(JsonObject arguments, string? key)
+    {
+        var clean = new JsonObject();
+        foreach (var (name, value) in arguments)
+            clean[Redact(name, key)] = RedactArgument(value, key);
+        return clean;
+    }
+
+    private static JsonNode? RedactArgument(JsonNode? argument, string? key) => argument switch
+    {
+        JsonObject obj => RedactArguments(obj, key),
+        JsonArray array => new JsonArray([.. array.Select(value => RedactArgument(value, key))]),
+        JsonValue value when value.TryGetValue<string>(out var text) => JsonValue.Create(Redact(text, key)),
+        _ => argument?.DeepClone()
+    };
 
     [GeneratedRegex(@"(sk-ant-[A-Za-z0-9_\-]{8,}|sk-[A-Za-z0-9_\-]{16,}|pwr_[A-Za-z0-9_\-]{8,}|Bearer\s+[A-Za-z0-9._\-]{16,})")]
     private static partial Regex KeyShape();

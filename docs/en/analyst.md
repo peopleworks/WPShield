@@ -2,15 +2,15 @@
 
 [Español](../es/analista.md) · [Documentation index](../README.md)
 
-`wpshield analyst` is an **optional** analyst built into WPShield. With your own key for Anthropic, OpenAI
-or the PeopleWorks Relay, it reads the evidence store through the same read-only tools as the
+`wpshield analyst` is an **optional** analyst built into WPShield. It reads the evidence store through the same read-only tools as the
 [MCP server](mcp-server.md), and writes a report in English or Spanish: what happened, what changed,
 which sources matter, which gaps make the picture incomplete, and what to fix by hand. It reads and
 recommends. **It never blocks, unblocks, allows or changes a setting**, and it does not protect the
 server. The decision behind it is [ADR 0010](adr/0010-an-optional-ai-analyst.md).
 
 > [!IMPORTANT]
-> **It is off by default, and when it runs, evidence leaves the server.** Everything the model reads -
+> **It is off by default. Evidence goes to the provider you choose.** A local model at a loopback
+> Ollama address keeps it on this server. Everything the model reads -
 > counts, source addresses, coverage, decisions, settings and your address labels, and account names
 > if you allowed them - goes to the provider you choose. Read
 > [What leaves the host](#what-leaves-the-host) before you turn it on. A report is **an opinion, not
@@ -23,7 +23,7 @@ The CLI and desktop use the same providers, read-only tools, report store and bu
 | Command | What you get |
 | --- | --- |
 | `wpshield analyst status` | Whether it is on, the provider and model, whether the key is present (yes or no, never the key), today's runs and tokens against the budgets, and what leaves the host for this provider |
-| `wpshield analyst test` | A check of the provider and the key without a model call where the provider allows it. For the Relay it calls `/v1/auth/whoami` and prints the project the token belongs to |
+| `wpshield analyst test` | Checks the provider without generating an answer where possible. For Ollama it checks reachability, the installed model and tool support. For the Relay it prints the project from `/v1/auth/whoami` |
 | `wpshield analyst digest [--since 24h]` | What happened in the period, what changed against the period before, which sources and networks matter, which coverage gaps make the picture incomplete, and what to do by hand |
 | `wpshield analyst investigate <address or network>` | One source in depth: `203.0.113.7` or `203.0.113.0/24` (no host bits) |
 | `wpshield analyst ask "<question>"` | An answer to your question from the evidence |
@@ -49,8 +49,9 @@ From an elevated PowerShell, on the server:
    wpshield analyst status
    ```
 
-2. Choose the provider. For OpenAI, follow the [OpenAI setup](#openai-setup) below. For the
-   Relay, supply its HTTPS address.
+2. Choose the provider. Anthropic is recommended, followed by OpenAI, Ollama and the
+   PeopleWorks Relay. Follow the [OpenAI setup](#openai-setup) or [Ollama setup](#ollama-setup).
+   For the Relay, supply its HTTPS address.
 
    ```powershell
    wpshield settings set analyst.provider anthropic --reason "morning digests"
@@ -59,7 +60,7 @@ From an elevated PowerShell, on the server:
    wpshield settings set analyst.relay_url https://relay.example --reason "our Relay"
    ```
 
-3. Save the key in **your account's** Windows Credential Manager. In the desktop, open **Settings**,
+3. For a provider that requires a key, save it in **your account's** Windows Credential Manager. In the desktop, open **Settings**,
    select an `analyst.*` setting and find **Analyst key**. Check the Windows account shown, choose the
    provider, paste the key into the masked field and select **Save key**. If the desktop is running
    under a different administrator account, it uses that account's keys. Saving or removing a key
@@ -132,6 +133,38 @@ API account terms. WPShield sends `store: false` on every Responses request. The
 describes the data sent and shows the mapped effort. OpenAI's published guide describes the
 account and endpoint data controls. [OpenAI API data controls, checked 2026-11-30](https://developers.openai.com/api/docs/guides/your-data)
 
+## Ollama setup
+
+1. Install Ollama on the host that will run the model. For local-only inference, disable Ollama's
+   cloud features on that host. [Ollama for Windows](https://docs.ollama.com/windows) · [Local-only mode](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+2. Use `ollama pull <model>` on that host to download a model with tool support. `ollama list`
+   shows the installed names and `ollama show <model>` shows the model's capabilities.
+3. Select Ollama from an elevated PowerShell prompt.
+
+   ```powershell
+   wpshield settings set analyst.provider ollama --reason "local analyst"
+   ```
+
+4. Set the exact name you pulled.
+
+   ```powershell
+   wpshield settings set analyst.model "<model>" --reason "local tool-capable model"
+   ```
+
+5. Review `wpshield analyst status`, then run `wpshield analyst test`. The test checks the server and
+   the model without generating an answer. In the desktop, **Test connection** works with Ollama
+   selected and the key controls are disabled.
+
+The default address is loopback. If the model runs elsewhere, set `analyst.ollama_url` to that
+server's HTTPS base address. Status names the receiving host. WPShield counts Ollama runs as zero
+per-token cost. Local models usually follow instructions and use tools less reliably than Anthropic
+or OpenAI. Check their findings more carefully.
+
+After a run, `status` shows the thinking mode and estimated versus reported prompt tokens for
+each chat in the last measured report for the configured model. To see what the model currently
+advertises for thinking without sending evidence, use `test`. Small contexts can stop a run at
+the opening if the instructions, tools and output reserve already fill the available space.
+
 ## From the desktop
 
 Open **Analyst** from the main navigation or **AI analyst** from the command center. The header shows
@@ -143,7 +176,7 @@ environment variable, **close and reopen the desktop under the same account** so
 Start a **New conversation** (Ctrl+N) or select one of the 50 most recently active conversations.
 Ctrl+F focuses the filter. Review **What leaves the host** and confirm it for this conversation.
 Confirmation lives only in the open window. Confirm again after a change to the provider, model,
-Relay address or disclosure settings. **What will be sent** shows the exact message, expanded for
+Relay or Ollama address or disclosure settings. **What will be sent** shows the exact message, expanded for
 the first turn and available with one click for follow-ups. A follow-up includes up to six earlier
 questions and opinions within the 24,000-character message limit. It does not resend earlier
 tool-call arguments or tool results, but a prior opinion may quote them. Each turn counts against
@@ -208,6 +241,7 @@ address reads `"withheld"`; with it, those names reach the provider too, each ma
 | --- | --- | --- |
 | `anthropic` | Anthropic, under your API terms | Default model `claude-opus-5-5`, adaptive thinking, effort `medium` unless you set `analyst.effort`. If the model declines, Anthropic's server-side fallback may answer with another model; the report names the model that actually answered |
 | `openai` | OpenAI, under your API account terms | Choose the model in `analyst.model`. WPShield uses Responses with `store: false`. Input tokens, including context sent again during the tool loop, count toward the paid budget. [OpenAI API data controls, checked 2026-11-30](https://developers.openai.com/api/docs/guides/your-data) |
+| `ollama` | Ollama at `analyst.ollama_url`. A loopback server with a local model keeps the evidence on this server | A remote address receives evidence over HTTPS on a host WPShield does not control. Ollama needs no key. WPShield refuses models identified as Ollama Cloud before sending evidence |
 | `relay` | The PeopleWorks Relay at `analyst.relay_url`, whose host answers with a Claude Code terminal and **that terminal's own local tools** | What text injected into the evidence could make that terminal do is decided by the Relay's configuration, not by WPShield. Only the Relay's `/v1/messages` lane is used; its OpenAI-style lane drops tools silently and is never called. No server-side fallback. Its cost is counted as zero here, because WPShield does not pay it. If the Relay is down, a run fails and says so: point scheduled digests at the Anthropic API |
 | `--simulated` | Nowhere | Tests and demonstrations |
 
@@ -216,21 +250,22 @@ address reads `"withheld"`; with it, those names reach the provider too, each ma
 | Bound | Value | When it is reached |
 | --- | --- | --- |
 | Tool calls per run | 12 | The run is **stopped** and named; nothing the model wrote is kept |
-| Output per turn | 16,000 tokens | The answer is kept and marked **cut off** |
-| Time per run | 5 minutes | The run is stopped as **timeout**. Use **Stop** in the desktop or Ctrl+C in the CLI to stop it early |
+| Output per turn | Up to 16,000 tokens. Ollama reserves at most half of its configured context for output | The answer is kept and marked **cut off** |
+| Time per run | 5 minutes. Ollama uses `analyst.ollama_timeout_minutes`, default 15 | The run is stopped as **timeout**. Use **Stop** in the desktop or Ctrl+C in the CLI to stop it early |
+| Ollama context | `analyst.ollama_context`, default 32,768 tokens | The run **stops** before the next chat if estimated input and reserved output exceed the context |
 | Runs per UTC day | `analyst.daily_runs`, default 10 | The next run is **refused** before anything is sent |
 | Input tokens per UTC day | `analyst.daily_input_tokens`, default 2,000,000 | The next run is **refused**; a run that reaches it halfway is **stopped** |
 
 A bound never turns into a smaller analysis that reads like a complete one: a refused run sends
 nothing, and a stopped run keeps the tool calls it made and none of the text. Every run counts towards
 `analyst.daily_runs`, whatever the provider and however it ended. The input-token budget counts the
-providers you pay: Relay tokens are recorded in the report and counted as zero. The budgets are
-counted in the report store, by the UTC day.
+providers you pay. Ollama and Relay token counts are recorded in reports and excluded from the
+paid budget. The budgets are counted in the report store by UTC day.
 
 **Nothing starts a run by itself.** No detection, decision or attack volume ever calls the analyst; an
 attacker must not be able to run up your bill. A run starts when you press **Send**, type a command, or when a
 scheduled task **you create by hand** runs `wpshield analyst digest`. Such a task has to run elevated,
-as the account whose environment holds the key.
+as the account with access to any key the provider requires.
 
 ## Reports
 
@@ -319,11 +354,14 @@ validated, recorded in the settings history, and read at the next run.
 | Key | Default | Values |
 | --- | --- | --- |
 | `analyst.enabled` | `false` | `true` or `false` |
-| `analyst.provider` | empty (none chosen) | `anthropic`, `openai` or `relay` |
-| `analyst.model` | `claude-opus-5-5` | A model name. OpenAI requires an explicit OpenAI model ID. |
+| `analyst.provider` | empty (none chosen) | `anthropic`, `openai`, `ollama` or `relay` |
+| `analyst.model` | `claude-opus-5-5` | A model name. OpenAI and Ollama require an explicit model for that provider. |
 | `analyst.effort` | `medium` | `low`, `medium`, `high`, `xhigh` or `max`. WPShield sends `high` to OpenAI for `xhigh` and `max`. |
 | `analyst.language` | `en` | `es` or `en` |
 | `analyst.relay_url` | empty (no default host) | an `https` address with no user name, password, query or `/v1` |
+| `analyst.ollama_url` | `http://127.0.0.1:11434` | A base address without user info, query or fragment. Plain HTTP is allowed only for `127.0.0.0/8`, `::1` or `localhost` |
+| `analyst.ollama_context` | 32,768 | 8,192 to 262,144 tokens. The default is unmeasured on a real run |
+| `analyst.ollama_timeout_minutes` | 15 | 5 to 60 minutes |
 | `analyst.daily_runs` | `10` | 1 to 1,000 |
 | `analyst.daily_input_tokens` | `2000000` | 10,000 to 100,000,000 |
 

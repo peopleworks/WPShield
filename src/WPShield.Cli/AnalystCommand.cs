@@ -13,7 +13,7 @@ namespace WPShield.Cli;
 /// <remarks>
 /// <para>
 /// <b>Nothing leaves the host</b> until <c>analyst.enabled</c> is true, <c>analyst.provider</c> names a
-/// provider and that provider's key is available. The key comes from the account's environment
+/// provider and any key it requires is available. The key comes from the account's environment
 /// (<c>ANTHROPIC_API_KEY</c>, <c>OPENAI_API_KEY</c> or <c>RELAY_API_KEY</c>) or its Windows Credential
 /// Manager. Provider messages are scrubbed of the key before they are shown or stored.
 /// </para>
@@ -49,14 +49,16 @@ internal static class AnalystCommand
           ask, digest, investigate and show take --plain. Redirecting standard output also prints plain text.
 
         Off by default. Before a run: an elevated prompt, and
-          wpshield settings set analyst.provider anthropic --reason "..."   (anthropic, openai or relay)
-          for openai, set analyst.model to a model your account can use. For relay, set analyst.relay_url.
+          wpshield settings set analyst.provider anthropic --reason "..."   (anthropic, openai, ollama or relay)
+          for openai, set analyst.model to a model your account can use. For ollama, name a pulled model
+          with tool support and check analyst.ollama_url. For relay, set analyst.relay_url.
           wpshield settings set analyst.enabled true --reason "..."
-          the key: wpshield analyst key set <provider> (asked for without showing it, saved in this
+          if the provider requires a key: wpshield analyst key set <provider> (asked for without showing it, saved in this
           account's Windows Credential Manager), or ANTHROPIC_API_KEY / OPENAI_API_KEY / RELAY_API_KEY
           in this account's environment, which is read first. Never on the command line, never in a file.
 
-        Bounds: 12 tool calls, 16,000 output tokens per turn and 5 minutes per run; Ctrl+C cancels.
+        Bounds: 12 tool calls, up to 16,000 output tokens per turn and 5 minutes per run, except Ollama
+        which uses analyst.ollama_timeout_minutes and analyst.ollama_context. Ctrl+C cancels.
         analyst.daily_runs (10) and analyst.daily_input_tokens (2,000,000) per UTC day. A run past a
         bound is refused or stopped, and says which bound; it never becomes a smaller analysis.
 
@@ -156,6 +158,27 @@ internal static class AnalystCommand
         output.WriteLine($"  Language         {configuration.Language}");
         if (configuration.Provider == "relay")
             output.WriteLine($"  Relay            {service.Redact(configuration.RelayUrl?.ToString() ?? "not set (analyst.relay_url): a run is refused")}");
+        if (configuration.Provider == OllamaProvider.ProviderName)
+        {
+            output.WriteLine($"  Ollama           {service.Redact(configuration.OllamaUrl.AbsoluteUri)}");
+            output.WriteLine($"  Bounds           {configuration.OllamaContext} context tokens, {configuration.OllamaTimeoutMinutes} minutes per run");
+            output.WriteLine("  Key              Ollama needs no key");
+            output.WriteLine($"  Thinking         {OllamaProvider.ThinkingPolicy}");
+            if (status.LatestOllamaContext is { } latestContext)
+            {
+                output.WriteLine($"  Ollama report    #{latestContext.Id} (last measured run for this model)");
+                var number = 0;
+                foreach (var reading in latestContext.Readings)
+                {
+                    output.WriteLine($"    Chat {++number}: {reading.Thinking}; input {reading.EstimatedInputTokens} estimated / " +
+                        $"{reading.ReportedInputTokens} reported; {reading.OutputReserve} reserved for output");
+                }
+            }
+            else
+            {
+                output.WriteLine("                   No measured run yet. 'wpshield analyst test' checks model support.");
+            }
+        }
         if (status.KeyVariable is { } variable)
         {
             output.WriteLine($"  Key              {KeyLine(status, variable)}");
@@ -207,11 +230,16 @@ internal static class AnalystCommand
                 "line: delete it from the file that (Get-PSReadLineOption).HistorySavePath names.");
         }
         if (positionals.Count != 3 || positionals[1].Trim().ToLowerInvariant() is not ("set" or "remove"))
-            throw new CliArgumentException("Use 'wpshield analyst key set <provider>' or 'wpshield analyst key remove <provider>'; the provider is anthropic, openai or relay. The key is typed at a prompt, never on the command line.");
+            throw new CliArgumentException("Use 'wpshield analyst key set <provider>' or 'wpshield analyst key remove <provider>'; the provider is anthropic, openai, ollama or relay. The key is typed at a prompt, never on the command line.");
         var action = positionals[1].Trim().ToLowerInvariant();
         var provider = positionals[2].Trim().ToLowerInvariant();
+        if (!AnalystSettings.Providers.Contains(provider))
+            throw new CliArgumentException($"'{NetworkMonitorCommand.ConsoleLabel(provider)}' is not a provider. Use anthropic, openai, ollama or relay.");
         if (ProviderDisclosure.KeyVariable(provider) is not { } variable)
-            throw new CliArgumentException($"'{NetworkMonitorCommand.ConsoleLabel(provider)}' is not a provider. Use anthropic, openai or relay.");
+        {
+            output.WriteLine("Ollama needs no key.");
+            return 0;
+        }
 
         if (action == "remove")
         {
@@ -337,8 +365,16 @@ internal static class AnalystCommand
         lookup = null;
         if (!configuration.Enabled)
             return "the analyst is off (analyst.enabled is false). Read 'wpshield analyst status' for what would leave this host, then set it.";
-        if (ProviderDisclosure.KeyVariable(configuration.Provider) is not { } variable)
-            return "no provider is chosen (analyst.provider: anthropic, openai or relay).";
+        if (!AnalystSettings.Providers.Contains(configuration.Provider))
+            return "no provider is chosen (analyst.provider: anthropic, openai, ollama or relay).";
+        if (configuration.Provider == OllamaProvider.ProviderName)
+        {
+            var name = configuration.Model.AsSpan(configuration.Model.LastIndexOf('/') + 1);
+            return name.IsEmpty || name.IsWhiteSpace() || name.StartsWith("claude-", StringComparison.OrdinalIgnoreCase)
+                ? """Name an Ollama model you have pulled with 'wpshield settings set analyst.model <model> --reason "..."'. 'ollama list' shows them."""
+                : null;
+        }
+        var variable = ProviderDisclosure.KeyVariable(configuration.Provider);
         if (configuration.Provider == OpenAIResponsesProvider.ProviderName && configuration.Model.StartsWith("claude-", StringComparison.OrdinalIgnoreCase))
             return """analyst.model names a Claude model. Choose an OpenAI model your account can use: wpshield settings set analyst.model <model> --reason "...".""";
         if (configuration.Provider == "relay" && configuration.RelayUrl is null)
@@ -437,7 +473,7 @@ internal static class AnalystCommand
         if (!configuration.Enabled) return;
         output.WriteLine();
         foreach (var line in ProviderDisclosure.Lines(configuration.Provider, configuration.RelayUrl,
-            settings.Get<bool>("mcp.detailed_records"), configuration.Spanish, settings.Get<bool>("mcp.host_details")))
+            settings.Get<bool>("mcp.detailed_records"), configuration.Spanish, settings.Get<bool>("mcp.host_details"), configuration.OllamaUrl))
             output.WriteLine(line);
     }
 

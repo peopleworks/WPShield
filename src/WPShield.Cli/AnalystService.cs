@@ -12,6 +12,9 @@ internal sealed record AnalystHost(string DefaultStore, Func<bool> Elevated, Fun
 {
     public TimeSpan Timeout { get; init; } = AnalystRunner.RunTimeout;
 
+    public TimeSpan RunTimeoutFor(string provider, AnalystConfiguration configuration) =>
+        provider == OllamaProvider.ProviderName ? TimeSpan.FromMinutes(configuration.OllamaTimeoutMinutes) : Timeout;
+
     /// <summary>Where keys may be saved (ADR 0010, amendment 1). A host given none reads no saved key.</summary>
     public IAnalystKeyStore Keys { get; init; } = NoAnalystKeys.Instance;
 
@@ -74,6 +77,7 @@ internal sealed record AnalystHost(string DefaultStore, Func<bool> Elevated, Fun
     {
         "anthropic" => MessagesProvider.Anthropic(key, configuration.Model, configuration.Effort),
         OpenAIResponsesProvider.ProviderName => new OpenAIResponsesProvider(key, configuration.Model, configuration.Effort),
+        OllamaProvider.ProviderName => new OllamaProvider(configuration),
         "relay" => MessagesProvider.Relay(key, configuration.RelayUrl!, configuration.Model, configuration.Effort),
         _ => throw new InvalidOperationException("No provider is chosen.")
     };
@@ -92,9 +96,9 @@ internal sealed record AnalystKeyLookup(string? Key, string? Source, bool Both, 
 internal sealed record AnalystKeyStatus(string? Variable, string? Source, DateTimeOffset? SavedAt, bool Both, string? Problem,
     string? VariableProblem = null);
 
-internal sealed record AnalystDisclosure(string Provider, Uri? RelayUrl, bool DetailedRecords, bool HostDetails, bool Spanish)
+internal sealed record AnalystDisclosure(string Provider, Uri? RelayUrl, bool DetailedRecords, bool HostDetails, bool Spanish, Uri? OllamaUrl = null)
 {
-    public IReadOnlyList<string> Lines(bool spanish) => ProviderDisclosure.Lines(Provider, RelayUrl, DetailedRecords, spanish, HostDetails);
+    public IReadOnlyList<string> Lines(bool spanish) => ProviderDisclosure.Lines(Provider, RelayUrl, DetailedRecords, spanish, HostDetails, OllamaUrl);
 }
 
 /// <param name="KeySource">Where the key would come from (<see cref="AnalystKeyLookup"/>), or <see langword="null"/>.</param>
@@ -104,7 +108,7 @@ internal sealed record AnalystDisclosure(string Provider, Uri? RelayUrl, bool De
 internal sealed record AnalystStatus(AnalystConfiguration Configuration, AnalystDisclosure Disclosure, string? KeyVariable,
     bool KeyPresent, bool MachineScoped, AnalystUsage Usage, string? ConnectionBlocker, string? RunBlocker, DateTimeOffset? LastReport,
     string? KeySource = null, DateTimeOffset? KeySavedAt = null, bool BothKeys = false, string? KeyProblem = null,
-    string? KeyVariableProblem = null);
+    string? KeyVariableProblem = null, (long Id, IReadOnlyList<OllamaContextReading> Readings)? LatestOllamaContext = null);
 
 internal sealed record PreparedAnalystQuestion(AnalystQuestion Question, AnalystDisclosure Disclosure, string Message,
     DateTimeOffset PreparedAt, long? ConversationId);
@@ -139,7 +143,8 @@ internal sealed class AnalystService(AnalystHost host, string path)
         }
         return new(configuration, disclosure, key.Variable, key.Source is not null,
             key.Variable is not null && key.Source == AnalystKeyLookup.Environment && host.MachineScoped(key.Variable),
-            usage, blocker, blocker ?? budgetBlocker, reports?.LatestStarted(), key.Source, key.SavedAt, key.Both, key.Problem, key.VariableProblem);
+            usage, blocker, blocker ?? budgetBlocker, reports?.LatestStarted(), key.Source, key.SavedAt, key.Both, key.Problem, key.VariableProblem,
+            configuration.Provider == OllamaProvider.ProviderName ? reports?.LatestOllamaContext(configuration.Model) : null);
     }
 
     public (bool Spanish, IReadOnlyList<AnalystReport> Recent, int Count) Reports(int last)
@@ -212,7 +217,7 @@ internal sealed class AnalystService(AnalystHost host, string path)
             throw new AnalystProviderChangedException();
         if (AnalystCommand.Blocker(configuration, host, out var lookup) is { } blocker)
             throw new AnalystBlockedException(blocker);
-        var key = lookup!.Key!;
+        var key = lookup?.Key ?? "";
         var provider = host.Providers(configuration, key);
         try
         {
@@ -226,7 +231,7 @@ internal sealed class AnalystService(AnalystHost host, string path)
             }
             return new(provider.Name, check.Ok, SecretScrubber.Scrub(check.Summary, key, 400),
                 [.. check.Details.Select(pair => KeyValuePair.Create(SecretScrubber.Scrub(pair.Key, key, 60),
-                    SecretScrubber.Scrub(pair.Value, key, 200)))], lookup.Source);
+                    SecretScrubber.Scrub(pair.Value, key, 200)))], lookup?.Source);
         }
         finally
         {
@@ -279,7 +284,7 @@ internal sealed class AnalystService(AnalystHost host, string path)
             onSending?.Invoke(provider.Name, configuration.Model);
             var runner = new AnalystRunner(provider, tools, reports, host.Clock)
             {
-                Timeout = host.Timeout,
+                Timeout = host.RunTimeoutFor(provider.Name, configuration),
                 OnToolCall = onTool is null ? null : call => onTool(call.Name, SecretScrubber.Scrub(call.Arguments.ToJsonString(), key, 200))
             };
             var reportId = await runner.RunAsync(new(role, safeSubject, safeQuestion, configuration, prepared?.Message, conversation), token)
@@ -296,7 +301,8 @@ internal sealed class AnalystService(AnalystHost host, string path)
     {
         foreach (var provider in AnalystSettings.Providers)
         {
-            var variable = host.Environment(ProviderDisclosure.KeyVariable(provider)!);
+            if (ProviderDisclosure.KeyVariable(provider) is not { } name) continue;
+            var variable = host.Environment(name);
             text = SecretScrubber.Redact(SecretScrubber.Redact(text, variable), AnalystKeys.Normalize(variable));
             // A saved key is scrubbed too, wherever the run's key came from (ADR 0010, amendment 1).
             string? saved = null;
@@ -309,9 +315,9 @@ internal sealed class AnalystService(AnalystHost host, string path)
 
     private string RequiredKey(AnalystConfiguration configuration)
     {
-        if (AnalystCommand.Blocker(configuration, host) is { } blocker)
+        if (AnalystCommand.Blocker(configuration, host, out var lookup) is { } blocker)
             throw new AnalystBlockedException(blocker);
-        return host.ResolveKey(configuration.Provider).Key!;
+        return lookup?.Key ?? "";
     }
 
     private McpEvidenceAccess Access() => new(path, p => EvidenceAccess.OpenReadOnly(p, host.Elevated()), host.Elevated);
@@ -321,7 +327,8 @@ internal sealed class AnalystService(AnalystHost host, string path)
         // The same access that reads this disclosure supplies the run's tools, freezing the two privacy gates.
         var (configuration, problem) = access.Use(store => AnalystConfiguration.Read(new EvidenceSettings(store)));
         if (problem is not null) throw new EvidenceAccessException(EvidenceProblem.Unreadable, problem.Message);
-        return (configuration!, new(configuration!.Provider, configuration.RelayUrl, access.DetailedRecords, access.HostDetails, configuration.Spanish));
+        return (configuration!, new(configuration!.Provider, configuration.RelayUrl, access.DetailedRecords, access.HostDetails, configuration.Spanish,
+            configuration.Provider == OllamaProvider.ProviderName ? configuration.OllamaUrl : null));
     }
 
     private AnalystReportStore? OpenReports(bool readOnly)

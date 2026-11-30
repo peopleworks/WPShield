@@ -387,6 +387,32 @@ order, with Anthropic marked as recommended. The PeopleWorks Relay is listed las
   - The loosening marker of section 7 applies to it exactly as to any other provider.
 - **Reasoning.** `analyst.effort` maps to Ollama's `think` option where the model supports it, and is otherwise
   ignored. `wpshield analyst status` says which.
+
+**As built.** The guard estimates input as the UTF-8 length of the serialized chat request
+divided by three, rounded up, plus 32 tokens per message and 256 for the chat template.
+It runs before each chat, including the retry without `think`. WPShield also sends
+`truncate: false` and `shift: false` for Ollama versions that support these controls.
+The reserve sent as
+`options.num_predict` is the smaller of 16,000 tokens and half the configured context.
+That leaves room for input on smaller contexts. The estimate and default context remain
+unmeasured against a real model.
+
+The report store adds per-chat context measurements in schema 3. It still reads and migrates
+schemas 1 and 2. `wpshield analyst status` reads the last measured report for the selected
+model locally and shows its thinking mode and both prompt counts. `test` checks the current
+model's capabilities without a chat. On the first turn, `/api/show` receives only the model
+name. WPShield uses the advertised thinking levels or boolean support and retries once
+without `think` after an explicit rejection of the option.
+[Ollama API](https://github.com/ollama/ollama/blob/main/docs/api.md) · [Thinking](https://docs.ollama.com/capabilities/thinking) · [Native chat request fields](https://github.com/ollama/ollama/blob/main/api/types.go)
+
+The loopback disclosure assumes a local model on the configured host. WPShield connects
+directly without redirects and refuses models Ollama identifies as cloud-backed before
+sending evidence. Ollama's local-only mode disables its cloud features at the server.
+[Ollama local-only mode](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+
+The desktop chat's existing blocker can show the generic provider-selection message when
+an Ollama run is refused. The CLI and desktop Settings panel give Ollama-specific messages.
+
 ## Revisiting this decision
 
 - After phase 1 has run for two weeks on the incident host: compare the digests with what the

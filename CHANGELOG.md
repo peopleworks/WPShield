@@ -14,6 +14,12 @@ must complete first.
 
 ### Added
 
+- The optional analyst supports Ollama with its native chat API and read-only tools. It needs no
+  key, defaults to loopback, and requires HTTPS for a remote host. `wpshield analyst test` checks
+  reachability, the installed model and tool support without a chat. The Ollama context guard and
+  run timeout are configurable. Reports record estimated and measured context per chat and Ollama
+  usage is excluded from the paid token budget.
+
 - The optional analyst supports OpenAI through the Responses API with `store: false`. Select
   an OpenAI model explicitly and use `wpshield analyst key set openai` or `OPENAI_API_KEY`.
   OpenAI uses the same read-only tools, budgets and reports.

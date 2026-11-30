@@ -189,7 +189,7 @@ internal sealed class OpenAIResponsesProvider : IAnalystProvider, IDisposable
                     return Failed(turn, "openai_invalid_tool_arguments");
                 }
                 if (arguments is null) return Failed(turn, "openai_invalid_tool_arguments");
-                calls.Add(new(call.CallId, SecretScrubber.Redact(call.FunctionName, provider.key), RedactArguments(arguments, provider.key)));
+                calls.Add(new(call.CallId, SecretScrubber.Redact(call.FunctionName, provider.key), SecretScrubber.RedactArguments(arguments, provider.key)));
             }
 
             if (calls.Count == 0) return turn;
@@ -205,23 +205,6 @@ internal sealed class OpenAIResponsesProvider : IAnalystProvider, IDisposable
             turn with { StopReason = "refusal", RefusalCategory = category, RefusalExplanation = explanation, Text = "" };
 
         private static ProviderTurn Failed(ProviderTurn turn, string reason) => turn with { StopReason = reason, Text = "" };
-
-        private static JsonObject RedactArguments(JsonObject arguments, string key)
-        {
-            var clean = new JsonObject();
-            foreach (var (name, value) in arguments)
-                clean[SecretScrubber.Redact(name, key)] = RedactArgument(value, key);
-            return clean;
-        }
-
-        // Decode before scrubbing so JSON escapes cannot hide a key in an argument.
-        private static JsonNode? RedactArgument(JsonNode? argument, string key) => argument switch
-        {
-            JsonObject obj => RedactArguments(obj, key),
-            JsonArray array => new JsonArray([.. array.Select(value => RedactArgument(value, key))]),
-            JsonValue value when value.TryGetValue<string>(out var text) => JsonValue.Create(SecretScrubber.Redact(text, key)),
-            _ => argument?.DeepClone()
-        };
 
         private static ResponseTool Tool(IAnalystTool tool) => ResponseTool.CreateFunctionTool(
             tool.Name, BinaryData.FromString(tool.InputSchema.ToJsonString()), CanUseStrictSchema(tool.InputSchema), tool.Description);

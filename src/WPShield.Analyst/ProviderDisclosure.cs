@@ -1,3 +1,5 @@
+using WPShield.Evidence;
+
 namespace WPShield.Analyst;
 
 /// <summary>
@@ -16,18 +18,19 @@ internal static class ProviderDisclosure
         _ => null
     };
 
-    public static IReadOnlyList<string> Lines(string provider, Uri? relayUrl, bool detailedRecords, bool spanish, bool hostDetails = false)
+    public static IReadOnlyList<string> Lines(string provider, Uri? relayUrl, bool detailedRecords, bool spanish, bool hostDetails = false,
+        Uri? ollamaUrl = null)
     {
-        if (KeyVariable(provider) is null)
+        if (!AnalystSettings.Providers.Contains(provider))
             return [spanish
                 ? "No hay proveedor elegido (analyst.provider), así que nada sale de este servidor."
                 : "No provider is chosen (analyst.provider), so nothing leaves this host."];
 
         var lines = new List<string>
         {
-            spanish
-                ? "Lo que sale de este servidor cuando el analista se ejecuta:"
-                : "What leaves this host when the analyst runs:",
+            provider == OllamaProvider.ProviderName
+                ? spanish ? "Lo que WPShield envía a Ollama cuando el analista se ejecuta:" : "What WPShield sends to Ollama when the analyst runs:"
+                : spanish ? "Lo que sale de este servidor cuando el analista se ejecuta:" : "What leaves this host when the analyst runs:",
             spanish
                 ? "  - las instrucciones del analista, su pregunta y cada resultado de herramienta que el modelo pida;"
                 : "  - the analyst's instructions, your question, and every tool result the model asks for;",
@@ -68,6 +71,21 @@ internal static class ProviderDisclosure
             lines.Add(spanish
                 ? "Controles de datos de la API de OpenAI (consultados el 2026-11-30): https://developers.openai.com/api/docs/guides/your-data"
                 : "OpenAI API data controls (checked 2026-11-30): https://developers.openai.com/api/docs/guides/your-data");
+        }
+        else if (provider == OllamaProvider.ProviderName)
+        {
+            var address = ollamaUrl ?? new Uri(AnalystSettings.DefaultOllamaUrl);
+            var where = SecretScrubber.Scrub(address.AbsoluteUri.TrimEnd('/'), null, 200);
+            lines.Add(AnalystSettings.IsOllamaLoopback(address)
+                ? spanish
+                    ? $"Con un modelo local en Ollama, nada sale de este servidor. El modelo se ejecuta en {where}."
+                    : $"With a local model in Ollama, nothing leaves this server. The model runs at {where}."
+                : spanish
+                    ? $"La evidencia se envía a Ollama en {where}, un servidor que WPShield no controla."
+                    : $"The evidence goes to Ollama at {where}, a host WPShield does not control.");
+            lines.Add(spanish
+                ? "Ollama no requiere clave. Un modelo local suele seguir peor las reglas y usar peor las herramientas que Anthropic u OpenAI. Revisa sus respuestas con más cuidado."
+                : "Ollama needs no key. A local model usually follows rules and uses tools less well than Anthropic or OpenAI. Check its answers more carefully.");
         }
         else
         {

@@ -196,6 +196,24 @@ public sealed class AnalystKeySettingsTests
             });
     }
 
+    [Theory]
+    [InlineData(false, "Ollama needs no key.")]
+    [InlineData(true, "Ollama no requiere clave.")]
+    public Task OllamaDisablesTheKeyControlsAndKeepsTheConnectionCheck(bool spanish, string message) =>
+        Verify((window, keys, _) =>
+        {
+            var panel = window.AnalystKey;
+            panel.KeyProvider.SelectedValue = "ollama";
+
+            Assert.Equal(message, panel.SourceText.Text);
+            Assert.False(panel.KeyPassword.IsEnabled);
+            Assert.False(panel.SaveKeyButton.IsEnabled);
+            Assert.False(panel.RemoveKeyButton.IsEnabled);
+            Assert.True(panel.TestKeyButton.IsEnabled);
+            Assert.Empty(keys.Providers);
+            return Task.CompletedTask;
+        }, spanish: spanish);
+
     [Fact]
     public Task AnAnalystBlockerAppearsAtTheKeyBoxWithoutOpeningAProvider() =>
         Verify(async (window, _, _) =>

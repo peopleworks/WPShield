@@ -2,15 +2,15 @@
 
 [English](../en/analyst.md) · [Índice de la documentación](../README.md)
 
-`wpshield analyst` es un analista **opcional** incluido en WPShield. Con su propia clave de Anthropic, OpenAI
-o del Relay de PeopleWorks, lee el almacén de evidencia con las mismas herramientas de solo
+`wpshield analyst` es un analista **opcional** incluido en WPShield. Lee el almacén de evidencia con las mismas herramientas de solo
 lectura que el [servidor MCP](servidor-mcp.md) y escribe un informe en español o en inglés: qué pasó,
 qué cambió, qué orígenes importan, qué huecos dejan incompleto el cuadro y qué arreglar a mano. Lee y
 recomienda. **Nunca bloquea, desbloquea, permite ni cambia un ajuste**, y no protege el servidor. La
 decisión que lo respalda es la [ADR 0010](adr/0010-un-analista-de-ia-opcional.md).
 
 > [!IMPORTANT]
-> **Viene apagado, y cuando se ejecuta la evidencia sale del servidor.** Todo lo que lee el modelo
+> **Viene apagado. La evidencia va al proveedor que elija.** Un modelo local en Ollama con una
+> dirección de loopback la mantiene en este servidor. Todo lo que lee el modelo
 > (conteos, direcciones de origen, cobertura, decisiones, ajustes y sus etiquetas de direcciones, y los
 > nombres de cuenta si los autorizó) va al proveedor que elija. Lea
 > [Qué sale del servidor](#qué-sale-del-servidor) antes de encenderlo. Un informe es **una opinión, no
@@ -24,7 +24,7 @@ informes y los presupuestos.
 | Comando | Qué obtiene |
 | --- | --- |
 | `wpshield analyst status` | Si está encendido, el proveedor y el modelo, si la clave está presente (sí o no, nunca la clave), las ejecuciones y tokens de hoy frente a los presupuestos, y qué sale del servidor con este proveedor |
-| `wpshield analyst test` | Una comprobación del proveedor y de la clave sin llamar al modelo donde el proveedor lo permite. Con el Relay llama a `/v1/auth/whoami` e imprime el proyecto al que pertenece el token |
+| `wpshield analyst test` | Comprueba el proveedor sin generar una respuesta cuando es posible. Con Ollama comprueba la conexión, el modelo instalado y el soporte de herramientas. Con el Relay muestra el proyecto de `/v1/auth/whoami` |
 | `wpshield analyst digest [--since 24h]` | Qué pasó en el periodo, qué cambió frente al periodo anterior, qué orígenes y redes importan, qué huecos de cobertura dejan incompleto el cuadro y qué hacer a mano |
 | `wpshield analyst investigate <dirección o red>` | Un origen a fondo: `203.0.113.7` o `203.0.113.0/24` (sin bits de host) |
 | `wpshield analyst ask "<pregunta>"` | Una respuesta a su pregunta a partir de la evidencia |
@@ -51,8 +51,9 @@ Desde un PowerShell elevado, en el servidor:
    wpshield analyst status
    ```
 
-2. Elija el proveedor. Para OpenAI, siga la [configuración de OpenAI](#configurar-openai). Para el
-   Relay, indique su dirección HTTPS.
+2. Elija el proveedor. Se recomienda Anthropic, seguido de OpenAI, Ollama y el Relay de
+   PeopleWorks. Siga la [configuración de OpenAI](#configurar-openai) o [de Ollama](#configurar-ollama).
+   Para el Relay, indique su dirección HTTPS.
 
    ```powershell
    wpshield settings set analyst.provider anthropic --reason "resúmenes de la mañana"
@@ -61,7 +62,7 @@ Desde un PowerShell elevado, en el servidor:
    wpshield settings set analyst.relay_url https://relay.example --reason "nuestro Relay"
    ```
 
-3. Guarde la clave en el Administrador de credenciales de Windows de **su cuenta**. En el escritorio,
+3. Si el proveedor requiere clave, guárdela en el Administrador de credenciales de Windows de **su cuenta**. En el escritorio,
    abra **Ajustes**, seleccione un ajuste `analyst.*` y busque **Clave del analista**. Compruebe la
    cuenta de Windows que se muestra, elija el proveedor, pegue la clave en el campo oculto y pulse
    **Guardar clave**. Si abrió el escritorio con otra cuenta de administrador, se usan las claves
@@ -137,6 +138,40 @@ cada petición a Responses. El comando de estado describe los datos enviados e i
 aplicado. La guía de OpenAI describe los controles de datos de cada cuenta y endpoint.
 [Controles de datos de la API de OpenAI, consultados el 2026-11-30](https://developers.openai.com/api/docs/guides/your-data)
 
+## Configurar Ollama
+
+1. Instale Ollama en el equipo que ejecutará el modelo. Para mantener la inferencia en ese equipo,
+   desactive las funciones de nube de Ollama. [Ollama para Windows](https://docs.ollama.com/windows) · [Modo local](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+2. Ejecute `ollama pull <modelo>` en ese equipo para descargar un modelo que admita herramientas.
+   `ollama list` muestra los nombres instalados y `ollama show <modelo>` muestra sus capacidades.
+3. Seleccione Ollama desde una consola de PowerShell elevada.
+
+   ```powershell
+   wpshield settings set analyst.provider ollama --reason "analista local"
+   ```
+
+4. Indique el nombre exacto del modelo que descargó.
+
+   ```powershell
+   wpshield settings set analyst.model "<modelo>" --reason "modelo local con herramientas"
+   ```
+
+5. Revise `wpshield analyst status` y ejecute `wpshield analyst test`. La prueba comprueba el servidor
+   y el modelo sin generar una respuesta. En el escritorio, **Probar conexión** funciona con Ollama
+   seleccionado y los controles de clave están desactivados.
+
+La dirección por defecto es de loopback. Si el modelo se ejecuta en otro equipo, configure
+`analyst.ollama_url` con la dirección base HTTPS de ese servidor. El estado indica quién recibe
+la evidencia. WPShield cuenta el coste por token de Ollama como cero. Los modelos locales suelen
+seguir peor las instrucciones y usar peor las herramientas que Anthropic u OpenAI. Revise sus
+hallazgos con más cuidado.
+
+Tras una ejecución, `status` muestra el modo de razonamiento y compara los tokens de entrada
+estimados con los reportados para cada llamada del último informe medido del modelo configurado.
+Use `test` para consultar qué modos admite el modelo en ese momento sin enviar evidencia. Un
+contexto pequeño puede detener la ejecución al inicio si las instrucciones, las herramientas
+y la reserva de salida ya ocupan todo el espacio.
+
 ## Desde el escritorio
 
 Abra **Analista** desde la navegación principal o **Analista de IA** desde el centro de mando.
@@ -149,7 +184,7 @@ escritorio con la misma cuenta** para que lea el nuevo valor.
 Inicie una **Nueva conversación** (Ctrl+N) o elija una de las 50 conversaciones con actividad más
 reciente. Ctrl+F lleva al filtro. Revise **Qué sale del servidor** y confirme para esa conversación.
 La confirmación solo se conserva en la ventana abierta. Si cambia el proveedor, el modelo, la
-dirección del Relay o los ajustes de privacidad, confirme de nuevo. **Qué se enviará** muestra el
+dirección del Relay o de Ollama o los ajustes de privacidad, confirme de nuevo. **Qué se enviará** muestra el
 mensaje exacto: se abre en el primer turno y se puede consultar con un clic en los siguientes.
 Un seguimiento incluye hasta seis preguntas y opiniones anteriores, dentro del límite de 24.000
 caracteres del mensaje. No reenvía los argumentos ni los resultados de herramientas anteriores,
@@ -221,6 +256,7 @@ esos nombres también llegan al proveedor, cada uno marcado como no confiable
 | --- | --- | --- |
 | `anthropic` | A Anthropic, bajo los términos de su cuenta de la API | Modelo por defecto `claude-opus-5-5`, pensamiento adaptativo, esfuerzo `medium` salvo que fije `analyst.effort`. Si el modelo se niega, el respaldo del lado del servidor de Anthropic puede contestar con otro modelo; el informe nombra el modelo que contestó de verdad |
 | `openai` | A OpenAI, bajo los términos de su cuenta de API | Elija el modelo en `analyst.model`. WPShield usa Responses con `store: false`. Los tokens de entrada, incluido el contexto reenviado durante el ciclo de herramientas, cuentan para el presupuesto de pago. [Controles de datos de la API de OpenAI, consultados el 2026-11-30](https://developers.openai.com/api/docs/guides/your-data) |
+| `ollama` | A Ollama en `analyst.ollama_url`. Una dirección de loopback con un modelo local mantiene la evidencia en este servidor | Una dirección remota recibe la evidencia por HTTPS en un servidor que WPShield no controla. Ollama no requiere clave. WPShield rechaza los modelos identificados como Ollama Cloud antes de enviar evidencia |
 | `relay` | Al Relay de PeopleWorks en `analyst.relay_url`, cuyo servidor contesta con una terminal Claude Code y **las herramientas locales de esa terminal** | Lo que un texto inyectado en la evidencia puede hacer que esa terminal haga lo decide la configuración del Relay, no WPShield. Solo se usa el carril `/v1/messages` del Relay; su carril estilo OpenAI descarta las herramientas en silencio y nunca se llama. Sin respaldo del lado del servidor. Su costo se cuenta como cero aquí, porque WPShield no lo paga. Si el Relay está caído, la ejecución falla y lo dice: apunte los resúmenes programados a la API de Anthropic |
 | `--simulated` | A ninguna parte | Pruebas y demostraciones |
 
@@ -229,22 +265,24 @@ esos nombres también llegan al proveedor, cada uno marcado como no confiable
 | Límite | Valor | Al alcanzarlo |
 | --- | --- | --- |
 | Llamadas a herramientas por ejecución | 12 | La ejecución se **detiene** y lo dice; no se guarda nada de lo que escribió el modelo |
-| Salida por turno | 16.000 tokens | La respuesta se guarda marcada como **cortada** |
-| Tiempo por ejecución | 5 minutos | La ejecución se detiene como **timeout**. Use **Detener** en el escritorio o Ctrl+C en la CLI para detenerla antes |
+| Salida por turno | Hasta 16.000 tokens. Ollama reserva como máximo la mitad del contexto configurado para la salida | La respuesta se guarda marcada como **cortada** |
+| Tiempo por ejecución | 5 minutos. Ollama usa `analyst.ollama_timeout_minutes`, 15 por defecto | La ejecución se detiene como **timeout**. Use **Detener** en el escritorio o Ctrl+C en la CLI para detenerla antes |
+| Contexto de Ollama | `analyst.ollama_context`, 32.768 tokens por defecto | La ejecución se **detiene** antes de la siguiente llamada de chat si la entrada estimada y la reserva de salida superan el contexto |
 | Ejecuciones por día UTC | `analyst.daily_runs`, 10 por defecto | La siguiente ejecución se **rechaza** antes de enviar nada |
 | Tokens de entrada por día UTC | `analyst.daily_input_tokens`, 2.000.000 por defecto | La siguiente ejecución se **rechaza**; una que lo alcanza a mitad se **detiene** |
 
 Un límite nunca se convierte en un análisis más pequeño que parezca completo: una ejecución rechazada
 no envía nada, y una detenida guarda las llamadas que hizo y nada del texto. Toda ejecución cuenta para
 `analyst.daily_runs`, sea cual sea el proveedor y como sea que terminó. El presupuesto de tokens de
-entrada cuenta los proveedores que usted paga: los tokens del Relay se guardan en el informe y cuentan
-como cero. Los presupuestos se cuentan en el almacén de informes, por día UTC.
+entrada cuenta los proveedores que usted paga. Los tokens de Ollama y del Relay se guardan en el
+informe y quedan fuera del presupuesto de pago. Los presupuestos se cuentan en el almacén de
+informes por día UTC.
 
 **Nada inicia una ejecución por sí solo.** Ninguna detección, decisión ni volumen de ataque llama nunca
 al analista: un atacante no debe poder inflarle la factura. Una ejecución empieza al pulsar
 **Enviar**, al escribir un comando o cuando una tarea programada **que usted crea a mano** ejecuta
-`wpshield analyst digest`. Esa tarea tiene que correr elevada, con la cuenta cuyo entorno tiene la
-clave.
+`wpshield analyst digest`. Esa tarea tiene que correr elevada, con una cuenta que tenga acceso a
+la clave si el proveedor la requiere.
 
 ## Informes
 
@@ -340,11 +378,14 @@ se validan, quedan en el historial de ajustes y se leen en la siguiente ejecuci�
 | Clave | Por defecto | Valores |
 | --- | --- | --- |
 | `analyst.enabled` | `false` | `true` o `false` |
-| `analyst.provider` | vacío (ninguno elegido) | `anthropic`, `openai` o `relay` |
-| `analyst.model` | `claude-opus-5-5` | Un nombre de modelo. OpenAI requiere que indique su ID de modelo. |
+| `analyst.provider` | vacío (ninguno elegido) | `anthropic`, `openai`, `ollama` o `relay` |
+| `analyst.model` | `claude-opus-5-5` | Un nombre de modelo. OpenAI y Ollama requieren que indique un modelo de ese proveedor. |
 | `analyst.effort` | `medium` | `low`, `medium`, `high`, `xhigh` o `max`. Para `xhigh` y `max`, WPShield envía `high` a OpenAI. |
 | `analyst.language` | `en` | `es` o `en` |
 | `analyst.relay_url` | vacío (sin host por defecto) | una dirección `https` sin usuario, contraseña, consulta ni `/v1` |
+| `analyst.ollama_url` | `http://127.0.0.1:11434` | Dirección base sin credenciales, consulta ni fragmento. HTTP solo se permite para `127.0.0.0/8`, `::1` o `localhost` |
+| `analyst.ollama_context` | 32.768 | De 8.192 a 262.144 tokens. El valor por defecto aún no se ha medido en una ejecución real |
+| `analyst.ollama_timeout_minutes` | 15 | De 5 a 60 minutos |
 | `analyst.daily_runs` | `10` | de 1 a 1.000 |
 | `analyst.daily_input_tokens` | `2000000` | de 10.000 a 100.000.000 |
 
