@@ -27,9 +27,13 @@ wpshield network-filter --mode Block --allow 203.0.113.20 --block 198.51.100.44,
 netsh wfp show filters file=wfp-filters.xml
 ```
 
-Usa en `--allow` la IP real del cliente RDP de tu VM. Block comprueba el puerto RDP configurado y las
-conexiones establecidas a ese puerto, rechaza solapamientos entre las listas y realiza la autoprueba
-antes de instalar los filtros del operador. Cada filtro tiene una condición de IP remota IPv4 o IPv6
+Usa en `--allow` la IP real del cliente RDP de tu VM. Block no arranca mientras una dirección que
+tiene una sesión de Escritorio remoto no esté en esa lista, ni si no se pueden leer las conexiones al
+puerto RDP configurado. Una conexión sin un inicio de sesión registrado no es una sesión. Si no se
+pueden comprobar los inicios, toda conexión cuenta como sesión y el mensaje dice por qué: **nunca
+permitas una dirección que no reconoces para que Block arranque.** Block también rechaza solapamientos
+entre las listas y realiza la autoprueba antes de instalar los filtros del operador. `--check` indica,
+solo con cantidades, qué puede leer de las sesiones la identidad actual. Cada filtro tiene una condición de IP remota IPv4 o IPv6
 en la subcapa ALE de recepción/aceptación de WPShield. El bloqueo afecta a todo el servidor. Los
 filtros dinámicos se consultan con `netsh wfp show filters`. La consola del Firewall de Windows y
 `Get-NetFirewallRule` no los muestran.

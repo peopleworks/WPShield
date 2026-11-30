@@ -467,8 +467,11 @@ transitive bump can arrive unreviewed. Releases are not code-signed; that is an 
 
 A block affects every site on the host. Only operator input or log evidence with a TCP-confirmed
 remote address can request it. Monitor opens no WFP session. Block requires a non-empty allow-list,
-checks active RDP connections before startup and dynamic additions, and applies the allow-list
-at admission and filter construction.
+checks Remote Desktop sessions before startup and dynamic additions, and applies the allow-list
+at admission and filter construction. A session needs a recorded logon, so an attacker's connection
+cannot stop Block or escape it. When logons cannot be checked, every connection counts as a session.
+An attacker's connection can then still stop Block, and Block never suggests allowing an address just
+to start.
 
 Windows handles traffic in its network stack. WPShield imports `fwpuclnt.dll` from System32,
 self-tests a probe against the real engine, and keeps filters in one dynamic session. Updates

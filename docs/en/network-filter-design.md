@@ -25,9 +25,13 @@ wpshield network-filter --mode Block --allow 203.0.113.20 --block 198.51.100.44,
 netsh wfp show filters file=wfp-filters.xml
 ```
 
-Use your VM's actual RDP client address in `--allow`. Block checks the configured RDP port and all
-established connections to it, rejects overlapping allow/block entries and runs the native self-test
-before installing operator filters. Each filter has one IPv4 or IPv6 remote-address condition in the
+Use your VM's actual RDP client address in `--allow`. Block does not start while an address that holds
+a Remote Desktop session is not on that list, or when the connections to the configured RDP port
+cannot be read. A connection without a recorded logon is not a session. When the logons cannot be
+checked, every connection counts as one, and the refusal says why: **never allow an address you do not
+recognise to make Block start.** Block also rejects overlapping allow/block entries and runs the
+native self-test before installing operator filters. `--check` reports, as counts, what the current
+identity can read of the sessions. Each filter has one IPv4 or IPv6 remote-address condition in the
 WPShield ALE receive/accept sublayer. Its scope is the whole host. Dynamic WFP filters are visible
 through `netsh wfp show filters`. The Windows Firewall console and `Get-NetFirewallRule` do not list them.
 

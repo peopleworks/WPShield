@@ -1,14 +1,6 @@
 using System.Net;
-using System.Net.NetworkInformation;
-using System.Security;
 
 namespace WPShield.NetworkFilter;
-
-/// <summary>Reads the configured RDP port and established TCP connections for the lockout guard.</summary>
-internal sealed record LockoutProbe(int RdpPort, IReadOnlyList<TcpConnectionSnapshot> Connections)
-{
-    internal static LockoutProbe ReadFromHost() => new(LockoutGuard.ReadRdpPort(), LockoutGuard.ReadEstablishedConnections());
-}
 
 public sealed record StartOutcome(bool Started, string? Refusal);
 
@@ -21,7 +13,7 @@ public sealed class NetworkFilterService : IDisposable
     private readonly Func<IWfpSession> _openSession;
     private readonly INetworkFilterEventSink _sink;
     private readonly TimeProvider _time;
-    private readonly Func<LockoutProbe> _lockoutProbe;
+    private readonly LockoutProbe _lockoutProbe;
     private readonly FindingThrottle _throttle = new(10_000);
     private readonly object _gate = new();
     private Dictionary<IpRange, ulong> _filters = [];
@@ -30,8 +22,12 @@ public sealed class NetworkFilterService : IDisposable
     private bool _started;
     private bool _running;
 
-    public NetworkFilterService(NetworkFilterOptions options, INetworkFilterEventSink sink)
-        : this(options, WfpSession.Open, sink)
+    /// <param name="lockoutProbe">
+    /// Who holds a Remote Desktop session. Required, with no weaker default: <c>WPShield.Integration</c>'s
+    /// <c>HostLockoutProbe</c> is the one for this host.
+    /// </param>
+    public NetworkFilterService(NetworkFilterOptions options, INetworkFilterEventSink sink, LockoutProbe lockoutProbe)
+        : this(options, WfpSession.Open, sink, lockoutProbe)
     {
     }
 
@@ -39,12 +35,13 @@ public sealed class NetworkFilterService : IDisposable
         NetworkFilterOptions options,
         Func<IWfpSession> openSession,
         INetworkFilterEventSink sink,
-        TimeProvider? time = null,
-        Func<LockoutProbe>? lockoutProbe = null)
+        LockoutProbe lockoutProbe,
+        TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(openSession);
         ArgumentNullException.ThrowIfNull(sink);
+        ArgumentNullException.ThrowIfNull(lockoutProbe);
 
         _configurationError = options.Validate();
         _options = _configurationError is null
@@ -53,7 +50,7 @@ public sealed class NetworkFilterService : IDisposable
         _openSession = openSession;
         _sink = sink;
         _time = time ?? TimeProvider.System;
-        _lockoutProbe = lockoutProbe ?? LockoutProbe.ReadFromHost;
+        _lockoutProbe = lockoutProbe;
         Blocks = new BlockSet(_options.AllowList, _options.MaximumBlocks, _time);
     }
 
@@ -76,13 +73,13 @@ public sealed class NetworkFilterService : IDisposable
 
             if (_options.Mode == NetworkFilterMode.Block)
             {
-                var probe = ReadLockoutProbe();
-                if (probe is null)
+                var sessions = ReadSessions();
+                if (sessions is null)
                 {
-                    return Refuse("Block mode could not read the RDP port and established connections.");
+                    return Refuse("Block mode could not read who is connected to Remote Desktop.");
                 }
 
-                var guard = LockoutGuard.Evaluate(probe.RdpPort, probe.Connections, _options.AllowList);
+                var guard = LockoutGuard.Evaluate(sessions, _options.AllowList);
                 if (!guard.MayBlock)
                 {
                     return Refuse(guard.Refusal ?? "Block mode refused by the RDP lockout guard.");
@@ -179,7 +176,7 @@ public sealed class NetworkFilterService : IDisposable
             if (!Blocks.IsBlocked(address) && MayBeRdpClient(address))
             {
                 ReportRefusal(report, NetworkFilterActions.RefusedRdpClient,
-                    "The address has an RDP connection or the connection list could not be verified.", ruleId, source);
+                    "The address holds a Remote Desktop session, or that could not be ruled out.", ruleId, source);
                 return null;
             }
 
@@ -311,24 +308,36 @@ public sealed class NetworkFilterService : IDisposable
         return new StartOutcome(false, reason);
     }
 
-    private LockoutProbe? ReadLockoutProbe()
+    /// <summary>
+    /// The Remote Desktop sessions, or <see langword="null"/> when they could not be read. With
+    /// <paramref name="only"/>, the logons are read only when that address is connected: most addresses a
+    /// finding names are not, and this runs while the block set is locked.
+    /// </summary>
+    private LockoutSessions? ReadSessions(IPAddress? only = null)
     {
         try
         {
-            return _lockoutProbe();
+            var connected = _lockoutProbe.Connected();
+            if (connected is null)
+            {
+                return null;
+            }
+
+            return connected.Count == 0 || (only is not null && !Includes(connected, only))
+                ? new LockoutSessions([])
+                : _lockoutProbe.Sessions(connected);
         }
-        catch (Exception exception) when (exception is NetworkInformationException or UnauthorizedAccessException or SecurityException or IOException)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             return null;
         }
     }
 
-    private bool MayBeRdpClient(IPAddress address)
-    {
-        var probe = ReadLockoutProbe();
-        return probe is null || probe.Connections.Any(connection => connection.Local.Port == probe.RdpPort &&
-            (connection.Remote.Address.IsIPv4MappedToIPv6 ? connection.Remote.Address.MapToIPv4() : connection.Remote.Address).Equals(address));
-    }
+    private bool MayBeRdpClient(IPAddress address) =>
+        ReadSessions(address) is not { } sessions || Includes(sessions.Addresses, address);
+
+    private static bool Includes(IReadOnlyCollection<IPAddress> addresses, IPAddress address) =>
+        addresses.Any(candidate => LockoutGuard.Normalize(candidate).Equals(address));
 
     private void ReportBlock(IpRange range, string requestedBy, TimeSpan? lifetime)
     {

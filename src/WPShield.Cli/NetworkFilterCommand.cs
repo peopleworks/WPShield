@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Security.Principal;
 using System.ServiceProcess;
+using WPShield.Integration;
 using WPShield.NetworkFilter;
 
 namespace WPShield.Cli;
@@ -15,7 +17,8 @@ internal static class NetworkFilterCommand
         --block-ttl-minutes <n>  Dynamic block lifetime. Default 60, allowed range 1 to 10080.
         --max-blocks <n>         Block capacity. Default 1000, allowed range 1 to 10000.
         --output <file.jsonl>    Append events in the gateway's JSON Lines envelope.
-        --check                  Probe WFP with the current Windows identity and exit.
+        --check                  Probe WFP with the current Windows identity, report what the lockout
+                                 guard can read (counts only, no addresses), and exit.
         --service-check-output <absolute-file>  Run --check under the WPShield service in a lab VM.
 
         Block runs until Ctrl+C. Closing the process removes its dynamic filters. Inspect them with
@@ -29,8 +32,10 @@ internal static class NetworkFilterCommand
 
     public static int Run(CliOptions arguments, TextWriter output) => Run(arguments, output, WfpSession.Open, WaitForCtrlC);
 
-    internal static int Run(CliOptions arguments, TextWriter output, Func<IWfpSession> openSession, Action waitForStop)
+    internal static int Run(CliOptions arguments, TextWriter output, Func<IWfpSession> openSession, Action waitForStop,
+        LockoutProbe? lockoutProbe = null)
     {
+        lockoutProbe ??= HostLockoutProbe.Create();
         arguments.RejectUnknown(KnownOptions);
         arguments.RejectRepeated();
         var options = BuildOptions(arguments);
@@ -43,18 +48,18 @@ internal static class NetworkFilterCommand
                 throw new CliArgumentException("--service-check-output requires --check and an absolute file path.");
             }
 
-            using var serviceCheck = new CheckService(path, options, openSession);
+            using var serviceCheck = new CheckService(path, options, openSession, lockoutProbe);
             ServiceBase.Run(serviceCheck);
             return serviceCheck.ExitCode;
         }
 
         if (arguments.Flag("--check"))
         {
-            return Check(options, openSession, output);
+            return Check(options, openSession, lockoutProbe, output);
         }
 
         using var sink = new NetworkFilterEventWriter(output, arguments.Get("--output"));
-        using var service = new NetworkFilterService(options, openSession, sink);
+        using var service = new NetworkFilterService(options, openSession, sink, lockoutProbe);
         var outcome = service.Start();
         if (!outcome.Started)
         {
@@ -120,10 +125,11 @@ internal static class NetworkFilterCommand
         return ranges;
     }
 
-    private static int Check(NetworkFilterOptions options, Func<IWfpSession> openSession, TextWriter output)
+    private static int Check(NetworkFilterOptions options, Func<IWfpSession> openSession, LockoutProbe lockoutProbe, TextWriter output)
     {
         using var identity = WindowsIdentity.GetCurrent();
         output.WriteLine($"Windows identity: {identity.Name}");
+        output.WriteLine($"Lockout guard: {DescribeGuard(lockoutProbe)}");
 
         SelfTestReport report;
         try
@@ -138,6 +144,33 @@ internal static class NetworkFilterCommand
 
         output.WriteLine($"{(report.Passed ? "PASS" : "FAIL")}: {report.Detail}");
         return report.Passed ? 0 : 1;
+    }
+
+    /// <summary>
+    /// What this identity can read for the lockout guard, as counts: the output is made to be shared. It is
+    /// a report, and never changes the WFP result. The logons are read even when nobody is connected.
+    /// </summary>
+    private static string DescribeGuard(LockoutProbe probe)
+    {
+        try
+        {
+            var connected = probe.Connected();
+            if (connected is null)
+            {
+                return "who is connected to Remote Desktop could not be read. Block would not start.";
+            }
+
+            var sessions = probe.Sessions(connected);
+            return sessions.Unchecked is { } why
+                ? string.Create(CultureInfo.InvariantCulture,
+                    $"addresses connected to Remote Desktop: {connected.Count}; every one counts as a session ({why}).")
+                : string.Create(CultureInfo.InvariantCulture,
+                    $"addresses connected to Remote Desktop: {connected.Count}; with a recorded logon: {sessions.Addresses.Count}.");
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return $"the Remote Desktop sessions could not be read ({exception.GetType().Name}). Block would not start.";
+        }
     }
 
     private static void WaitForCtrlC()
@@ -165,14 +198,16 @@ internal static class NetworkFilterCommand
         private readonly string _path;
         private readonly NetworkFilterOptions _options;
         private readonly Func<IWfpSession> _openSession;
+        private readonly LockoutProbe _lockoutProbe;
 
-        internal CheckService(string path, NetworkFilterOptions options, Func<IWfpSession> openSession)
+        internal CheckService(string path, NetworkFilterOptions options, Func<IWfpSession> openSession, LockoutProbe lockoutProbe)
         {
             ServiceName = "WPShield";
             AutoLog = false;
             _path = path;
             _options = options;
             _openSession = openSession;
+            _lockoutProbe = lockoutProbe;
         }
 
         protected override void OnStart(string[] args)
@@ -186,7 +221,7 @@ internal static class NetworkFilterCommand
                 return;
             }
 
-            ExitCode = Check(_options, _openSession, output);
+            ExitCode = Check(_options, _openSession, _lockoutProbe, output);
         }
     }
 }

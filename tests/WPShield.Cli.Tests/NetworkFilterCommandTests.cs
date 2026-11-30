@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using WPShield.NetworkFilter;
 using WPShield.NetworkFilter.Tests.Support;
@@ -48,6 +49,49 @@ public sealed class NetworkFilterCommandTests
         Assert.Single(session.Added);
         Assert.Single(session.Deleted);
         Assert.True(session.Disposed);
+    }
+
+    /// <summary>The check is run as the service account and its output shared: counts and reasons, never an address.</summary>
+    [Theory]
+    [InlineData("checked", "connected to Remote Desktop: 2; with a recorded logon: 1.")]
+    [InlineData("nobody", "connected to Remote Desktop: 0; every one counts as a session (its logons could not be checked (access-denied)).")]
+    [InlineData("unreadable", "could not be read. Block would not start.")]
+    [InlineData("throws", "could not be read (InvalidOperationException). Block would not start.")]
+    public void CheckReportsWhatTheLockoutGuardCanReadWithoutChangingItsResult(string host, string expected)
+    {
+        IPAddress[] two = [IPAddress.Parse("203.0.113.50"), IPAddress.Parse("198.51.100.9")];
+        var probe = host switch
+        {
+            "checked" => new LockoutProbe(() => two, connected => new LockoutSessions([.. connected.Take(1)])),
+            "nobody" => new LockoutProbe(() => [], connected => new LockoutSessions(connected, "its logons could not be checked (access-denied)")),
+            "unreadable" => new LockoutProbe(() => null, _ => throw new InvalidOperationException("synthetic")),
+            _ => new LockoutProbe(() => two, _ => throw new InvalidOperationException("198.51.100.9")),
+        };
+        using var output = new StringWriter();
+
+        var code = NetworkFilterCommand.Run(CliOptions.Parse(["--check"]), output, () => new FakeWfpSession(), () => { }, probe);
+
+        Assert.Equal(0, code);
+        Assert.Contains("Lockout guard: ", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains(expected, output.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("203.0.113.50", output.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("198.51.100.9", output.ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The command's own guard, with no WFP call: a refusal is printed and nothing is enforced.</summary>
+    [Fact]
+    public void BlockPrintsTheGuardsRefusalAndNeverOpensWfp()
+    {
+        IPAddress[] one = [IPAddress.Parse("198.51.100.9")];
+        using var output = new StringWriter();
+
+        var code = NetworkFilterCommand.Run(CliOptions.Parse(["--mode", "Block", "--allow", "203.0.113.50"]), output,
+            () => throw new InvalidOperationException("Opened WFP before the guard."),
+            () => throw new InvalidOperationException("A refused Block must not wait."),
+            new LockoutProbe(() => one, connected => new LockoutSessions(connected)));
+
+        Assert.Equal(1, code);
+        Assert.Contains("holding a Remote Desktop session and not on the allow-list: 198.51.100.9", output.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

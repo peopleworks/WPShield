@@ -19,8 +19,18 @@ production server. Record the commit, Windows build, test addresses, sublayer GU
    death to the first successful connection and require it to be under one second. Run
    `netsh wfp show filters file=wfp-after-kill.xml` and confirm that every WPShield filter disappeared.
 3. **RDP.** Use an established RDP session from the allow-listed management client. Start a block
-   for the other test client and verify the RDP session remains responsive. Remove the management IP
-   from the argument and confirm Block refuses to start when that connection is still active.
+   for the other test client and verify the RDP session remains responsive. Stop Block, then check the
+   lockout guard. Run `wpshield network-filter --check` in the RDP session first: its `Lockout guard`
+   line must report a recorded logon for this session. If it says every connection counts as a
+   session, record the reason. **The next two results do not count until that is fixed.**
+   - **A session off the allow-list stops Block.** Replace the management IP in `--allow` with another
+     lab address. Confirm Block refuses to start, names the management IP and says it is holding a
+     Remote Desktop session.
+   - **A connection without a logon does not.** Put the management IP back in `--allow`. From the test
+     client, open a TCP connection to the RDP port and keep it open without logging on. With
+     `Get-NetTCPConnection` on the VM, confirm it is established immediately before and after Block
+     starts. Confirm Block starts, then stop it. If the connection closed first, repeat the test: a
+     start with no connection proves nothing.
 4. **10,000 filters.** From an elevated shell, run the [load harness](#load-harness). Its synthetic
    addresses are for this isolated VM only. Record elapsed startup time, private memory of the Base
    Filtering Engine process (`sc.exe queryex BFE` gives its PID) and fresh connection setup latency
@@ -31,7 +41,11 @@ production server. Record the commit, Windows build, test addresses, sublayer GU
    and after adding the WPShield filter. Verify its block remains effective and review the system
    event log for crashes or destabilization. Record the product and version.
 6. **Identity.** Record the elevated Administrator check and repeat under the actual WPShield
-   virtual service account using the recipe below. Record the failing operation and status code if
+   virtual service account using the recipe below. Stay connected over RDP for both, and record the
+   `Lockout guard` line of each. If the service's line says `access-denied`, the service cannot read
+   the session log. Add `NT SERVICE\WPShield` to Event Log Readers while the service still exists, as
+   the [deployment guide](deployment.md#the-evidence-collector-and-event-log-readers) shows. Then stop
+   and start the diagnostic service and record the line again. Record the failing operation and status code if
    denied. Keep the standalone Administrator enforcer until a separate ADR authorizes any decision
    engine connection or WFP permission change. This recipe grants no WFP rights.
 
@@ -65,13 +79,14 @@ the end of the exercise.
 ## Load harness
 
 Create a temporary `net10.0-windows` console app outside the checkout and reference
-`src/WPShield.NetworkFilter/WPShield.NetworkFilter.csproj`. Save the following as its `Program.cs`
+`src/WPShield.Integration/WPShield.Integration.csproj`. Save the following as its `Program.cs`
 and run in Release. Set the allow-list to the management client's lab address.
 
 ```csharp
 using System;
 using System.Diagnostics;
 using System.Linq;
+using WPShield.Integration;
 using WPShield.NetworkFilter;
 
 IpRange.TryParseAllow("203.0.113.20", out var allowed, out _);
@@ -87,7 +102,7 @@ using var service = new NetworkFilterService(new NetworkFilterOptions
     AllowList = [allowed!],
     Blocks = blocks,
     MaximumBlocks = 10_000,
-}, new NoOutput());
+}, new NoOutput(), HostLockoutProbe.Create());
 var stopwatch = Stopwatch.StartNew();
 var outcome = service.Start();
 Console.WriteLine($"Started={outcome.Started} elapsed_ms={stopwatch.ElapsedMilliseconds} {outcome.Refusal}");

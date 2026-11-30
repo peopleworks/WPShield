@@ -501,8 +501,12 @@ está habilitada.
 
 Un bloqueo afecta a todos los sitios. Solo puede solicitarlo el operador o un registro que
 confirme la dirección remota por TCP. Monitor no abre sesiones WFP. Block exige una lista de
-permitidos, comprueba las conexiones RDP al arrancar y antes de añadir bloqueos dinámicos, y aplica
-la lista tanto al admitir entradas como al construir filtros.
+permitidos, comprueba las sesiones de Escritorio remoto al arrancar y antes de añadir bloqueos
+dinámicos, y aplica la lista tanto al admitir entradas como al construir filtros. Una sesión necesita
+un inicio registrado, así que la conexión de un atacante no puede impedir que Block arranque ni
+librarse de él. Si no se pueden comprobar los inicios, toda conexión cuenta como sesión. Entonces la
+conexión de un atacante todavía puede impedir que Block arranque, y Block nunca sugiere permitir una
+dirección solo para arrancar.
 
 El tráfico pasa por la pila de red de Windows. WPShield importa `fwpuclnt.dll` desde System32,
 ejecuta una autoprueba con el motor real y mantiene los filtros en una sesión dinámica. Las

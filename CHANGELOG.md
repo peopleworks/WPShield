@@ -314,8 +314,13 @@ must complete first.
   field references. Reader-1 remains an evaluation plan, with no runtime integration.
 
 - **Host-wide blocking uses Windows Filtering Platform in the lab.** The `network-filter` command
-  defaults to Monitor. Explicit Block mode checks the allow-list and RDP clients, then adds IPv4
-  and IPv6 filters in a dynamic session. `--check` reports WFP access for the current identity.
+  defaults to Monitor. Explicit Block mode checks the allow-list and Remote Desktop sessions, then
+  adds IPv4 and IPv6 filters in a dynamic session. The lockout guard uses the decision engine's session
+  rule (ADR 0006, amendment of 2026-11-30), so an attacker's connection without a logon neither stops
+  Block nor escapes it. An unreadable Remote Desktop port is unknown, never 3389. When logons cannot
+  be checked, every connection counts as a session, and the refusal never suggests allowing an address
+  just to make Block start. `--check` reports WFP access for the current identity and, as counts, what
+  it can read of the Remote Desktop sessions.
   The standalone command enforces operator entries. The decision engine is separate.
   [English design](docs/en/network-filter-design.md) · [Diseño en español](docs/es/diseno-filtro-red.md)
 

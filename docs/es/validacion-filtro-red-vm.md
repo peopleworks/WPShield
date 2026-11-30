@@ -22,8 +22,19 @@ resultados y el GUID de subcapa `93a54814-5f1d-44f3-b2ba-f4df18dfe12f`.
    transcurra menos de un segundo. Ejecuta `netsh wfp show filters file=wfp-after-kill.xml` y comprueba
    que desaparecieron todos los filtros de WPShield.
 3. **RDP.** Abre una sesión RDP desde el cliente de administración incluido en `--allow`. Bloquea
-   al otro cliente y verifica que RDP sigue respondiendo. Omite la IP administrativa del argumento
-   y confirma que Block se niega a arrancar mientras siga activa esa conexión.
+   al otro cliente y verifica que RDP sigue respondiendo. Detén Block y comprueba la guarda contra el
+   encierro. Antes, ejecuta `wpshield network-filter --check` dentro de la sesión RDP: su línea
+   `Lockout guard` debe indicar un inicio registrado para esta sesión. Si dice que toda conexión
+   cuenta como sesión, anota el motivo. **Los dos resultados siguientes no cuentan hasta corregirlo.**
+   - **Una sesión fuera de la lista de permitidos impide iniciar Block.** Sustituye la IP
+     administrativa en `--allow` por otra dirección del laboratorio. Confirma que Block se niega a
+     arrancar, nombra la IP administrativa y dice que tiene una sesión de Escritorio remoto
+     (*holding a Remote Desktop session*).
+   - **Una conexión sin inicio de sesión no lo impide.** Vuelve a poner la IP administrativa en
+     `--allow`. Desde el cliente de prueba, abre una conexión TCP al puerto RDP y mantenla abierta sin
+     iniciar sesión. Con `Get-NetTCPConnection` en la VM, confirma que sigue establecida justo antes y
+     después de que arranque Block. Confirma que Block arranca y detenlo. Si la conexión se cerró
+     antes, repite la prueba: un arranque sin conexión no demuestra nada.
 4. **10.000 filtros.** Ejecuta el [programa de carga](../en/network-filter-vm-validation.md#load-harness)
    en una consola elevada. Utiliza sus direcciones sintéticas solo en esta VM aislada. Registra el
    tiempo de arranque, la memoria privada del proceso de Base Filtering Engine (consulta el PID con
@@ -35,7 +46,11 @@ resultados y el GUID de subcapa `93a54814-5f1d-44f3-b2ba-f4df18dfe12f`.
    añadir el filtro de WPShield. Verifica que su bloqueo sigue activo y revisa el registro del
    sistema para detectar caídas o inestabilidad. Anota el producto y su versión.
 6. **Identidad.** Registra el resultado en la consola elevada y repite la prueba con la cuenta virtual
-   de WPShield mediante la receta de abajo. Si hay una denegación, registra la operación y el código
+   de WPShield mediante la receta de abajo. Mantén tu sesión RDP abierta en ambas y anota la línea
+   `Lockout guard` de cada una. Si la del servicio dice `access-denied`, el servicio no puede leer el
+   registro de sesiones. Agrega `NT SERVICE\WPShield` a Lectores del registro de eventos mientras el
+   servicio exista, como indica la [guía de despliegue](despliegue.md#el-recolector-de-evidencia-y-event-log-readers).
+   Después, detén e inicia el servicio de diagnóstico y anota otra vez la línea. Si hay una denegación, registra la operación y el código
    de estado. Mantén el proceso independiente de administrador hasta que otro ADR autorice conectar
    el motor de decisión o cambiar los permisos WFP. Esta receta no concede permisos WFP.
 

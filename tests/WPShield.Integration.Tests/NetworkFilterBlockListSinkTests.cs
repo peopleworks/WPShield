@@ -15,7 +15,7 @@ public sealed class NetworkFilterBlockListSinkTests
             new NetworkFilterOptions { Mode = mode, AllowList = [allowed!] },
             () => new FakeWfpSession(),
             new RecordingSink(),
-            lockoutProbe: () => new LockoutProbe(3389, []));
+            new LockoutProbe(() => [], _ => new LockoutSessions([])));
         Assert.True(service.Start().Started);
         return service;
     }

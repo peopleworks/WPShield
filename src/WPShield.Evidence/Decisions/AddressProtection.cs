@@ -50,6 +50,32 @@ public sealed record RemoteDesktopLogons(IReadOnlyCollection<IPAddress>? LoggedO
         addresses.Select(a => new IPAddress(AddressRanges.Canonical(a).GetAddressBytes())).Distinct().ToArray();
 }
 
+/// <summary>
+/// Which connections to the Remote Desktop port are sessions (ADR 0009, amendment 2). The decision engine
+/// and the enforcer's lockout guard (ADR 0006) both ask here, so they cannot come to disagree.
+/// </summary>
+/// <param name="Addresses">The connected addresses that count as sessions.</param>
+/// <param name="Unchecked">Why every connection counts as one; <see langword="null"/> when each has a recorded logon.</param>
+public sealed record RemoteDesktopSessions(IReadOnlyCollection<IPAddress> Addresses, string? Unchecked)
+{
+    /// <summary>
+    /// A connection is a session when Windows recorded a logon or reconnection from its address since it
+    /// started. Unsure, every connection is one.
+    /// </summary>
+    public static RemoteDesktopSessions Of(IReadOnlyCollection<IPAddress> connected, RemoteDesktopLogons logons)
+    {
+        ArgumentNullException.ThrowIfNull(connected);
+        ArgumentNullException.ThrowIfNull(logons);
+        if (logons.LoggedOn is null)
+            return new(connected, $"its logons could not be checked ({EvidenceText.Clean(logons.Problem, 24)})");
+        // A session that arrives through something else, such as a Remote Desktop Gateway, can be recorded
+        // under an address that is not the one connected. Any connection may then be that session.
+        if (logons.Open.Any(open => !connected.Contains(open)))
+            return new(connected, "an open session matches no connection");
+        return new(connected.Where(logons.LoggedOn.Contains).ToArray(), null);
+    }
+}
+
 /// <summary>What the engine may do about a target that triggered a rule.</summary>
 public enum ProtectionVerdict
 {
@@ -116,7 +142,7 @@ public sealed class AddressProtection(Func<IReadOnlyCollection<IPAddress>?> host
         private bool hostRead;
         private IReadOnlyCollection<IPAddress>? host;
         private RemoteDesktopSnapshot? connections;
-        private RemoteDesktopLogons? recorded;
+        private RemoteDesktopSessions? sessions;
 
         internal Pass(AddressProtection owner, DefenseOptions options)
         {
@@ -155,17 +181,10 @@ public sealed class AddressProtection(Func<IReadOnlyCollection<IPAddress>?> host
         /// <summary>Whether a connection of <paramref name="target"/> is a session. Unsure, it is one.</summary>
         private Protection Session(IPNetwork target, IReadOnlyCollection<IPAddress> clients)
         {
-            recorded ??= ReadLogons();
-            if (recorded.LoggedOn is null)
-                return new(ProtectionVerdict.Protected,
-                    $"connected to Remote Desktop; its logons could not be checked ({EvidenceText.Clean(recorded.Problem, 24)})");
-            // A session that arrives through something else, such as a Remote Desktop Gateway, can be recorded
-            // under an address that is not the one connected. Any connection may then be that session.
-            if (recorded.Open.Any(open => !clients.Contains(open)))
-                return new(ProtectionVerdict.Protected, "connected to Remote Desktop; an open session matches no connection");
-            return clients.Any(client => target.Contains(client) && recorded.LoggedOn.Contains(client))
-                ? new(ProtectionVerdict.Protected, "holds a Remote Desktop session")
-                : Protection.None;
+            sessions ??= RemoteDesktopSessions.Of(clients, ReadLogons());
+            if (!sessions.Addresses.Any(target.Contains)) return Protection.None;
+            return new(ProtectionVerdict.Protected,
+                sessions.Unchecked is { } why ? $"connected to Remote Desktop; {why}" : "holds a Remote Desktop session");
         }
 
         private IReadOnlyCollection<IPAddress>? Host()

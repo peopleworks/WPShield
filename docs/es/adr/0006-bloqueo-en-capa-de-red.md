@@ -86,17 +86,18 @@ El primer mecanismo del ADR 0002, aplicado dos veces:
   DROP, de modo que un defecto en una sola capa no basta.
 
 Y la guarda contra el encierro: **el modo Block se niega a arrancar** cuando la lista de permitidos
-está vacía, y cuando cualquier conexión TCP establecida con el puerto RDP del host viene de una
-dirección que no está en la lista de permitidos. El puerto se lee del registro de Windows
-(`RDP-Tcp\PortNumber`); nunca se da por hecho que sea el 3389. Un operador que arranca el modo Block
-por RDP tiene que nombrar la dirección desde la que está conectado, y si no lo ha hecho, la
-herramienta se la nombra.
+está vacía, y cuando una dirección que tiene una sesión de Escritorio remoto no está en la lista de
+permitidos (la [enmienda del 2026-11-30](#enmienda-del-2026-11-30-una-conexión-no-es-una-sesión) dice
+qué cuenta como sesión). El puerto se lee del registro de Windows (`RDP-Tcp\PortNumber`); nunca se da
+por hecho que sea el 3389. Un operador que arranca el modo Block por RDP tiene que nombrar la
+dirección desde la que está conectado, y si no lo ha hecho, la herramienta se la nombra.
 
 La comprobación al arrancar no basta por sí sola, porque un administrador puede reconectarse desde
 una dirección nueva con el proceso ya en marcha. Por eso la guarda vuelve a ejecutarse con cada
-bloqueo dinámico nuevo: se rechaza una dirección que en ese momento tenga una conexión con el puerto
-RDP, y cuando las conexiones no pueden leerse el bloqueo también se rechaza, porque "nadie pudo mirar"
-no es "no hay nadie".
+bloqueo dinámico nuevo: se rechaza una dirección que en ese momento tenga una sesión de Escritorio
+remoto, y cuando las conexiones no pueden leerse el bloqueo también se rechaza, porque "nadie pudo
+mirar" no es "no hay nadie". Un administrador en una dirección nueva queda cubierto cuando se registra
+su inicio de sesión, no mientras todavía intenta entrar.
 
 ### 4. Monitor es el modo predeterminado
 
@@ -168,12 +169,68 @@ El PR sigue en borrador hasta superarlos en una VM desechable de Windows Server.
 
 1. Prueba el arbitraje con una regla de permiso normal y anota el resultado de **Invalidar reglas de bloqueo**.
 2. Termina el proceso y comprueba que los filtros de WPShield desaparecen en menos de un segundo.
-3. Verifica que una sesión RDP establecida y permitida sobrevive a un bloqueo de otra IP.
+3. Verifica que una sesión RDP establecida y permitida sobrevive a un bloqueo de otra IP. Verifica que
+   una sesión RDP fuera de la lista de permitidos impide iniciar Block, y que una conexión sin inicio
+   de sesión no lo impide.
 4. Mide el tiempo de alta, la memoria de BFE y la latencia de conexión con 10.000 filtros.
 5. Verifica la estabilidad de la protección de terceros y que sus propios bloqueos siguen activos.
 6. Comprueba un administrador elevado y `NT SERVICE\WPShield`. Si el servicio carece de acceso, se
    usa el proceso iniciado por el administrador. Cambiar los descriptores de acceso de WFP es un
    ajuste manual del servidor y requiere una decisión aparte.
+
+## Enmienda del 2026-11-30: una conexión no es una sesión
+
+Aceptada por Pedro Hernández como paso 3 del plan que empezó con la
+[enmienda 2 del ADR 0009](0009-decidir-que-bloquear.md).
+
+**Esta enmienda reduce lo que cubre la guarda contra el encierro.** La sección 3 contaba como sesión
+cualquier conexión establecida con el puerto RDP, y el propio intento de un atacante es una de ellas.
+Podía impedir que Block arrancara, aparecer como candidata para `--allow` y librarse de un bloqueo
+dinámico. La enmienda 2 del ADR 0009 recoge lo que hizo esa misma comprobación en Monitor en el
+servidor real.
+
+**Decisión.** La guarda usa la regla del motor de decisiones, con la misma función
+(`RemoteDesktopSessions`): una sesión es una conexión abierta ahora, desde una dirección con un inicio
+de sesión o una reconexión registrados desde que arrancó Windows.
+
+- Block no arranca mientras una dirección que tiene una sesión no esté en la lista de permitidos. El
+  mensaje pide permitir una dirección solo si sabes que es tuya. Si no reconoces una dirección de esa
+  lista, esa dirección inició sesión: investígala, no la permitas.
+- Se rechaza el bloqueo dinámico de una dirección que tiene una sesión.
+- Si no se pueden leer el puerto o las conexiones, Block no arranca y los bloqueos dinámicos se
+  rechazan, igual que antes.
+- **Ante la duda, nunca se protege menos que antes.** Si no se pueden comprobar los inicios, o una
+  sesión abierta no coincide con ninguna conexión, toda conexión cuenta como sesión, igual que antes.
+  El mensaje dice entonces por qué, y que cualquiera de esas direcciones puede ser de un atacante.
+  Nunca sugiere permitir una solo para que Block arranque.
+
+**Cómo está construido.** `WPShield.NetworkFilter` no lee nada de esto ni depende de otro proyecto.
+Quien lo usa tiene que darle los datos de la guarda, y no hay un valor predeterminado menos estricto.
+`HostLockoutProbe`, en `WPShield.Integration`, une los lectores y la regla del motor con la guarda. Una
+prueba comprueba que la guarda y el motor coinciden. Los inicios solo se leen si hay alguien conectado
+y, para un bloqueo dinámico, solo si lo está esa dirección. `--check` informa cuántas direcciones están
+conectadas y cuántas tienen un inicio registrado, o por qué no se pudo comprobar. No muestra ninguna
+dirección, y esa línea no cambia el resultado de la comprobación.
+
+**También elimina un valor predeterminado que incumplía la sección 3.** La guarda tenía su propio
+lector, que usaba 3389 cuando no podía leer el puerto en el registro de Windows. En un servidor que
+usa otro puerto, podía no ver la conexión del operador. Ahora, un puerto ilegible es un dato
+desconocido.
+
+**Lo que cuesta.** En Monitor, una respuesta equivocada es un registro. En Block puede cortar una
+conexión.
+
+- Un administrador que se conecta desde una dirección nueva y falla suficientes veces antes de iniciar
+  sesión puede quedar bloqueado. La solución es la lista de permitidos, y la forma de volver a entrar
+  es la consola del proveedor.
+- Mientras no se puedan comprobar las sesiones, la conexión de un atacante todavía puede impedir que
+  Block arranque. No la permitas. Corrige la causa que indica el mensaje o espera a que se cierre la
+  conexión.
+- Los límites conocidos de la enmienda 2 del ADR 0009 también se aplican aquí.
+
+**Todavía sin verificar.** Este código aún no ha leído un inicio remoto real. En el servidor real, un
+script aparte y de solo lectura comprobó, en una sesión directa, que la dirección registrada coincidía
+con la conexión. Los puntos 3 y 6 de la validación en VM ahora cubren esto con las dos identidades.
 
 ## Cuándo revisar esta decisión
 

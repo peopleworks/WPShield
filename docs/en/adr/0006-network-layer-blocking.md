@@ -76,16 +76,18 @@ ADR 0002's first mechanism, applied twice:
 - The filter builder excludes allow-listed addresses again when it builds the WFP filters, so a
   defect in one layer is not enough.
 
-And the lockout guard: **Block mode refuses to start** when the allow-list is empty, and when any
-established TCP connection to the host's RDP port comes from an address that is not on the
-allow-list. The port is read from the registry (`RDP-Tcp\PortNumber`), never assumed to be 3389. An
-operator who starts Block mode over RDP has to name the address they are connected from, and the tool
-names it for them when they have not.
+And the lockout guard: **Block mode refuses to start** when the allow-list is empty, and when an
+address that holds a Remote Desktop session is not on the allow-list (the
+[2026-11-30 amendment](#amendment-2026-11-30-a-connection-is-not-a-session) says what counts as one).
+The port is read from the registry (`RDP-Tcp\PortNumber`), never assumed to be 3389. An operator who
+starts Block mode over RDP has to name the address they are connected from, and the tool names it for
+them when they have not.
 
 The start-time check is not enough on its own, because an administrator can reconnect from a new
-address mid-run. So the guard runs again for every new dynamic block: an address that holds a
-connection to the RDP port at that moment is refused, and when the connections cannot be read the
-block is refused too, because "nobody could look" is not "nobody is there".
+address mid-run. So the guard runs again for every new dynamic block: an address that holds a Remote
+Desktop session at that moment is refused, and when the connections cannot be read the block is
+refused too, because "nobody could look" is not "nobody is there". An administrator at a new address
+is covered once their logon is recorded, not while they are still logging on.
 
 ### 4. Monitor is the default
 
@@ -153,12 +155,61 @@ the PR in draft until they pass on a disposable Windows Server VM.
 
 1. Exercise ordinary firewall allow arbitration and record the outcome of **Override block rules**.
 2. Kill the process and verify every WPShield filter disappears within one second.
-3. Verify an established allow-listed RDP session survives a block on another address.
+3. Verify an established allow-listed RDP session survives a block on another address. Verify that an
+   RDP session off the allow-list stops Block, and that a connection without a logon does not.
 4. Measure addition time, BFE memory and connection latency with 10,000 filters.
 5. Verify third-party endpoint protection remains stable and its own blocks remain effective.
 6. Test both an elevated Administrator and `NT SERVICE\WPShield`. If the service token lacks
    access, the administrator-started enforcer is the current path. Any change to WFP access
    descriptors is a manual server setting and requires a separate decision.
+
+## Amendment (2026-11-30): a connection is not a session
+
+Accepted by Pedro Hernández as step 3 of the plan that began with
+[ADR 0009, amendment 2](0009-deciding-what-to-block.md).
+
+**This narrows the lockout guard.** Section 3 treated any established connection to the RDP port as a
+session, and an attacker's own attempt is such a connection. It could stop Block from starting, be
+offered for `--allow`, and escape a dynamic block. ADR 0009's amendment 2 has what the same check did
+in Monitor on the real host.
+
+**Decision.** The guard uses the decision engine's rule, from the same function
+(`RemoteDesktopSessions`): a session is a connection open now from an address with a logon or
+reconnection recorded since Windows started.
+
+- Block refuses to start while an address that holds a session is not on the allow-list. The refusal
+  says to allow an address only if you know it is yours. An address you do not recognise there has
+  logged on: investigate it, do not allow it.
+- A dynamic block of an address that holds a session is refused.
+- When the port or the connections cannot be read, Block does not start and dynamic blocks are refused,
+  as before.
+- **Unsure is never narrower.** When the logons cannot be checked, or an open session matches no
+  connection, every connection counts as a session, as before. The refusal then says why, and that
+  any of those addresses can be an attacker's. It never suggests allowing one just to make Block start.
+
+**How it is built.** `WPShield.NetworkFilter` reads none of this and references no other project. Its
+caller must supply the guard's facts, and there is no weaker default. `HostLockoutProbe`, in
+`WPShield.Integration`, joins the engine's readers and rule to the guard. A test checks that the guard
+and the engine agree. The logons are read only when someone is connected, and for a dynamic block only
+when that address is. `--check` reports how many addresses are connected and how many have a recorded
+logon, or why that could not be checked. It shows no address, and the line does not change the check's
+result.
+
+**It also removes a fallback that broke section 3.** The guard had its own reader, which used 3389
+when the port could not be read from the registry. On a server that uses another port, it could have
+missed the operator's connection. An unreadable port is now unknown.
+
+**What it costs.** In Monitor a wrong answer is a record. In Block it can cut off a connection.
+
+- An administrator who connects from a new address and fails enough times before logging on can be
+  blocked. The allow-list is the answer, and the provider's console is the way back in.
+- While sessions cannot be checked, an attacker's connection can still stop Block from starting. Do
+  not allow it. Fix the reason the refusal gives, or wait for the connection to close.
+- The known gaps in ADR 0009's amendment 2 apply here too.
+
+**Not verified yet.** This code has not read a real remote logon. On the real host, a separate
+read-only script found that the recorded address matched the connection, for one direct session.
+Checks 3 and 6 of the VM validation now cover this, under both identities.
 
 ## Revisiting this decision
 
