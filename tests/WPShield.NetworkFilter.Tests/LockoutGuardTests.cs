@@ -19,7 +19,7 @@ public sealed class LockoutGuardTests
     [Fact]
     public void AnRdpClientOnTheAllowList_MayBlock()
     {
-        var result = LockoutGuard.Evaluate(3770, [Connection(3770, "203.0.113.50")], [Ranges.Allow("203.0.113.50")]);
+        var result = LockoutGuard.Evaluate(3390, [Connection(3390, "203.0.113.50")], [Ranges.Allow("203.0.113.50")]);
 
         Assert.True(result.MayBlock);
     }
@@ -28,20 +28,20 @@ public sealed class LockoutGuardTests
     public void AnRdpClientNotOnTheAllowList_IsRefusedAndNamed()
     {
         var result = LockoutGuard.Evaluate(
-            3770,
-            [Connection(3770, "203.0.113.50"), Connection(3770, "198.51.100.9")],
+            3390,
+            [Connection(3390, "203.0.113.50"), Connection(3390, "198.51.100.9")],
             [Ranges.Allow("203.0.113.50")]);
 
         Assert.False(result.MayBlock);
         Assert.Equal("198.51.100.9", Assert.Single(result.UnlistedRdpClients).ToString());
         Assert.Contains("198.51.100.9", result.Refusal, StringComparison.Ordinal);
-        Assert.Contains("3770", result.Refusal, StringComparison.Ordinal);
+        Assert.Contains("3390", result.Refusal, StringComparison.Ordinal);
     }
 
     [Fact]
     public void TheRegistryPort_IsTheOneChecked_NotThreeThreeEightNine()
     {
-        var result = LockoutGuard.Evaluate(3770, [Connection(3389, "198.51.100.9")], [Ranges.Allow("203.0.113.50")]);
+        var result = LockoutGuard.Evaluate(3390, [Connection(3389, "198.51.100.9")], [Ranges.Allow("203.0.113.50")]);
 
         Assert.True(result.MayBlock);
     }
