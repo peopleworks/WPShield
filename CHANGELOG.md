@@ -18,6 +18,7 @@ must complete first.
   send and uses the existing UTC budgets. Consent is per conversation and disclosure, and the exact
   follow-up message can be reviewed before sending. The transcript shows live read-only tool
   calls, then the labelled plain-text answer or the reason the turn stopped.
+- `wpshield version` names the commit the build came from (`WPShield 0.2.0 (commit 9f82520) - research preview, not approved for production traffic`), since every package of a release line carries the same version number. `unknown` when the build carries no commit.
 - **Analyst key** in desktop Settings saves or removes a masked key in Windows Credential Manager
   for the displayed Windows account, independently of the evidence store and without elevation.
   The section shows which source takes precedence and can test the saved provider configuration.
