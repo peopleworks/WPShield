@@ -18,11 +18,14 @@ internal sealed record AnalystHost(string DefaultStore, Func<bool> Elevated, Fun
     /// <summary>Reads a key typed by the operator without echoing it; <see langword="null"/> when nothing was typed.</summary>
     public Func<string, string?> ReadSecret { get; init; } = ConsoleSecret.Read;
 
-    public static AnalystHost System { get; } = new(
-        EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, global::System.Environment.GetEnvironmentVariable,
-        name => !string.IsNullOrEmpty(global::System.Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.Machine)),
-        TimeProvider.System, DefaultProvider)
-    { Keys = new WindowsCredentialStore() };
+    // Building an injected host must not even construct the production credential store.
+    private static readonly Lazy<AnalystHost> Production = new(() => new(
+            EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, global::System.Environment.GetEnvironmentVariable,
+            name => !string.IsNullOrEmpty(global::System.Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.Machine)),
+            TimeProvider.System, DefaultProvider)
+    { Keys = new WindowsCredentialStore() });
+
+    public static AnalystHost System => Production.Value;
 
     /// <summary>
     /// The key for a provider: the environment variable of ADR 0010, section 4, first - so existing setups and scheduled
@@ -46,6 +49,21 @@ internal sealed record AnalystHost(string DefaultStore, Func<bool> Elevated, Fun
             : new(stored, AnalystKeyLookup.CredentialManager, false, problem);
     }
 
+    public AnalystKeyStatus KeyStatus(string provider)
+    {
+        var variable = ProviderDisclosure.KeyVariable(provider);
+        if (variable is null) return new(null, null, null, false, null);
+        var lookup = ResolveKey(provider);
+        var problem = lookup.Problem;
+        DateTimeOffset? savedAt = null;
+        if (problem is null && (lookup.Both || lookup.Source == AnalystKeyLookup.CredentialManager))
+        {
+            try { savedAt = Keys.SavedAt(provider); }
+            catch (InvalidOperationException ex) { problem = ex.Message; }
+        }
+        return new(variable, lookup.Source, savedAt, lookup.Both, problem);
+    }
+
     internal static IAnalystProvider DefaultProvider(AnalystConfiguration configuration, string key) => configuration.Provider switch
     {
         "anthropic" => MessagesProvider.Anthropic(key, configuration.Model, configuration.Effort),
@@ -63,6 +81,8 @@ internal sealed record AnalystKeyLookup(string? Key, string? Source, bool Both, 
     public const string CredentialManager = "credential-manager";
 }
 
+internal sealed record AnalystKeyStatus(string? Variable, string? Source, DateTimeOffset? SavedAt, bool Both, string? Problem);
+
 internal sealed record AnalystDisclosure(string Provider, Uri? RelayUrl, bool DetailedRecords, bool HostDetails, bool Spanish)
 {
     public IReadOnlyList<string> Lines(bool spanish) => ProviderDisclosure.Lines(Provider, RelayUrl, DetailedRecords, spanish, HostDetails);
@@ -79,9 +99,12 @@ internal sealed record AnalystStatus(AnalystConfiguration Configuration, Analyst
 internal sealed record PreparedAnalystQuestion(AnalystQuestion Question, AnalystDisclosure Disclosure, string Message,
     DateTimeOffset PreparedAt, long? ConversationId);
 
-internal sealed record AnalystConnection(string Provider, bool Ok, string Summary, IReadOnlyList<KeyValuePair<string, string>> Details);
+internal sealed record AnalystConnection(string Provider, bool Ok, string Summary, IReadOnlyList<KeyValuePair<string, string>> Details,
+    string? KeySource = null);
 
 internal sealed class AnalystBlockedException(string message) : Exception(message);
+
+internal sealed class AnalystProviderChangedException : Exception;
 
 internal sealed class AnalystDisclosureChangedException : Exception;
 
@@ -96,16 +119,7 @@ internal sealed class AnalystService(AnalystHost host, string path)
         using var reports = OpenReports(readOnly: true);
         var now = host.Clock.GetUtcNow();
         var usage = reports?.UsageOn(now) ?? new AnalystUsage(0, 0, new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero));
-        var variable = ProviderDisclosure.KeyVariable(configuration.Provider);
-        var lookup = variable is null ? new AnalystKeyLookup(null, null, false, null) : host.ResolveKey(configuration.Provider);
-        var present = lookup.Key is not null;
-        var fromEnvironment = lookup.Source == AnalystKeyLookup.Environment;
-        DateTimeOffset? savedAt = null;
-        if (variable is not null && lookup.Problem is null)
-        {
-            try { savedAt = host.Keys.SavedAt(configuration.Provider); }
-            catch (InvalidOperationException) { savedAt = null; }
-        }
+        var key = host.KeyStatus(configuration.Provider);
         var blocker = AnalystCommand.Blocker(configuration, host);
         string? budgetBlocker = null;
         if (blocker is null)
@@ -113,8 +127,9 @@ internal sealed class AnalystService(AnalystHost host, string path)
             try { AnalystRunner.CheckBudget(configuration, usage, configuration.Provider == "anthropic"); }
             catch (AnalystBudgetException ex) { budgetBlocker = ex.Message; }
         }
-        return new(configuration, disclosure, variable, present, variable is not null && fromEnvironment && host.MachineScoped(variable),
-            usage, blocker, blocker ?? budgetBlocker, reports?.LatestStarted(), lookup.Source, savedAt, lookup.Both, lookup.Problem);
+        return new(configuration, disclosure, key.Variable, key.Source is not null,
+            key.Variable is not null && key.Source == AnalystKeyLookup.Environment && host.MachineScoped(key.Variable),
+            usage, blocker, blocker ?? budgetBlocker, reports?.LatestStarted(), key.Source, key.SavedAt, key.Both, key.Problem);
     }
 
     public (bool Spanish, IReadOnlyList<AnalystReport> Recent, int Count) Reports(int last)
@@ -178,11 +193,16 @@ internal sealed class AnalystService(AnalystHost host, string path)
         };
     }
 
-    public async Task<AnalystConnection> TestAsync(CancellationToken token)
+    public async Task<AnalystConnection> TestAsync(CancellationToken token, string? expectedProvider = null)
     {
+        token.ThrowIfCancellationRequested();
         using var access = Access();
         var (configuration, _) = Read(access);
-        var key = RequiredKey(configuration);
+        if (expectedProvider is not null && configuration.Provider != expectedProvider)
+            throw new AnalystProviderChangedException();
+        if (AnalystCommand.Blocker(configuration, host, out var lookup) is { } blocker)
+            throw new AnalystBlockedException(blocker);
+        var key = lookup!.Key!;
         var provider = host.Providers(configuration, key);
         try
         {
@@ -195,7 +215,8 @@ internal sealed class AnalystService(AnalystHost host, string path)
                 throw new AnalystBlockedException($"{provider.Name} did not answer within 60 seconds, or the check was cancelled.");
             }
             return new(provider.Name, check.Ok, SecretScrubber.Scrub(check.Summary, key, 400),
-                [.. check.Details.Select(pair => KeyValuePair.Create(SecretScrubber.Scrub(pair.Key, key, 60), SecretScrubber.Scrub(pair.Value, key, 200)))]);
+                [.. check.Details.Select(pair => KeyValuePair.Create(SecretScrubber.Scrub(pair.Key, key, 60),
+                    SecretScrubber.Scrub(pair.Value, key, 200)))], lookup.Source);
         }
         finally
         {

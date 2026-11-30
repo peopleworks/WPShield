@@ -203,7 +203,7 @@ internal static class AnalystCommand
             return 0;
         }
 
-        var key = host.ReadSecret($"{provider} key (it is not shown as you type): ")?.Trim();
+        var key = AnalystKeys.Normalize(host.ReadSecret($"{provider} key (it is not shown as you type): "));
         if (AnalystKeys.Problem(key) is { } problem)
             throw new CliArgumentException(problem.English + " Nothing was saved.");
         host.Keys.Save(provider, key!);
@@ -309,15 +309,19 @@ internal static class AnalystCommand
     // ---------------------------------------------------------------------------------------------
 
     /// <summary>Why a run would be refused now, or null. The same gate for <c>test</c> and for every run.</summary>
-    internal static string? Blocker(AnalystConfiguration configuration, AnalystHost host)
+    internal static string? Blocker(AnalystConfiguration configuration, AnalystHost host) =>
+        Blocker(configuration, host, out _);
+
+    internal static string? Blocker(AnalystConfiguration configuration, AnalystHost host, out AnalystKeyLookup? lookup)
     {
+        lookup = null;
         if (!configuration.Enabled)
             return "the analyst is off (analyst.enabled is false). Read 'wpshield analyst status' for what would leave this host, then set it.";
         if (ProviderDisclosure.KeyVariable(configuration.Provider) is not { } variable)
             return "no provider is chosen (analyst.provider: anthropic or relay).";
         if (configuration.Provider == "relay" && configuration.RelayUrl is null)
             return "analyst.relay_url is not set; there is no default Relay host.";
-        var lookup = host.ResolveKey(configuration.Provider);
+        lookup = host.ResolveKey(configuration.Provider);
         if (lookup.Key is null)
             return lookup.Problem is { } problem
                 ? $"no key for {configuration.Provider}: {variable} is not set in this account's environment, and {problem}"

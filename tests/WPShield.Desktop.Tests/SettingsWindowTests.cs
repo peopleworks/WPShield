@@ -46,7 +46,8 @@ public sealed class SettingsWindowTests
     }
 
     private static SettingsWindow Window(string path, bool elevated = true, bool spanish = false, OwnConnection? remote = null) =>
-        new(spanish, new EvidenceSettingsStore(path, () => elevated, () => Operator), () => remote ?? Console);
+        new(spanish, new EvidenceSettingsStore(path, () => elevated, () => Operator), () => remote ?? Console,
+            new MemoryAnalystKeys(), account: Operator);
 
     private static JsonNode Stored(string path, string key)
     {
@@ -130,7 +131,8 @@ public sealed class SettingsWindowTests
         DesktopDispatcher.RunAsync(async () =>
         {
             var path = TempStore();
-            var window = new SettingsWindow(false, new EvidenceSettingsStore(path, () => true, () => Operator), () => Console, DefenseSettings.Allow);
+            var window = new SettingsWindow(false, new EvidenceSettingsStore(path, () => true, () => Operator), () => Console,
+                new MemoryAnalystKeys(), DefenseSettings.Allow, account: Operator);
             try
             {
                 window.Show();
@@ -705,7 +707,7 @@ public sealed class SettingsWindowTests
         DesktopDispatcher.RunAsync(async () =>
         {
             var fake = new FakeStore { Fail = new SqliteException("database is locked", 5) };
-            var window = new SettingsWindow(false, fake, () => Console);
+            var window = new SettingsWindow(false, fake, () => Console, new MemoryAnalystKeys(), account: Operator);
             try
             {
                 window.Show();
@@ -729,7 +731,7 @@ public sealed class SettingsWindowTests
         DesktopDispatcher.RunAsync(async () =>
         {
             var fake = new FakeStore();
-            var window = new SettingsWindow(true, fake, () => Seen("203.0.113.77"));
+            var window = new SettingsWindow(true, fake, () => Seen("203.0.113.77"), new MemoryAnalystKeys(), account: Operator);
             try
             {
                 window.Show();
@@ -811,7 +813,7 @@ public sealed class SettingsWindowTests
         {
             var path = TempStore();
             var window = new SettingsWindow(false, new EvidenceSettingsStore(path, () => true, () => Operator),
-                () => throw new InvalidOperationException("synthetic failure"));
+                () => throw new InvalidOperationException("synthetic failure"), new MemoryAnalystKeys(), account: Operator);
             try
             {
                 window.Show();
@@ -834,7 +836,7 @@ public sealed class SettingsWindowTests
         {
             var path = TempStore();
             var labels = Window(path);
-            var list = new SettingsWindow(false, new FakeStore(), () => Console);
+            var list = new SettingsWindow(false, new FakeStore(), () => Console, new MemoryAnalystKeys(), account: Operator);
             try
             {
                 labels.Show();

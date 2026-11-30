@@ -9,6 +9,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using Microsoft.Data.Sqlite;
 using WPShield.Cli;
+using WPShield.Cli.Analyst;
 using WPShield.Evidence;
 
 namespace WPShield.Desktop;
@@ -78,12 +79,12 @@ public partial class SettingsWindow : Window
     /// <param name="initialKey">The setting selected when the window first loads, such as <c>defense.allow</c>.</param>
     public SettingsWindow(bool spanish, string? initialKey) : this(spanish,
         new EvidenceSettingsStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, EvidenceAccess.CurrentUser), OwnConnectionReader.Read,
-        initialKey)
+        AnalystHost.System.Keys, initialKey, analystHost: AnalystHost.System)
     {
     }
 
-    internal SettingsWindow(bool spanish, ISettingsStore store, Func<OwnConnection> remote, string? initialKey = null,
-        TimeProvider? clock = null)
+    internal SettingsWindow(bool spanish, ISettingsStore store, Func<OwnConnection> remote, IAnalystKeyStore analystKeys,
+        string? initialKey = null, TimeProvider? clock = null, AnalystHost? analystHost = null, string? account = null)
     {
         this.spanish = spanish;
         presentation = new(spanish);
@@ -92,6 +93,10 @@ public partial class SettingsWindow : Window
         this.initialKey = initialKey;
         this.clock = clock ?? TimeProvider.System;
         InitializeComponent();
+        var keyHost = analystHost ?? new AnalystHost(store.Path, () => false, _ => null, _ => false, this.clock,
+            (_, _) => throw new InvalidOperationException("No connection provider was configured."));
+        AnalystKey.Initialize(spanish, keyHost with { Keys = analystKeys }, store.Path,
+            account ?? Environment.UserDomainName + "\\" + Environment.UserName);
         Title = "WPShield | " + L("Settings", "Ajustes");
         SourceLabel.Text = L("Evidence store  /  settings", "Almacén de evidencia  /  ajustes");
         Heading.Text = L("Settings", "Ajustes");
@@ -160,6 +165,8 @@ public partial class SettingsWindow : Window
             snapshot = read;
             ShowAccess(read);
             var values = read.Values.ToDictionary(v => v.Key, StringComparer.Ordinal);
+            AnalystKey.UseConfiguredProvider(values.GetValueOrDefault(AnalystSettings.Provider)?.Value is JsonValue value &&
+                value.TryGetValue<string>(out var provider) ? provider : null);
             var rows = store.Catalog.Values.OrderBy(d => d.Key, StringComparer.Ordinal)
                 .Select(d => Row(d, values.GetValueOrDefault(d.Key))).ToArray();
             var keep = shown?.Key ?? initialKey;
@@ -262,6 +269,7 @@ public partial class SettingsWindow : Window
         shown = null;
         if (edit is not null) edit.Edited -= OnEdited;
         edit = null;
+        AnalystKey.SetShown(false);
         DetailPanel.Visibility = Visibility.Collapsed;
     }
 
@@ -270,6 +278,7 @@ public partial class SettingsWindow : Window
         var sameKey = shown?.Key == row.Key;
         shown = row;
         DetailPanel.Visibility = Visibility.Visible;
+        AnalystKey.SetShown(row.Key.StartsWith("analyst.", StringComparison.Ordinal));
         DetailName.Text = row.Name;
         DetailKey.Text = DisplayText.Clean(row.Key, 80);
         DetailDescription.Text = DisplayText.Clean(spanish ? row.Definition.Editor?.DescriptionEs ?? row.Definition.Description : row.Definition.Description, 600);
@@ -701,7 +710,11 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void OnClosed(object? sender, EventArgs e) => closed = true;
+    private void OnClosed(object? sender, EventArgs e)
+    {
+        closed = true;
+        AnalystKey.Close();
+    }
 
     private string Short(JsonNode? node) => node switch
     {

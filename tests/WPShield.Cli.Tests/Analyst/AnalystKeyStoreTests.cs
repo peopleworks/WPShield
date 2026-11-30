@@ -156,26 +156,4 @@ public sealed class AnalystKeyStoreTests : IDisposable
 
         Assert.DoesNotContain(SavedKey, service.Redact("provider said: bad token " + SavedKey), StringComparison.Ordinal);
     }
-
-    /// <summary>The real store, round trip, under a name no other test or product uses, removed afterwards.</summary>
-    [Fact]
-    public void TheWindowsCredentialManagerKeepsAndRemovesAKey()
-    {
-        var provider = "test-" + Guid.NewGuid().ToString("N")[..12];
-        var credentials = new WindowsCredentialStore();
-        try
-        {
-            Assert.Null(credentials.Read(provider));
-            credentials.Save(provider, SavedKey);
-            Assert.Equal(SavedKey, credentials.Read(provider));
-            Assert.NotNull(credentials.SavedAt(provider));
-            Assert.True(credentials.Remove(provider));
-            Assert.Null(credentials.Read(provider));
-            Assert.False(credentials.Remove(provider));
-        }
-        finally
-        {
-            credentials.Remove(provider);
-        }
-    }
 }

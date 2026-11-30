@@ -3,6 +3,7 @@ using WPShield.Desktop.Demo;
 using WPShield.Evidence;
 using WPShield.Evidence.Decisions;
 using Xunit;
+using DemoProgram = WPShield.Desktop.Demo.Program;
 
 namespace WPShield.Desktop.Tests;
 
@@ -13,7 +14,7 @@ public sealed class DemoStoreTests
     {
         using var workspace = new DemoWorkspace();
         var path = workspace.FilePath("new.db");
-        Assert.Equal(path, Program.CreateStore(path));
+        Assert.Equal(path, DemoProgram.CreateStore(path));
         using var store = EvidenceStore.OpenReadOnly(path);
         Assert.True(store.ReadOnly);
         var now = DemoData.Now;
@@ -58,7 +59,7 @@ public sealed class DemoStoreTests
         var path = workspace.FilePath("existing.db");
         File.WriteAllText(path, "keep this file");
 
-        Assert.Contains("already exists", Assert.Throws<IOException>(() => Program.CreateStore(path)).Message);
+        Assert.Contains("already exists", Assert.Throws<IOException>(() => DemoProgram.CreateStore(path)).Message);
         Assert.Equal("keep this file", File.ReadAllText(path));
     }
 
@@ -68,8 +69,8 @@ public sealed class DemoStoreTests
         var evidence = Path.GetDirectoryName(EvidenceStore.DefaultPath)!;
         var descendant = Path.Combine(evidence, "demo", "new.db");
 
-        Assert.Contains("default evidence", Assert.Throws<IOException>(() => Program.CreateStore(EvidenceStore.DefaultPath)).Message);
-        Assert.Contains("default evidence", Assert.Throws<IOException>(() => Program.CreateStore(descendant)).Message);
+        Assert.Contains("default evidence", Assert.Throws<IOException>(() => DemoProgram.CreateStore(EvidenceStore.DefaultPath)).Message);
+        Assert.Contains("default evidence", Assert.Throws<IOException>(() => DemoProgram.CreateStore(descendant)).Message);
     }
 
     [Fact]
