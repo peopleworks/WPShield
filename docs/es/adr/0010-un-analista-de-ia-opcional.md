@@ -210,6 +210,68 @@ del servidor de Anthropic queda activado, y el informe nombra el modelo que resp
   del servidor, lo que es una ventaja real. Queda para una enmienda posterior, cuando la fase 1 muestre
   qué calidad necesitan los papeles.
 
+## Enmienda 1 - la clave en el Administrador de credenciales de Windows (2026-11-30, aceptada por Pedro Hernández)
+
+El operador pidió poner la clave donde pone los demás ajustes del analista, oculta mientras la escribe. El motivo de
+la sección 4 sigue en pie: una clave en el catálogo de ajustes le llega al modelo por `list_settings` y queda para
+siempre en `settings_history`. Por eso la clave tiene su propio almacén y no es un ajuste.
+
+- **Dónde vive.** En el **Administrador de credenciales de Windows** de la cuenta que ejecuta el analista. Es una
+  credencial genérica llamada `WPShield/analyst/<proveedor>`, que Windows cifra en reposo para ese usuario. Es más
+  seguro que la variable de entorno de usuario de hoy, que `HKCU\Environment` guarda en texto plano.
+- **Dónde se escribe.**
+  - La ventana de Ajustes del escritorio tiene una sección **Analista**. La clave se escribe en un cuadro de
+    contraseña que oculta cada carácter y no tiene botón para mostrarla. La sección tiene **Guardar clave**,
+    **Quitar clave** y **Probar conexión**. Al guardar, el cuadro se vacía y la ventana solo muestra "guardada el
+    <fecha>", nunca la clave ni una parte de ella.
+  - La CLI tiene lo mismo: `wpshield analyst key set <proveedor>`, que lee la clave de un aviso que no la muestra, y
+    `wpshield analyst key remove <proveedor>`.
+- **Qué clave se usa.** Primero la variable de entorno de la sección 4, para que sigan funcionando las instalaciones
+  actuales y los resúmenes programados. Después, el Administrador de credenciales. `wpshield analyst status` y el
+  escritorio dicen de dónde salió la clave ("entorno" o "Administrador de credenciales de Windows") y avisan cuando
+  existen las dos, nunca qué contiene ninguna.
+- **Nunca:** en el almacén de evidencia, en un ajuste ni en su historial, en `appsettings*.json`, en una línea de
+  comandos, en el portapapeles, en un log, en un informe ni en el resultado de una herramienta. El limpiador la quita
+  de los mensajes del proveedor, venga de donde venga.
+- **Alcance.** Una cuenta de Windows. Los procesos de esa cuenta pueden leer la credencial, igual que la variable de
+  entorno. Se quita con el botón Quitar, con `key remove` o desde el propio Administrador de credenciales de Windows.
+  No hay credencial para toda la máquina.
+- **Un proveedor nuevo** añade un nombre a la lista de proveedores del catálogo y nada a este mecanismo.
+
+## Enmienda 2 - conversaciones (2026-11-30, aceptada por Pedro Hernández)
+
+El operador pidió un chat de verdad: seguir una respuesta con "¿y esa red atacó también la web?" sin repetir la
+pregunta. **Ask**, de la sección 6, ahora puede continuar una conversación.
+
+- **Una conversación es una secuencia de turnos, y cada turno es una ejecución.** Usa el mismo ciclo, las mismas 20
+  herramientas de solo lectura y los mismos límites: 12 llamadas a herramientas, el tope de salida y 5 minutos. Cada
+  turno cuenta contra `analyst.daily_runs` y el presupuesto diario de tokens. No se añade nada a las herramientas.
+- **Qué lleva una pregunta de seguimiento.**
+  - Las preguntas anteriores del operador y las respuestas anteriores del analista, como texto, acotadas a los 6
+    turnos más recientes y 24.000 caracteres. Salen primero las más antiguas, y el mensaje dice cuándo se dejaron
+    algunas fuera.
+  - **Los resultados de herramientas anteriores nunca se reenvían.** Contienen texto elegido por atacantes y detalle
+    de registros; el modelo vuelve a llamar a las herramientas cuando las necesita.
+  - Las respuestas anteriores van marcadas como opiniones anteriores del propio analista, que pueden citar datos no
+    confiables. El prompt de sistema no cambia, y su regla sobre el texto `untrusted` se aplica a ellas.
+- **Cada turno lo inicia una persona.** Cada turno es pulsar **Enviar** o escribir un comando. No hay seguimientos
+  automáticos ni otro ciclo aparte del ciclo de herramientas que ya existe. Un análisis guiado inicia una
+  conversación o añade un turno.
+- **Aviso y consentimiento una vez por conversación**, al principio, y otra vez cuando cambien los ajustes en los que
+  se apoya.
+- **Almacenamiento.** El almacén de informes pasa al esquema 2, de forma aditiva: cada informe gana un identificador
+  de conversación y un número de turno. Un almacén escrito con el esquema 1 conserva todos sus informes, y cada uno se
+  lee como una conversación de un turno. La retención sigue siendo de 90 días y 1.000 informes, contados por turno.
+- **Presentación.**
+  - El escritorio muestra cada llamada a herramienta en el momento y la respuesta cuando llega. Mostrar el texto de la
+    respuesta a medida que llega se permite donde el proveedor lo transmite así, solo para mostrarlo; el texto que se
+    guarda es el final.
+  - Las respuestas siguen siendo texto simple bajo la etiqueta "Análisis de IA: opinión, no evidencia", sin enlaces ni
+    nada ejecutable. Se pueden presentar listas y párrafos.
+- **La CLI:**
+  - `wpshield analyst ask --continue <id de conversación> "<pregunta>"`;
+  - `wpshield analyst conversations [--last 20]`.
+
 ## Cuándo revisar esta decisión
 
 - Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el
