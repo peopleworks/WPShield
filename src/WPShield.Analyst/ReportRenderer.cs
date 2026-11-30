@@ -15,10 +15,25 @@ internal static partial class ReportRenderer
 
     public static void Render(AnalystReport report, Action<string, bool> write)
     {
-        void Line(string text = "", bool highlight = false) => write(text, highlight);
-
         var es = report.Spanish;
-        Line(Label(es));
+        write(Label(es), false);
+        Header(report, line => write(line, false));
+
+        var marked = new HashSet<int>();
+        var (lines, loosening) = Mark(report.Text, es, marked);
+        if (loosening > 0)
+        {
+            write(LooseningNotice(loosening, es), false);
+            write("", false);
+        }
+        for (var i = 0; i < lines.Count; i++) write(lines[i], marked.Contains(i));
+        Footer(report, line => write(line, false));
+    }
+
+    internal static void Header(AnalystReport report, Action<string> write)
+    {
+        var es = report.Spanish;
+        void Line(string text = "") => write(text);
         Line(Heading(report));
         Line(es ? $"Conversación #{report.ConversationId}, turno {report.Turn}."
             : $"Conversation #{report.ConversationId}, turn {report.Turn}.");
@@ -31,17 +46,12 @@ internal static partial class ReportRenderer
         Line();
 
         foreach (var line in Outcome(report)) Line(line);
+    }
 
-        var marked = new HashSet<int>();
-        var (lines, loosening) = Mark(report.Text, es, marked);
-        if (loosening > 0)
-        {
-            Line(es
-                ? $"{loosening} línea(s) de abajo recomiendan aflojar la protección. Es justo lo que pediría un texto inyectado en la evidencia: compruébelas usted contra la evidencia y nunca las aplique desde este informe."
-                : $"{loosening} line(s) below recommend loosening protection. That is exactly what text injected into the evidence would ask for: check each against the evidence yourself, and never apply one from this report.");
-            Line();
-        }
-        for (var i = 0; i < lines.Count; i++) Line(lines[i], marked.Contains(i));
+    internal static void Footer(AnalystReport report, Action<string> write)
+    {
+        var es = report.Spanish;
+        void Line(string text = "") => write(text);
         if (report.TextTruncated)
             Line(es ? "[El texto se cortó en 64 KB al guardarlo.]" : "[The text was cut at 64 KB when it was stored.]");
 
@@ -53,6 +63,10 @@ internal static partial class ReportRenderer
                 Line($"  {call.Sequence}. {call.Name} {call.Arguments}{(call.IsError ? (es ? "  -> error" : "  -> error") : "")}");
         }
     }
+
+    internal static string LooseningNotice(int count, bool es) => es
+        ? $"{count} línea(s) de abajo recomiendan aflojar la protección. Es justo lo que pediría un texto inyectado en la evidencia: compruébelas usted contra la evidencia y nunca las aplique desde este informe."
+        : $"{count} line(s) below recommend loosening protection. That is exactly what text injected into the evidence would ask for: check each against the evidence yourself, and never apply one from this report.";
 
     /// <summary>One line per report, for <c>wpshield analyst reports</c>.</summary>
     public static string Summary(AnalystReport report) =>
@@ -140,27 +154,64 @@ internal static partial class ReportRenderer
         if (text.Length == 0) return (lines, 0);
         foreach (var line in text.Split('\n'))
         {
-            var body = ListPrefix().Replace(line, "");
-            if (body.StartsWith(AnalystPrompts.LooseningMarker(false), StringComparison.OrdinalIgnoreCase) ||
-                body.StartsWith(AnalystPrompts.LooseningMarker(true), StringComparison.OrdinalIgnoreCase))
+            var warning = Warning(line, spanish);
+            if (warning is not null)
             {
                 count++;
                 marked?.Add(lines.Count);
-                lines.Add("!! " + line);
             }
-            else if (MayLoosen().IsMatch(line))
-            {
-                count++;
-                marked?.Add(lines.Count);
-                lines.Add((spanish ? "[puede aflojar la protección: compruébelo] " : "[may loosen protection: check it] ") + line);
-            }
-            else
-            {
-                lines.Add(line);
-            }
+            lines.Add(warning + line);
         }
         return (lines, count);
     }
+
+    internal static IReadOnlyDictionary<int, string> MarkFormatted(IReadOnlyList<AnalystMarkup.Block> blocks, bool spanish)
+    {
+        var marked = new Dictionary<int, string>();
+        foreach (var block in blocks)
+        {
+            switch (block)
+            {
+                case AnalystMarkup.Heading heading:
+                    Scan(heading.Line);
+                    break;
+                case AnalystMarkup.Paragraph paragraph:
+                    foreach (var line in paragraph.Lines) Scan(line);
+                    break;
+                case AnalystMarkup.List list:
+                    foreach (var item in list.Items) Scan(item.Line);
+                    break;
+                case AnalystMarkup.Table table:
+                    ScanRow(table.Header);
+                    foreach (var row in table.Rows) ScanRow(row);
+                    break;
+            }
+        }
+        return marked;
+
+        void Scan(AnalystMarkup.Line line)
+        {
+            var body = line.Verbatim ? string.Concat(AnalystMarkup.Inlines(line.Text).Select(run => run.Text)) : line.Text;
+            if (Warning(body, spanish) is { } warning) marked.Add(line.Index, warning);
+        }
+
+        void ScanRow(AnalystMarkup.Row row)
+        {
+            var parts = row.Cells.Select(cell => cell.Text).ToArray();
+            if (parts.Any(OwnMarker)) marked.Add(row.Index, "!! ");
+            else if (Warning(string.Join(" | ", parts), spanish) is { } warning) marked.Add(row.Index, warning);
+        }
+    }
+
+    private static bool OwnMarker(string line)
+    {
+        var body = ListPrefix().Replace(line, "");
+        return body.StartsWith(AnalystPrompts.LooseningMarker(false), StringComparison.OrdinalIgnoreCase) ||
+            body.StartsWith(AnalystPrompts.LooseningMarker(true), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? Warning(string line, bool spanish) => OwnMarker(line) ? "!! " :
+        MayLoosen().IsMatch(line) ? (spanish ? "[puede aflojar la protección: compruébelo] " : "[may loosen protection: check it] ") : null;
 
     private static string N(long value) => value.ToString("N0", CultureInfo.InvariantCulture);
 

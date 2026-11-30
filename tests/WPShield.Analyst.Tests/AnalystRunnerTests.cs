@@ -1,4 +1,6 @@
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 
 namespace WPShield.Analyst.Tests;
@@ -305,6 +307,25 @@ public sealed class AnalystRunnerTests : IDisposable
             Assert.Contains("Write in English", english, StringComparison.Ordinal);
             Assert.Contains("Write in Spanish", spanish, StringComparison.Ordinal);
             Assert.Contains(AnalystPrompts.LooseningMarker(true), spanish, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, "BA277C20F111E0CDE78A049F5DB5EBC2DAD7577D09AD6999F58081B68501FC9D")]
+    [InlineData(true, "B3B6D72BC07AF846207F85C543FE2702590259F6AE7B911054B8D821CEC8C3C8")]
+    public void TheAnswerShapeIsLocalizedAndRulesOneThroughSevenStayIntact(bool spanish, string baseline)
+    {
+        string[] headings = spanish
+            ? ["## Respuesta corta", "## Hallazgos", "## Qué revisar", "## Cobertura"]
+            : ["## Short answer", "## Findings", "## What to check", "## Coverage"];
+        foreach (var role in Enum.GetValues<AnalystRole>())
+        {
+            var lines = AnalystPrompts.System(role, spanish).ReplaceLineEndings("\n").Split('\n');
+            Assert.Equal(headings, lines.Select(line => line.Trim()).Where(line => line.StartsWith("## ", StringComparison.Ordinal)));
+
+            // SHA-256 of rules 1–7 on main at #187, joined with LF (including each language's marker).
+            var rules = string.Join('\n', lines.Where(line => line.Length > 2 && line[0] is >= '1' and <= '7' && line[1..3] == ". "));
+            Assert.Equal(baseline, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rules))));
         }
     }
 }

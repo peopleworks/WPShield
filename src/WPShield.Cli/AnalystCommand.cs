@@ -1,4 +1,5 @@
 using System.Globalization;
+using Spectre.Console;
 using WPShield.Analyst;
 using WPShield.Cli.Analyst;
 using WPShield.Evidence;
@@ -45,6 +46,7 @@ internal static class AnalystCommand
 
           Every form takes --store <path> (the evidence store). digest, investigate and ask take
           --simulated: the whole loop against the real tools with a scripted provider that sends nothing.
+          ask, digest, investigate and show take --plain. Redirecting standard output also prints plain text.
 
         Off by default. Before a run: an elevated prompt, and
           wpshield settings set analyst.provider anthropic --reason "..."   (anthropic, openai or relay)
@@ -76,9 +78,11 @@ internal static class AnalystCommand
     private static readonly string[] Ranges = ["1h", "6h", "24h", "7d", "30d", "90d"];
 
     public static int Run(IReadOnlyList<string> args, TextWriter output, TextWriter error) =>
-        Run(args, output, error, AnalystHost.System, CancellationToken.None);
+        Run(args, output, error, AnalystHost.System, CancellationToken.None,
+            ReferenceEquals(output, Console.Out) && !Console.IsOutputRedirected ? AnsiConsole.Console : null);
 
-    internal static int Run(IReadOnlyList<string> args, TextWriter output, TextWriter error, AnalystHost host, CancellationToken token)
+    internal static int Run(IReadOnlyList<string> args, TextWriter output, TextWriter error, AnalystHost host, CancellationToken token,
+        IAnsiConsole? console = null)
     {
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(output);
@@ -90,16 +94,18 @@ internal static class AnalystCommand
         var verb = positionals.Count > 0 ? positionals[0].Trim().ToLowerInvariant() : "status";
         var path = AttacksCommand.StorePath(options, host.DefaultStore);
         var service = new AnalystService(host, path);
+        if (options.Get("--plain") is not null) throw new CliArgumentException("--plain takes no value.");
+        var reportOutput = new AnalystConsoleReport(output, options.Has("--plain") ? null : console, service.Redact);
         try
         {
             return verb switch
             {
                 "status" => Status(positionals, options, output, service),
                 "test" => Test(positionals, options, output, service, token),
-                "digest" or "investigate" or "ask" => Analyse(verb, positionals, options, output, service, token),
+                "digest" or "investigate" or "ask" => Analyse(verb, positionals, options, reportOutput, service, token),
                 "conversations" => Conversations(positionals, options, output, service),
                 "reports" => Reports(positionals, options, output, service),
-                "show" => Show(positionals, options, output, error, service),
+                "show" => Show(positionals, options, reportOutput, error, service),
                 "key" => Key(positionals, options, output, host),
                 _ => throw new CliArgumentException(
                     $"Unknown analyst action '{NetworkMonitorCommand.ConsoleLabel(verb)}'. Use status, test, digest, investigate, ask, reports, show or key.")
@@ -243,7 +249,7 @@ internal static class AnalystCommand
         return check.Ok ? 0 : 1;
     }
 
-    private static int Analyse(string verb, List<string> positionals, CliOptions options, TextWriter output, AnalystService service,
+    private static int Analyse(string verb, List<string> positionals, CliOptions options, AnalystConsoleReport output, AnalystService service,
         CancellationToken token)
     {
         var simulated = options.Has("--simulated");
@@ -253,14 +259,14 @@ internal static class AnalystCommand
 
         using var cancel = new CtrlC(token);
         var report = service.RunAsync(role, subject, question, simulated, cancel.Token,
-            (provider, model) => output.WriteLine(simulated
+            (provider, model) => output.Progress(simulated
                 ? "Simulated run: a scripted provider, nothing leaves this host."
                 : $"Sending to {provider} ({service.Redact(model)}): the analyst's instructions, your request and every tool result the model asks for." +
                     (conversationId is null ? "" : " This follow-up also carries earlier question and answer text.") +
                     " 'wpshield analyst status' lists what that includes."),
-            (name, arguments) => output.WriteLine($"  reading {name} {arguments}"), conversationId).GetAwaiter().GetResult();
-        output.WriteLine();
-        ReportRenderer.Render(report, output);
+            (name, arguments) => output.Progress($"  reading {name} {arguments}"), conversationId).GetAwaiter().GetResult();
+        output.Progress("");
+        output.Render(report);
         return report.Status == ReportStatus.Completed ? 0 : 2;
     }
 
@@ -304,9 +310,9 @@ internal static class AnalystCommand
         return 0;
     }
 
-    private static int Show(List<string> positionals, CliOptions options, TextWriter output, TextWriter error, AnalystService service)
+    private static int Show(List<string> positionals, CliOptions options, AnalystConsoleReport output, TextWriter error, AnalystService service)
     {
-        options.RejectUnknown("--store");
+        options.RejectUnknown("--store", "--plain");
         if (positionals.Count != 2 || !long.TryParse(positionals[1].TrimStart('#'), NumberStyles.None, CultureInfo.InvariantCulture, out var id))
             throw new CliArgumentException("analyst show takes one report number, as 'wpshield analyst reports' lists it.");
         if (service.Report(id) is not { } report)
@@ -314,7 +320,7 @@ internal static class AnalystCommand
             error.WriteLine($"ERROR: there is no analyst report #{id} on this host. 'wpshield analyst reports' lists them.");
             return 1;
         }
-        ReportRenderer.Render(report, output);
+        output.Render(report);
         return 0;
     }
 
@@ -355,18 +361,18 @@ internal static class AnalystCommand
         switch (verb)
         {
             case "digest":
-                options.RejectUnknown("--store", "--since", "--simulated");
+                options.RejectUnknown("--store", "--since", "--simulated", "--plain");
                 Positionals(positionals, 1, "analyst digest takes no argument; use --since.");
                 var since = (options.Get("--since") ?? "24h").Trim().ToLowerInvariant();
                 if (!Ranges.Contains(since, StringComparer.Ordinal))
                     throw new CliArgumentException("--since must be one of 1h, 6h, 24h, 7d, 30d or 90d.");
                 return (AnalystRole.Digest, since, null);
             case "investigate":
-                options.RejectUnknown("--store", "--simulated");
+                options.RejectUnknown("--store", "--simulated", "--plain");
                 if (positionals.Count != 2) throw new CliArgumentException("analyst investigate takes one address or network, such as 203.0.113.7 or 203.0.113.0/24.");
                 return (AnalystRole.Investigate, Target(positionals[1]), null);
             default:
-                options.RejectUnknown("--store", "--simulated", "--continue");
+                options.RejectUnknown("--store", "--simulated", "--continue", "--plain");
                 var text = string.Join(' ', positionals.Skip(1)).Trim();
                 if (text.Length == 0) throw new CliArgumentException("analyst ask takes a question: wpshield analyst ask \"who attacked RDP last night?\"");
                 if (text.Length > AnalystLimits.MaxQuestionChars)
