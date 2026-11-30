@@ -1,95 +1,125 @@
-using System.ComponentModel;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
-using System.Windows.Documents;
-using System.Windows.Media;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Threading;
 using WPShield.Analyst;
 using WPShield.Cli;
+using WPShield.Evidence;
 
 namespace WPShield.Desktop;
 
 public partial class AnalystWindow : Window
 {
-    private const int ReportLimit = 20;
-    private const int DisplayedLines = 2048;
-    private const int DisplayedLineLength = 1024;
+    private const int ConversationLimit = 50;
+    private const string ChangedHistory = "The retained conversation changed after the preview.";
+    private static readonly AnalystQuestionTemplate FreeQuestion = AnalystQuestions.Catalog.Single(template => template.Id == "free");
     private static AnalystWindow? active;
     private readonly AnalystService service;
+    private readonly AnalystChatText text;
     private readonly bool spanish;
-    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly Action<string> copyAnswer;
+    private readonly Func<Window>? createKeySettings;
+    private readonly Dictionary<long, ConsentScope> savedConsent = [];
+    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly Stopwatch elapsed = new();
+    private ObservableCollection<AnalystChatTurn> turns = [];
+    private AnalystQuestionTemplate template = FreeQuestion;
     private AnalystStatus? status;
-    private AnalystDisclosure? accepted;
+    private ConsentScope? newConsent;
     private PreparedAnalystQuestion? draft;
     private CancellationTokenSource? operation;
+    private Window? settings;
     private Task? loading;
-    private bool initialized;
+    private long? conversationId;
+    private long draftVersion;
+    private int nextTurn = 1;
+    private bool ready;
     private bool refreshing;
-    private bool replacingReports;
+    private bool updatingComposer;
+    private bool updatingConsent;
+    private bool selectingConversation;
+    private bool running;
     private bool closed;
-    private long selectionVersion;
 
-    internal AnalystWindow(bool spanish, string path, Func<bool> elevated, Func<string, string?> environment, TimeProvider clock,
-        Func<AnalystConfiguration, string, IAnalystProvider> providers)
-        : this(spanish, new AnalystService(new AnalystHost(path, elevated, environment, _ => false, clock, providers), path))
-    {
-    }
-
-    private AnalystWindow(bool spanish, AnalystService service)
+    internal AnalystWindow(bool spanish, AnalystService service, Action<string>? copyAnswer = null,
+        Func<Window>? createKeySettings = null, GridPreferences? gridPreferences = null)
     {
         this.spanish = spanish;
         this.service = service;
+        this.copyAnswer = copyAnswer ?? Clipboard.SetText;
+        this.createKeySettings = createKeySettings;
+        text = new(service, spanish);
         InitializeComponent();
         Title = "WPShield | " + L("AI analyst", "Analista de IA");
         Heading.Text = L("AI analyst", "Analista de IA");
         StatusText.Text = L("Reading analyst status…", "Leyendo el estado del analista…");
+        ConversationsLabel.Text = L("Conversations", "Conversaciones");
+        ConversationsGrid.Columns[0].Header = ConversationsLabel.Text;
+        NewButton.Content = L("New conversation", "Nueva conversación");
         RefreshButton.Content = L("Refresh", "Actualizar");
-        RunButton.Content = L("Run", "Ejecutar");
-        CancelButton.Content = L("Cancel", "Cancelar");
         TestButton.Content = L("Test connection", "Probar conexión");
+        KeySettingsButton.Content = L("Open Settings: Analyst key", "Abrir Ajustes: Clave del analista");
+        SendButton.Content = L("Send", "Enviar");
+        StopButton.Content = L("Stop", "Detener");
         ConsentText.Text = L("I confirm that this data can be sent to this provider.", "Confirmo que estos datos pueden enviarse a este proveedor.");
-        TemplateLabel.Content = L("_Analysis", "_Análisis");
         RangeLabel.Content = L("_Range", "_Periodo");
         TargetLabel.Content = L("_IP address or /24 or /64 network", "_Dirección IP o red /24 o /64");
         SiteLabel.Content = L("Numeric IIS _site ID", "_ID numérico del sitio de IIS");
-        FreeLabel.Content = L("Your _question (no secrets)", "Tu _pregunta (sin secretos)");
-        PreviewLabel.Text = L("Exact opening message to the provider", "Mensaje inicial exacto al proveedor");
-        ReportsLabel.Text = L("Recent reports", "Informes recientes");
-        OpinionBanner.Text = ReportRenderer.Label(spanish);
-        AutomationProperties.SetName(DisclosureBox, L("What leaves the host", "Qué sale del servidor"));
+        DisclosurePanel.Header = L("What leaves the host", "Qué sale del servidor");
+        PreviewPanel.Header = L("What will be sent", "Qué se enviará");
+        AutomationProperties.SetName(ConversationFilter, L("Filter conversations", "Filtrar conversaciones"));
+        AutomationProperties.SetName(FreeBox, L("Your question (no secrets)", "Tu pregunta (sin secretos)"));
+        AutomationProperties.SetName(DisclosureBox, DisclosurePanel.Header.ToString()!);
+        AutomationProperties.SetName(QuestionPreview, PreviewPanel.Header.ToString()!);
         AutomationProperties.SetName(BlockerBox, L("Why the analyst cannot run", "Por qué no puede ejecutarse el analista"));
-        AutomationProperties.SetName(QuestionPreview, PreviewLabel.Text);
-        AutomationProperties.SetName(ReportBox, OpinionBanner.Text);
         AutomationProperties.SetName(ConsentBox, ConsentText.Text);
-        AutomationProperties.SetName(OperationText, L("Operation result", "Resultado de la operación"));
 
-        string[] columns = ["#", L("Started (UTC)", "Inicio (UTC)"), L("Role", "Rol"), L("Status", "Estado"),
-            L("Provider", "Proveedor"), L("Input tokens", "Tokens de entrada"), L("Subject", "Asunto")];
-        for (var i = 0; i < columns.Length; i++) ReportsGrid.Columns[i].Header = columns[i];
-        GridRefresh.SetDefaultSort(ReportsGrid, new SortDescription(nameof(ReportRow.Started), ListSortDirection.Descending),
-            new SortDescription(nameof(ReportRow.Id), ListSortDirection.Descending));
-        GridTable.Attach(ReportsGrid, "analyst-reports", spanish);
+        GridTable.Attach(ConversationsGrid, "analyst-conversations", spanish, ConversationFilter, gridPreferences);
         Ranges.ItemsSource = AnalystQuestions.Ranges;
         Ranges.SelectedItem = "24h";
-        Templates.ItemsSource = AnalystQuestions.Catalog.Select(template => new TemplateItem(template, spanish ? template.TitleEs : template.TitleEn)).ToArray();
-        Templates.SelectedIndex = 0;
         FreeBox.MaxLength = AnalystLimits.MaxQuestionChars;
-        timer.Tick += (_, _) => RenderElapsed();
-        initialized = true;
-        UpdateQuestion();
+        Transcript.ItemsSource = turns;
+        foreach (var guide in AnalystQuestions.Catalog.Where(guide => guide != FreeQuestion))
+        {
+            var chip = new ToggleButton
+            {
+                Content = L(guide.TitleEn, guide.TitleEs),
+                Tag = guide.Id,
+                Padding = new Thickness(7, 3, 7, 3),
+                Margin = new Thickness(0, 0, 6, 4)
+            };
+            chip.Click += (_, _) => SelectTemplate(guide);
+            TemplateChips.Children.Add(chip);
+        }
+        timer.Tick += (_, _) => RenderThinking();
+        ready = true;
+        RenderConversation();
+        UpdateButtons();
+        UpdateCounter();
     }
 
-    internal static void Open(Window owner, bool spanish, string? target = null)
-    {
-        if (active is { closed: true }) return; // Closing cancels the previous run; do not overlap its shutdown.
-        if (active is null)
+    internal static void Open(Window owner, bool spanish, string? target = null) =>
+        Open(owner, target, () =>
         {
             var host = AnalystHost.System;
-            active = new AnalystWindow(spanish, new AnalystService(host, host.DefaultStore)) { Owner = owner };
+            return new AnalystWindow(spanish, new AnalystService(host, host.DefaultStore),
+                createKeySettings: () => new SettingsWindow(spanish, AnalystSettings.Provider));
+        });
+
+    internal static void Open(Window owner, string? target, Func<AnalystWindow> create)
+    {
+        if (active is { closed: true }) return;
+        if (active is null)
+        {
+            active = create();
+            active.Owner = owner;
             if (target is not null) active.SelectTarget(target);
             active.Show();
             return;
@@ -101,22 +131,74 @@ public partial class AnalystWindow : Window
 
     private void SelectTarget(string target)
     {
-        Templates.SelectedItem = Templates.Items.OfType<TemplateItem>().Single(item => item.Template.Id == "investigate-target");
         TargetBox.Text = AnalystQuestions.TryTarget(target, out var canonical, guided: true) ? canonical : "";
+        SelectTemplate(AnalystQuestions.Catalog.Single(guide => guide.Id == "investigate-target"));
+    }
+
+    private void ShowKeySettings()
+    {
+        if (settings is not null)
+        {
+            settings.Activate();
+            return;
+        }
+        if (createKeySettings is null) return;
+        settings = createKeySettings();
+        settings.Owner = this;
+        settings.Closed += (_, _) => settings = null;
+        settings.Show();
     }
 
     private string L(string english, string es) => spanish ? es : english;
 
     private async void OnLoaded(object sender, RoutedEventArgs e) => await LoadAsync();
 
+    private async void OnActivated(object? sender, EventArgs e)
+    {
+        if (IsLoaded) await LoadAsync();
+    }
+
     private async void OnRefresh(object sender, RoutedEventArgs e) => await LoadAsync();
 
-    private async void OnRun(object sender, RoutedEventArgs e) => await RunAnalysisAsync();
+    private async void OnSend(object sender, RoutedEventArgs e) => await SendAsync();
 
     private async void OnTest(object sender, RoutedEventArgs e) => await TestConnectionAsync();
 
-    private void OnCancel(object sender, RoutedEventArgs e)
+    private void OnNew(object sender, RoutedEventArgs e) => StartNew();
+
+    private void OnStop(object sender, RoutedEventArgs e) => Stop();
+
+    private void OnKeySettings(object sender, RoutedEventArgs e) => ShowKeySettings();
+
+    private async void OnKey(object sender, KeyEventArgs e)
     {
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.N)
+        {
+            e.Handled = true;
+            StartNew();
+        }
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F)
+        {
+            e.Handled = true;
+            ConversationFilter.Focus();
+        }
+        else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.Enter && FreeBox.IsKeyboardFocusWithin)
+        {
+            e.Handled = true;
+            var preview = PreviewReady;
+            await preview;
+            if (ReferenceEquals(preview, PreviewReady)) await SendAsync();
+        }
+        else if (e.Key == Key.Escape && running)
+        {
+            e.Handled = true;
+            Stop();
+        }
+    }
+
+    private void Stop()
+    {
+        if (!running) return;
         operation?.Cancel();
         UpdateButtons();
     }
@@ -125,7 +207,7 @@ public partial class AnalystWindow : Window
     {
         closed = true;
         timer.Stop();
-        if (operation is { } running) running.Cancel();
+        if (operation is { } pending) pending.Cancel();
         else ReleaseWindow();
     }
 
@@ -137,325 +219,533 @@ public partial class AnalystWindow : Window
     internal Task LoadAsync() => closed || operation is not null ? Task.CompletedTask :
         loading is { IsCompleted: false } ? loading : loading = RefreshAsync();
 
-    private async Task RefreshAsync(AnalystReport? completed = null)
+    private async Task RefreshAsync(bool scrollLatest = false)
     {
         refreshing = true;
         UpdateButtons();
         try
         {
-            var (snapshot, reports) = await Task.Run(() => (service.Status(), service.Reports(ReportLimit).Recent));
+            var selected = conversationId;
+            var view = await Task.Run(() => ReadView(selected));
             if (closed) return;
-            RenderStatus(snapshot);
-            replacingReports = true;
+            RenderStatus(view.Status);
+            selectingConversation = true;
             try
             {
-                GridRefresh.Replace(ReportsGrid, reports.Select(Row).ToArray(), static item => (item as ReportRow)?.Id);
-                if (completed is not null)
-                    ReportsGrid.SelectedItem = ReportsGrid.Items.OfType<ReportRow>().FirstOrDefault(row => row.Id == completed.Id);
+                GridRefresh.Replace(ConversationsGrid, view.Conversations);
+                ConversationsGrid.SelectedItem = ConversationsGrid.Items.OfType<ConversationRow>().FirstOrDefault(row => row.Id == selected);
             }
-            finally { replacingReports = false; }
-            if (completed is not null)
-            {
-                selectionVersion++;
-                RenderReport(completed);
-            }
-            else if (ReportsGrid.SelectedItem is null)
-            {
-                selectionVersion++;
-                ClearReport();
-            }
+            finally { selectingConversation = false; }
+            nextTurn = view.NextTurn;
+            SetTranscript(view.Turns, scrollLatest);
+            var notice = selected is not null && turns.Count == 0 ? Unavailable
+                : view.EarlierTurnsRemoved ? L("Earlier turns were removed by retention.", "La retención eliminó turnos anteriores.") : "";
+            RenderConversation(notice);
         }
-        catch (EvidenceAccessException ex)
+        catch (EvidenceAccessException error)
         {
             if (closed) return;
-            status = null;
-            accepted = null;
-            ConsentBox.IsChecked = false;
-            StatusText.Text = L("Analyst status unavailable.", "No se pudo leer el estado del analista.");
-            DisclosureBox.Clear();
-            ShowBlocker(ex.Message, ex.Problem switch
-            {
-                EvidenceProblem.Missing => L("Check that evidence collection is running.", "Comprueba que se esté recolectando evidencia."),
-                EvidenceProblem.NotElevated => L("Open the desktop again as administrator.", "Vuelve a abrir el escritorio como administrador."),
-                _ => L("Check the evidence directory and use the same release as the collector.", "Comprueba el directorio de evidencia y usa la misma versión que el recolector.")
-            });
+            ClearStatus();
+            ShowBlocker(AccessProblem(error));
         }
-        catch (Exception ex)
+        catch (Exception error) when (error is not OutOfMemoryException)
         {
             if (closed) return;
-            status = null;
-            ShowBlocker(Failure(ex));
+            ClearStatus();
+            ShowBlocker(Failure(error));
         }
         finally
         {
+            if (!closed) await QueuePreview();
             refreshing = false;
-            if (!closed) UpdateQuestion();
+            if (!closed) UpdateButtons();
         }
+    }
+
+    private ChatView ReadView(long? selected)
+    {
+        var snapshot = service.Status();
+        var reports = selected is { } id ? service.Turns(id) : [];
+        var rows = service.Conversations(ConversationLimit).Recent.Select(summary =>
+        {
+            var title = summary.FirstQuestion is { Length: > 0 } question ? text.Line(question, 80)
+                : text.Role((summary.Id == selected ? reports : service.Turns(summary.Id)).FirstOrDefault()?.Role);
+            var utc = summary.Started.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
+            var outcome = text.Status(summary.LatestStatus);
+            var detail = L($"{utc} · {summary.TurnCount} turn(s) · {outcome}", $"{utc} · {summary.TurnCount} turno(s) · {outcome}");
+            if (summary.EarlierTurnsRemoved) detail += L(" · earlier turns removed", " · turnos anteriores eliminados");
+            return new ConversationRow(summary.Id, title, detail, summary.EarlierTurnsRemoved);
+        }).ToArray();
+        var earlierRemoved = reports.FirstOrDefault() is { Turn: > 1 } || rows.Any(row => row.Id == selected && row.EarlierTurnsRemoved);
+        return new(snapshot, rows, reports.Select(text.Stored).ToArray(), (reports.LastOrDefault()?.Turn ?? 0) + 1, earlierRemoved);
     }
 
     private void RenderStatus(AnalystStatus snapshot)
     {
+        if (status is { } previous && Scope(previous) != Scope(snapshot)) ResetConsent();
         status = snapshot;
-        if (accepted != snapshot.Disclosure)
-        {
-            accepted = null;
-            ConsentBox.IsChecked = false;
-        }
         var config = snapshot.Configuration;
+        var provider = config.Provider.Length == 0 ? L("none chosen", "sin elegir") : text.Line(config.Provider, 30);
+        var model = text.Line(config.Model, 100);
         var usage = snapshot.Usage;
-        var provider = config.Provider.Length == 0 ? L("none chosen", "sin elegir") : config.Provider;
-        var key = snapshot.KeyVariable ?? L("Key", "Clave");
-        var last = snapshot.LastReport?.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture) ?? "—";
-        StatusText.Text = SafeLines(
-            L($"Enabled: {Yes(config.Enabled)}  •  Provider: {provider}  •  Model: {config.Model}  •  {key} present: {Yes(snapshot.KeyPresent)}",
-              $"Activado: {Yes(config.Enabled)}  •  Proveedor: {provider}  •  Modelo: {config.Model}  •  {key} presente: {Yes(snapshot.KeyPresent)}"),
-            L($"Today (UTC): {usage.Runs:N0}/{config.DailyRuns:N0} runs; {usage.InputTokens:N0}/{config.DailyInputTokens:N0} paid input tokens. Last report: {last}.",
-              $"Hoy (UTC): {usage.Runs:N0}/{config.DailyRuns:N0} ejecuciones; {usage.InputTokens:N0}/{config.DailyInputTokens:N0} tokens de entrada de pago. Último informe: {last}."),
-            snapshot.MachineScoped ? L("Warning: the key is also set for the whole machine; keep it in user scope only.",
-                "Aviso: la clave también está definida para todo el equipo; usa solo el ámbito de usuario.") : "");
-        DisclosureBox.Text = SafeLines(snapshot.Disclosure.Lines(spanish).ToArray());
-        ShowBlocker(snapshot.RunBlocker, Remedy(snapshot));
+        StatusText.Text = L($"Provider: {provider} · Model: {model}\n{text.N(usage.Runs)} of {text.N(config.DailyRuns)} runs today (UTC) · {text.N(usage.InputTokens)} of {text.N(config.DailyInputTokens)} paid input tokens",
+            $"Proveedor: {provider} · Modelo: {model}\n{text.N(usage.Runs)} de {text.N(config.DailyRuns)} ejecuciones hoy (UTC) · {text.N(usage.InputTokens)} de {text.N(config.DailyInputTokens)} tokens de entrada de pago");
+        if (snapshot.MachineScoped)
+            StatusText.Text += "\n" + L("The key is also set for the whole machine; keep it in user scope only.",
+                "La clave también está definida para todo el equipo; usa solo el ámbito de usuario.");
+        DisclosureBox.Text = text.Lines(string.Join('\n', snapshot.Disclosure.Lines(spanish)));
+        var missingKey = config.Enabled && snapshot.KeyVariable is not null && !snapshot.KeyPresent;
+        ShowBlocker(Blocker(snapshot), missingKey);
+        RenderConsent();
     }
 
-    private string Yes(bool value) => value ? L("yes", "sí") : "no";
-
-    private string Remedy(AnalystStatus snapshot)
+    private void ClearStatus()
     {
-        if (snapshot.RunBlocker is null) return "";
+        status = null;
+        ResetConsent();
+        RenderConsent();
+        StatusText.Text = L("Analyst status unavailable.", "No se pudo leer el estado del analista.");
+        DisclosureBox.Clear();
+    }
+
+    private string? Blocker(AnalystStatus snapshot)
+    {
+        if (snapshot.RunBlocker is null) return null;
         var config = snapshot.Configuration;
         if (!config.Enabled)
-            return L("From an elevated PowerShell, after reviewing the disclosure:", "En PowerShell con elevación, después de revisar qué se envía:") +
-                "\nwpshield settings set analyst.enabled true --reason \"first analysis\"";
+            return L("The analyst is off (analyst.enabled is false). Review what will be sent, then turn it on in Settings.",
+                "El analista está desactivado (analyst.enabled es false). Revisa qué se enviará y actívalo en Ajustes.");
         if (snapshot.KeyVariable is null)
-            return L("Choose a provider from elevated PowerShell:", "Elige un proveedor en PowerShell con elevación:") +
-                "\nwpshield settings set analyst.provider anthropic --reason \"first analysis\"";
+            return L("No provider is chosen. Choose anthropic or relay in analyst.provider in Settings.",
+                "No se ha elegido un proveedor. Elige anthropic o relay en analyst.provider en Ajustes.");
         if (config.Provider == "relay" && config.RelayUrl is null)
-            return L("Set your Relay URL (HTTPS) from elevated PowerShell:", "Define la URL de tu Relay (HTTPS) en PowerShell con elevación:") +
-                "\nwpshield settings set analyst.relay_url https://relay.example --reason \"our Relay\"";
+            return L("analyst.relay_url is not set. Enter your HTTPS Relay URL in Settings.",
+                "analyst.relay_url no está definido. Escribe la URL HTTPS de tu Relay en Ajustes.");
         if (!snapshot.KeyPresent)
         {
-            var variable = snapshot.KeyVariable;
-            var prompt = config.Provider == "relay" ? L("Relay token", "Token del Relay") : L("Anthropic API key", "Clave de la API de Anthropic");
-            return $"""
-                {L("Save it in this account's Windows Credential Manager - it asks without showing the key:", "Guárdala en el Administrador de credenciales de Windows de esta cuenta; la pide sin mostrarla:")}
-
-                wpshield analyst key set {config.Provider}
-
-                {L("Or set the environment variable from elevated PowerShell under the same account, then open the desktop again.", "O define la variable de entorno en PowerShell con elevación con la misma cuenta y luego vuelve a abrir el escritorio.")}
-
-                $secure = Read-Host -AsSecureString -Prompt '{prompt}'
-                $plain = [System.Net.NetworkCredential]::new('', $secure).Password
-                [Environment]::SetEnvironmentVariable('{variable}', $plain, 'User')
-                Remove-Variable plain, secure
-                """;
+            var problem = snapshot.KeyProblem is { } error
+                ? "\n" + L("Windows Credential Manager could not be read: ", "No se pudo leer el Administrador de credenciales de Windows: ") + text.Line(error, 240) : "";
+            return L($"No key for {config.Provider}. Save it in Settings or use the following command:",
+                $"No hay clave para {config.Provider}. Guárdala en Ajustes o usa este comando:") +
+                $"\nwpshield analyst key set {config.Provider}" + problem;
         }
-        return L("Wait for the next UTC day or review the budget from elevated PowerShell with wpshield settings.",
-            "Espera al siguiente día UTC o revisa el presupuesto con wpshield settings en PowerShell con elevación.");
+        var reset = snapshot.Usage.DayStart.AddDays(1).ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
+        var reason = snapshot.Usage.Runs >= config.DailyRuns
+            ? L($"Daily run limit reached (analyst.daily_runs: {text.N(config.DailyRuns)}).",
+                $"Se alcanzó el límite diario de ejecuciones (analyst.daily_runs: {text.N(config.DailyRuns)}).")
+            : L($"Daily paid input-token limit reached (analyst.daily_input_tokens: {text.N(config.DailyInputTokens)}).",
+                $"Se alcanzó el límite diario de tokens de entrada de pago (analyst.daily_input_tokens: {text.N(config.DailyInputTokens)}).");
+        return reason + " " + L($"The budget resets at {reset}.", $"El presupuesto se reinicia el {reset}.");
     }
 
-    private void ShowBlocker(string? message, string remedy = "")
+    private string AccessProblem(EvidenceAccessException error) => error.Problem switch
     {
-        BlockerBox.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
-        BlockerBox.Text = message is null ? "" : SafeLines(message, "", remedy);
+        EvidenceProblem.NotElevated => L("The analyst requires elevation. Open the desktop again as administrator.",
+            "El analista requiere elevación. Vuelve a abrir el escritorio como administrador."),
+        EvidenceProblem.Missing => L("There is no evidence store. Check that evidence collection is running.",
+            "No hay un almacén de evidencia. Comprueba que se esté recolectando evidencia."),
+        _ => L("The evidence or reports could not be read. Check the directory permissions and the collector version.",
+            "No se pudo leer la evidencia o los informes. Comprueba los permisos del directorio y la versión del recolector.") +
+            "\n" + text.Lines(error.Message)
+    };
+
+    private void ShowBlocker(string? message, bool missingKey = false)
+    {
+        BlockerPanel.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
+        BlockerBox.Text = message ?? "";
+        KeySettingsButton.Visibility = missingKey ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void OnQuestionChanged(object sender, RoutedEventArgs e)
+    private async void OnConversationSelected(object sender, SelectionChangedEventArgs e)
     {
-        if (!initialized) return;
-        if (sender is TextBox box && service.Redact(box.Text) is var safe && safe != box.Text)
-        {
-            box.Text = safe;
-            box.CaretIndex = safe.Length;
-            return;
-        }
-        UpdateQuestion();
+        if (!selectingConversation && ConversationsGrid.SelectedItem is ConversationRow row)
+            await SelectConversationAsync(row.Id);
     }
 
-    private void UpdateQuestion()
+    internal Task SelectConversationAsync(long id)
     {
-        var template = (Templates.SelectedItem as TemplateItem)?.Template;
-        var parameters = template?.Parameters ?? QuestionParameter.None;
+        if (closed || refreshing || operation is not null || conversationId == id) return Task.CompletedTask;
+        conversationId = id;
+        ResetComposer();
+        SetTranscript([]);
+        RenderConversation();
+        return LoadAsync();
+    }
+
+    private void StartNew()
+    {
+        if (!NewButton.IsEnabled) return;
+        conversationId = null;
+        newConsent = null;
+        nextTurn = 1;
+        ConversationsGrid.SelectedItem = null;
+        ResetComposer();
+        SetTranscript([]);
+        RenderConversation();
+        _ = QueuePreview();
+        FreeBox.Focus();
+    }
+
+    private void ResetComposer()
+    {
+        updatingComposer = true;
+        template = FreeQuestion;
+        Ranges.SelectedItem = "24h";
+        TargetBox.Clear();
+        SiteBox.Clear();
+        FreeBox.Clear();
+        updatingComposer = false;
+        PreviewPanel.IsExpanded = conversationId is null;
+        draft = null;
+        QuestionPreview.Clear();
+        OperationText.Text = "";
+    }
+
+    private void RenderConversation(string notice = "")
+    {
+        ConversationTitle.Text = conversationId is { } id ? L($"Conversation #{id}", $"Conversación #{id}") : L("New conversation", "Nueva conversación");
+        RetentionNotice.Text = notice;
+        RetentionNotice.Visibility = notice.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        RenderConsent();
+    }
+
+    private void SetTranscript(IEnumerable<AnalystChatTurn> items, bool scrollLatest = false)
+    {
+        turns = new(items);
+        Transcript.ItemsSource = turns;
+        if (scrollLatest && turns.LastOrDefault() is { } latest) Transcript.ScrollIntoView(latest);
+    }
+
+    private void SelectTemplate(AnalystQuestionTemplate guide)
+    {
+        template = guide;
+        _ = QueuePreview();
+    }
+
+    private async void OnGuideFieldChanged(object sender, RoutedEventArgs e)
+    {
+        if (!ready || updatingComposer) return;
+        if (sender is TextBox box) CleanEditor(box, text.Line(box.Text, box.MaxLength));
+        await QueuePreview(debounce: true);
+    }
+
+    private async void OnComposerChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!ready || updatingComposer) return;
+        template = FreeQuestion;
+        var safe = text.Lines(FreeBox.Text, AnalystLimits.MaxQuestionChars);
+        safe = DisplayTextLength(safe, AnalystLimits.MaxQuestionChars);
+        if (safe != FreeBox.Text.ReplaceLineEndings("\n")) CleanEditor(FreeBox, safe);
+        await QueuePreview(debounce: true);
+    }
+
+    private void CleanEditor(TextBox box, string safe)
+    {
+        if (safe == box.Text) return;
+        updatingComposer = true;
+        box.Text = safe;
+        box.CaretIndex = safe.Length;
+        updatingComposer = false;
+    }
+
+    internal Task PreviewReady { get; private set; } = Task.CompletedTask;
+
+    private Task QueuePreview(bool debounce = false) => PreviewReady = RefreshPreviewAsync(debounce);
+
+    private async Task RefreshPreviewAsync(bool debounce = false)
+    {
+        var version = ++draftVersion;
+        draft = null;
+        foreach (var chip in TemplateChips.Children.OfType<ToggleButton>())
+            chip.IsChecked = Equals(chip.Tag, template.Id);
+        var parameters = template.Parameters;
         RangeField.Visibility = Show(QuestionParameter.Range);
         TargetField.Visibility = Show(QuestionParameter.Target);
         SiteField.Visibility = Show(QuestionParameter.SiteId);
-        FreeField.Visibility = Show(QuestionParameter.FreeText);
-        var input = new AnalystQuestionInput(Ranges.SelectedItem as string, TargetBox.Text, SiteBox.Text, FreeBox.Text);
-        draft = status is not null && template?.Compose(input, status.Configuration.Spanish) is { } question
-            ? service.Prepare(question, status.Disclosure) : null;
-        QuestionPreview.Text = draft?.Message ?? "";
-        InputHint.Text = draft is not null || status is null ? "" : parameters switch
+        var input = new AnalystQuestionInput(Ranges.SelectedItem as string, text.Line(TargetBox.Text, 64),
+            text.Line(SiteBox.Text, 10), FreeBox.Text.ReplaceLineEndings(" "));
+        var question = template.Compose(input, status?.Configuration.Spanish ?? spanish);
+        if (template != FreeQuestion)
+        {
+            updatingComposer = true;
+            FreeBox.Text = question is null ? "" : text.Lines(question.Text);
+            updatingComposer = false;
+        }
+        UpdateCounter();
+        QuestionPreview.Clear();
+        InputHint.Text = question is not null ? "" : parameters switch
         {
             QuestionParameter.Target => L("Enter an IP address or a /24 or /64 network without host bits.",
                 "Escribe una dirección IP o una red /24 o /64 sin bits de host."),
-            QuestionParameter.FreeText => L("Enter a question, without keys or other secrets.", "Escribe una pregunta, sin claves ni otros secretos."),
-            _ => L("Choose a range and enter the numeric IIS site ID when requested.",
-                "Elige un periodo y escribe el ID numérico del sitio de IIS cuando se pida.")
+            _ when parameters.HasFlag(QuestionParameter.SiteId) => L("Enter the numeric IIS site ID.",
+                "Escribe el ID numérico del sitio de IIS."),
+            _ => ""
         };
+        UpdateButtons();
+        if (closed || status is null || question is null) return;
+        var id = conversationId;
+        var scope = Scope(status);
+        if (debounce && id is not null) await Task.Delay(TimeSpan.FromMilliseconds(150));
+        if (closed || version != draftVersion) return;
+        try
+        {
+            var prepared = id is null ? service.Prepare(question, scope.Disclosure) :
+                await Task.Run(() => service.Prepare(question, scope.Disclosure, id));
+            if (closed || version != draftVersion) return;
+            draft = prepared;
+            QuestionPreview.Text = prepared.Message;
+        }
+        catch (AnalystConversationUnavailableException)
+        {
+            if (closed || version != draftVersion) return;
+            RenderConversation(Unavailable);
+            InputHint.Text = Unavailable;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            if (closed || version != draftVersion) return;
+            InputHint.Text = error is EvidenceAccessException access ? AccessProblem(access) : Failure(error);
+        }
         UpdateButtons();
 
         Visibility Show(QuestionParameter parameter) => parameters.HasFlag(parameter) ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private void UpdateCounter() => Counter.Text = $"{text.N(FreeBox.Text.Length)} / {text.N(AnalystLimits.MaxQuestionChars)}";
+
     private void OnConsent(object sender, RoutedEventArgs e)
     {
-        if (!initialized) return;
-        accepted = ConsentBox.IsChecked == true ? status?.Disclosure : null;
+        if (updatingConsent || status is null) return;
+        var value = ConsentBox.IsChecked == true ? Scope(status) : null;
+        if (conversationId is not { } id) newConsent = value;
+        else if (value is null) savedConsent.Remove(id);
+        else savedConsent[id] = value;
         UpdateButtons();
+    }
+
+    private ConsentScope? Accepted => conversationId is { } id ? savedConsent.GetValueOrDefault(id) : newConsent;
+
+    private static ConsentScope Scope(AnalystStatus snapshot) => new(snapshot.Disclosure, snapshot.Configuration.Model);
+
+    private void ResetConsent()
+    {
+        newConsent = null;
+        savedConsent.Clear();
+    }
+
+    private void RenderConsent()
+    {
+        var accepted = status is not null && Scope(status) == Accepted;
+        updatingConsent = true;
+        ConsentBox.IsChecked = accepted;
+        updatingConsent = false;
+        DisclosurePanel.IsExpanded = !accepted && status is not null;
     }
 
     private void UpdateButtons()
     {
-        var idle = !refreshing && operation is null;
-        var ready = status is { RunBlocker: null };
-        RunButton.IsEnabled = idle && ready && draft is not null && ConsentBox.IsChecked == true && accepted == draft.Disclosure;
+        var idle = !closed && !refreshing && operation is null;
+        var canContinue = conversationId is null || turns.Count > 0;
+        var canSend = status is { RunBlocker: null } && canContinue;
+        SendButton.IsEnabled = idle && canSend && draft is not null && status is not null && Scope(status) == Accepted;
         TestButton.IsEnabled = idle && status is { ConnectionBlocker: null };
-        CancelButton.IsEnabled = operation is { IsCancellationRequested: false };
+        StopButton.IsEnabled = running && operation is { IsCancellationRequested: false };
         RefreshButton.IsEnabled = idle;
-        ConsentBox.IsEnabled = idle && ready;
-        QuestionFields.IsEnabled = operation is null;
+        NewButton.IsEnabled = idle;
+        ConversationsGrid.IsEnabled = idle;
+        KeySettingsButton.IsEnabled = idle && createKeySettings is not null;
+        ConsentBox.IsEnabled = idle && canSend;
+        Composer.IsEnabled = idle;
     }
 
-    internal Task RunAnalysisAsync()
+    internal Task SendAsync()
     {
-        if (!RunButton.IsEnabled || draft is not { } prepared) return Task.CompletedTask;
-        return WorkAsync(L("Running analysis…", "Ejecutando análisis…"), async token =>
+        if (!SendButton.IsEnabled || draft is not { } prepared || Accepted is not { } consent) return Task.CompletedTask;
+        return WorkAsync(turn: true, async token =>
         {
-            var report = await Task.Run(() => service.RunAsync(prepared, token));
-            if (!closed)
-                OperationText.Text = report.Status == ReportStatus.Cancelled
-                    ? L("Analysis cancelled.", "Análisis cancelado.") : L("Report saved.", "Informe guardado.");
-            return report;
+            var fresh = await Task.Run(service.Status, token);
+            if (closed) return false;
+            RenderStatus(fresh);
+            if (Scope(fresh) != consent) throw new AnalystDisclosureChangedException();
+            if (Blocker(fresh) is { } blocker)
+            {
+                OperationText.Text = blocker;
+                return false;
+            }
+
+            var pending = text.Pending(prepared.Question.Text, nextTurn);
+            turns.Add(pending);
+            Transcript.ScrollIntoView(pending);
+            try
+            {
+                var report = await Task.Run(() => service.RunAsync(prepared, token,
+                    (_, model) =>
+                    {
+                        // The service rechecks disclosure; also fence a model change since Status, before it sends.
+                        if (!StringComparer.Ordinal.Equals(consent.Model, model)) throw new AnalystDisclosureChangedException();
+                    },
+                    (name, arguments) =>
+                    {
+                        var chip = text.Tool(name, arguments);
+                        _ = Dispatcher.InvokeAsync(() =>
+                        {
+                            if (closed || !turns.Contains(pending) || pending.Tools.Count >= AnalystRunner.MaxToolCalls) return;
+                            pending.Tools.Add(chip);
+                            RenderThinking(pending.Tools.Count);
+                            Transcript.ScrollIntoView(pending);
+                        });
+                    }), token);
+                if (closed) return false;
+                conversationId = report.ConversationId;
+                savedConsent[report.ConversationId] = consent;
+                newConsent = null;
+                ResetComposer();
+                return true;
+            }
+            finally { turns.Remove(pending); }
         });
     }
 
     internal Task TestConnectionAsync()
     {
         if (!TestButton.IsEnabled) return Task.CompletedTask;
-        return WorkAsync(L("Testing the connection…", "Probando la conexión…"), async token =>
+        return WorkAsync(turn: false, async token =>
         {
-            var result = await Task.Run(() => service.TestAsync(token));
-            if (closed) return null;
-            var lines = new List<string> { $"{L(result.Ok ? "Connection answered" : "Connection failed", result.Ok ? "La conexión respondió" : "Falló la conexión")} ({result.Provider}): {result.Summary}" };
+            var result = await Task.Run(() => service.TestAsync(token), token);
+            if (closed) return false;
+            var heading = result.Ok ? L("Connection answered", "La conexión respondió") : L("Connection failed", "Falló la conexión");
+            var lines = new List<string> { $"{heading} ({result.Provider}): {result.Summary}" };
             lines.AddRange(result.Details.Select(detail => $"{detail.Key}: {detail.Value}"));
             if (result.Ok && result.Provider == "relay")
                 lines.Add(L("Verify that this is the intended project.", "Comprueba que sea el proyecto correcto."));
-            OperationText.Text = SafeLines([.. lines]);
-            return null;
+            OperationText.Text = text.Lines(string.Join('\n', lines));
+            return false;
         });
     }
 
-    private async Task WorkAsync(string progress, Func<CancellationToken, Task<AnalystReport?>> work)
+    private async Task WorkAsync(bool turn, Func<CancellationToken, Task<bool>> work)
     {
         using var cancel = new CancellationTokenSource();
         operation = cancel;
-        OperationText.Text = progress;
-        elapsed.Restart();
-        RenderElapsed();
-        timer.Start();
+        running = turn;
+        OperationText.Text = turn ? "" : L("Testing the connection…", "Probando la conexión…");
+        var scrollLatest = false;
+        if (turn)
+        {
+            elapsed.Restart();
+            ThinkingText.Visibility = Visibility.Visible;
+            RenderThinking(0);
+            timer.Start();
+        }
         UpdateButtons();
-        AnalystReport? report = null;
-        try { report = await work(cancel.Token); }
+        try { scrollLatest = await work(cancel.Token); }
         catch (AnalystDisclosureChangedException)
+        {
+            ResetConsent();
+            if (!closed) OperationText.Text = L("The analyst configuration changed. Review and confirm the disclosure again; nothing was sent.",
+                "La configuración del analista cambió. Revisa y confirma de nuevo qué se envía; no se envió nada.");
+        }
+        catch (AnalystConversationUnavailableException)
+        {
+            if (!closed) OperationText.Text = Unavailable;
+        }
+        catch (AnalystBlockedException error) when (error.Message.StartsWith(ChangedHistory, StringComparison.Ordinal))
         {
             if (!closed)
             {
-                ConsentBox.IsChecked = false;
-                OperationText.Text = L("The analyst configuration changed. Review and confirm the disclosure again; nothing was sent.",
-                    "La configuración del analista cambió. Revisa y confirma de nuevo qué se envía; no se envió nada.");
+                OperationText.Text = L("The conversation changed since the preview. Review what will be sent and press Send again.",
+                    "La conversación cambió desde la vista previa. Revisa qué se enviará y vuelve a pulsar Enviar.");
+                PreviewPanel.IsExpanded = true;
             }
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
             if (!closed) OperationText.Text = L("Cancelled.", "Cancelado.");
         }
-        catch (Exception ex)
+        catch (Exception error) when (error is not OutOfMemoryException)
         {
-            if (!closed)
-                OperationText.Text = ex is AnalystBudgetException or AnalystBlockedException or EvidenceAccessException
-                    ? SafeLines(ex.Message) : Failure(ex);
+            if (!closed) OperationText.Text = error switch
+            {
+                EvidenceAccessException access => AccessProblem(access),
+                AnalystBlockedException or AnalystBudgetException => text.Lines(error.Message),
+                _ => Failure(error)
+            };
         }
         finally
         {
             timer.Stop();
             elapsed.Stop();
+            running = false;
             if (!closed)
             {
-                RenderElapsed();
-                await RefreshAsync(report);
+                ThinkingText.Visibility = Visibility.Collapsed;
+                await RefreshAsync(scrollLatest);
             }
             operation = null;
             if (closed) ReleaseWindow();
-            else UpdateButtons();
-        }
-    }
-
-    private void RenderElapsed() => ElapsedText.Text =
-        L("Elapsed: ", "Transcurrido: ") + elapsed.Elapsed.ToString(@"mm\:ss", CultureInfo.InvariantCulture);
-
-    private async void OnReportSelected(object sender, SelectionChangedEventArgs e)
-    {
-        if (replacingReports || closed) return;
-        var version = ++selectionVersion;
-        if (ReportsGrid.SelectedItem is not ReportRow row)
-        {
-            ClearReport();
-            return;
-        }
-        ClearReport();
-        try
-        {
-            var report = await Task.Run(() => service.Report(row.Id));
-            if (closed || version != selectionVersion) return;
-            if (report is not null) RenderReport(report);
-            else OperationText.Text = L("This report is no longer stored.", "Este informe ya no está guardado.");
-        }
-        catch (Exception ex)
-        {
-            if (!closed && version == selectionVersion)
-                OperationText.Text = ex is EvidenceAccessException ? SafeLines(ex.Message) : Failure(ex);
-        }
-    }
-
-    private void RenderReport(AnalystReport report)
-    {
-        ClearReport();
-        var paragraph = new Paragraph { Margin = new Thickness(0) };
-        ReportBox.Document.Blocks.Add(paragraph);
-        var count = 0;
-        ReportRenderer.Render(report, (raw, highlight) =>
-        {
-            foreach (var line in service.Redact(raw).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
+            else
             {
-                if (count++ >= DisplayedLines) return;
-                var run = new Run(DisplayText.Clean(line, DisplayedLineLength));
-                if (highlight)
-                {
-                    run.Background = Brushes.Moccasin;
-                    run.FontWeight = FontWeights.SemiBold;
-                }
-                paragraph.Inlines.Add(run);
-                paragraph.Inlines.Add(new LineBreak());
+                UpdateButtons();
+                if (turn) FreeBox.Focus();
             }
-        });
-        if (count > DisplayedLines)
-            paragraph.Inlines.Add(new Run(L("[Display shortened.]", "[Vista abreviada.]")));
-        ReportBox.ScrollToHome();
+        }
     }
 
-    private void ClearReport() => ReportBox.Document.Blocks.Clear();
+    private void RenderThinking(int? toolCount = null)
+    {
+        var count = toolCount ?? turns.LastOrDefault()?.Tools.Count ?? 0;
+        var time = elapsed.Elapsed.ToString(@"mm\:ss", CultureInfo.InvariantCulture);
+        ThinkingText.Text = L($"Thinking… {time} · {count} tool calls", $"Analizando… {time} · {count} llamadas");
+        if (AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged) &&
+            UIElementAutomationPeer.CreatePeerForElement(ThinkingText) is { } peer)
+            peer.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
 
-    private string SafeLines(params string[] lines) => string.Join(Environment.NewLine, lines
-        .SelectMany(line => service.Redact(line).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
-        .Select(line => DisplayText.Clean(line, DisplayedLineLength)));
+    private void OnAnswerChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is RichTextBox { IsLoaded: true } box)
+            box.Document = text.Document((e.NewValue as AnalystChatTurn)?.Answer ?? "");
+    }
+
+    private void OnAnswerLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is RichTextBox box)
+            box.Document = text.Document((box.DataContext as AnalystChatTurn)?.Answer ?? "");
+    }
+
+    private void OnCopyAnswer(object sender, RoutedEventArgs e) => CopyAnswer((sender as FrameworkElement)?.DataContext);
+
+    private void OnCopyAnswerCommand(object sender, ExecutedRoutedEventArgs e)
+    {
+        e.Handled = true;
+        CopyAnswer((sender as FrameworkElement)?.DataContext);
+    }
+
+    private void CopyAnswer(object? data)
+    {
+        if (data is not AnalystChatTurn { HasAnswer: true } turn) return;
+        try { copyAnswer(turn.OpinionLabel + Environment.NewLine + text.Lines(turn.Answer)); }
+        catch (COMException)
+        {
+            OperationText.Text = L("The clipboard was busy. Try copying again.", "El portapapeles estaba ocupado. Vuelve a intentar copiar.");
+        }
+    }
+
+    private string Unavailable => L("This conversation can no longer be continued: retention removed its turns. Start a new conversation.",
+        "Esta conversación ya no se puede continuar: la retención eliminó sus turnos. Empieza una conversación nueva.");
 
     private string Failure(Exception error) => L("The analyst could not complete this operation", "El analista no pudo completar la operación") +
         $" ({DisplayText.Clean(error.GetType().Name)}).";
 
-    private ReportRow Row(AnalystReport report) => new(report.Id, report.Started.UtcDateTime,
-        SafeLines(report.Role), SafeLines(report.Status), SafeLines(report.Provider), report.InputTokens,
-        DisplayText.Clean(service.Redact(report.Role == "ask" ? report.Question ?? "" : report.Subject ?? ""), 80));
+    private static string DisplayTextLength(string value, int limit) =>
+        value.Length <= limit ? value : value[..(char.IsHighSurrogate(value[limit - 1]) ? limit - 1 : limit)];
 
-    private sealed record TemplateItem(AnalystQuestionTemplate Template, string Title);
+    private sealed record ConsentScope(AnalystDisclosure Disclosure, string Model);
 
-    private sealed record ReportRow(long Id, DateTime Started, string Role, string Status, string Provider, long Tokens, string Subject);
+    private sealed record ConversationRow(long Id, string Title, string Detail, bool EarlierTurnsRemoved)
+    {
+        public string SearchText => $"{Title} · {Detail}";
+    }
+
+    private sealed record ChatView(AnalystStatus Status, ConversationRow[] Conversations, AnalystChatTurn[] Turns, int NextTurn, bool EarlierTurnsRemoved);
 }

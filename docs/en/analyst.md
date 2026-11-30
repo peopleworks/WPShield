@@ -112,17 +112,20 @@ that account. To remove it:
 
 ## From the desktop
 
-Open **Analyst** from the main navigation or **AI analyst** from the command center. The window shows the
-provider and model, whether the key is present, today's usage and the last report time. When it
-cannot run, it shows why and gives copyable steps; it does not change settings. To manage the key,
-use **Settings → Analyst key**. After setting the user environment variable as above, **close and
-reopen the desktop under the same account** so the new process sees it.
+Open **Analyst** from the main navigation or **AI analyst** from the command center. The header shows
+the provider, model and today's UTC budget. **Test connection** makes the same check as
+`wpshield analyst test`; for the Relay, verify the project it names. If a key is missing, open
+**Settings → Analyst key** from the blocker or use the command shown. After changing a user
+environment variable, **close and reopen the desktop under the same account** so it sees the new value.
 
-**Test connection** makes the same provider check as `wpshield analyst test`. For the Relay, verify
-that the returned project is the one you intend to use. To run an analysis, review what leaves the
-host, confirm it once per window session, read the exact opening message, and click **Run**.
-Changing the provider, Relay URL or disclosure settings requires fresh confirmation. Nothing runs
-when the window opens or when you select a row or template.
+Start a **New conversation** (Ctrl+N) or select one of the 50 most recently active conversations.
+Ctrl+F focuses the filter. Review **What leaves the host** and confirm it for this conversation.
+Confirmation lives only in the open window. Confirm again after a change to the provider, model,
+Relay address or disclosure settings. **What will be sent** shows the exact message, expanded for
+the first turn and available with one click for follow-ups. A follow-up includes up to six earlier
+questions and opinions within the 24,000-character message limit. It does not resend earlier
+tool-call arguments or tool results, but a prior opinion may quote them. Each turn counts against
+the day's runs and the same paid input-token budget as the CLI.
 
 | Guided analysis | Inputs and question |
 | --- | --- |
@@ -139,10 +142,12 @@ template includes the ID only, never the site name; the tools still apply both p
 their results. Right-click a row in **Attacks**, **Networks** or **Web** and choose **Analyze with
 AI…** to prefill the source without starting a run.
 
-Only one analysis runs at a time in the window. **Cancel** or closing the window stops it. A saved
-report opens in the pane; you can also select one of the 20 most recent reports and export the list
-with **Export CSV…**. The report pane shows untrusted plain text, highlights recommendations that
-would loosen protection, and never opens a link or applies a change.
+Start each turn yourself with **Send** or Enter in the composer; Shift+Enter adds a line. Opening
+the window, selecting a conversation or prefilling a guided question never sends anything. Only one
+turn runs at a time. **Stop**, Esc or closing the window cancels it. The transcript shows the
+read-only tool calls as they happen and the answer when it arrives. Answers are plain text with
+paragraphs and lists: links are not clickable and nothing runs. Recommendations that could loosen
+protection are highlighted. **Copy answer** copies cleaned, redacted text with the opinion label.
 
 ## What leaves the host
 
@@ -173,7 +178,7 @@ address reads `"withheld"`; with it, those names reach the provider too, each ma
 | --- | --- | --- |
 | Tool calls per run | 12 | The run is **stopped** and named; nothing the model wrote is kept |
 | Output per turn | 16,000 tokens | The answer is kept and marked **cut off** |
-| Time per run | 5 minutes | The run is stopped as **timeout**. Use **Cancel** in the desktop or Ctrl+C in the CLI to stop it early |
+| Time per run | 5 minutes | The run is stopped as **timeout**. Use **Stop** in the desktop or Ctrl+C in the CLI to stop it early |
 | Runs per UTC day | `analyst.daily_runs`, default 10 | The next run is **refused** before anything is sent |
 | Input tokens per UTC day | `analyst.daily_input_tokens`, default 2,000,000 | The next run is **refused**; a run that reaches it halfway is **stopped** |
 
@@ -184,7 +189,7 @@ providers you pay: Relay tokens are recorded in the report and counted as zero. 
 counted in the report store, by the UTC day.
 
 **Nothing starts a run by itself.** No detection, decision or attack volume ever calls the analyst; an
-attacker must not be able to run up your bill. A run starts when you click **Run**, type a command, or when a
+attacker must not be able to run up your bill. A run starts when you press **Send**, type a command, or when a
 scheduled task **you create by hand** runs `wpshield analyst digest`. Such a task has to run elevated,
 as the account whose environment holds the key.
 
