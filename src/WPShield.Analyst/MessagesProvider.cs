@@ -174,17 +174,27 @@ internal sealed class MessagesProvider : IAnalystProvider, IDisposable
 
     private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
-    /// <summary>The text of an HTML error page, with tags dropped and whitespace collapsed. No parser, no regex.</summary>
+    /// <summary>
+    /// The text of an HTML error page, with tags dropped, <c>style</c> and <c>script</c> contents skipped (IIS's own
+    /// 500.30 page opens with its stylesheet) and whitespace collapsed. No parser, no regex.
+    /// </summary>
     private static string WithoutTags(string html)
     {
         var text = new System.Text.StringBuilder(Math.Min(html.Length, 4096));
-        var inTag = false;
         var space = false;
-        foreach (var c in html)
+        var i = 0;
+        while (i < html.Length)
         {
-            if (c == '<') { inTag = true; continue; }
-            if (c == '>') { inTag = false; space = true; continue; }
-            if (inTag) continue;
+            var c = html[i];
+            if (c == '<')
+            {
+                var skipTo = SkippedElementEnd(html, i);
+                var close = html.IndexOf('>', skipTo);
+                i = close < 0 ? html.Length : close + 1;
+                space = true;
+                continue;
+            }
+            i++;
             if (char.IsWhiteSpace(c)) { space = true; continue; }
             if (space && text.Length > 0) text.Append(' ');
             space = false;
@@ -192,7 +202,18 @@ internal sealed class MessagesProvider : IAnalystProvider, IDisposable
         }
         return text.ToString();
     }
-    private static async Task<string> ReadBoundedAsync(HttpContent content, int max, CancellationToken cancellationToken)
+
+    /// <summary>Where the closing tag of a <c>style</c> or <c>script</c> element opened at <paramref name="at"/> starts; otherwise <paramref name="at"/>.</summary>
+    private static int SkippedElementEnd(string html, int at)
+    {
+        foreach (var name in new[] { "style", "script" })
+        {
+            if (string.Compare(html, at + 1, name, 0, name.Length, StringComparison.OrdinalIgnoreCase) != 0) continue;
+            var end = html.IndexOf("</" + name, at, StringComparison.OrdinalIgnoreCase);
+            return end < 0 ? html.Length : end;
+        }
+        return at;
+    }    private static async Task<string> ReadBoundedAsync(HttpContent content, int max, CancellationToken cancellationToken)
     {
         await using var stream = await content.ReadAsStreamAsync(cancellationToken);
         var buffer = new byte[max];

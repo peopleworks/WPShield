@@ -273,6 +273,22 @@ public sealed class MessagesProviderTests
         Assert.Equal("", MessagesProvider.RelayHint(HttpStatusCode.InternalServerError));
     }
     [Fact]
+    public void AnIisStartupFailurePageReadsAsItsTextNotItsStylesheet()
+    {
+        using var provider = MessagesProvider.Relay(Key, Relay, "claude-opus-5-5", "medium", new FakeHandler());
+        var page = "<!DOCTYPE html><html><head><title> HTTP Error 500.30 - ASP.NET Core app failed to start </title>" +
+            "<style type=\"text/css\"> body { font-family: 'Segoe UI', Tahoma; } h1 { margin: 0; } </style>" +
+            "<SCRIPT>var x = 1 < 2;</SCRIPT></head><body><h1> HTTP Error 500.30 - ASP.NET Core app failed to start </h1>" +
+            "<h2> Common solutions to this issue: </h2><li>The app failed to start</li></body></html>";
+
+        var said = provider.RelayError(page, "text/html");
+
+        Assert.StartsWith("its answer (text/html) begins: HTTP Error 500.30 - ASP.NET Core app failed to start HTTP Error 500.30", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("font-family", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("var x", said, StringComparison.Ordinal);
+        Assert.Contains("Common solutions to this issue:", said, StringComparison.Ordinal);
+    }
+    [Fact]
     public async Task AFourHundredFromTheRelaySaysWhatTheRelaySaid()
     {
         var handler = new FakeHandler().Then(HttpStatusCode.BadRequest, """{"error":"this token belongs to another project"}""");
