@@ -184,11 +184,12 @@ including ones added after this page was written - with its value and whether it
 Select one to see what it does, its current value, who changed it last and when, its default, when
 it takes effect, and its history: when, who, the old and new value, and the reason.
 
-Each setting is edited with a control that fits its type: a check box for on and off, a box for a
-number or a word, a table of **Address or network** and **Label** for `labels.addresses`, and a list
-of entries for a list of addresses. Any other shape is edited as JSON, and **Edit as JSON** switches any
-editor to JSON text and back, for a value the table or the list cannot hold. Whether a value is acceptable
-is decided by the same check `wpshield settings set` uses, and its answer appears under the editor.
+Each setting declares its editor in the catalog: on/off, a bounded whole number, fixed choices with
+explanations, an HTTPS URL or other text, or rows for allowed addresses, labels and IIS site names.
+Site suggestions come from the last stored IIS snapshot; free entry is always available.
+**Advanced (JSON)** switches to JSON text without bypassing the check `wpshield settings set` uses.
+The window shows a correction and example under an invalid value, and previews a valid change with
+its old value, new value and when it takes effect.
 **Save** stays disabled until the value is valid, differs from the current one, and has a
 **reason**. **Reset to default** removes the stored value and needs a reason too. Every change is
 recorded with your Windows user name and the reason, exactly as the command line records it.

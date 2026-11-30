@@ -148,6 +148,16 @@ dos medidas por dirección. Un guion indica que falta evidencia de esa direcció
 Selecciona filas para ver qué proporción representaron en el periodo. **Ambos** muestra las dos
 medidas históricas. La pestaña ofrece evidencia de solo lectura.
 
+### Editar ajustes en el escritorio
+
+**Ajustes** usa controles de activado o desactivado, cuadros numéricos con límites, opciones
+desplegables con explicaciones y filas para direcciones permitidas, etiquetas y sitios IIS. Los
+sitios sugeridos vienen de la última instantánea de IIS guardada; también puedes escribir el nombre.
+Un valor inválido deshabilita **Guardar** y muestra cómo corregirlo, con un ejemplo.
+**Avanzado (JSON)** usa la misma validación. Antes de guardar, revisa el valor anterior, el nuevo y
+cuándo surte efecto el cambio. Para guardar se requieren permisos de administrador y un motivo que
+queda en el historial.
+
 ### Tablas del escritorio: orden y exportación a CSV
 
 **Uso de las tablas.** Haz clic en un encabezado para ordenar y vuelve a hacer clic para invertir el

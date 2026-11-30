@@ -1,29 +1,13 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using WPShield.Evidence;
 
 namespace WPShield.Desktop;
-
-/// <summary>How a setting is edited, decided by the shape of its catalog default.</summary>
-internal enum SettingEditorKind
-{
-    /// <summary>A JSON boolean.</summary>
-    Toggle,
-    /// <summary>A JSON number.</summary>
-    Number,
-    /// <summary>A JSON string.</summary>
-    Text,
-    /// <summary>A JSON object of address or network to text: the shape of <c>labels.addresses</c>.</summary>
-    AddressTable,
-    /// <summary>A JSON array of strings, such as a list of addresses.</summary>
-    StringList,
-    /// <summary>Any other shape, or a stored value that does not have its default's shape: edited as JSON text.</summary>
-    Json
-}
 
 /// <summary>One row of the address table editor.</summary>
 internal sealed class AddressLabelRow : Observable
@@ -96,19 +80,23 @@ internal static class SettingEditors
     /// The default's editor, unless the current value does not have that shape - written by a newer
     /// build, or by hand - in which case it is edited as JSON rather than misread.
     /// </summary>
-    internal static SettingEditorKind KindFor(JsonNode defaultValue, JsonNode? current)
+    internal static SettingEditorKind KindFor(SettingDefinition definition, JsonNode? current)
     {
-        var kind = KindFor(defaultValue);
-        return current is null || Fits(kind, current) ? kind : SettingEditorKind.Json;
+        var kind = definition.Editor?.Kind ?? KindFor(definition.Default);
+        return Fits(definition, kind, current ?? definition.Default) ? kind : SettingEditorKind.Json;
     }
 
-    internal static bool Fits(SettingEditorKind kind, JsonNode node) => kind switch
+    internal static bool IsList(SettingEditorKind kind) =>
+        kind is SettingEditorKind.StringList or SettingEditorKind.AddressList or SettingEditorKind.SiteList;
+
+    internal static bool Fits(SettingDefinition definition, SettingEditorKind kind, JsonNode node) => kind switch
     {
         SettingEditorKind.Toggle => node is JsonValue v && v.GetValueKind() is JsonValueKind.True or JsonValueKind.False,
         SettingEditorKind.Number => node is JsonValue v && v.GetValueKind() == JsonValueKind.Number,
-        SettingEditorKind.Text => IsString(node),
+        SettingEditorKind.Text or SettingEditorKind.HttpsUrl => IsString(node),
+        SettingEditorKind.Choice => IsString(node) && definition.Editor?.Options?.Any(o => o.Value == node.GetValue<string>()) == true,
         SettingEditorKind.AddressTable => node is JsonObject map && map.All(p => IsString(p.Value)),
-        SettingEditorKind.StringList => node is JsonArray list && list.All(IsString),
+        _ when IsList(kind) => node is JsonArray list && list.All(IsString),
         _ => true
     };
 
@@ -125,14 +113,14 @@ internal static class SettingEditors
     /// only one of its two cells is kept, so the catalog says what is missing. Returns the address
     /// that appears twice instead, because an object would keep only one of them.
     /// </summary>
-    internal static (JsonObject? Value, string? Duplicate) Table(IEnumerable<AddressLabelRow> rows)
+    internal static (JsonObject? Value, string? Duplicate) Table(IEnumerable<AddressLabelRow> rows, bool legacy = true)
     {
         var map = new JsonObject();
         foreach (var row in rows)
         {
-            var address = row.Address.Trim();
-            var label = row.Label.Trim();
-            if (address.Length == 0 && label.Length == 0) continue;
+            var address = legacy ? row.Address.Trim() : row.Address;
+            var label = legacy ? row.Label.Trim() : row.Label;
+            if (legacy && address.Length == 0 && label.Length == 0) continue;
             if (map.ContainsKey(address)) return (null, address);
             map[address] = label;
         }
@@ -140,13 +128,13 @@ internal static class SettingEditors
     }
 
     /// <summary>The list as a JSON array, in row order, blank rows left out.</summary>
-    internal static JsonArray List(IEnumerable<ListItemRow> rows)
+    internal static JsonArray List(IEnumerable<ListItemRow> rows, bool legacy = true)
     {
         var list = new JsonArray();
         foreach (var row in rows)
         {
-            var value = row.Value.Trim();
-            if (value.Length > 0) list.Add(value);
+            var value = legacy ? row.Value.Trim() : row.Value;
+            if (!legacy || value.Length > 0) list.Add(value);
         }
         return list;
     }
@@ -155,13 +143,18 @@ internal static class SettingEditors
     /// What the catalog says about this exact JSON text: <see langword="null"/> when it would be
     /// accepted, otherwise the catalog's own description of what it expects.
     /// </summary>
-    internal static string? Check(SettingDefinition definition, string json)
+    internal static bool TryParse(string json, out JsonNode? node)
     {
-        if (json.Length > EvidenceSettings.MaxValueBytes) return $"at most {EvidenceSettings.MaxValueBytes} bytes";
-        JsonNode? node;
-        try { node = JsonNode.Parse(json); }
-        catch (JsonException) { return "valid JSON"; }
-        return node is null ? "a value, not null" : definition.Validate(node);
+        try
+        {
+            node = JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false });
+            return true;
+        }
+        catch (JsonException)
+        {
+            node = null;
+            return false;
+        }
     }
 }
 
@@ -170,6 +163,7 @@ internal sealed class SettingEdit
 {
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
     private readonly bool spanish;
+    private readonly SettingPresentation presentation;
     private readonly SettingEditorKind shaped;
     private bool asJson;
     private bool toggle;
@@ -180,8 +174,9 @@ internal sealed class SettingEdit
     {
         Definition = definition;
         this.spanish = spanish;
+        presentation = new(spanish);
         Current = current;
-        shaped = SettingEditors.KindFor(definition.Default, current);
+        shaped = SettingEditors.KindFor(definition, current);
         CurrentJson = current?.ToJsonString();
         // Subscribed first, so every row Load adds - now or after a switch back from JSON - is watched once.
         Addresses.CollectionChanged += OnRowsChanged;
@@ -236,6 +231,15 @@ internal sealed class SettingEdit
 
     internal bool HasReason => !string.IsNullOrWhiteSpace(reason);
 
+    internal void Step(int direction)
+    {
+        if (Kind != SettingEditorKind.Number || Definition.Editor is not { Minimum: int min, Maximum: int max }) return;
+        var next = long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+            ? value < min ? min : value > max ? max : Math.Clamp(value + direction, min, max)
+            : Definition.Default.GetValue<int>();
+        Text = next.ToString(CultureInfo.InvariantCulture);
+    }
+
     /// <summary>
     /// The JSON text the editor would store, or <see langword="null"/>, and why it would be refused:
     /// the catalog's own words, or what JSON cannot represent.
@@ -249,46 +253,48 @@ internal sealed class SettingEdit
                 json = toggle ? "true" : "false";
                 break;
             case SettingEditorKind.Number:
-                // Text that is not a JSON number goes to the catalog as text, so the catalog's own
-                // sentence ("a whole number from 1 to 90") is what the operator reads.
+                // Non-numeric input still goes to the catalog, as a JSON string.
                 var trimmed = text.Trim();
                 json = IsJsonNumber(trimmed) ? trimmed : JsonValue.Create(trimmed).ToJsonString();
                 break;
             case SettingEditorKind.Text:
-                json = JsonValue.Create(text.Trim()).ToJsonString();
+            case SettingEditorKind.Choice:
+            case SettingEditorKind.HttpsUrl:
+                json = JsonValue.Create(Definition.Editor is null ? text.Trim() : text).ToJsonString();
                 break;
             case SettingEditorKind.AddressTable:
-                var (table, duplicate) = SettingEditors.Table(Addresses);
+                var (table, duplicate) = SettingEditors.Table(Addresses, Definition.Editor is null);
                 if (table is null)
                     return (null, L($"'{DisplayText.Clean(duplicate, 64)}' appears in two rows; keep one.",
                         $"'{DisplayText.Clean(duplicate, 64)}' aparece en dos filas; deje una."));
                 json = table.ToJsonString();
                 break;
-            case SettingEditorKind.StringList:
-                json = SettingEditors.List(Items).ToJsonString();
+            case var list when SettingEditors.IsList(list):
+                json = SettingEditors.List(Items, Definition.Editor is null).ToJsonString();
                 break;
             default:
-                try
-                {
-                    var node = JsonNode.Parse(text);
-                    if (node is null) return (null, L("Expected a value, not null.", "Se espera un valor, no null."));
-                    json = node.ToJsonString();
-                }
-                catch (JsonException)
-                {
-                    return (null, L("This is not valid JSON.", "Esto no es JSON válido."));
-                }
+                if (text.Length > EvidenceSettings.MaxValueBytes) return (null, TooLong());
+                if (!SettingEditors.TryParse(text, out var node))
+                    return (null, L("Use valid JSON without repeated property names.", "Usa JSON válido sin nombres de propiedad repetidos."));
+                if (node is null) return (null, L("Expected a value, not null.", "Se espera un valor, no null."));
+                json = node.ToJsonString();
                 break;
         }
-        var problem = SettingEditors.Check(Definition, json);
-        return (json, problem is null ? null : L("Expected ", "Se espera: ") + DisplayText.Clean(problem, 200) + ".");
+        if (json.Length > EvidenceSettings.MaxValueBytes) return (json, TooLong());
+        var problem = Definition.ValidateDetailed(JsonNode.Parse(json)!);
+        return (json, problem is null ? null : presentation.Problem(Definition.Editor, problem));
     }
+
+    private string TooLong() => L($"Use at most {EvidenceSettings.MaxValueBytes} bytes of JSON.",
+        $"Usa como máximo {EvidenceSettings.MaxValueBytes} bytes de JSON.");
 
     /// <summary>Whether the value differs from the one read. Always true when nothing was read.</summary>
     internal bool Changed => Proposed().Json is { } json && json != CurrentJson;
 
-    internal bool CanSave(bool writable) => writable && Current is not null && HasReason && Proposed() is { Json: not null, Problem: null } &&
-        Changed;
+    internal bool CanSave(bool writable) => CanSave(writable, Proposed());
+
+    internal bool CanSave(bool writable, (string? Json, string? Problem) proposal) =>
+        writable && Current is not null && HasReason && proposal is { Json: not null, Problem: null } && proposal.Json != CurrentJson;
 
     internal bool CanReset(bool writable, bool isDefault) => writable && Current is not null && !isDefault && HasReason;
 
@@ -313,10 +319,8 @@ internal sealed class SettingEdit
         }
         else
         {
-            JsonNode? node;
-            try { node = JsonNode.Parse(text); }
-            catch (JsonException) { return false; }
-            if (node is null || !SettingEditors.Fits(shaped, node)) return false;
+            if (text.Length > EvidenceSettings.MaxValueBytes || !SettingEditors.TryParse(text, out var node) ||
+                node is null || !SettingEditors.Fits(Definition, shaped, node)) return false;
             asJson = false;
             Load(node);
         }
@@ -336,13 +340,15 @@ internal sealed class SettingEdit
                 text = value.ToJsonString();
                 break;
             case SettingEditorKind.Text:
+            case SettingEditorKind.Choice:
+            case SettingEditorKind.HttpsUrl:
                 text = value.GetValue<string>();
                 break;
             case SettingEditorKind.AddressTable:
                 Addresses.Clear();
                 foreach (var row in SettingEditors.Rows((JsonObject)value)) Addresses.Add(row);
                 break;
-            case SettingEditorKind.StringList:
+            case var list when SettingEditors.IsList(list):
                 Items.Clear();
                 foreach (var row in SettingEditors.Items((JsonArray)value)) Items.Add(row);
                 break;

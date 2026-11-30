@@ -271,10 +271,12 @@ public static class WebSettings
 
     internal static IEnumerable<SettingDefinition> Definitions() =>
     [
-        new(ProxiedSites,
+        SettingDefinitions.Create(ProxiedSites,
             "IIS sites that sit behind a proxy, by name. Their client address is the proxy's, so their requests are recorded, " +
             "marked proxied, and never counted against an address. Read again within 15 minutes.",
-            new JsonArray(), SettingEffect.NextUse, ValidateSites),
+            new JsonArray(), SettingEffect.NextUse, new(SettingEditorKind.SiteList, """["shop.example"]""",
+                "Nombres de sitios IIS detrás de un proxy. Las peticiones se registran como provenientes del proxy y no se atribuyen a una dirección. Se relee en un máximo de 15 minutos."),
+            ValidateSites),
     ];
 
     /// <summary>The site names in a stored value, compared without regard to case as IIS does.</summary>
@@ -289,15 +291,16 @@ public static class WebSettings
         return names;
     }
 
-    private static string? ValidateSites(JsonNode node)
+    private static SettingProblem? ValidateSites(JsonNode node)
     {
         const string Expected = "a list of IIS site names, for example [\"shop.example\"]";
-        if (node is not JsonArray list) return Expected;
-        if (list.Count > MaxProxiedSites) return $"at most {MaxProxiedSites} sites";
+        if (node is not JsonArray list) return new(SettingProblemCode.SiteList, Expected);
+        if (list.Count > MaxProxiedSites) return new(SettingProblemCode.TooMany, $"at most {MaxProxiedSites} sites", Maximum: MaxProxiedSites);
         foreach (var entry in list)
             if (entry is not JsonValue value || !value.TryGetValue<string>(out var name) || name.Length is 0 or > WebEvidenceWriter.MaxSiteNameLength
                 || name.Any(char.IsControl))
-                return $"{Expected}; each name 1 to {WebEvidenceWriter.MaxSiteNameLength} characters";
+                return new(SettingProblemCode.SiteName, $"{Expected}; each name 1 to {WebEvidenceWriter.MaxSiteNameLength} characters",
+                    1, WebEvidenceWriter.MaxSiteNameLength);
         return null;
     }
 }

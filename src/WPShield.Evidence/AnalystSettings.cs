@@ -23,36 +23,61 @@ public static partial class AnalystSettings
     public const string DefaultModel = "claude-opus-5-5";
     public const string DefaultEffort = "medium";
 
+    private static readonly IReadOnlyList<SettingOption> ProviderOptions =
+    [
+        new("", "No provider selected", "Sin proveedor"),
+        new("anthropic", "Send directly to Anthropic", "Enviar directamente a Anthropic"),
+        new("relay", "Send through the PeopleWorks Relay", "Enviar a través del Relay de PeopleWorks")
+    ];
+
+    private static readonly IReadOnlyList<SettingOption> EffortOptions =
+    [
+        new("low", "Less reasoning, lower cost", "Menos razonamiento y menor coste"),
+        new("medium", "Balances reasoning and cost", "Equilibra razonamiento y coste"),
+        new("high", "More reasoning at higher cost", "Más razonamiento y mayor coste"),
+        new("xhigh", "Extra-high reasoning effort", "Esfuerzo de razonamiento muy alto"),
+        new("max", "Maximum reasoning effort", "Máximo esfuerzo de razonamiento")
+    ];
+
+    private static readonly IReadOnlyList<SettingOption> LanguageOptions =
+    [
+        new("es", "Write in Spanish", "Escribir en español"),
+        new("en", "Write in English", "Escribir en inglés")
+    ];
+
     /// <summary>The providers phase 1 offers. The empty string is "not chosen", the default.</summary>
-    public static IReadOnlyList<string> Providers { get; } = ["anthropic", "relay"];
+    public static IReadOnlyList<string> Providers { get; } = [.. ProviderOptions.Select(o => o.Value).Where(value => value.Length > 0)];
 
-    public static IReadOnlyList<string> Efforts { get; } = ["low", "medium", "high", "xhigh", "max"];
+    public static IReadOnlyList<string> Efforts { get; } = [.. EffortOptions.Select(o => o.Value)];
 
-    public static IReadOnlyList<string> Languages { get; } = ["es", "en"];
+    public static IReadOnlyList<string> Languages { get; } = [.. LanguageOptions.Select(o => o.Value)];
 
     internal static IEnumerable<SettingDefinition> Definitions() =>
     [
-        new(Enabled, "Whether the optional AI analyst may run. Off by default: nothing leaves the host until this is true, a provider is chosen and its key is in the environment.",
-            JsonValue.Create(false), SettingEffect.NextUse,
-            node => node is JsonValue v && v.TryGetValue<bool>(out _) ? null : "true or false"),
-        new(Provider, "Where the analyst sends the evidence it reads: anthropic or relay. Empty until chosen.",
-            JsonValue.Create(""), SettingEffect.NextUse,
-            node => Text(node) is { } s && (s.Length == 0 || Providers.Contains(s)) ? null : "anthropic or relay"),
-        new(Model, "The model the analyst asks. The report names the model that actually answered.",
-            JsonValue.Create(DefaultModel), SettingEffect.NextUse,
-            node => Text(node) is { } s && ModelPattern().IsMatch(s) ? null : "a model name of letters, digits, '.', '-', '_' or ':'"),
-        new(Effort, "How much the model thinks on each turn: low, medium, high, xhigh or max. Higher costs more.",
-            JsonValue.Create(DefaultEffort), SettingEffect.NextUse,
-            node => Text(node) is { } s && Efforts.Contains(s) ? null : "one of low, medium, high, xhigh, max"),
-        new(Language, "The language the analyst writes in: es or en.",
-            JsonValue.Create("en"), SettingEffect.NextUse,
-            node => Text(node) is { } s && Languages.Contains(s) ? null : "es or en"),
-        new(RelayUrl, "The PeopleWorks Relay's base address, https only, such as https://relay.example. Empty until set; there is no default host.",
-            JsonValue.Create(""), SettingEffect.NextUse,
-            node => Text(node) is { } s ? (s.Length == 0 ? null : ValidateRelayUrl(s)) : "an https address"),
-        Bounded(DailyRuns, "Analyst runs allowed per UTC day. A run past it is refused, never shortened.", 10, 1, 1000),
-        Bounded(DailyInputTokens, "Input tokens the analyst may spend per UTC day on a provider the operator pays. A run past it is refused, never shortened.",
-            2_000_000, 10_000, 100_000_000),
+        SettingDefinitions.Boolean(Enabled, "Whether the optional AI analyst may run. Off by default: nothing leaves the host until this is true, a provider is chosen and its key is in the environment.",
+            "Permite usar el analista opcional de IA. Desactivado por defecto: para enviar evidencia hay que activarlo, elegir un proveedor y configurar su clave en el entorno.",
+            SettingEffect.NextUse),
+        SettingDefinitions.Choice(Provider, "Where the analyst sends the evidence it reads: anthropic or relay. Empty until chosen.",
+            "Destino de la evidencia que lee el analista. Sin proveedor hasta que se elija uno.", "", "relay", "anthropic or relay", ProviderOptions),
+        SettingDefinitions.Create(Model, "The model the analyst asks. The report names the model that actually answered.",
+            JsonValue.Create(DefaultModel), SettingEffect.NextUse, new(SettingEditorKind.Text, JsonValue.Create(DefaultModel).ToJsonString(),
+                "Modelo que solicita el analista. El informe indica qué modelo respondió."),
+            node => Text(node) is { } s && ModelPattern().IsMatch(s) ? null
+                : new(SettingProblemCode.ModelName, "a model name of letters, digits, '.', '-', '_' or ':'", 1, 100)),
+        SettingDefinitions.Choice(Effort, "How much the model thinks on each turn: low, medium, high, xhigh or max. Higher costs more.",
+            "Nivel de razonamiento del modelo en cada turno. Cuanto más alto, mayor coste.", DefaultEffort, DefaultEffort,
+            "one of low, medium, high, xhigh, max", EffortOptions),
+        SettingDefinitions.Choice(Language, "The language the analyst writes in: es or en.",
+            "Idioma en el que escribe el analista.", "en", "en", "es or en", LanguageOptions),
+        SettingDefinitions.Create(RelayUrl, "The PeopleWorks Relay's base address, https only, such as https://relay.example. Empty until set; there is no default host.",
+            JsonValue.Create(""), SettingEffect.NextUse, new(SettingEditorKind.HttpsUrl, "\"https://relay.example\"",
+                "Dirección base HTTPS del Relay de PeopleWorks. Se puede dejar vacía; no hay servidor por defecto."),
+            node => Text(node) is { } s ? (s.Length == 0 ? null : RelayProblem(s)) : new(SettingProblemCode.HttpsUrl, "an https address")),
+        SettingDefinitions.Number(DailyRuns, "Analyst runs allowed per UTC day. A run past it is refused, never shortened.",
+            "Ejecuciones del analista permitidas por día UTC. Al superar el límite se rechaza la ejecución; no se acorta.", 10, 1, 1000),
+        SettingDefinitions.Number(DailyInputTokens, "Input tokens the analyst may spend per UTC day on a provider the operator pays. A run past it is refused, never shortened.",
+            "Tokens de entrada que el analista puede gastar por día UTC con un proveedor de pago. Al superar el límite se rechaza la ejecución; no se acorta.",
+            2_000_000, 10_000, 100_000_000, SettingUnit.Tokens),
     ];
 
     /// <summary>
@@ -60,23 +85,25 @@ public static partial class AnalystSettings
     /// and no user name, password, query or fragment: a token written into the address would be kept in
     /// <c>settings_history</c> and returned to the model by <c>list_settings</c>.
     /// </summary>
-    public static string? ValidateRelayUrl(string text)
+    public static string? ValidateRelayUrl(string text) => RelayProblem(text)?.English;
+
+    private static SettingProblem? RelayProblem(string text)
     {
-        if (text.Length > 200 || !Uri.TryCreate(text, UriKind.Absolute, out var uri)) return "an absolute https address of at most 200 characters";
-        if (uri.Scheme != Uri.UriSchemeHttps) return "an https address: the evidence the analyst reads must not travel in clear text";
-        if (uri.UserInfo.Length > 0) return "an address without a user name or password: the key comes from RELAY_API_KEY, never from the address";
-        if (uri.Query.Length > 0 || uri.Fragment.Length > 0) return "an address without a query or fragment";
+        const int MaxLength = 200;
+        const string Expected = "an absolute https address of at most 200 characters";
+        if (text.Length > MaxLength) return new(SettingProblemCode.UrlLength, Expected, Maximum: MaxLength);
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri)) return new(SettingProblemCode.HttpsUrl, Expected);
+        if (uri.Scheme != Uri.UriSchemeHttps)
+            return new(SettingProblemCode.HttpsUrl, "an https address: the evidence the analyst reads must not travel in clear text");
+        if (uri.UserInfo.Length > 0)
+            return new(SettingProblemCode.UrlCredentials, "an address without a user name or password: the key comes from RELAY_API_KEY, never from the address");
+        if (uri.Query.Length > 0 || uri.Fragment.Length > 0) return new(SettingProblemCode.UrlSuffix, "an address without a query or fragment");
         if (uri.AbsolutePath.TrimEnd('/').EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
-            return "the relay's base address, without /v1 (the analyst adds /v1/messages itself)";
+            return new(SettingProblemCode.RelayBase, "the relay's base address, without /v1 (the analyst adds /v1/messages itself)");
         return null;
     }
 
     private static string? Text(JsonNode node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
-
-    private static SettingDefinition Bounded(string key, string description, int value, int min, int max) =>
-        new(key, description, JsonValue.Create(value), SettingEffect.NextUse,
-            node => node is JsonValue v && v.TryGetValue<int>(out var n) && n >= min && n <= max
-                ? null : $"a whole number from {min} to {max}");
 
     [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$")]
     private static partial Regex ModelPattern();

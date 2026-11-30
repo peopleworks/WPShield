@@ -32,27 +32,25 @@ public sealed class SettingEditorsTests
     [Fact]
     public void AStoredValueWithoutItsDefaultsShapeIsEditedAsJsonRatherThanMisread()
     {
-        Assert.Equal(SettingEditorKind.Json, SettingEditors.KindFor(JsonNode.Parse("{}")!, JsonNode.Parse("""{"192.0.2.7":1}""")));
-        Assert.Equal(SettingEditorKind.Json, SettingEditors.KindFor(JsonValue.Create(14), JsonValue.Create("fourteen")));
-        Assert.Equal(SettingEditorKind.StringList, SettingEditors.KindFor(JsonNode.Parse("[]")!, JsonNode.Parse("""["198.51.100.1"]""")));
+        Assert.Equal(SettingEditorKind.Json, SettingEditors.KindFor(Definition("example.labels", new JsonObject()), JsonNode.Parse("""{"192.0.2.7":1}""")));
+        Assert.Equal(SettingEditorKind.Json, SettingEditors.KindFor(Definition("example.days", JsonValue.Create(14)), JsonValue.Create("fourteen")));
+        Assert.Equal(SettingEditorKind.StringList, SettingEditors.KindFor(Definition("example.list", new JsonArray()), JsonNode.Parse("""["198.51.100.1"]""")));
     }
 
     [Fact]
-    public void TheShippedSettingsGetTheEditorsOfTheirShapes()
+    public void TheShippedSettingsUseTheCatalogInsteadOfInferringFromTheirShapes()
     {
-        Assert.Equal(SettingEditorKind.Number, SettingEditors.KindFor(SettingCatalog.All["retention.raw_days"].Default));
-        Assert.Equal(SettingEditorKind.Text, SettingEditors.KindFor(SettingCatalog.All["attacks.default_range"].Default));
-        Assert.Equal(SettingEditorKind.AddressTable, SettingEditors.KindFor(SettingCatalog.All[AddressLabels.SettingKey].Default));
-        Assert.Equal(SettingEditorKind.Toggle, SettingEditors.KindFor(SettingCatalog.All["mcp.detailed_records"].Default));
+        Assert.Equal(SettingEditorKind.Choice, SettingEditors.KindFor(SettingCatalog.All["attacks.default_range"], null));
+        Assert.Equal(SettingEditorKind.HttpsUrl, SettingEditors.KindFor(SettingCatalog.All[AnalystSettings.RelayUrl], null));
+        Assert.Equal(SettingEditorKind.SiteList, SettingEditors.KindFor(SettingCatalog.All[WebSettings.ProxiedSites], null));
     }
 
     [Fact]
-    public void AKeyTheDesktopHasNoTranslationForUsesItsKeyAndTheCatalogsOwnDescription()
+    public void AKeyWithoutAShortTitleUsesItsKey()
     {
         const string key = "example.future_list";
         Assert.False(SettingNames.IsKnown(key));
         Assert.Equal(key, SettingNames.Name(key, spanish: true));
-        Assert.Equal("Addresses a future engine never blocks.", SettingNames.Description(key, "Addresses a future engine never blocks.", spanish: true));
         Assert.Equal("Etiquetas de direcciones", SettingNames.Name(AddressLabels.SettingKey, spanish: true));
         foreach (var known in new[] { "retention.raw_days", "retention.aggregate_days", "retention.event_days", "retention.max_megabytes",
                      "attacks.default_range", AddressLabels.SettingKey, "mcp.detailed_records" })
@@ -160,15 +158,15 @@ public sealed class SettingEditorsTests
     }
 
     [Fact]
-    public void ShippedRulesAreReportedInTheCatalogsWords()
+    public void ShippedRulesOfferLocalizedCorrectionsAndAnExample()
     {
         var days = new SettingEdit(SettingCatalog.All["retention.raw_days"], JsonValue.Create(14), spanish: true) { Text = "500" };
-        Assert.Equal("Se espera: a whole number from 1 to 90.", days.Proposed().Problem);
+        Assert.Equal("Usa un número entero de 1 a 90, por ejemplo 14.", days.Proposed().Problem);
 
         var labels = new SettingEdit(SettingCatalog.All[AddressLabels.SettingKey], new JsonObject(), spanish: false);
         labels.AddAddress("192.0.2.300");
         labels.Addresses[0].Label = "Office";
-        Assert.Equal("Expected '192.0.2.300' is not an IP address or network.", labels.Proposed().Problem);
+        Assert.Contains("'192.0.2.300' is not an IP address or network", labels.Proposed().Problem, StringComparison.Ordinal);
     }
 
     [Fact]

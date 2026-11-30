@@ -139,6 +139,14 @@ address. A dash indicates missing evidence for an address in a channel. Select r
 they accounted for in the selected period. **Both** reports both historical measures. The tab
 serves as read-only evidence.
 
+### Editing settings in the desktop
+
+**Settings** uses on/off controls, bounded number boxes, drop-down choices with explanations, and
+rows for allow-lists, address labels and IIS sites. Site suggestions come from the last recorded IIS
+snapshot; you can also type a name. An invalid value disables **Save** and shows how to fix it, with
+an example. **Advanced (JSON)** uses the same validation. Before saving, check the old and new
+values and when the change takes effect. Saving requires administrator rights and an audited reason.
+
 ### Desktop tables: sorting and CSV export
 
 **Working with tables.** Click a header to sort, then click again to reverse the order. Hold
@@ -247,7 +255,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 3,144 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 793 for the CLI, 335 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 116 for the security monitor, 284 for the evidence store, 67 for the IIS log sensor, 76 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 3,155 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 793 for the CLI, 345 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 116 for the security monitor, 285 for the evidence store, 67 for the IIS log sensor, 76 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

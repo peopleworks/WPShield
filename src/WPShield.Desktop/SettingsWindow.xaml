@@ -100,8 +100,19 @@
               </DockPanel>
               <StackPanel x:Name="Editors">
                 <CheckBox x:Name="ToggleEditor" Visibility="Collapsed" Checked="OnToggle" Unchecked="OnToggle" VerticalContentAlignment="Center"/>
-                <TextBox x:Name="ValueEditor" Visibility="Collapsed" Padding="8,4" TextChanged="OnValueText" MaxLength="65536"
-                         FontFamily="Consolas"/>
+                <ComboBox x:Name="ChoiceEditor" Visibility="Collapsed" HorizontalAlignment="Left" MaxWidth="480" Padding="6,4"
+                          DisplayMemberPath="Display" SelectedValuePath="Value" SelectionChanged="OnChoice"
+                          AutomationProperties.LabeledBy="{Binding ElementName=EditorLabel}"/>
+                <DockPanel>
+                  <StackPanel x:Name="NumberActions" DockPanel.Dock="Right" Visibility="Collapsed" Orientation="Horizontal" Margin="4,0,0,0">
+                    <RepeatButton x:Name="NumberDown" Content="▼" Width="28" Click="OnStepNumber"/>
+                    <RepeatButton x:Name="NumberUp" Content="▲" Width="28" Margin="4,0,0,0" Click="OnStepNumber"/>
+                    <TextBlock x:Name="NumberRange" Style="{StaticResource Small}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                  </StackPanel>
+                  <TextBox x:Name="ValueEditor" Visibility="Collapsed" Padding="8,4" TextChanged="OnValueText" MaxLength="65536"
+                           FontFamily="Consolas" AutomationProperties.LabeledBy="{Binding ElementName=EditorLabel}"/>
+                </DockPanel>
+                <TextBlock x:Name="EditorHelp" Style="{StaticResource Small}" Margin="0,4,0,4" Visibility="Collapsed"/>
 
                 <StackPanel x:Name="AddressEditor" Visibility="Collapsed">
                   <Grid Margin="0,0,34,4">
@@ -147,6 +158,10 @@
                   <Button x:Name="AddRowButton" Style="{StaticResource Action}" Click="OnAddRow"/>
                   <Button x:Name="ConnectionButton" Style="{StaticResource Action}" Click="OnAddConnection"/>
                 </WrapPanel>
+                <WrapPanel x:Name="SiteActions" Visibility="Collapsed" Margin="0,4,0,0">
+                  <ComboBox x:Name="SiteSuggestions" MinWidth="170" MaxWidth="270" Margin="0,0,8,0" SelectionChanged="OnSiteSuggestion"/>
+                  <Button x:Name="AddSiteButton" Style="{StaticResource Action}" Click="OnAddSite" IsEnabled="False"/>
+                </WrapPanel>
               </StackPanel>
               <TextBlock x:Name="ValidationText" Foreground="#9A2F2F" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed"
                          AutomationProperties.LiveSetting="Polite"/>
@@ -154,6 +169,7 @@
               <Label x:Name="ReasonLabel" Target="{Binding ElementName=ReasonBox}" Padding="0,14,0,4" FontWeight="SemiBold"/>
               <TextBox x:Name="ReasonBox" Padding="8,4" MaxLength="200" TextChanged="OnReasonText"/>
 
+              <TextBlock x:Name="ChangePreview" Style="{StaticResource Small}" Margin="0,8,0,0" Visibility="Collapsed"/>
               <WrapPanel Margin="0,12,0,0">
                 <Button x:Name="SaveButton" Style="{StaticResource Action}" Click="OnSave" Background="#145856" Foreground="White"
                         BorderThickness="0" FontWeight="SemiBold" Padding="15,7"/>
