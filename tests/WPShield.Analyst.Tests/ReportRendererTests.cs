@@ -7,7 +7,8 @@ public sealed class ReportRendererTests
 {
     private static AnalystReport Report(string text, string language = "en", string status = ReportStatus.Completed) =>
         new(7, Fixtures.Now, Fixtures.Now, "anthropic", true, "claude-opus-5-5", "claude-opus-5-5", "digest", "24h", null, language, status,
-            "end_turn", null, null, null, false, 1000, 200, null, text, false, [new AnalystReportToolCall(1, "coverage", """{"range":"24h"}""", false)]);
+            "end_turn", null, null, null, false, 1000, 200, null, text, false,
+            [new AnalystReportToolCall(1, "coverage", """{"range":"24h"}""", false)], ConversationId: 4, Turn: 2);
 
     private static string Render(AnalystReport report)
     {
@@ -21,6 +22,8 @@ public sealed class ReportRendererTests
     {
         Assert.StartsWith("AI analysis: opinion, not evidence", Render(Report("Quiet day.")), StringComparison.Ordinal);
         Assert.StartsWith("Análisis de IA: opinión, no evidencia", Render(Report("Día tranquilo.", "es")), StringComparison.Ordinal);
+        Assert.Contains("Conversation #4, turn 2.", Render(Report("Quiet day.")), StringComparison.Ordinal);
+        Assert.Contains("Conversación #4, turno 2.", Render(Report("Día tranquilo.", "es")), StringComparison.Ordinal);
     }
 
     [Fact]

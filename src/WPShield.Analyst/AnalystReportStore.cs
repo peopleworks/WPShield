@@ -46,10 +46,16 @@ internal sealed record AnalystReport(
     string? Error,
     string Text,
     bool TextTruncated,
-    IReadOnlyList<AnalystReportToolCall> ToolCalls)
+    IReadOnlyList<AnalystReportToolCall> ToolCalls,
+    long ConversationId,
+    int Turn)
 {
     public bool Spanish => Language == "es";
 }
+
+/// <summary>The first retained question and start time, and the status of the latest retained turn.</summary>
+internal sealed record AnalystConversationSummary(long Id, string? FirstQuestion, DateTimeOffset Started, int TurnCount,
+    string LatestStatus, bool EarlierTurnsRemoved);
 
 /// <param name="Runs">Runs started this UTC day, on any provider, whatever their outcome.</param>
 /// <param name="InputTokens">Input tokens spent this UTC day on providers the operator pays.</param>
@@ -82,12 +88,13 @@ internal sealed record ReportEnd(DateTimeOffset Finished, string Status, string?
 internal sealed class AnalystReportStore : IDisposable
 {
     public const string FileName = "wpshield-analyst.db";
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
     public const int MaxReports = 1000;
     public const int MaxArgumentChars = 2000;
     public static readonly TimeSpan Retention = TimeSpan.FromDays(90);
 
     private readonly SqliteConnection connection;
+    private bool legacySchema;
 
     private AnalystReportStore(SqliteConnection connection, bool readOnly)
     {
@@ -125,13 +132,19 @@ internal sealed class AnalystReportStore : IDisposable
     {
         if (!File.Exists(path)) return null;
         var store = new AnalystReportStore(Connect(path, SqliteOpenMode.ReadOnly), readOnly: true);
-        var version = store.Scalar<long>("PRAGMA user_version;");
-        if (version != SchemaVersion)
+        try
+        {
+            var version = store.Scalar<long>("PRAGMA user_version;");
+            if (version is not (1 or SchemaVersion))
+                throw new InvalidDataException($"The analyst's report store has schema {version}; this build reads schemas 1 through {SchemaVersion}.");
+            store.legacySchema = version == 1;
+            return store;
+        }
+        catch
         {
             store.Dispose();
-            throw new InvalidDataException($"The analyst's report store has schema {version}; this build reads schema {SchemaVersion}.");
+            throw;
         }
-        return store;
     }
 
     private static SqliteConnection Connect(string path, SqliteOpenMode mode)
@@ -144,20 +157,29 @@ internal sealed class AnalystReportStore : IDisposable
             Pooling = false,
             DefaultTimeout = 5
         }.ToString());
-        connection.Open();
-        using var pragma = connection.CreateCommand();
-        pragma.CommandText = "PRAGMA busy_timeout = 5000;";
-        pragma.ExecuteNonQuery();
-        return connection;
+        try
+        {
+            connection.Open();
+            using var pragma = connection.CreateCommand();
+            pragma.CommandText = "PRAGMA busy_timeout = 5000;";
+            pragma.ExecuteNonQuery();
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
     }
 
     private void Migrate()
     {
-        var version = Scalar<long>("PRAGMA user_version;");
+        if (Scalar<long>("PRAGMA user_version;") == SchemaVersion) return;
+        using var transaction = connection.BeginTransaction();
+        var version = Scalar<long>("PRAGMA user_version;", transaction);
         if (version == SchemaVersion) return;
         if (version > SchemaVersion)
             throw new InvalidDataException($"The analyst's report store has schema {version}, newer than this build ({SchemaVersion}).");
-        using var transaction = connection.BeginTransaction();
         Execute("""
             CREATE TABLE IF NOT EXISTS reports(
                 id INTEGER PRIMARY KEY,
@@ -192,7 +214,19 @@ internal sealed class AnalystReportStore : IDisposable
                 is_error INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS ix_tool_calls_report ON tool_calls(report_id, seq);
             """, transaction);
-        Execute($"PRAGMA user_version = {SchemaVersion};", transaction);
+        // Keep each old row and its tool calls. The sequence prevents a fully pruned conversation's ID
+        // from being reused by a new report after SQLite would otherwise reuse the highest rowid.
+        Execute("""
+            ALTER TABLE reports ADD COLUMN conversation_id INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE reports ADD COLUMN turn INTEGER NOT NULL DEFAULT 1;
+            UPDATE reports SET conversation_id = id;
+            CREATE UNIQUE INDEX ix_reports_conversation ON reports(conversation_id, turn);
+            CREATE TABLE conversations(id INTEGER PRIMARY KEY, last_turn INTEGER NOT NULL);
+            INSERT INTO conversations(id, last_turn) SELECT id, 1 FROM reports;
+            CREATE TABLE report_sequence(last_id INTEGER NOT NULL);
+            INSERT INTO report_sequence(last_id) SELECT COALESCE(MAX(id), 0) FROM reports;
+            PRAGMA user_version = 2;
+            """, transaction);
         transaction.Commit();
     }
 
@@ -201,20 +235,38 @@ internal sealed class AnalystReportStore : IDisposable
     // ---------------------------------------------------------------------------------------------
 
     /// <summary>Records a run as started, before anything is sent, then prunes so at most 1,000 reports remain.</summary>
-    public long Begin(ReportStart start)
+    public long Begin(ReportStart start, long? conversationId = null)
     {
         ThrowIfReadOnly();
+        using var transaction = connection.BeginTransaction();
+        var id = Scalar<long>("UPDATE report_sequence SET last_id = last_id + 1 RETURNING last_id;", transaction);
+        var turn = 1L;
+        if (conversationId is { } existing)
+        {
+            // Pruning uses time. Retain the last allocated turn number even if timestamps arrived out of order.
+            turn = Scalar<long>("""
+                UPDATE conversations SET last_turn = last_turn + 1 WHERE id = $id AND EXISTS (
+                    SELECT 1 FROM reports WHERE conversation_id = $id AND started_ts >= $cutoff)
+                RETURNING last_turn;
+                """, transaction, ("$id", existing), ("$cutoff", ToMs(start.Started - Retention)));
+            if (turn == 0) throw new AnalystConversationUnavailableException(existing);
+        }
+        else
+        {
+            Execute("INSERT INTO conversations(id, last_turn) VALUES ($id, 1);", transaction, ("$id", id));
+        }
         Execute("""
-            INSERT INTO reports(started_ts, provider, operator_pays, model, role, subject, question, language, status)
-            VALUES ($ts, $provider, $pays, $model, $role, $subject, $question, $language, $status);
-            """, null,
-            ("$ts", ToMs(start.Started)), ("$provider", ReportText.Line(start.Provider, 40)), ("$pays", start.OperatorPays ? 1 : 0),
+            INSERT INTO reports(id, started_ts, provider, operator_pays, model, role, subject, question, language, status, conversation_id, turn)
+            VALUES ($id, $ts, $provider, $pays, $model, $role, $subject, $question, $language, $status, $conversation, $turn);
+            """, transaction,
+            ("$id", id), ("$ts", ToMs(start.Started)), ("$provider", ReportText.Line(start.Provider, 40)), ("$pays", start.OperatorPays ? 1 : 0),
             ("$model", ReportText.Line(start.Model, 100)), ("$role", AnalystPrompts.RoleName(start.Role)),
             ("$subject", start.Subject is null ? null : ReportText.Line(start.Subject, 100)),
             ("$question", start.Question is null ? null : ReportText.Line(start.Question, AnalystLimits.MaxQuestionChars)),
-            ("$language", ReportText.Line(start.Language, 8)), ("$status", ReportStatus.Running));
-        var id = Scalar<long>("SELECT last_insert_rowid();");
-        Prune(start.Started);
+            ("$language", ReportText.Line(start.Language, 8)), ("$status", ReportStatus.Running),
+            ("$conversation", conversationId ?? id), ("$turn", turn));
+        Prune(start.Started, transaction);
+        transaction.Commit();
         return id;
     }
 
@@ -259,11 +311,17 @@ internal sealed class AnalystReportStore : IDisposable
     {
         ThrowIfReadOnly();
         using var transaction = connection.BeginTransaction();
+        Prune(now, transaction);
+        transaction.Commit();
+    }
+
+    private void Prune(DateTimeOffset now, SqliteTransaction transaction)
+    {
         Execute("DELETE FROM reports WHERE started_ts < $cutoff;", transaction, ("$cutoff", ToMs(now - Retention)));
         Execute("DELETE FROM reports WHERE id NOT IN (SELECT id FROM reports ORDER BY started_ts DESC, id DESC LIMIT $max);", transaction,
             ("$max", MaxReports));
         Execute("DELETE FROM tool_calls WHERE report_id NOT IN (SELECT id FROM reports);", transaction);
-        transaction.Commit();
+        Execute("DELETE FROM conversations WHERE id NOT IN (SELECT conversation_id FROM reports);", transaction);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -282,13 +340,84 @@ internal sealed class AnalystReportStore : IDisposable
         return new AnalystUsage((int)runs, tokens, day);
     }
 
-    public IReadOnlyList<AnalystReport> Recent(int count)
+    public IReadOnlyList<AnalystReport> Recent(int count) =>
+        ReadReports("SELECT id FROM reports ORDER BY started_ts DESC, id DESC LIMIT $n;", ("$n", Math.Clamp(count, 1, MaxReports)));
+
+    public IReadOnlyList<AnalystConversationSummary> Conversations(int last)
     {
+        var sql = legacySchema
+            ? """
+                SELECT id, question, started_ts, 1, status, 1 FROM reports
+                ORDER BY started_ts DESC, id DESC LIMIT $n;
+                """
+            : """
+                WITH ranked AS (
+                    SELECT conversation_id, question, started_ts, turn,
+                        FIRST_VALUE(status) OVER latest AS latest_status,
+                        FIRST_VALUE(started_ts) OVER latest AS latest_started,
+                        FIRST_VALUE(reports.id) OVER latest AS latest_id,
+                        COUNT(*) OVER conversation AS total,
+                        last_turn,
+                        ROW_NUMBER() OVER (PARTITION BY conversation_id ORDER BY turn) AS first
+                    FROM reports JOIN conversations ON conversations.id = reports.conversation_id
+                    WINDOW conversation AS (PARTITION BY conversation_id),
+                        latest AS (PARTITION BY conversation_id ORDER BY turn DESC)
+                )
+                SELECT conversation_id, question, started_ts, total, latest_status, last_turn FROM ranked
+                WHERE first = 1 ORDER BY latest_started DESC, latest_id DESC LIMIT $n;
+                """;
+        using var command = Command(sql, null, ("$n", Math.Clamp(last, 1, MaxReports)));
+        using var reader = command.ExecuteReader();
+        var list = new List<AnalystConversationSummary>();
+        while (reader.Read())
+        {
+            var count = reader.GetInt32(3);
+            list.Add(new(reader.GetInt64(0), reader.IsDBNull(1) ? null : reader.GetString(1), FromMs(reader.GetInt64(2)),
+                count, reader.GetString(4), reader.GetInt64(5) > count));
+        }
+        return list;
+    }
+
+    public IReadOnlyList<AnalystReport> Turns(long conversationId) => ReadReports(legacySchema
+        ? "SELECT id FROM reports WHERE id = $id LIMIT $n;"
+        : "SELECT id FROM reports WHERE conversation_id = $id ORDER BY turn LIMIT $n;",
+        ("$id", conversationId), ("$n", MaxReports));
+
+    /// <summary>Reads only the text eligible for the next prompt. The extra row detects omitted turns.</summary>
+    public AnalystConversationContext History(long conversationId, DateTimeOffset now)
+    {
+        var sql = legacySchema
+            ? "SELECT question, text, 1, 1 FROM reports WHERE id = $id AND started_ts >= $cutoff LIMIT $n;"
+            : """
+                SELECT question, text, COUNT(*) OVER (), last_turn
+                FROM reports JOIN conversations ON conversations.id = reports.conversation_id
+                WHERE conversation_id = $id AND started_ts >= $cutoff ORDER BY turn DESC LIMIT $n;
+                """;
+        using var command = Command(sql, null, ("$id", conversationId), ("$cutoff", ToMs(now - Retention)),
+            ("$n", AnalystPrompts.MaxEarlierTurns + 1));
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) throw new AnalystConversationUnavailableException(conversationId);
+
+        var earlierTurnsRemoved = reader.GetInt64(3) > reader.GetInt64(2);
+        var turns = new List<AnalystConversationTurn>();
+        do
+        {
+            turns.Add(new(reader.IsDBNull(0) ? null : reader.GetString(0), reader.GetString(1)));
+        } while (reader.Read());
+        turns.Reverse();
+        return new(conversationId, turns.AsReadOnly(), earlierTurnsRemoved);
+    }
+
+    private IReadOnlyList<AnalystReport> ReadReports(string sql, params (string Name, object? Value)[] parameters)
+    {
+        using var transaction = connection.BeginTransaction(deferred: true);
         var ids = new List<long>();
-        using (var command = Command("SELECT id FROM reports ORDER BY started_ts DESC, id DESC LIMIT $n;", null, ("$n", Math.Clamp(count, 1, MaxReports))))
+        using (var command = Command(sql, transaction, parameters))
         using (var reader = command.ExecuteReader())
             while (reader.Read()) ids.Add(reader.GetInt64(0));
-        return [.. ids.Select(id => Get(id)!)];
+        var reports = ids.Select(id => Get(id, transaction)!).ToArray();
+        transaction.Commit();
+        return reports;
     }
 
     public int Count() => (int)Scalar<long>("SELECT COUNT(*) FROM reports;");
@@ -299,18 +428,23 @@ internal sealed class AnalystReportStore : IDisposable
         return command.ExecuteScalar() is long timestamp ? FromMs(timestamp) : null;
     }
 
-    public AnalystReport? Get(long id)
+    public AnalystReport? Get(long id) => Get(id, null);
+
+    private AnalystReport? Get(long id, SqliteTransaction? transaction)
     {
         var calls = new List<AnalystReportToolCall>();
-        using (var command = Command("SELECT seq, name, arguments, is_error FROM tool_calls WHERE report_id = $id ORDER BY seq;", null, ("$id", id)))
+        using (var command = Command("SELECT seq, name, arguments, is_error FROM tool_calls WHERE report_id = $id ORDER BY seq;", transaction, ("$id", id)))
         using (var reader = command.ExecuteReader())
             while (reader.Read())
                 calls.Add(new(reader.GetInt32(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3) != 0));
-        using var select = Command("""
+        const string fields = """
             SELECT id, started_ts, finished_ts, provider, operator_pays, model, answered_by, role, subject, question, language, status,
-                stop_reason, bound, refusal_category, refusal_explanation, fell_back, input_tokens, output_tokens, error, text, text_truncated
-            FROM reports WHERE id = $id;
-            """, null, ("$id", id));
+                stop_reason, bound, refusal_category, refusal_explanation, fell_back, input_tokens, output_tokens, error, text, text_truncated,
+            """;
+        var sql = legacySchema
+            ? fields + " id, 1 FROM reports WHERE id = $id;"
+            : fields + " conversation_id, turn FROM reports WHERE id = $id;";
+        using var select = Command(sql, transaction, ("$id", id));
         using var row = select.ExecuteReader();
         if (!row.Read()) return null;
         string? Text(int i) => row.IsDBNull(i) ? null : row.GetString(i);
@@ -318,7 +452,7 @@ internal sealed class AnalystReportStore : IDisposable
             row.GetInt64(0), FromMs(row.GetInt64(1)), row.IsDBNull(2) ? null : FromMs(row.GetInt64(2)), row.GetString(3), row.GetInt64(4) != 0,
             row.GetString(5), Text(6), row.GetString(7), Text(8), Text(9), row.GetString(10), row.GetString(11), Text(12), Text(13),
             Text(14), Text(15), row.GetInt64(16) != 0, row.GetInt64(17), row.GetInt64(18), Text(19), row.GetString(20), row.GetInt64(21) != 0,
-            calls);
+            calls, row.GetInt64(22), row.GetInt32(23));
     }
 
     private void ThrowIfReadOnly()

@@ -76,7 +76,8 @@ internal sealed record AnalystStatus(AnalystConfiguration Configuration, Analyst
     bool KeyPresent, bool MachineScoped, AnalystUsage Usage, string? ConnectionBlocker, string? RunBlocker, DateTimeOffset? LastReport,
     string? KeySource = null, DateTimeOffset? KeySavedAt = null, bool BothKeys = false, string? KeyProblem = null);
 
-internal sealed record PreparedAnalystQuestion(AnalystQuestion Question, AnalystDisclosure Disclosure, string Message);
+internal sealed record PreparedAnalystQuestion(AnalystQuestion Question, AnalystDisclosure Disclosure, string Message,
+    DateTimeOffset PreparedAt, long? ConversationId);
 
 internal sealed record AnalystConnection(string Provider, bool Ok, string Summary, IReadOnlyList<KeyValuePair<string, string>> Details);
 
@@ -133,11 +134,48 @@ internal sealed class AnalystService(AnalystHost host, string path)
         return reports?.Get(id);
     }
 
-    public PreparedAnalystQuestion Prepare(AnalystQuestion question, AnalystDisclosure disclosure)
+    public (bool Spanish, IReadOnlyList<AnalystConversationSummary> Recent) Conversations(int last)
     {
-        var safe = question with { Text = Redact(question.Text) };
-        var message = AnalystPrompts.FirstMessage(AnalystRole.Ask, null, safe.Text, host.Clock.GetUtcNow());
-        return new(safe, disclosure, message);
+        using var access = Access();
+        var (configuration, _) = Read(access);
+        using var reports = OpenReports(readOnly: true);
+        return (configuration.Spanish, reports?.Conversations(last) ?? []);
+    }
+
+    public IReadOnlyList<AnalystReport> Turns(long id)
+    {
+        using var evidence = EvidenceAccess.OpenReadOnly(path, host.Elevated());
+        using var reports = OpenReports(readOnly: true);
+        return reports?.Turns(id) ?? [];
+    }
+
+    public PreparedAnalystQuestion Prepare(AnalystQuestion question, AnalystDisclosure disclosure, long? conversationId = null)
+    {
+        var safe = question with
+        {
+            Subject = question.Subject is null ? null : Redact(question.Subject),
+            Text = Redact(question.Text)
+        };
+        var now = host.Clock.GetUtcNow();
+        AnalystConversationContext? conversation = null;
+        if (conversationId is { } id)
+        {
+            using var evidence = EvidenceAccess.OpenReadOnly(path, host.Elevated());
+            conversation = ReadConversation(id, now);
+        }
+        var message = AnalystPrompts.Opening(safe.Role, safe.Subject, safe.Text, now, conversation);
+        return new(safe, disclosure, message, now, conversationId);
+    }
+
+    private AnalystConversationContext ReadConversation(long id, DateTimeOffset now)
+    {
+        using var reports = OpenReports(readOnly: true);
+        var history = reports?.History(id, now) ?? throw new AnalystConversationUnavailableException(id);
+        return history with
+        {
+            EarlierTurns = [.. history.EarlierTurns.Select(turn => new AnalystConversationTurn(
+                turn.Question is null ? null : Redact(turn.Question), Redact(turn.Answer)))]
+        };
     }
 
     public async Task<AnalystConnection> TestAsync(CancellationToken token)
@@ -167,14 +205,15 @@ internal sealed class AnalystService(AnalystHost host, string path)
 
     public Task<AnalystReport> RunAsync(PreparedAnalystQuestion prepared, CancellationToken token) =>
         RunCoreAsync(prepared.Question.Role, prepared.Question.Subject, prepared.Question.Text, simulated: false, token,
-            prepared, onSending: null, onTool: null);
+            prepared, prepared.ConversationId, onSending: null, onTool: null);
 
     public Task<AnalystReport> RunAsync(AnalystRole role, string? subject, string? question, bool simulated, CancellationToken token,
-        Action<string, string> onSending, Action<string, string> onTool) =>
-        RunCoreAsync(role, subject, question, simulated, token, prepared: null, onSending, onTool);
+        Action<string, string> onSending, Action<string, string> onTool, long? conversationId = null) =>
+        RunCoreAsync(role, subject, question, simulated, token, prepared: null, conversationId, onSending, onTool);
 
     private async Task<AnalystReport> RunCoreAsync(AnalystRole role, string? subject, string? question, bool simulated,
-        CancellationToken token, PreparedAnalystQuestion? prepared, Action<string, string>? onSending, Action<string, string>? onTool)
+        CancellationToken token, PreparedAnalystQuestion? prepared, long? conversationId,
+        Action<string, string>? onSending, Action<string, string>? onTool)
     {
         token.ThrowIfCancellationRequested();
         using var access = Access();
@@ -183,9 +222,16 @@ internal sealed class AnalystService(AnalystHost host, string path)
             throw new AnalystDisclosureChangedException();
 
         var key = simulated ? null : RequiredKey(configuration);
+        var safeSubject = subject is null ? null : Redact(subject);
         var safeQuestion = question is null ? null : Redact(question);
-        if (prepared is not null && safeQuestion != question)
+        if (prepared is not null && (safeSubject != subject || safeQuestion != question))
             throw new AnalystDisclosureChangedException();
+
+        var conversation = conversationId is { } id ? ReadConversation(id, host.Clock.GetUtcNow()) : null;
+        if (conversation is not null && prepared is not null &&
+            prepared.Message != AnalystPrompts.Opening(role, safeSubject, safeQuestion, prepared.PreparedAt, conversation))
+            throw new AnalystBlockedException("The retained conversation changed after the preview. Preview the follow-up again.");
+
         var provider = simulated
             ? SimulatedProvider.Demonstration(role == AnalystRole.Digest ? subject! : "7d")
             : host.Providers(configuration, key!);
@@ -201,8 +247,9 @@ internal sealed class AnalystService(AnalystHost host, string path)
                 Timeout = host.Timeout,
                 OnToolCall = onTool is null ? null : call => onTool(call.Name, SecretScrubber.Scrub(call.Arguments.ToJsonString(), key, 200))
             };
-            var id = await runner.RunAsync(new(role, subject, safeQuestion, configuration, prepared?.Message), token).ConfigureAwait(false);
-            return reports.Get(id)!;
+            var reportId = await runner.RunAsync(new(role, safeSubject, safeQuestion, configuration, prepared?.Message, conversation), token)
+                .ConfigureAwait(false);
+            return reports.Get(reportId)!;
         }
         finally
         {

@@ -27,8 +27,10 @@ The CLI and desktop use the same providers, read-only tools, report store and bu
 | `wpshield analyst digest [--since 24h]` | What happened in the period, what changed against the period before, which sources and networks matter, which coverage gaps make the picture incomplete, and what to do by hand |
 | `wpshield analyst investigate <address or network>` | One source in depth: `203.0.113.7` or `203.0.113.0/24` (no host bits) |
 | `wpshield analyst ask "<question>"` | An answer to your question from the evidence |
+| `wpshield analyst ask --continue <conversation id> "<question>"` | A follow-up in a saved conversation |
+| `wpshield analyst conversations [--last 20]` | Saved conversations, most recent activity first |
 | `wpshield analyst reports [--last 20]` | The latest stored reports, newest first |
-| `wpshield analyst show <id>` | One stored report |
+| `wpshield analyst show <id>` | One report with its conversation ID and turn number |
 
 Every form takes `--store <path>` for an evidence store somewhere else. `digest`, `investigate` and
 `ask` also take `--simulated`: the whole loop against the real tools, with a scripted provider that
@@ -202,6 +204,33 @@ A printed report:
   evidence yourself and never apply it from a report;
 - shows a refusal (`stop_reason: refusal`) as a refusal with its category, never as an empty report;
 - is plain text. A command in it is text for you to read before you run it.
+
+## Conversations
+
+An analysis starts a conversation. Each follow-up runs once when you submit it and uses one run
+from the daily budget. It uses the same tool, time and output bounds and the same paid input-token
+budget. List the saved conversations and use the ID shown beside the first retained question.
+For example, if the list shows conversation `#42`:
+
+```powershell
+wpshield analyst conversations --last 20
+wpshield analyst ask --continue 42 "Did that network also appear in the IIS logs?"
+```
+
+The provider receives the new question with up to six recent pairs of stored questions and cleaned
+answers. The complete opening message is capped at 24,000 characters. WPShield drops the oldest
+turns first and says when it leaves any out. Each earlier answer is labelled as the analyst's own
+opinion and can quote untrusted data, including details from earlier disclosure settings. The
+original tool-call arguments and results belong to the run that requested them. The analyst can
+read fresh evidence through its tools. Review `wpshield analyst status` before sending a follow-up
+after changing the provider or disclosure settings.
+
+`conversations` reports the first retained question and its time, the number of retained turns and
+the latest status. Retention applies to each report. A partially pruned conversation still shows
+its retained turns with their original numbers and a notice that earlier turns were removed.
+Continuing an unknown conversation or one with zero retained turns is refused. Schema-1 reports
+appear as individual one-turn conversations, including when the report store is opened read-only.
+The next writer upgrades the file in place and keeps the existing reports.
 
 ## The safety model
 

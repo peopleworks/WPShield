@@ -20,6 +20,8 @@ internal static partial class ReportRenderer
         var es = report.Spanish;
         Line(Label(es));
         Line(Heading(report));
+        Line(es ? $"Conversación #{report.ConversationId}, turno {report.Turn}."
+            : $"Conversation #{report.ConversationId}, turn {report.Turn}.");
         Line(es
             ? $"Proveedor: {report.Provider}. Modelo pedido: {report.Model}; contestó: {report.AnsweredBy ?? "ninguno"}{(report.FellBack ? " (modelo de respaldo)" : "")}."
             : $"Provider: {report.Provider}. Model asked: {report.Model}; answered by: {report.AnsweredBy ?? "none"}{(report.FellBack ? " (fallback model)" : "")}.");
@@ -57,6 +59,16 @@ internal static partial class ReportRenderer
         $"#{report.Id,-5} {Time(report.Started)}  {report.Role,-11} {report.Status,-10} {report.Provider,-9} " +
         $"{N(report.InputTokens),9} in  {Subject(report)}";
 
+    public static string Summary(AnalystConversationSummary conversation, bool spanish)
+    {
+        var question = ShortSubject(conversation.FirstQuestion ?? (spanish ? "(pregunta sin registrar)" : "(no question recorded)"));
+        var line = $"#{conversation.Id,-5} {Time(conversation.Started)}  {conversation.TurnCount} " +
+            (spanish ? "turno(s)" : "turn(s)") + $"  {conversation.LatestStatus,-10} {question}";
+        return conversation.EarlierTurnsRemoved
+            ? line + (spanish ? " [Se eliminaron turnos anteriores.]" : " [Earlier turns were removed.]")
+            : line;
+    }
+
     private static string Heading(AnalystReport report)
     {
         var es = report.Spanish;
@@ -73,8 +85,10 @@ internal static partial class ReportRenderer
     private static string Subject(AnalystReport report)
     {
         var subject = report.Role == "ask" ? report.Question ?? "" : report.Subject ?? "";
-        return subject.Length <= 80 ? subject : subject[..77] + "...";
+        return ShortSubject(subject);
     }
+
+    private static string ShortSubject(string subject) => subject.Length <= 80 ? subject : subject[..77] + "...";
 
     private static string Reason(AnalystReport report) => report.StopReason is null ? "" : $" ({report.StopReason})";
 

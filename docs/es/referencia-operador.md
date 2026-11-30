@@ -32,6 +32,14 @@
 
 Un acceso SQL puede verificarse por instancia aunque el flujo TCP asociado permanezca `unknown`.
 
+### Conversaciones del analista
+
+Ejecuta `wpshield analyst conversations [--last 20]` desde una consola elevada para ver los ID.
+Usa `wpshield analyst ask --continue <id de conversación> "<pregunta>"` para continuar. Con
+`wpshield analyst show <id de informe>` puedes leer el informe y ver su conversación y turno.
+Un seguimiento envía al proveedor el texto acotado de preguntas y respuestas previas y consume una
+ejecución del presupuesto diario. [Conversaciones y divulgación](analista.md#conversaciones)
+
 ### Centro de mando del escritorio
 
 El escritorio abre el **Centro de mando**. **Puertos locales** en la barra lateral abre el inventario
