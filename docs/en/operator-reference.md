@@ -24,7 +24,7 @@
 | How do I name my office's address? | Open **Settings** in the desktop monitor, or `wpshield settings set labels.addresses --value-file labels.json --reason "..."` | Labels appear next to matching addresses in `wpshield attacks` and the Attacks view; they never allow or block. The window edits every setting without a JSON file; **My current connection** adds the address this server sees for your Remote Desktop session. Changing a setting needs elevation and a reason, is recorded with who and why, and says when it takes effect. [Settings window](network-sensor-design.md#settings-window) · [Settings](network-sensor-design.md#settings) |
 | Who is trying to log in to this server? | Open **Attacks** in the desktop monitor | Failed Remote Desktop, SMB and network logons from the last 24 hours, then live: totals, a timeline, one row per source address and a slide-in detail with the accounts tried and other attackers in the same network. Needs administrator rights to read the Security log, and says so instead of showing an empty board. [Attacks view](network-sensor-design.md#attacks) |
 | Can I ask an assistant who attacked this server? | `wpshield mcp`, started by Claude Desktop or Claude Code | A read-only MCP server over the evidence store: totals, top sources, one address's history, a timeline, coverage and block decisions, the IIS log evidence, and the host facts (health and unexpected restarts, IIS sites and posture, listening ports, RDP sessions, accounts, services and tasks) from the collector's snapshots. Opens no port and changes nothing. The assistant must run elevated on the server, and its answers go to its model provider; account names only if you allow them (`mcp.detailed_records`), and this server's own names only if you allow them (`mcp.host_details`). [MCP server](mcp-server.md) |
-| Can WPShield itself write me a digest of the attacks? | Open **Analyst** in the desktop, or run `wpshield analyst digest` after `wpshield analyst status` | An optional AI analyst, off by default, with your own Anthropic or PeopleWorks Relay key from your account's environment. The desktop previews guided questions before you choose to send them. Evidence goes to the provider you choose. It never blocks or changes anything, and each report is an opinion, not evidence. Requires elevation. [AI analyst](analyst.md) |
+| Can WPShield itself write me a digest of the attacks? | Open **Analyst** in the desktop, or run `wpshield analyst digest` after `wpshield analyst status` | An optional AI analyst, off by default, with your own Anthropic or PeopleWorks Relay key from your account's environment or Windows Credential Manager. The desktop previews guided questions before you choose to send them. Evidence goes to the provider you choose. It never blocks or changes anything, and each report is an opinion, not evidence. Requires elevation. [AI analyst](analyst.md) |
 | How busy is one network adapter? | Open **Adapter traffic** in the desktop monitor | Compare received and sent bytes per second for one Windows interface. Works without Npcap. [Adapter traffic](network-sensor-design.md#adapter-traffic) |
 | How much traffic involves selected TCP or UDP ports? | Open **Port traffic** in the desktop monitor | Type ports or add them from the port list, then select a capture adapter. The chart shows observed IP bytes per second and coverage for each interval. Requires Npcap and administrator privileges. [Traffic history](network-sensor-design.md#traffic-history) |
 | How do I copy one record from a saved audit? | Open **Audit references** in the desktop monitor | Open one WPShield JSON snapshot, select the row with the arrow keys and press Ctrl+C to copy its reference. [Selected audit reference](network-sensor-design.md#selected-audit-reference) |
@@ -155,6 +155,11 @@ snapshot; you can also type a name. An invalid value disables **Save** and shows
 an example. **Advanced (JSON)** uses the same validation. Before saving, check the old and new
 values and when the change takes effect. Saving requires administrator rights and an audited reason.
 
+Select any `analyst.*` setting to open **Analyst key**. The masked field never reveals the key. It
+is saved separately in Windows Credential Manager for the account shown, without elevation, and
+**Remove key** asks first. An environment variable still takes precedence and is never changed.
+**Test connection** uses the saved provider configuration and reports which source supplied the key.
+
 ### Desktop tables: sorting and CSV export
 
 **Working with tables.** Click a header to sort, then click again to reverse the order. Hold
@@ -263,7 +268,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 3,199 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 828 for the CLI, 345 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 116 for the security monitor, 285 for the evidence store, 67 for the IIS log sensor, 85 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 3,214 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 827 for the CLI, 361 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 116 for the security monitor, 285 for the evidence store, 67 for the IIS log sensor, 85 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

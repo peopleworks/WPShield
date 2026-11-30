@@ -79,6 +79,8 @@
             <TextBlock x:Name="DetailKey" FontFamily="Consolas" FontSize="12" Foreground="#486475" Margin="0,2,0,8"/>
             <TextBlock x:Name="DetailDescription" TextWrapping="Wrap" Margin="0,0,0,12"/>
 
+            <local:AnalystKeyPanel x:Name="AnalystKey" Visibility="Collapsed" Margin="0,0,0,12"/>
+
             <Grid Margin="0,0,0,12">
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

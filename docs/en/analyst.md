@@ -58,15 +58,19 @@ From an elevated PowerShell, on the server:
    wpshield settings set analyst.relay_url https://relay.example --reason "our Relay"
    ```
 
-3. Save the key in **your account's** Windows Credential Manager. The command asks for it at a prompt that
-   shows a star for each character, so the key never appears in a command or in PowerShell's history:
+3. Save the key in **your account's** Windows Credential Manager. In the desktop, open **Settings**,
+   select an `analyst.*` setting and find **Analyst key**. Check the Windows account shown, choose the
+   provider, paste the key into the masked field and select **Save key**. If the desktop is running
+   under a different administrator account, it uses that account's keys. Saving or removing a key
+   does not need elevation. Or use a CLI prompt that masks the key and keeps it out of shell history:
 
    ```powershell
    wpshield analyst key set relay      # or: anthropic
    ```
 
    It is stored as `WPShield/analyst/<provider>`, encrypted by Windows for your account, and never shown
-   again. `wpshield analyst key remove <provider>` removes it. No new prompt is needed: the next run reads it.
+   again. **Remove key** asks for confirmation; `wpshield analyst key remove <provider>` is the CLI
+   equivalent. Neither changes an environment variable. The next run reads the effective key.
 
    Or, as before, put it in **your account's** environment, typed at a prompt that does not echo it:
 
@@ -88,6 +92,9 @@ From an elevated PowerShell, on the server:
    wpshield analyst digest
    ```
 
+   From the desktop, **Test connection** in **Analyst key** checks the saved provider configuration
+   and reports which key source was used. It does not test the text in the masked field.
+
 **Where the key lives, and where it never does.** WPShield reads the key from the environment of the
 account that runs it (`ANTHROPIC_API_KEY` or `RELAY_API_KEY`) first, and from that account's Windows
 Credential Manager second (ADR 0010, amendment 1); `wpshield analyst status` says which, never what. It is never a setting
@@ -107,9 +114,9 @@ that account. To remove it:
 
 Open **Analyst** from the main navigation or **AI analyst** from the command center. The window shows the
 provider and model, whether the key is present, today's usage and the last report time. When it
-cannot run, it shows why and gives copyable steps; it does not change settings. There is no key
-field. After setting the user environment variable as above, **close and reopen the desktop under
-the same account** so the new process sees it.
+cannot run, it shows why and gives copyable steps; it does not change settings. To manage the key,
+use **Settings → Analyst key**. After setting the user environment variable as above, **close and
+reopen the desktop under the same account** so the new process sees it.
 
 **Test connection** makes the same provider check as `wpshield analyst test`. For the Relay, verify
 that the returned project is the one you intend to use. To run an analysis, review what leaves the

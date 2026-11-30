@@ -60,17 +60,20 @@ Desde un PowerShell elevado, en el servidor:
    wpshield settings set analyst.relay_url https://relay.example --reason "nuestro Relay"
    ```
 
-3. Guarde la clave en el Administrador de credenciales de Windows de **su cuenta**. El comando la pide en un
-   aviso que muestra un asterisco por carácter, así que la clave nunca aparece en un comando ni en el historial
-   de PowerShell:
+3. Guarde la clave en el Administrador de credenciales de Windows de **su cuenta**. En el escritorio,
+   abra **Ajustes**, seleccione un ajuste `analyst.*` y busque **Clave del analista**. Compruebe la
+   cuenta de Windows que se muestra, elija el proveedor, pegue la clave en el campo oculto y pulse
+   **Guardar clave**. Si abrió el escritorio con otra cuenta de administrador, se usan las claves
+   de esa cuenta. Guardar o quitar una clave no requiere elevación. También puede usar el comando,
+   que oculta la clave y la mantiene fuera del historial de PowerShell:
 
    ```powershell
    wpshield analyst key set relay      # o: anthropic
    ```
 
    Se guarda como `WPShield/analyst/<proveedor>`, cifrada por Windows para su cuenta, y no se vuelve a mostrar.
-   `wpshield analyst key remove <proveedor>` la quita. No hace falta abrir otra consola: la siguiente ejecución
-   la lee.
+   **Quitar clave** pide confirmación; `wpshield analyst key remove <proveedor>` es su equivalente en
+   la CLI. Ninguno cambia una variable de entorno. La siguiente ejecución lee la clave efectiva.
 
    O, como antes, póngala en el entorno de **su cuenta**, tecleada en un aviso que no la muestra:
 
@@ -92,6 +95,9 @@ Desde un PowerShell elevado, en el servidor:
    wpshield analyst digest
    ```
 
+   En el escritorio, **Probar conexión** en **Clave del analista** comprueba la configuración
+   guardada del proveedor e indica de dónde leyó la clave. No prueba el texto del campo oculto.
+
 **Dónde vive la clave, y dónde nunca.** WPShield lee la clave primero del entorno de la cuenta que lo
 ejecuta (`ANTHROPIC_API_KEY` o `RELAY_API_KEY`) y después del Administrador de credenciales de Windows de esa
 cuenta (ADR 0010, enmienda 1); `wpshield analyst status` dice de dónde, nunca qué. Nunca es un ajuste (`list_settings` le devuelve todos
@@ -112,9 +118,9 @@ cuenta. Para quitarla:
 Abra **Analista** desde la navegación principal o **Analista de IA** desde el centro de mando. La ventana
 muestra el proveedor y el modelo, si la clave está presente, el uso de hoy y la hora del último
 informe. Si no puede ejecutar un análisis, indica el motivo y ofrece pasos que puede copiar; no
-cambia ajustes. No hay un campo para la clave. Tras definir la variable de entorno de usuario
-como se indica arriba, **cierre y vuelva a abrir el escritorio con la misma cuenta** para que el
-nuevo proceso la vea.
+cambia ajustes. Para gestionar la clave, use **Ajustes → Clave del analista**. Tras definir la
+variable de entorno de usuario como se indica arriba, **cierre y vuelva a abrir el escritorio con
+la misma cuenta** para que el nuevo proceso la vea.
 
 **Probar conexión** hace la misma comprobación del proveedor que `wpshield analyst test`. Con el
 Relay, compruebe que el proyecto devuelto sea el que quiere usar. Para ejecutar un análisis,

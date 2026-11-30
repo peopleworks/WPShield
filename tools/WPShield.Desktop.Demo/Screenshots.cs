@@ -6,6 +6,7 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using WPShield.Cli.Analyst;
 using WPShield.Evidence;
 using WPShield.Evidence.Decisions;
 
@@ -67,7 +68,8 @@ internal static class Screenshots
 
             var configuration = new SettingsWindow(spanish, settings,
                 () => new OwnConnection("203.0.113.27", OwnConnection.ThisSession, ["203.0.113.27"],
-                    "203.0.113.27", null, null, DemoData.Now), DefenseSettings.Allow, Clock);
+                    "203.0.113.27", null, null, DemoData.Now), NoAnalystKeys.Instance, DefenseSettings.Allow, Clock,
+                account: @"WPSHIELD-LAB\operator");
             await Capture(configuration, Output("settings"), async () =>
             {
                 await configuration.LoadAsync();

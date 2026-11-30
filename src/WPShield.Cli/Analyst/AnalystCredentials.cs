@@ -42,6 +42,8 @@ internal static class AnalystKeys
     public const int MinKeyChars = 8;
     public const int MaxKeyChars = 1024;
 
+    public static string? Normalize(string? key) => key?.Trim();
+
     /// <summary>The credential name for a provider: <c>WPShield/analyst/&lt;provider&gt;</c>.</summary>
     public static string TargetName(string provider)
     {

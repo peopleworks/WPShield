@@ -14,6 +14,9 @@ must complete first.
 
 ### Added
 
+- **Analyst key** in desktop Settings saves or removes a masked key in Windows Credential Manager
+  for the displayed Windows account, independently of the evidence store and without elevation.
+  The section shows which source takes precedence and can test the saved provider configuration.
 - Continue saved analyst conversations with `wpshield analyst ask --continue <id> "<question>"`
   and list them with `wpshield analyst conversations`. Schema-1 reports remain readable and migrate
   to individual conversations. Follow-ups carry bounded question and answer text, and guided
