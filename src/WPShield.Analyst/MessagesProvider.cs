@@ -182,7 +182,13 @@ internal sealed class MessagesProvider : IAnalystProvider, IDisposable
         private readonly List<BetaToolUnion> tools = [.. spec.Tools.Select(Tool)];
         private IReadOnlyList<string> pending = [];
 
-        public async Task<ProviderTurn> NextAsync(IReadOnlyList<AnalystToolOutcome> outcomes, CancellationToken cancellationToken)
+        public Task<ProviderTurn> NextAsync(IReadOnlyList<AnalystToolOutcome> outcomes, CancellationToken cancellationToken) =>
+            TurnAsync(outcomes, lastTurn: false, cancellationToken);
+
+        public Task<ProviderTurn> FinishAsync(IReadOnlyList<AnalystToolOutcome> outcomes, CancellationToken cancellationToken) =>
+            TurnAsync(outcomes, lastTurn: true, cancellationToken);
+
+        private async Task<ProviderTurn> TurnAsync(IReadOnlyList<AnalystToolOutcome> outcomes, bool lastTurn, CancellationToken cancellationToken)
         {
             if (messages.Count == 0)
                 messages.Add(new BetaUserMessageParam { Content = spec.FirstMessage });
@@ -192,7 +198,7 @@ internal sealed class MessagesProvider : IAnalystProvider, IDisposable
             BetaMessage response;
             try
             {
-                response = await provider.client.Beta.Messages.Create(Request(), cancellationToken: cancellationToken);
+                response = await provider.client.Beta.Messages.Create(Request(lastTurn), cancellationToken: cancellationToken);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -261,14 +267,17 @@ internal sealed class MessagesProvider : IAnalystProvider, IDisposable
             return counted ? (Math.Max(input, total.Item1), Math.Max(output, total.Item2)) : total;
         }
 
-        private MessageCreateParams Request() => new()
+        private MessageCreateParams Request(bool lastTurn) => new()
         {
             Model = provider.model,
             MaxTokens = spec.MaxOutputTokens,
             System = spec.SystemPrompt,
             Messages = messages,
-            Tools = tools,
-            ToolChoice = new BetaToolChoiceAuto(),
+            // Anthropic: the tools stay and only the choice changes. Earlier thinking blocks are bound to the
+            // tools, so removing them could invalidate those blocks. The Relay's responder ignores tool_choice
+            // and answers in plain text only when no tools are sent, so there they are left out.
+            Tools = lastTurn && provider.IsRelay ? null : tools,
+            ToolChoice = !lastTurn ? new BetaToolChoiceAuto() : provider.IsRelay ? null : (BetaToolChoice)new BetaToolChoiceNone(),
             Thinking = new BetaThinkingConfigAdaptive(),
             OutputConfig = new BetaOutputConfig { Effort = EffortOf(provider.effort) },
             // Every turn re-sends the conversation; caching its prefix makes those re-reads cheaper. The

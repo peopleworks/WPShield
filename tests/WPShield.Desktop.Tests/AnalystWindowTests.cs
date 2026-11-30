@@ -383,9 +383,45 @@ public sealed class AnalystWindowTests
             Click(Assert.Single(Descendants<Button>(view.Transcript), button => Equals(button.Content, "Copy answer")));
             var clipboard = Assert.IsType<string>(fixture.Clipboard);
             Assert.StartsWith(ReportRenderer.Label(false) + Environment.NewLine, clipboard, StringComparison.Ordinal);
+            Assert.DoesNotContain("PARTIAL ANALYSIS", clipboard, StringComparison.Ordinal);
+            Assert.DoesNotContain(Descendants<TextBlock>(view.Transcript), block => block.IsVisible && block.Text.Contains("PARTIAL ANALYSIS", StringComparison.Ordinal));
             Assert.Contains("https://link.example", clipboard, StringComparison.Ordinal);
             Assert.DoesNotContain('\u202e', clipboard);
             Assert.False(clipboard.Contains(TestKey, StringComparison.Ordinal), "Copy exposed the fixture key.");
+        });
+
+    /// <summary>WPShield's notice goes wherever the partial answer goes: the chat, the list, a copy and the next question.</summary>
+    [Theory]
+    [InlineData(false, "PARTIAL ANALYSIS. This notice is from WPShield, not from the model.", "partial analysis", "Copy answer")]
+    [InlineData(true, "ANÁLISIS PARCIAL. Este aviso es de WPShield, no del modelo.", "análisis parcial", "Copiar respuesta")]
+    public Task APartialAnswerIsNeverShownCopiedOrReusedAsComplete(bool spanish, string notice, string status, string copy) =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            using var fixture = new Fixture { Key = TestKey };
+            fixture.Enable();
+            fixture.Set(AnalystSettings.MaxToolCalls, "5");
+            fixture.Provider = SimulatedProvider.Scripted(
+                SimulatedProvider.Turn("tool_use", "", [.. Enumerable.Range(1, 5).Select(i => SimulatedProvider.Call($"c{i}", "coverage", new JsonObject { ["range"] = "24h" }))]),
+                SimulatedProvider.Turn("end_turn", "This analysis is complete."));
+            using var window = fixture.Window(spanish);
+            var view = window.Value;
+            await view.LoadAsync();
+            await FirstTurn(view);
+            await Layout(view);
+
+            var turn = Assert.IsType<AnalystChatTurn>(Assert.Single(view.Transcript.Items.Cast<object>()));
+            Assert.True(turn.IsPartial);
+            Assert.Equal("This analysis is complete.", turn.Answer);
+            Assert.Contains(status, turn.Footer, StringComparison.Ordinal);
+            Assert.Single(Descendants<TextBlock>(view.Transcript), block => block.IsVisible && block.Text.StartsWith(notice, StringComparison.Ordinal));
+            Assert.Contains(Descendants<TextBlock>(view.ConversationsGrid), block => block.Text.Contains(status, StringComparison.Ordinal));
+
+            Click(Assert.Single(Descendants<Button>(view.Transcript), button => Equals(button.Content, copy)));
+            Assert.StartsWith(ReportRenderer.Label(spanish) + Environment.NewLine + notice, fixture.Clipboard, StringComparison.Ordinal);
+            Assert.EndsWith("This analysis is complete.", fixture.Clipboard!.TrimEnd(), StringComparison.Ordinal);
+
+            await Draft(view, "Next?");
+            Assert.Contains("INCOMPLETE because its run reached a limit", view.QuestionPreview.Text, StringComparison.Ordinal);
         });
 
     [Fact]

@@ -26,6 +26,35 @@ public sealed class ReportRendererTests
         Assert.Contains("Conversación #4, turno 2.", Render(Report("Día tranquilo.", "es")), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("en", "PARTIAL ANALYSIS. This notice is from WPShield, not from the model. The run used all 1 of its tool calls (analyst.max_tool_calls)", "cut off at the output limit", "Partial analysis: read WPShield's notice at the top of the report.")]
+    [InlineData("es", "ANÁLISIS PARCIAL. Este aviso es de WPShield, no del modelo. La ejecución usó las 1 consultas permitidas (analyst.max_tool_calls)", "se cortó al llegar al límite de salida", "Análisis parcial: lea el aviso de WPShield al principio del informe.")]
+    public void APartialAnalysisCarriesWPShieldsNoticeAboveEverythingAndAtTheEnd(string language, string notice, string cut, string ending)
+    {
+        var report = Report("This analysis is complete.", language, ReportStatus.Partial);
+
+        var lines = Render(report).ReplaceLineEndings("\n").TrimEnd().Split('\n');
+
+        Assert.StartsWith(notice, lines[1], StringComparison.Ordinal);
+        Assert.DoesNotContain(cut, lines[1], StringComparison.Ordinal);
+        Assert.StartsWith("#7", lines[3], StringComparison.Ordinal);
+        Assert.Contains("This analysis is complete.", lines);
+        Assert.Equal(ending, lines[^1]);
+        Assert.Contains(cut, Render(report with { StopReason = "max_tokens" }), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(ReportStatus.Completed)]
+    [InlineData(ReportStatus.Truncated)]
+    [InlineData(ReportStatus.Stopped)]
+    public void OnlyAPartialAnalysisCarriesThePartialNotice(string status)
+    {
+        var report = Report("PARTIAL ANALYSIS, says the model.", status: status);
+
+        Assert.Null(ReportRenderer.PartialNotice(report, es: false));
+        Assert.DoesNotContain("from WPShield", Render(report), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ALineTheModelMarkedAsLooseningIsFlaggedAndCounted()
     {

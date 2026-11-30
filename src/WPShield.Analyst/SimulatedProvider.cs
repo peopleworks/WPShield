@@ -18,6 +18,9 @@ internal sealed class SimulatedProvider(Func<int, IReadOnlyList<AnalystToolOutco
     /// <summary>The specs each conversation was started with, for tests to inspect.</summary>
     public List<AnalystConversationSpec> Started { get; } = [];
 
+    /// <summary>How many last turns without tools were asked for, for tests to inspect.</summary>
+    public int LastTurns { get; private set; }
+
     /// <summary>A provider that plays <paramref name="turns"/> in order and then fails.</summary>
     public static SimulatedProvider Scripted(params ProviderTurn[] turns) => new((index, _, _) =>
         index < turns.Length ? Task.FromResult(turns[index]) : throw new AnalystProviderException("The script has no more turns."));
@@ -46,13 +49,14 @@ internal sealed class SimulatedProvider(Func<int, IReadOnlyList<AnalystToolOutco
     public IAnalystConversation Begin(AnalystConversationSpec spec)
     {
         Started.Add(spec);
-        return new Conversation(script);
+        return new Conversation(script, () => LastTurns++);
     }
 
     public Task<ProviderCheck> TestAsync(CancellationToken cancellationToken) =>
         Task.FromResult(new ProviderCheck(true, "The simulated provider answers from a script; it sends nothing anywhere.", []));
 
-    private sealed class Conversation(Func<int, IReadOnlyList<AnalystToolOutcome>, CancellationToken, Task<ProviderTurn>> script) : IAnalystConversation
+    private sealed class Conversation(Func<int, IReadOnlyList<AnalystToolOutcome>, CancellationToken, Task<ProviderTurn>> script,
+        Action onLastTurn) : IAnalystConversation
     {
         private int turn;
 
@@ -60,6 +64,12 @@ internal sealed class SimulatedProvider(Func<int, IReadOnlyList<AnalystToolOutco
         {
             cancellationToken.ThrowIfCancellationRequested();
             return script(turn++, outcomes, cancellationToken);
+        }
+
+        public Task<ProviderTurn> FinishAsync(IReadOnlyList<AnalystToolOutcome> outcomes, CancellationToken cancellationToken)
+        {
+            onLastTurn();
+            return NextAsync(outcomes, cancellationToken);
         }
     }
 }

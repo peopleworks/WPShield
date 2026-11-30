@@ -81,6 +81,7 @@ public sealed class OllamaProviderTests : IDisposable
         Assert.Equal("fixture-call", messages[3]!["tool_call_id"]!.GetValue<string>());
         Assert.Null(messages[4]!["tool_call_id"]);
         Assert.Equal(Tool.Result, messages[3]!["content"]!.GetValue<string>());
+        Assert.Equal(Tool.Result + "\n\nWPShield: 10 of 12 tool calls remain in this run.", messages[4]!["content"]!.GetValue<string>());
     }
 
     [Fact]
@@ -120,22 +121,30 @@ public sealed class OllamaProviderTests : IDisposable
     }
 
     [Fact]
-    public async Task ThirteenCallsInOneResponseTripTheSharedBoundBeforeRunningAny()
+    public async Task ThirteenCallsInOneResponseRunTwelveAndTheLastChatSendsNoTools()
     {
         var response = JsonNode.Parse(Tools)!.AsObject();
         var calls = response["message"]!["tool_calls"]!.AsArray();
         while (calls.Count <= AnalystSettings.DefaultMaxToolCalls) calls.Add(calls[0]!.DeepClone());
-        using var handler = new Handler().Then(Show).Then(response.ToJsonString());
+        using var handler = new Handler().Then(Show).Then(response.ToJsonString()).Then(Final);
         using var store = AnalystReportStore.Open(directory.ReportStore);
         var configuration = Configuration();
         using var provider = new OllamaProvider(configuration, handler);
-        var runner = new AnalystRunner(provider, [], store);
+        var runner = new AnalystRunner(provider, [new Tool("coverage"), new Tool("signals")], store);
 
         var report = store.Get(await runner.RunAsync(Request(configuration), CancellationToken.None))!;
 
-        Assert.Equal(ReportStatus.Stopped, report.Status);
-        Assert.Contains("12 tool calls per run: the model asked for 13", report.Bound, StringComparison.Ordinal);
-        Assert.Empty(report.ToolCalls);
+        Assert.Equal(ReportStatus.Partial, report.Status);
+        Assert.Equal("Coverage was partial.", report.Text);
+        Assert.Equal("12 tool calls per run (analyst.max_tool_calls), 1 more not run", report.Bound);
+        Assert.Equal(12, report.ToolCalls.Count);
+        Assert.Equal(2, handler.Requests[1].Body!["tools"]!.AsArray().Count);
+        var last = handler.Requests[2].Body!.AsObject();
+        Assert.False(last.ContainsKey("tools"));
+        var results = last["messages"]!.AsArray().Where(message => message!["role"]!.GetValue<string>() == "tool").ToArray();
+        Assert.Equal(13, results.Length);
+        Assert.Contains("tool-call-limit", results[^1]!["content"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Contains("This is your last turn", results[^1]!["content"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 
     [Fact]

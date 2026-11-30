@@ -276,7 +276,7 @@ esos nombres también llegan al proveedor, cada uno marcado como no confiable
 
 | Límite | Valor | Al alcanzarlo |
 | --- | --- | --- |
-| Llamadas a herramientas por ejecución | `analyst.max_tool_calls`, 12 por defecto y 30 como máximo | La ejecución se **detiene**, y el informe nombra el límite y el ajuste; no se guarda nada de lo que escribió el modelo |
+| Llamadas a herramientas por ejecución | `analyst.max_tool_calls`, 12 por defecto y 30 como máximo | El modelo recibe un último turno sin herramientas y su respuesta se guarda como **análisis parcial**. Si no da ninguna, la ejecución se **detiene** y no se guarda nada de su texto |
 | Salida por turno | Hasta 16.000 tokens. Ollama reserva como máximo la mitad del contexto configurado para la salida | La respuesta se guarda marcada como **cortada** |
 | Tiempo por ejecución | 5 minutos. Ollama usa `analyst.ollama_timeout_minutes`, 15 por defecto | La ejecución se detiene como **timeout**. Use **Detener** en el escritorio o Ctrl+C en la CLI para detenerla antes |
 | Contexto de Ollama | `analyst.ollama_context`, 32.768 tokens por defecto | La ejecución se **detiene** antes de la siguiente llamada de chat si la entrada estimada y la reserva de salida superan el contexto |
@@ -284,11 +284,19 @@ esos nombres también llegan al proveedor, cada uno marcado como no confiable
 | Tokens de entrada por día UTC | `analyst.daily_input_tokens`, 2.000.000 por defecto | La siguiente ejecución se **rechaza**; una que lo alcanza a mitad se **detiene** |
 
 Un límite nunca se convierte en un análisis más pequeño que parezca completo: una ejecución rechazada
-no envía nada, y una detenida guarda las llamadas que hizo y nada del texto. Toda ejecución cuenta para
+no envía nada, una detenida guarda las llamadas que hizo y nada del texto, y un análisis parcial siempre
+lleva un aviso de WPShield. Toda ejecución cuenta para
 `analyst.daily_runs`, sea cual sea el proveedor y como sea que terminó. El presupuesto de tokens de
 entrada cuenta los proveedores que usted paga. Los tokens de Ollama y del Relay se guardan en el
 informe y quedan fuera del presupuesto de pago. Los presupuestos se cuentan en el almacén de
 informes por día UTC.
+
+**Análisis parcial.** Después de cada tanda, el modelo ve cuántas llamadas a herramientas le quedan. Si las usa todas,
+recibe un último turno sin herramientas para responder con lo que ya leyó. El aviso lo añade WPShield, no el modelo:
+aparece encima de la respuesta en el escritorio, la consola y la salida sin formato, y también al copiarla. Una
+ejecución que usa justo todas sus llamadas también es parcial, porque nada puede mostrar si habría leído más. En una
+pregunta de seguimiento, se le dice al modelo que la respuesta anterior está incompleta. Para obtener un análisis
+completo, haga una pregunta más concreta o suba `analyst.max_tool_calls`; ninguna de las dos opciones lo garantiza.
 
 **Nada inicia una ejecución por sí solo.** Ninguna detección, decisión ni volumen de ataque llama nunca
 al analista: un atacante no debe poder inflarle la factura. Una ejecución empieza al pulsar
@@ -418,7 +426,7 @@ No hay nada más que deshacer. Los informes guardados se quedan hasta que caduca
 | --- | --- |
 | 0 | Hecho; para una ejecución, el informe está completo |
 | 1 | Un argumento estaba mal, el analista está apagado o sin clave, un presupuesto rechazó la ejecución, falló la comprobación del proveedor, o no se pudo abrir el almacén (sin elevación) |
-| 2 | La ejecución terminó sin un análisis completo (negativa, detenida por un límite, cortada, timeout, cancelada o fallida), o esta versión no puede leer un almacén |
+| 2 | La ejecución terminó sin un análisis completo (parcial, negativa, detenida por un límite, cortada, timeout, cancelada o fallida), o esta versión no puede leer un almacén |
 | 3 | No hay almacén de evidencia |
 
 ## Límites conocidos

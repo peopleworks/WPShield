@@ -61,6 +61,47 @@ public sealed class MessagesProviderTests
         Assert.Equal("toolu_1", (string)result["tool_use_id"]!);
     }
 
+    /// <summary>
+    /// Anthropic binds earlier thinking to the system prompt, the tools and the messages, so the last turn only
+    /// changes tool_choice. The Relay's responder ignores tool_choice and answers in text only without tools.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheLastTurnTurnsToolsOffWithoutChangingWhatCameBefore(bool relay)
+    {
+        var handler = new FakeHandler()
+            .ThenJson(FakeHandler.Message("tool_use",
+                FakeHandler.Thinking("sig-1") + "," + FakeHandler.ToolUse("toolu_1", "coverage", """{"range":"24h"}""")))
+            .ThenJson(FakeHandler.Message("end_turn", FakeHandler.Text("A partial answer.")));
+        using var provider = relay
+            ? MessagesProvider.Relay(Key, Relay, "claude-opus-5-5", "medium", handler)
+            : MessagesProvider.Anthropic(Key, "claude-opus-5-5", "medium", handler);
+        var conversation = provider.Begin(Spec(new FakeTool("coverage")));
+        await conversation.NextAsync([], CancellationToken.None);
+
+        var last = await conversation.FinishAsync([new AnalystToolOutcome("toolu_1", "{}\n\nWPShield: last turn.", false)], CancellationToken.None);
+
+        Assert.Equal("A partial answer.", last.Text);
+        var (first, second) = (handler.Requests[0].Json, handler.Requests[1].Json);
+        Assert.Equal("auto", (string)first["tool_choice"]!["type"]!);
+        Assert.True(JsonNode.DeepEquals(first["system"], second["system"]));
+        Assert.True(JsonNode.DeepEquals(first["messages"]![0], second["messages"]![0]));
+        Assert.Equal("sig-1", (string)second["messages"]![1]!["content"]![0]!["signature"]!);
+        Assert.Equal("{}\n\nWPShield: last turn.", (string)second["messages"]![2]!["content"]![0]!["content"]!);
+        if (relay)
+        {
+            Assert.False(second.ContainsKey("tools"));
+            Assert.False(second.ContainsKey("tool_choice"));
+        }
+        else
+        {
+            Assert.Equal("none", (string)second["tool_choice"]!["type"]!);
+            Assert.True(JsonNode.DeepEquals(first["tools"], second["tools"]));
+            Assert.Equal("adaptive", (string)second["thinking"]!["type"]!);
+        }
+    }
+
     [Fact]
     public async Task TheAnthropicProviderAsksForServerSideFallback()
     {

@@ -220,6 +220,10 @@
                         <TextBlock Text="{Binding OpinionLabel}" FontWeight="SemiBold" FontSize="12" Foreground="#70421B"
                                    TextWrapping="Wrap"/>
                       </Border>
+                      <Border Background="#FFF4DF" BorderBrush="#C98A1B" BorderThickness="4,1,1,1" CornerRadius="4" Padding="12,8"
+                              Margin="0,4,0,8" Visibility="{Binding IsPartial, Converter={StaticResource Shown}}">
+                        <TextBlock Text="{Binding Partial}" FontWeight="SemiBold" Foreground="#5E3F0B" TextWrapping="Wrap"/>
+                      </Border>
                       <ContentControl Loaded="OnAnswerLoaded" DataContextChanged="OnAnswerChanged"
                                       HorizontalContentAlignment="Stretch"/>
                       <Button Content="{Binding CopyLabel}" Click="OnCopyAnswer" HorizontalAlignment="Left" Margin="0,3,0,0"/>

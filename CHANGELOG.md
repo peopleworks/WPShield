@@ -14,6 +14,7 @@ must complete first.
 
 ### Added
 
+- When an analyst run uses all its tool calls, it now gets one last turn without tools, and its answer is kept as a **partial analysis** (ADR 0010, amendment 6). WPShield, not the model, adds a notice wherever the answer is shown or copied. A follow-up also tells the model that an earlier partial or cut-off answer is incomplete. After each round, the model sees how many calls remain. If the last turn gives no answer, the run stops as before.
 - **Hide conversations** in the desktop analyst gives the list's space to the chat, and the choice is remembered. While the list is hidden, **New conversation** stays at the top of the chat, and Ctrl+F brings the list back.
 - `analyst.max_tool_calls` sets how many tool calls one analyst run may make: 12 by default, from 5 to 30 (ADR 0010, amendment 5). The model is told the same limit, and a stopped run names the setting. `wpshield analyst status` shows it, and the desktop shows every call of a saved run even after the limit is lowered.
 - A social preview card for the repository and the landing page (`assets/social-preview.png`, 1280 × 640): the research-preview badge, the WPShield wordmark and message, and the AI analyst window, rendered from `tools/social-preview/social-preview.html`. It replaces an early SVG card that described only the upload rules.

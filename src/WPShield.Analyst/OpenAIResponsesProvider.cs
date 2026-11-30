@@ -114,7 +114,13 @@ internal sealed class OpenAIResponsesProvider : IAnalystProvider, IDisposable
         private readonly ResponseTool[] tools = [.. spec.Tools.Select(Tool)];
         private readonly HashSet<string> pending = new(StringComparer.Ordinal);
 
-        public async Task<ProviderTurn> NextAsync(IReadOnlyList<AnalystToolOutcome> outcomes, CancellationToken cancellationToken)
+        public Task<ProviderTurn> NextAsync(IReadOnlyList<AnalystToolOutcome> outcomes, CancellationToken cancellationToken) =>
+            TurnAsync(outcomes, lastTurn: false, cancellationToken);
+
+        public Task<ProviderTurn> FinishAsync(IReadOnlyList<AnalystToolOutcome> outcomes, CancellationToken cancellationToken) =>
+            TurnAsync(outcomes, lastTurn: true, cancellationToken);
+
+        private async Task<ProviderTurn> TurnAsync(IReadOnlyList<AnalystToolOutcome> outcomes, bool lastTurn, CancellationToken cancellationToken)
         {
             if (outcomes.Count != pending.Count || !pending.SetEquals(outcomes.Select(o => o.CallId)))
                 throw new InvalidOperationException("Every tool call of the previous turn needs exactly one result.");
@@ -123,7 +129,7 @@ internal sealed class OpenAIResponsesProvider : IAnalystProvider, IDisposable
 
             try
             {
-                var result = await provider.responses.CreateResponseAsync(Request(), cancellationToken).ConfigureAwait(false);
+                var result = await provider.responses.CreateResponseAsync(Request(lastTurn), cancellationToken).ConfigureAwait(false);
                 using var response = result.GetRawResponse();
                 return Read(result.Value);
             }
@@ -133,13 +139,13 @@ internal sealed class OpenAIResponsesProvider : IAnalystProvider, IDisposable
             }
         }
 
-        private CreateResponseOptions Request()
+        private CreateResponseOptions Request(bool lastTurn)
         {
             var options = new CreateResponseOptions(provider.model, input)
             {
                 Instructions = spec.SystemPrompt,
                 StoredOutputEnabled = false,
-                ToolChoice = ResponseToolChoice.CreateAutoChoice(),
+                ToolChoice = lastTurn ? ResponseToolChoice.CreateNoneChoice() : ResponseToolChoice.CreateAutoChoice(),
                 MaxOutputTokenCount = spec.MaxOutputTokens,
                 ReasoningOptions = new ResponseReasoningOptions { ReasoningEffortLevel = new ResponseReasoningEffortLevel(provider.effort) }
             };
