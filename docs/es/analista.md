@@ -2,8 +2,8 @@
 
 [English](../en/analyst.md) · [Índice de la documentación](../README.md)
 
-`wpshield analyst` es un analista **opcional** incluido en WPShield. Con su propia clave de la API de
-Anthropic o del Relay de PeopleWorks, lee el almacén de evidencia con las mismas herramientas de solo
+`wpshield analyst` es un analista **opcional** incluido en WPShield. Con su propia clave de Anthropic, OpenAI
+o del Relay de PeopleWorks, lee el almacén de evidencia con las mismas herramientas de solo
 lectura que el [servidor MCP](servidor-mcp.md) y escribe un informe en español o en inglés: qué pasó,
 qué cambió, qué orígenes importan, qué huecos dejan incompleto el cuadro y qué arreglar a mano. Lee y
 recomienda. **Nunca bloquea, desbloquea, permite ni cambia un ajuste**, y no protege el servidor. La
@@ -51,7 +51,8 @@ Desde un PowerShell elevado, en el servidor:
    wpshield analyst status
    ```
 
-2. Elija el proveedor y, para el Relay, su dirección (solo `https`; no hay host por defecto):
+2. Elija el proveedor. Para OpenAI, siga la [configuración de OpenAI](#configurar-openai). Para el
+   Relay, indique su dirección HTTPS.
 
    ```powershell
    wpshield settings set analyst.provider anthropic --reason "resúmenes de la mañana"
@@ -68,7 +69,7 @@ Desde un PowerShell elevado, en el servidor:
    que oculta la clave y la mantiene fuera del historial de PowerShell:
 
    ```powershell
-   wpshield analyst key set relay      # o: anthropic
+   wpshield analyst key set relay      # o: anthropic, openai
    ```
 
    Se guarda como `WPShield/analyst/<proveedor>`, cifrada por Windows para su cuenta, y no se vuelve a mostrar.
@@ -84,8 +85,8 @@ Desde un PowerShell elevado, en el servidor:
    Remove-Variable plain, secure
    ```
 
-   Para el Relay, use `RELAY_API_KEY` y el token del Relay. Después **abra una consola elevada nueva**:
-   una variable definida así solo llega a los procesos que se inician después.
+   Use `OPENAI_API_KEY` para OpenAI o `RELAY_API_KEY` para el Relay. Después **abra una consola
+   elevada nueva** para iniciar un proceso que vea el nuevo valor.
 
 4. Enciéndalo. Al hacerlo se imprime qué saldrá del servidor con el proveedor elegido:
 
@@ -99,7 +100,7 @@ Desde un PowerShell elevado, en el servidor:
    guardada del proveedor e indica de dónde leyó la clave. No prueba el texto del campo oculto.
 
 **Dónde vive la clave, y dónde nunca.** WPShield lee la clave primero del entorno de la cuenta que lo
-ejecuta (`ANTHROPIC_API_KEY` o `RELAY_API_KEY`) y después del Administrador de credenciales de Windows de esa
+ejecuta (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` o `RELAY_API_KEY`) y después del Administrador de credenciales de Windows de esa
 cuenta (ADR 0010, enmienda 1); `wpshield analyst status` dice de dónde, nunca qué. Nunca es un ajuste (`list_settings` le devuelve todos
 los ajustes al modelo, y `settings_history` la guardaría para siempre), nunca un argumento de la línea
 de comandos (el historial de la consola y la auditoría de creación de procesos los registran), nunca se
@@ -112,6 +113,29 @@ guarda en el registro de esa cuenta (`HKCU\Environment`) en texto claro, legible
 misma cuenta. Si su consola elevada corre con otra cuenta de administrador, defina la variable para esa
 cuenta. Para quitarla:
 `[Environment]::SetEnvironmentVariable('ANTHROPIC_API_KEY', $null, 'User')`.
+
+## Configurar OpenAI
+
+Desde una consola de PowerShell elevada, elija OpenAI e indique el ID exacto de un modelo disponible
+para su cuenta de API. Elija un modelo de razonamiento que admita llamadas a funciones en Responses
+y el esfuerzo que envía WPShield. Sustituya `<un modelo de OpenAI>` por ese ID. El comando de clave
+la solicita y la guarda en el Administrador de credenciales de Windows de su cuenta. Active el
+analista y compruebe la conexión.
+
+```powershell
+wpshield settings set analyst.provider openai --reason "API directa"
+wpshield settings set analyst.model "<un modelo de OpenAI>" --reason "modelo del analista"
+wpshield analyst key set openai
+wpshield settings set analyst.enabled true --reason "activar el analista"
+wpshield analyst test
+```
+
+La prueba verifica la clave y el acceso al modelo configurado mediante una consulta del modelo.
+Una ejecución envía a OpenAI las instrucciones del analista, su pregunta y los resultados de
+herramientas solicitados, bajo los términos de su cuenta de API. WPShield envía `store: false` en
+cada petición a Responses. El comando de estado describe los datos enviados e indica el esfuerzo
+aplicado. La guía de OpenAI describe los controles de datos de cada cuenta y endpoint.
+[Controles de datos de la API de OpenAI, consultados el 2026-11-30](https://developers.openai.com/api/docs/guides/your-data)
 
 ## Desde el escritorio
 
@@ -177,6 +201,7 @@ esos nombres también llegan al proveedor, cada uno marcado como no confiable
 | Proveedor | A dónde va | Notas |
 | --- | --- | --- |
 | `anthropic` | A Anthropic, bajo los términos de su cuenta de la API | Modelo por defecto `claude-opus-5-5`, pensamiento adaptativo, esfuerzo `medium` salvo que fije `analyst.effort`. Si el modelo se niega, el respaldo del lado del servidor de Anthropic puede contestar con otro modelo; el informe nombra el modelo que contestó de verdad |
+| `openai` | A OpenAI, bajo los términos de su cuenta de API | Elija el modelo en `analyst.model`. WPShield usa Responses con `store: false`. Los tokens de entrada, incluido el contexto reenviado durante el ciclo de herramientas, cuentan para el presupuesto de pago. [Controles de datos de la API de OpenAI, consultados el 2026-11-30](https://developers.openai.com/api/docs/guides/your-data) |
 | `relay` | Al Relay de PeopleWorks en `analyst.relay_url`, cuyo servidor contesta con una terminal Claude Code y **las herramientas locales de esa terminal** | Lo que un texto inyectado en la evidencia puede hacer que esa terminal haga lo decide la configuración del Relay, no WPShield. Solo se usa el carril `/v1/messages` del Relay; su carril estilo OpenAI descarta las herramientas en silencio y nunca se llama. Sin respaldo del lado del servidor. Su costo se cuenta como cero aquí, porque WPShield no lo paga. Si el Relay está caído, la ejecución falla y lo dice: apunte los resúmenes programados a la API de Anthropic |
 | `--simulated` | A ninguna parte | Pruebas y demostraciones |
 
@@ -297,9 +322,9 @@ se validan, quedan en el historial de ajustes y se leen en la siguiente ejecuci�
 | Clave | Por defecto | Valores |
 | --- | --- | --- |
 | `analyst.enabled` | `false` | `true` o `false` |
-| `analyst.provider` | vacío (ninguno elegido) | `anthropic` o `relay` |
-| `analyst.model` | `claude-opus-5-5` | un nombre de modelo |
-| `analyst.effort` | `medium` | `low`, `medium`, `high`, `xhigh` o `max` |
+| `analyst.provider` | vacío (ninguno elegido) | `anthropic`, `openai` o `relay` |
+| `analyst.model` | `claude-opus-5-5` | Un nombre de modelo. OpenAI requiere que indique su ID de modelo. |
+| `analyst.effort` | `medium` | `low`, `medium`, `high`, `xhigh` o `max`. Para `xhigh` y `max`, WPShield envía `high` a OpenAI. |
 | `analyst.language` | `en` | `es` o `en` |
 | `analyst.relay_url` | vacío (sin host por defecto) | una dirección `https` sin usuario, contraseña, consulta ni `/v1` |
 | `analyst.daily_runs` | `10` | de 1 a 1.000 |
@@ -331,4 +356,4 @@ No hay nada más que deshacer. Los informes guardados se quedan hasta que caduca
 - WPShield no puede ver en qué modo corre un Relay. Solo llama al carril `/v1/messages`, pero si ese
   carril reenvía a Anthropic, contesta desde una terminal o traduce a otro proveedor lo decide la
   configuración del Relay.
-- No hay proveedor OpenAI ni rol `tune`.
+- El rol `tune` está previsto para la fase 3.

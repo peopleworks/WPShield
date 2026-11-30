@@ -65,10 +65,10 @@ internal interface IAnalystConversation
 /// <summary>The result of <c>wpshield analyst test</c>: whether the provider answered, and what it said about itself.</summary>
 internal sealed record ProviderCheck(bool Ok, string Summary, IReadOnlyList<KeyValuePair<string, string>> Details);
 
-/// <summary>A model provider. Phase 1: the Anthropic API, the PeopleWorks Relay, and a simulated one for tests.</summary>
+/// <summary>A model provider for the analyst's bounded tool loop.</summary>
 internal interface IAnalystProvider
 {
-    /// <summary><c>anthropic</c>, <c>relay</c> or <c>simulated</c>.</summary>
+    /// <summary><c>anthropic</c>, <c>openai</c>, <c>relay</c> or <c>simulated</c>.</summary>
     string Name { get; }
 
     /// <summary>

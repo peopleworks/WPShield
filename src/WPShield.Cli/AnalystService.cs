@@ -73,6 +73,7 @@ internal sealed record AnalystHost(string DefaultStore, Func<bool> Elevated, Fun
     internal static IAnalystProvider DefaultProvider(AnalystConfiguration configuration, string key) => configuration.Provider switch
     {
         "anthropic" => MessagesProvider.Anthropic(key, configuration.Model, configuration.Effort),
+        OpenAIResponsesProvider.ProviderName => new OpenAIResponsesProvider(key, configuration.Model, configuration.Effort),
         "relay" => MessagesProvider.Relay(key, configuration.RelayUrl!, configuration.Model, configuration.Effort),
         _ => throw new InvalidOperationException("No provider is chosen.")
     };
@@ -132,7 +133,7 @@ internal sealed class AnalystService(AnalystHost host, string path)
         string? budgetBlocker = null;
         if (blocker is null)
         {
-            try { AnalystRunner.CheckBudget(configuration, usage, configuration.Provider == "anthropic"); }
+            try { AnalystRunner.CheckBudget(configuration, usage, configuration.Provider is "anthropic" or OpenAIResponsesProvider.ProviderName); }
             catch (AnalystBudgetException ex) { budgetBlocker = ex.Message; }
         }
         return new(configuration, disclosure, key.Variable, key.Source is not null,
@@ -292,7 +293,7 @@ internal sealed class AnalystService(AnalystHost host, string path)
 
     public string Redact(string text)
     {
-        foreach (var provider in new[] { "anthropic", "relay" })
+        foreach (var provider in AnalystSettings.Providers)
         {
             var variable = host.Environment(ProviderDisclosure.KeyVariable(provider)!);
             text = SecretScrubber.Redact(SecretScrubber.Redact(text, variable), AnalystKeys.Normalize(variable));

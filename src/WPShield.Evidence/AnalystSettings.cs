@@ -6,8 +6,8 @@ namespace WPShield.Evidence;
 /// <summary>
 /// The <c>analyst.*</c> settings (ADR 0010, section 4): validated and audited like every other setting,
 /// and read at each run. They hold only what is safe to show a model, because <c>list_settings</c>
-/// returns every setting to one. A provider key is never a setting: it is read from the environment of
-/// the account that runs the analyst, and nothing here can name it.
+/// returns every setting to one. The analyst reads provider keys from the account's environment or
+/// Windows Credential Manager.
 /// </summary>
 public static partial class AnalystSettings
 {
@@ -27,6 +27,7 @@ public static partial class AnalystSettings
     [
         new("", "No provider selected", "Sin proveedor"),
         new("anthropic", "Send directly to Anthropic", "Enviar directamente a Anthropic"),
+        new("openai", "Send directly to OpenAI", "Enviar directamente a OpenAI"),
         new("relay", "Send through the PeopleWorks Relay", "Enviar a través del Relay de PeopleWorks")
     ];
 
@@ -45,7 +46,7 @@ public static partial class AnalystSettings
         new("en", "Write in English", "Escribir en inglés")
     ];
 
-    /// <summary>The providers phase 1 offers. The empty string is "not chosen", the default.</summary>
+    /// <summary>The providers the analyst offers. The empty string is "not chosen", the default.</summary>
     public static IReadOnlyList<string> Providers { get; } = [.. ProviderOptions.Select(o => o.Value).Where(value => value.Length > 0)];
 
     public static IReadOnlyList<string> Efforts { get; } = [.. EffortOptions.Select(o => o.Value)];
@@ -57,8 +58,9 @@ public static partial class AnalystSettings
         SettingDefinitions.Boolean(Enabled, "Whether the optional AI analyst may run. Off by default: nothing leaves the host until this is true, a provider is chosen and its key is saved (wpshield analyst key set) or in the environment.",
             "Permite usar el analista opcional de IA. Desactivado por defecto: para enviar evidencia hay que activarlo, elegir un proveedor y guardar su clave (wpshield analyst key set) o definirla en el entorno.",
             SettingEffect.NextUse),
-        SettingDefinitions.Choice(Provider, "Where the analyst sends the evidence it reads: anthropic or relay. Empty until chosen.",
-            "Destino de la evidencia que lee el analista. Sin proveedor hasta que se elija uno.", "", "relay", "anthropic or relay", ProviderOptions),
+        SettingDefinitions.Choice(Provider, "Where the analyst sends the evidence it reads: anthropic, openai or relay. Empty until chosen.",
+            "Destino de la evidencia que lee el analista: anthropic, openai o relay. Sin proveedor hasta que se elija uno.", "", "relay",
+            "anthropic, openai or relay", ProviderOptions),
         SettingDefinitions.Create(Model, "The model the analyst asks. The report names the model that actually answered.",
             JsonValue.Create(DefaultModel), SettingEffect.NextUse, new(SettingEditorKind.Text, JsonValue.Create(DefaultModel).ToJsonString(),
                 "Modelo que solicita el analista. El informe indica qué modelo respondió."),

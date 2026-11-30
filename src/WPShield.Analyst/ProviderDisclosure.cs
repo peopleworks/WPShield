@@ -11,13 +11,14 @@ internal static class ProviderDisclosure
     public static string? KeyVariable(string provider) => provider switch
     {
         "anthropic" => "ANTHROPIC_API_KEY",
+        OpenAIResponsesProvider.ProviderName => "OPENAI_API_KEY",
         "relay" => "RELAY_API_KEY",
         _ => null
     };
 
     public static IReadOnlyList<string> Lines(string provider, Uri? relayUrl, bool detailedRecords, bool spanish, bool hostDetails = false)
     {
-        if (provider is not ("anthropic" or "relay"))
+        if (KeyVariable(provider) is null)
             return [spanish
                 ? "No hay proveedor elegido (analyst.provider), así que nada sale de este servidor."
                 : "No provider is chosen (analyst.provider), so nothing leaves this host."];
@@ -58,6 +59,15 @@ internal static class ProviderDisclosure
             lines.Add(spanish
                 ? "Va a Anthropic, bajo los términos de su cuenta de la API. La clave se lee de ANTHROPIC_API_KEY y no se envía a ningún otro sitio."
                 : "It goes to Anthropic, under your API terms. The key is read from ANTHROPIC_API_KEY and is sent nowhere else.");
+        }
+        else if (provider == OpenAIResponsesProvider.ProviderName)
+        {
+            lines.Add(spanish
+                ? "Se envía a OpenAI bajo los términos de su cuenta de la API. WPShield solicita store: false en cada petición."
+                : "It goes to OpenAI under your API account terms. WPShield requests store: false on every request.");
+            lines.Add(spanish
+                ? "Controles de datos de la API de OpenAI (consultados el 2026-11-30): https://developers.openai.com/api/docs/guides/your-data"
+                : "OpenAI API data controls (checked 2026-11-30): https://developers.openai.com/api/docs/guides/your-data");
         }
         else
         {

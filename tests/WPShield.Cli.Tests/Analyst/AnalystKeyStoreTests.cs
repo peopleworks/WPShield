@@ -119,6 +119,27 @@ public sealed class AnalystKeyStoreTests : IDisposable
     }
 
     [Fact]
+    public void OpenAIUsesItsOwnCredentialTargetAndItsEnvironmentVariableTakesPriority()
+    {
+        typed = SavedKey;
+
+        var (exit, output, _) = Run("key", "set", "openai");
+
+        Assert.Equal(0, exit);
+        Assert.Contains("Saved the openai key", output, StringComparison.Ordinal);
+        Assert.Contains("WPShield/analyst/openai", output, StringComparison.Ordinal);
+        Assert.Equal("WPShield/analyst/openai", AnalystKeys.TargetName("openai"));
+        Assert.DoesNotContain(SavedKey, output, StringComparison.Ordinal);
+        var host = Host();
+        Assert.Equal(new AnalystKeyLookup(SavedKey, AnalystKeyLookup.CredentialManager, false, null), host.ResolveKey("openai"));
+
+        environment["OPENAI_API_KEY"] = EnvironmentKey;
+        Assert.Equal(new AnalystKeyLookup(EnvironmentKey, AnalystKeyLookup.Environment, true, null), host.ResolveKey("openai"));
+        var service = new AnalystService(host, store.Path);
+        Assert.Equal("[redacted] [redacted]", service.Redact(SavedKey + " " + EnvironmentKey));
+    }
+
+    [Fact]
     public void SavingWhileTheVariableIsSetSaysWhichOneIsUsed()
     {
         environment["RELAY_API_KEY"] = EnvironmentKey;

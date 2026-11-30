@@ -12,9 +12,9 @@ namespace WPShield.Cli;
 /// <remarks>
 /// <para>
 /// <b>Nothing leaves the host</b> until <c>analyst.enabled</c> is true, <c>analyst.provider</c> names a
-/// provider and that provider's key is in this account's environment. The key is read from
-/// <c>ANTHROPIC_API_KEY</c> or <c>RELAY_API_KEY</c> and nowhere else - never a setting, an argument or a
-/// file - and every provider message is scrubbed of it before it is shown or stored.
+/// provider and that provider's key is available. The key comes from the account's environment
+/// (<c>ANTHROPIC_API_KEY</c>, <c>OPENAI_API_KEY</c> or <c>RELAY_API_KEY</c>) or its Windows Credential
+/// Manager. Provider messages are scrubbed of the key before they are shown or stored.
 /// </para>
 /// <para>
 /// <b>A person starts every run.</b> Nothing event-driven calls the analyst, and
@@ -47,11 +47,12 @@ internal static class AnalystCommand
           --simulated: the whole loop against the real tools with a scripted provider that sends nothing.
 
         Off by default. Before a run: an elevated prompt, and
-          wpshield settings set analyst.provider anthropic --reason "..."   (or relay, with analyst.relay_url)
+          wpshield settings set analyst.provider anthropic --reason "..."   (anthropic, openai or relay)
+          for openai, set analyst.model to a model your account can use. For relay, set analyst.relay_url.
           wpshield settings set analyst.enabled true --reason "..."
           the key: wpshield analyst key set <provider> (asked for without showing it, saved in this
-          account's Windows Credential Manager), or ANTHROPIC_API_KEY / RELAY_API_KEY in this account's
-          environment, which is read first. Never on the command line, never in a file.
+          account's Windows Credential Manager), or ANTHROPIC_API_KEY / OPENAI_API_KEY / RELAY_API_KEY
+          in this account's environment, which is read first. Never on the command line, never in a file.
 
         Bounds: 12 tool calls, 16,000 output tokens per turn and 5 minutes per run; Ctrl+C cancels.
         analyst.daily_runs (10) and analyst.daily_input_tokens (2,000,000) per UTC day. A run past a
@@ -142,7 +143,10 @@ internal static class AnalystCommand
         output.WriteLine("WPShield analyst (ADR 0010). It reads and recommends; it never acts.");
         output.WriteLine($"  Enabled          {(configuration.Enabled ? "yes" : "no (analyst.enabled is false: nothing leaves this host)")}");
         output.WriteLine($"  Provider         {(configuration.Provider.Length == 0 ? "none chosen (analyst.provider)" : configuration.Provider)}");
-        output.WriteLine($"  Model            {service.Redact(configuration.Model)}, effort {configuration.Effort}");
+        var effort = configuration.Effort;
+        var mappedEffort = configuration.Provider == OpenAIResponsesProvider.ProviderName ? OpenAIResponsesProvider.MappedEffort(effort) : effort;
+        var effortNote = effort == mappedEffort ? "" : $", sent to OpenAI as {mappedEffort}";
+        output.WriteLine($"  Model            {service.Redact(configuration.Model)}, effort {effort}{effortNote}");
         output.WriteLine($"  Language         {configuration.Language}");
         if (configuration.Provider == "relay")
             output.WriteLine($"  Relay            {service.Redact(configuration.RelayUrl?.ToString() ?? "not set (analyst.relay_url): a run is refused")}");
@@ -197,11 +201,11 @@ internal static class AnalystCommand
                 "line: delete it from the file that (Get-PSReadLineOption).HistorySavePath names.");
         }
         if (positionals.Count != 3 || positionals[1].Trim().ToLowerInvariant() is not ("set" or "remove"))
-            throw new CliArgumentException("Use 'wpshield analyst key set <provider>' or 'wpshield analyst key remove <provider>'; the provider is anthropic or relay. The key is typed at a prompt, never on the command line.");
+            throw new CliArgumentException("Use 'wpshield analyst key set <provider>' or 'wpshield analyst key remove <provider>'; the provider is anthropic, openai or relay. The key is typed at a prompt, never on the command line.");
         var action = positionals[1].Trim().ToLowerInvariant();
         var provider = positionals[2].Trim().ToLowerInvariant();
         if (ProviderDisclosure.KeyVariable(provider) is not { } variable)
-            throw new CliArgumentException($"'{NetworkMonitorCommand.ConsoleLabel(provider)}' is not a provider. Use anthropic or relay.");
+            throw new CliArgumentException($"'{NetworkMonitorCommand.ConsoleLabel(provider)}' is not a provider. Use anthropic, openai or relay.");
 
         if (action == "remove")
         {
@@ -328,7 +332,9 @@ internal static class AnalystCommand
         if (!configuration.Enabled)
             return "the analyst is off (analyst.enabled is false). Read 'wpshield analyst status' for what would leave this host, then set it.";
         if (ProviderDisclosure.KeyVariable(configuration.Provider) is not { } variable)
-            return "no provider is chosen (analyst.provider: anthropic or relay).";
+            return "no provider is chosen (analyst.provider: anthropic, openai or relay).";
+        if (configuration.Provider == OpenAIResponsesProvider.ProviderName && configuration.Model.StartsWith("claude-", StringComparison.OrdinalIgnoreCase))
+            return """analyst.model names a Claude model. Choose an OpenAI model your account can use: wpshield settings set analyst.model <model> --reason "...".""";
         if (configuration.Provider == "relay" && configuration.RelayUrl is null)
             return "analyst.relay_url is not set; there is no default Relay host.";
         lookup = host.ResolveKey(configuration.Provider);

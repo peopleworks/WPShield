@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using WPShield.Analyst;
 using WPShield.Cli.Tests.Mcp;
 using WPShield.Evidence;
@@ -360,6 +361,86 @@ public sealed class AnalystCommandTests : IDisposable
         Assert.Contains("401", refused, StringComparison.Ordinal);
         AssertNoKeyAnywhere(passed, refused, refusedError);
     }
+
+    [Fact]
+    public void OpenAIRequiresAnExplicitOpenAIModelBeforeBuildingAClient()
+    {
+        Enable("openai");
+        environment["OPENAI_API_KEY"] = "test-key-not-real-0123456789";
+
+        var refused = Run("test");
+
+        Assert.Equal(1, refused.Exit);
+        Assert.Contains("analyst.model names a Claude model", refused.Error, StringComparison.Ordinal);
+        Assert.Contains("wpshield settings set analyst.model <model>", refused.Error, StringComparison.Ordinal);
+        Assert.Equal(0, providersBuilt);
+
+        store.Setting(AnalystSettings.Model, "\"synthetic-openai-model\"");
+        using var opened = EvidenceStore.OpenReadOnly(store.Path);
+        Assert.Null(AnalystCommand.Blocker(AnalystConfiguration.Read(new EvidenceSettings(opened)), Host()));
+    }
+
+    [Fact]
+    public void OpenAIToolArgumentsAndAnswersThatEchoTheKeyAreScrubbedAndUsageBlocksTheNextRun()
+    {
+        Enable("openai");
+        store.Setting(AnalystSettings.Model, "\"synthetic-openai-model\"");
+        store.Setting(AnalystSettings.Effort, "\"max\"");
+        store.Setting(AnalystSettings.DailyInputTokens, "10000");
+        environment["OPENAI_API_KEY"] = "test-key-not-real-OPENAI-SENTINEL-0123456789";
+        using var handler = Echoing(
+            key => (HttpStatusCode.OK, OpenAIResult($$"""
+                {"type":"function_call","id":"fc_synthetic","call_id":"call_synthetic","name":"coverage",
+                 "arguments":{{JsonSerializer.Serialize("""{"range":"\u0074""" + key[1..] + "\"}")}},"status":"completed"}
+                """, input: 100)),
+            key => (HttpStatusCode.OK, OpenAIResult($$$"""
+                {"type":"message","id":"msg_synthetic","role":"assistant","status":"completed",
+                 "content":[{"type":"output_text","text":{{{JsonSerializer.Serialize("OpenAI echoed " + key + ".")}}},"annotations":[]}]}
+                """, input: 9900)));
+        providers = (configuration, key) => new OpenAIResponsesProvider(key, configuration.Model, configuration.Effort, handler);
+
+        var run = Run("ask", "Check a synthetic site.");
+        var status = Run("status");
+        var refused = Run("ask", "Check again.");
+
+        Assert.Equal(0, run.Exit);
+        Assert.Contains("reading coverage", run.Output, StringComparison.Ordinal);
+        Assert.Contains("OpenAI echoed [redacted].", run.Output, StringComparison.Ordinal);
+        Assert.Contains("effort max, sent to OpenAI as high", status.Output, StringComparison.Ordinal);
+        Assert.Contains("A run would be refused now", status.Output, StringComparison.Ordinal);
+        Assert.Contains("analyst.daily_input_tokens", status.Output, StringComparison.Ordinal);
+        Assert.Equal(1, refused.Exit);
+        Assert.Contains("analyst.daily_input_tokens", refused.Error, StringComparison.Ordinal);
+        using (var reports = AnalystReportStore.OpenReadOnly(ReportStore)!)
+        {
+            var report = Assert.Single(reports.Recent(10));
+            Assert.Equal("OpenAI echoed [redacted].", report.Text);
+            Assert.Equal(10_000, report.InputTokens);
+            Assert.Contains("[redacted]", Assert.Single(report.ToolCalls).Arguments, StringComparison.Ordinal);
+        }
+        AssertNoKeyAnywhere(run.Output, run.Error, status.Output, status.Error, refused.Output, refused.Error);
+    }
+
+    [Fact]
+    public void OpenAIKeyIsScrubbedAtTheConsoleExceptionBoundary()
+    {
+        Enable("openai");
+        store.Setting(AnalystSettings.Model, "\"synthetic-openai-model\"");
+        environment["OPENAI_API_KEY"] = "test-key-not-real-OPENAI-SENTINEL-0123456789";
+        providers = (_, key) => throw new InvalidOperationException("Synthetic failure for " + key);
+
+        var (exit, output, error) = Run("ask", "Check a synthetic site.");
+
+        Assert.Equal(2, exit);
+        Assert.Contains("Synthetic failure for [redacted]", error, StringComparison.Ordinal);
+        AssertNoKeyAnywhere(output, error);
+    }
+
+    private static string OpenAIResult(string item, int input) => $$$"""
+        {"id":"resp_synthetic","object":"response","created_at":1,"model":"synthetic-openai-model","status":"completed",
+         "output":[{{{item}}}],"usage":{"input_tokens":{{{input}}},"output_tokens":50,"total_tokens":{{{input + 50}}},
+         "input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0} } }
+        """;
 
     private static string Message(string stopReason, string content) =>
         "{\"id\":\"msg_test\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-5-5\",\"content\":[" + content + "]," +

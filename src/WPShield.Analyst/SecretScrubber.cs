@@ -4,8 +4,8 @@ using WPShield.Evidence;
 namespace WPShield.Analyst;
 
 /// <summary>
-/// The one place provider text is made safe to show: the key is removed, anything shaped like an
-/// Anthropic key or a Relay token is removed too, and control and format characters are replaced.
+/// The one place provider text is made safe to show: the key is removed, anything shaped like a
+/// provider key or token is removed too, and control and format characters are replaced.
 /// </summary>
 /// <remarks>
 /// An error body from a provider or a proxy in front of it can echo the request's headers. The key the
@@ -37,6 +37,6 @@ internal static partial class SecretScrubber
         return KeyShape().Replace(redacted, Redacted);
     }
 
-    [GeneratedRegex(@"(sk-ant-[A-Za-z0-9_\-]{8,}|pwr_[A-Za-z0-9_\-]{8,}|Bearer\s+[A-Za-z0-9._\-]{16,})")]
+    [GeneratedRegex(@"(sk-ant-[A-Za-z0-9_\-]{8,}|sk-[A-Za-z0-9_\-]{16,}|pwr_[A-Za-z0-9_\-]{8,}|Bearer\s+[A-Za-z0-9._\-]{16,})")]
     private static partial Regex KeyShape();
 }
