@@ -115,19 +115,22 @@ cuenta. Para quitarla:
 
 ## Desde el escritorio
 
-Abra **Analista** desde la navegación principal o **Analista de IA** desde el centro de mando. La ventana
-muestra el proveedor y el modelo, si la clave está presente, el uso de hoy y la hora del último
-informe. Si no puede ejecutar un análisis, indica el motivo y ofrece pasos que puede copiar; no
-cambia ajustes. Para gestionar la clave, use **Ajustes → Clave del analista**. Tras definir la
-variable de entorno de usuario como se indica arriba, **cierre y vuelva a abrir el escritorio con
-la misma cuenta** para que el nuevo proceso la vea.
+Abra **Analista** desde la navegación principal o **Analista de IA** desde el centro de mando.
+La cabecera muestra el proveedor, el modelo y el presupuesto de hoy en UTC. **Probar conexión**
+hace la misma comprobación que `wpshield analyst test`; con el Relay, compruebe el proyecto
+indicado. Si falta la clave, abra **Ajustes → Clave del analista** desde el aviso o use el comando
+que se muestra. Tras cambiar una variable de entorno de usuario, **cierre y vuelva a abrir el
+escritorio con la misma cuenta** para que lea el nuevo valor.
 
-**Probar conexión** hace la misma comprobación del proveedor que `wpshield analyst test`. Con el
-Relay, compruebe que el proyecto devuelto sea el que quiere usar. Para ejecutar un análisis,
-revise qué sale del servidor, confírmelo una vez por sesión de la ventana, lea el mensaje inicial
-exacto y pulse **Ejecutar**. Si cambia el proveedor, la URL del Relay o los ajustes que controlan
-qué datos salen, deberá confirmar de nuevo. Abrir la ventana o elegir una fila o plantilla no inicia
-un análisis.
+Inicie una **Nueva conversación** (Ctrl+N) o elija una de las 50 conversaciones con actividad más
+reciente. Ctrl+F lleva al filtro. Revise **Qué sale del servidor** y confirme para esa conversación.
+La confirmación solo se conserva en la ventana abierta. Si cambia el proveedor, el modelo, la
+dirección del Relay o los ajustes de privacidad, confirme de nuevo. **Qué se enviará** muestra el
+mensaje exacto: se abre en el primer turno y se puede consultar con un clic en los siguientes.
+Un seguimiento incluye hasta seis preguntas y opiniones anteriores, dentro del límite de 24.000
+caracteres del mensaje. No reenvía los argumentos ni los resultados de herramientas anteriores,
+aunque una opinión previa puede citarlos. Cada turno consume una ejecución diaria y usa el mismo
+presupuesto de tokens de entrada de pago que la CLI.
 
 | Análisis guiado | Datos y pregunta |
 | --- | --- |
@@ -144,10 +147,13 @@ La plantilla de sitio incluye solo el ID, nunca el nombre; las herramientas sigu
 ajustes de privacidad a sus resultados. Haga clic derecho en una fila de **Ataques**, **Redes** o
 **Web** y elija **Analizar con IA…** para rellenar el origen sin iniciar un análisis.
 
-La ventana ejecuta un solo análisis a la vez. Puede detenerlo con **Cancelar** o al cerrar la
-ventana. Al guardarse un informe se abre en el panel; también puede elegir uno de los 20 más
-recientes y exportar la lista con **Exportar CSV…**. El panel muestra texto plano no confiable,
-resalta las recomendaciones que aflojarían la protección y nunca abre enlaces ni aplica cambios.
+Inicie cada turno con **Enviar** o con Intro en el cuadro de texto; Mayús+Intro añade una línea.
+Abrir la ventana, elegir una conversación o rellenar una pregunta guiada nunca envía nada. Solo hay
+un turno activo a la vez. **Detener**, Esc o cerrar la ventana lo cancela. La conversación muestra
+las llamadas de solo lectura al producirse y la respuesta al llegar. Las respuestas son texto plano
+con párrafos y listas: no se abren enlaces ni se ejecuta nada. Se resaltan las recomendaciones que
+podrían aflojar la protección. **Copiar respuesta** copia el texto limpio, sin la clave y con el
+rótulo de opinión.
 
 ## Qué sale del servidor
 
@@ -180,7 +186,7 @@ esos nombres también llegan al proveedor, cada uno marcado como no confiable
 | --- | --- | --- |
 | Llamadas a herramientas por ejecución | 12 | La ejecución se **detiene** y lo dice; no se guarda nada de lo que escribió el modelo |
 | Salida por turno | 16.000 tokens | La respuesta se guarda marcada como **cortada** |
-| Tiempo por ejecución | 5 minutos | La ejecución se detiene como **timeout**. Use **Cancelar** en el escritorio o Ctrl+C en la CLI para detenerla antes |
+| Tiempo por ejecución | 5 minutos | La ejecución se detiene como **timeout**. Use **Detener** en el escritorio o Ctrl+C en la CLI para detenerla antes |
 | Ejecuciones por día UTC | `analyst.daily_runs`, 10 por defecto | La siguiente ejecución se **rechaza** antes de enviar nada |
 | Tokens de entrada por día UTC | `analyst.daily_input_tokens`, 2.000.000 por defecto | La siguiente ejecución se **rechaza**; una que lo alcanza a mitad se **detiene** |
 
@@ -192,7 +198,7 @@ como cero. Los presupuestos se cuentan en el almacén de informes, por día UTC.
 
 **Nada inicia una ejecución por sí solo.** Ninguna detección, decisión ni volumen de ataque llama nunca
 al analista: un atacante no debe poder inflarle la factura. Una ejecución empieza al pulsar
-**Ejecutar**, al escribir un comando o cuando una tarea programada **que usted crea a mano** ejecuta
+**Enviar**, al escribir un comando o cuando una tarea programada **que usted crea a mano** ejecuta
 `wpshield analyst digest`. Esa tarea tiene que correr elevada, con la cuenta cuyo entorno tiene la
 clave.
 

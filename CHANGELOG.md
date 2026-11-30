@@ -14,6 +14,10 @@ must complete first.
 
 ### Added
 
+- The desktop **AI analyst** opens a conversation list and chat. Each turn requires an explicit
+  send and uses the existing UTC budgets. Consent is per conversation and disclosure, and the exact
+  follow-up message can be reviewed before sending. The transcript shows live read-only tool
+  calls, then the labelled plain-text answer or the reason the turn stopped.
 - **Analyst key** in desktop Settings saves or removes a masked key in Windows Credential Manager
   for the displayed Windows account, independently of the evidence store and without elevation.
   The section shows which source takes precedence and can test the saved provider configuration.

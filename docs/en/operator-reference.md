@@ -35,6 +35,11 @@ An instance-level SQL login can be verified even when its TCP flow attribution r
 
 ### Analyst conversations
 
+In **Analyst**, use **New conversation** or choose a saved conversation, review what leaves the
+host and what will be sent, then press **Send**. The desktop asks for consent per conversation and
+again if the provider, model, Relay address or disclosure settings change. Every turn counts
+against the UTC budget. **Stop** cancels the active turn. [Desktop chat](analyst.md#from-the-desktop)
+
 Use `wpshield analyst conversations [--last 20]` from an elevated prompt to find a conversation ID.
 Continue it with `wpshield analyst ask --continue <conversation id> "<question>"`. Use
 `wpshield analyst show <report id>` to read a report and see its conversation and turn. A follow-up
@@ -59,9 +64,9 @@ view reads the store every 30 seconds while visible and pauses when minimized. U
   Missing and unreadable facts show their status, and snapshots past their next scheduled read show
   **STALE** with their age.
 - **AI analyst** opens the same window as the main navigation. Check the provider, today's budget
-  and what leaves the host before running a guided question. **Analyze with AI…** on an Attacks,
-  Networks or Web row fills in its source without sending anything. Saved reports are shared with
-  the CLI; the list keeps its sort, selection and scroll on refresh and can be exported to CSV.
+  and what leaves the host before sending a question. **Analyze with AI…** on an Attacks,
+  Networks or Web row fills in its source without sending anything. The conversation list and
+  transcripts use the same report store as the CLI.
   [From the desktop](analyst.md#from-the-desktop).
 - Outbound connections from web processes are marked **Not measured yet**.
 
@@ -268,7 +273,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 3,215 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 828 for the CLI, 361 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 116 for the security monitor, 285 for the evidence store, 67 for the IIS log sensor, 85 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 3,224 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 828 for the CLI, 370 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 116 for the security monitor, 285 for the evidence store, 67 for the IIS log sensor, 85 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 
