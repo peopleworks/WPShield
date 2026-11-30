@@ -323,6 +323,56 @@ Everything else in them stands:
   content and follow this order.
 - **Acceptance.** No test can show that a model follows a shape. One run on the operator's server, with
   `analyst.language` set to the operator's language, is part of accepting the implementation.
+## Amendment 4 - Ollama, a local provider (2026-11-30, accepted by Pedro Hernández)
+
+WPShield is a community project, and the analyst must be possible to try without paying a provider. Section 7 gains
+a fourth provider: **Ollama**, a model running locally. The recommended order does not change: **Anthropic first,
+then OpenAI, then the others.** The catalog's provider list and the documentation present the providers in that
+order, with Anthropic marked as recommended. The PeopleWorks Relay is listed last, as the operator's own deployment.
+
+- **Protocol.**
+  - Ollama's native chat API (`POST /api/chat`) with tools and without streaming, over `HttpClient`. No new
+    dependency.
+  - The native API is chosen over Ollama's OpenAI-compatible endpoint because it accepts the context size
+    (`options.num_ctx`).
+  - The same 20 read-only tools, the same untrusted wrapping and the same system prompt.
+- **Address.**
+  - `analyst.ollama_url`, default `http://127.0.0.1:11434`.
+  - **`http` is accepted only for a loopback address.** Any other host must be `https`: the evidence the analyst reads
+    never crosses a network in clear text, as `analyst.relay_url` already requires.
+  - There is no user name, password, query or fragment in the address. There is no key in this amendment.
+- **What leaves the host.**
+  - With a loopback address, **nothing leaves this server**, and the disclosure says so.
+  - With any other address, the evidence goes to that host, which WPShield does not control, and the disclosure names
+    it.
+- **Model.**
+  - There is no default model, as for OpenAI; the operator names one. A `claude-` model is refused for Ollama.
+  - **Test connection checks** that Ollama answers, that the named model is pulled, and that the model reports the
+    tools capability. A model that cannot call tools is refused with a message that says so, because the analyst
+    cannot work without its tools.
+- **Context.**
+  - `analyst.ollama_context` sets `num_ctx`. It has a default and bounds, and like every new default it is
+    unmeasured until a real run measures it.
+  - **Ollama truncates input that does not fit, silently**, and truncation could cut the system prompt that carries
+    the untrusted rule. So before each request, WPShield estimates the input conservatively. When the estimate does
+    not fit beside the output reserve, the run stops with a bound that names the context, rather than send something
+    Ollama would cut.
+  - Every response's token counts are recorded, so the estimate can be checked against what Ollama reports.
+- **Time.**
+  - A local model is slow, so an Ollama run has its own timeout: `analyst.ollama_timeout_minutes`, default 15,
+    bounded at 60.
+  - Every other bound of section 8 applies unchanged: 12 tool calls, the output cap, cancellation and
+    `analyst.daily_runs`.
+- **Cost.**
+  - The operator does not pay per token, so the run counts as zero cost, as the Relay's does.
+  - The daily input-token budget, which exists for providers the operator pays, does not apply.
+- **Quality, said plainly.** The documentation and the provider's option text say that a local model usually follows
+  the rules and uses the tools less well than the recommended providers, so its answers deserve more checking.
+  - A small model is also easier to steer with injected text.
+  - The analyst is read-only and advisory, so the worst outcome is a misleading report.
+  - The loosening marker of section 7 applies to it exactly as to any other provider.
+- **Reasoning.** `analyst.effort` maps to Ollama's `think` option where the model supports it, and is otherwise
+  ignored. `wpshield analyst status` says which.
 ## Revisiting this decision
 
 - After phase 1 has run for two weeks on the incident host: compare the digests with what the
