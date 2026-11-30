@@ -71,6 +71,40 @@ public sealed class AnalystKeyStoreTests : IDisposable
     }
 
     [Fact]
+    public void AVariableWithAnInvisibleCharacterIsRefusedWithTheReasonAndNeverSent()
+    {
+        Enable();
+        keys.Values["relay"] = SavedKey;
+        environment["RELAY_API_KEY"] = "test-key-not-real\u0016-pasted";
+
+        var lookup = Host().ResolveKey("relay");
+        Assert.Null(lookup.Key);
+        Assert.True(lookup.Both);
+        Assert.Contains("invisible character", lookup.VariableProblem, StringComparison.Ordinal);
+
+        using var opened = EvidenceStore.OpenReadOnly(store.Path);
+        var blocker = AnalystCommand.Blocker(AnalystConfiguration.Read(new EvidenceSettings(opened)), Host());
+        Assert.NotNull(blocker);
+        Assert.Contains("RELAY_API_KEY is set in this account's environment, but it contains", blocker, StringComparison.Ordinal);
+        Assert.Contains("SetEnvironmentVariable('RELAY_API_KEY', $null, 'User')", blocker, StringComparison.Ordinal);
+        Assert.DoesNotContain("not-real", blocker, StringComparison.Ordinal);
+        Assert.Contains("RELAY_API_KEY is set in this account's environment", Run("status").Output, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("  " + EnvironmentKey + "\r\n")]
+    [InlineData("\t" + EnvironmentKey + " ")]
+    public void SurroundingWhitespaceInTheVariableIsTrimmedAsAPastedKeyIs(string value)
+    {
+        environment["RELAY_API_KEY"] = value;
+
+        var lookup = Host().ResolveKey("relay");
+
+        Assert.Equal(EnvironmentKey, lookup.Key);
+        Assert.Null(lookup.VariableProblem);
+        Assert.DoesNotContain(EnvironmentKey, new AnalystService(Host(), store.Path).Redact("echo " + EnvironmentKey), StringComparison.Ordinal);
+    }
+    [Fact]
     public void AKeySetAtThePromptIsSavedAndNeverPrinted()
     {
         typed = "  " + SavedKey + "  ";
@@ -124,6 +158,19 @@ public sealed class AnalystKeyStoreTests : IDisposable
         Assert.Empty(keys.Values);
     }
 
+    [Theory]
+    [InlineData("relay", "test-key-not-real-on-the-command-line", "key set relay")]
+    [InlineData("test-key-not-real-in-the-provider-slot", "extra", "key set <provider>")]
+    public void AKeyTypedOnTheCommandLineIsNotSavedAndTheMessageSaysWhatToDo(string third, string fourth, string remedy)
+    {
+        var exception = Assert.Throws<CliArgumentException>(() => Run("key", "set", third, fourth));
+
+        Assert.Contains("Nothing was saved", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(remedy, exception.Message, StringComparison.Ordinal);
+        Assert.Contains("HistorySavePath", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("not-real", exception.Message, StringComparison.Ordinal);
+        Assert.Empty(keys.Values);
+    }
     [Fact]
     public void RemoveSaysWhatHappened()
     {

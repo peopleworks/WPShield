@@ -116,7 +116,9 @@ internal sealed class MessagesProvider : IAnalystProvider, IDisposable
     {
         // Resolved against the base with a trailing slash, so a Relay under a path prefix keeps its prefix.
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(new Uri(baseUrl.ToString().TrimEnd('/') + "/"), "v1/auth/whoami"));
-        request.Headers.Add("x-api-key", key);
+        // The Relay's contract documents whoami with a bearer token. /v1/messages takes either form, and the SDK
+        // sends x-api-key there; whoami given only x-api-key answered 500 on a real Relay.
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
@@ -124,25 +126,94 @@ internal sealed class MessagesProvider : IAnalystProvider, IDisposable
         var body = await ReadBoundedAsync(response.Content, 16 * 1024, timeout.Token);
         if (response.StatusCode != HttpStatusCode.OK)
             return new ProviderCheck(false,
-                $"The Relay answered {(int)response.StatusCode} {Clean(response.ReasonPhrase, 60)}: {RelayError(body)}", []);
+                $"The Relay answered {(int)response.StatusCode} {Clean(response.ReasonPhrase, 60)}: {RelayError(body, response.Content.Headers.ContentType?.MediaType)}{RelayHint(response.StatusCode)}", []);
         return RelayIdentity.Parse(body) is { } identity
             ? new ProviderCheck(true, $"The Relay accepted the token. It belongs to project '{identity.Project}'.", identity.Details())
             : new ProviderCheck(false, "The Relay answered 200, but not with a project: this is not the WPShield-compatible whoami answer.", []);
     }
 
-    private string RelayError(string body)
+    /// <summary>
+    /// What the Relay said when it refused, in whichever common shape it used: Anthropic's <c>error.message</c>, a
+    /// bare <c>error</c> string, <c>message</c> or <c>mensaje</c>, <c>detail</c> or <c>detalle</c>, or <c>title</c>.
+    /// A body in none of them (an HTML page from a proxy, plain text) is shown as a bounded, cleaned excerpt, because
+    /// "no error message" leaves the operator nothing to act on. Always scrubbed of the key.
+    /// </summary>
+    internal string RelayError(string body, string? mediaType = null)
     {
+        if (string.IsNullOrWhiteSpace(body)) return "an empty answer";
         try
         {
-            var message = JsonNode.Parse(body)?["error"]?["message"]?.GetValue<string>();
-            if (!string.IsNullOrEmpty(message)) return Clean(message, 300);
+            if (JsonNode.Parse(body) is JsonObject json)
+            {
+                var error = json["error"];
+                var message = Text(error is JsonObject inner ? inner["message"] : null) ?? Text(error) ?? Text(json["message"]) ??
+                    Text(json["mensaje"]) ?? Text(json["detail"]) ?? Text(json["detalle"]) ?? Text(json["title"]);
+                if (!string.IsNullOrWhiteSpace(message)) return Clean(message, 300);
+            }
         }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or FormatException)
         {
         }
-        return "no error message";
+        var excerpt = Clean(mediaType is "text/html" ? WithoutTags(body) : body, 200);
+        return excerpt.Length == 0
+            ? "an answer with no readable text"
+            : $"its answer{(mediaType is null ? "" : $" ({Clean(mediaType, 60)})")} begins: {excerpt}";
     }
 
+    /// <summary>What a whoami status usually means on the PeopleWorks Relay, after what it said. Empty when unknown.</summary>
+    internal static string RelayHint(HttpStatusCode status) => status switch
+    {
+        HttpStatusCode.BadRequest => ". The Relay expects a project token (pwr_...) issued from the Launcher, not the owner's sign-in token",
+        HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
+            ". The token is invalid or revoked: issue a new one in the Launcher (App access tokens) and save it with 'wpshield analyst key set relay'",
+        HttpStatusCode.NotFound => ". This Relay does not offer /v1/auth/whoami: it predates the contract and needs updating",
+        HttpStatusCode.TooManyRequests => ". The Relay is at its limit of simultaneous requests; try again in a few seconds",
+        HttpStatusCode.ServiceUnavailable => ". The Relay is up, but no brain is online for this project, or its lane is off on the server",
+        _ => ""
+    };
+
+    private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    /// <summary>
+    /// The text of an HTML error page, with tags dropped, <c>style</c> and <c>script</c> contents skipped (IIS's own
+    /// 500.30 page opens with its stylesheet) and whitespace collapsed. No parser, no regex.
+    /// </summary>
+    private static string WithoutTags(string html)
+    {
+        var text = new System.Text.StringBuilder(Math.Min(html.Length, 4096));
+        var space = false;
+        var i = 0;
+        while (i < html.Length)
+        {
+            var c = html[i];
+            if (c == '<')
+            {
+                var skipTo = SkippedElementEnd(html, i);
+                var close = html.IndexOf('>', skipTo);
+                i = close < 0 ? html.Length : close + 1;
+                space = true;
+                continue;
+            }
+            i++;
+            if (char.IsWhiteSpace(c)) { space = true; continue; }
+            if (space && text.Length > 0) text.Append(' ');
+            space = false;
+            text.Append(c);
+        }
+        return text.ToString();
+    }
+
+    /// <summary>Where the closing tag of a <c>style</c> or <c>script</c> element opened at <paramref name="at"/> starts; otherwise <paramref name="at"/>.</summary>
+    private static int SkippedElementEnd(string html, int at)
+    {
+        foreach (var name in new[] { "style", "script" })
+        {
+            if (string.Compare(html, at + 1, name, 0, name.Length, StringComparison.OrdinalIgnoreCase) != 0) continue;
+            var end = html.IndexOf("</" + name, at, StringComparison.OrdinalIgnoreCase);
+            return end < 0 ? html.Length : end;
+        }
+        return at;
+    }
     private static async Task<string> ReadBoundedAsync(HttpContent content, int max, CancellationToken cancellationToken)
     {
         await using var stream = await content.ReadAsStreamAsync(cancellationToken);

@@ -192,7 +192,8 @@ public sealed class MessagesProviderTests
         var request = handler.Requests.Single();
         Assert.Equal(HttpMethod.Get, request.Method);
         Assert.Equal("https://relay.example/v1/auth/whoami", request.Uri.ToString());
-        Assert.Equal(Key, request.Headers["x-api-key"]);
+        Assert.Equal("Bearer " + Key, request.Headers["Authorization"]);
+        Assert.False(request.Headers.ContainsKey("x-api-key"));
     }
 
     [Fact]
@@ -224,6 +225,81 @@ public sealed class MessagesProviderTests
         Assert.DoesNotContain(Key, check.Summary, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("""{"type":"error","error":{"type":"invalid_request_error","message":"bad header"}}""", "bad header")]
+    [InlineData("""{"error":"token no válido para este proyecto"}""", "token no válido para este proyecto")]
+    [InlineData("""{"message":"missing x-api-key"}""", "missing x-api-key")]
+    [InlineData("""{"mensaje":"falta la cabecera"}""", "falta la cabecera")]
+    [InlineData("""{"detail":"Not a WPShield token"}""", "Not a WPShield token")]
+    [InlineData("""{"detalle":"proyecto desconocido"}""", "proyecto desconocido")]
+    [InlineData("""{"title":"One or more validation errors occurred."}""", "One or more validation errors occurred.")]
+    public void ARelayRefusalIsReadInEveryCommonShape(string body, string expected)
+    {
+        using var provider = MessagesProvider.Relay(Key, Relay, "claude-opus-5-5", "medium", new FakeHandler());
+
+        Assert.Equal(expected, provider.RelayError(body, "application/json"));
+    }
+
+    [Fact]
+    public void ABodyInNoKnownShapeIsShownAsACleanedExcerptWithoutTheKey()
+    {
+        using var provider = MessagesProvider.Relay(Key, Relay, "claude-opus-5-5", "medium", new FakeHandler());
+
+        var html = "<html><head><title>400 Bad Request</title></head><body>\n<center><h1>400 Bad Request</h1></center>\n" +
+            "<center>The plain HTTP request was sent to HTTPS port</center>\n<!-- " + Key + " --></body></html>";
+        var fromHtml = provider.RelayError(html, "text/html");
+        Assert.StartsWith("its answer (text/html) begins: 400 Bad Request 400 Bad Request The plain HTTP request", fromHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain(Key, fromHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("<", fromHtml, StringComparison.Ordinal);
+
+        var text = provider.RelayError("Bad \u001b[31mRequest " + Key, "text/plain");
+        Assert.DoesNotContain(Key, text, StringComparison.Ordinal);
+        Assert.DoesNotContain("\u001b", text, StringComparison.Ordinal);
+
+        Assert.Equal("an empty answer", provider.RelayError("", null));
+        Assert.Equal("an empty answer", provider.RelayError("   ", "application/json"));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, "project token (pwr_...)")]
+    [InlineData(HttpStatusCode.Unauthorized, "invalid or revoked")]
+    [InlineData(HttpStatusCode.Forbidden, "invalid or revoked")]
+    [InlineData(HttpStatusCode.NotFound, "predates the contract")]
+    [InlineData(HttpStatusCode.TooManyRequests, "simultaneous requests")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "no brain is online")]
+    public void AWhoamiStatusCarriesWhatItUsuallyMeans(HttpStatusCode status, string hint)
+    {
+        Assert.Contains(hint, MessagesProvider.RelayHint(status), StringComparison.Ordinal);
+        Assert.Equal("", MessagesProvider.RelayHint(HttpStatusCode.InternalServerError));
+    }
+    [Fact]
+    public void AnIisStartupFailurePageReadsAsItsTextNotItsStylesheet()
+    {
+        using var provider = MessagesProvider.Relay(Key, Relay, "claude-opus-5-5", "medium", new FakeHandler());
+        var page = "<!DOCTYPE html><html><head><title> HTTP Error 500.30 - ASP.NET Core app failed to start </title>" +
+            "<style type=\"text/css\"> body { font-family: 'Segoe UI', Tahoma; } h1 { margin: 0; } </style>" +
+            "<SCRIPT>var x = 1 < 2;</SCRIPT></head><body><h1> HTTP Error 500.30 - ASP.NET Core app failed to start </h1>" +
+            "<h2> Common solutions to this issue: </h2><li>The app failed to start</li></body></html>";
+
+        var said = provider.RelayError(page, "text/html");
+
+        Assert.StartsWith("its answer (text/html) begins: HTTP Error 500.30 - ASP.NET Core app failed to start HTTP Error 500.30", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("font-family", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("var x", said, StringComparison.Ordinal);
+        Assert.Contains("Common solutions to this issue:", said, StringComparison.Ordinal);
+    }
+    [Fact]
+    public async Task AFourHundredFromTheRelaySaysWhatTheRelaySaid()
+    {
+        var handler = new FakeHandler().Then(HttpStatusCode.BadRequest, """{"error":"this token belongs to another project"}""");
+        using var provider = MessagesProvider.Relay(Key, Relay, "claude-opus-5-5", "medium", handler);
+
+        var check = await provider.TestAsync(CancellationToken.None);
+
+        Assert.False(check.Ok);
+        Assert.Equal("The Relay answered 400 Bad Request: this token belongs to another project. The Relay expects a project token " +
+            "(pwr_...) issued from the Launcher, not the owner's sign-in token", check.Summary);
+    }
     [Fact]
     public async Task AWhoamiWithoutAProjectIsNotAPass()
     {

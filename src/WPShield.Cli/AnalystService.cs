@@ -34,7 +34,7 @@ internal sealed record AnalystHost(string DefaultStore, Func<bool> Elevated, Fun
     public AnalystKeyLookup ResolveKey(string provider)
     {
         var variable = ProviderDisclosure.KeyVariable(provider);
-        var fromEnvironment = variable is null ? null : Environment(variable);
+        var fromEnvironment = AnalystKeys.Normalize(variable is null ? null : Environment(variable));
         string? stored = null;
         string? problem = null;
         if (variable is not null)
@@ -43,7 +43,13 @@ internal sealed record AnalystHost(string DefaultStore, Func<bool> Elevated, Fun
             catch (InvalidOperationException ex) { problem = ex.Message; }
         }
         if (!string.IsNullOrEmpty(fromEnvironment))
-            return new(fromEnvironment, AnalystKeyLookup.Environment, !string.IsNullOrEmpty(stored), problem);
+        {
+            // A key pasted into a variable can carry an invisible character. Sent in a header it earns a 400 with no
+            // explanation (seen on a real Relay), so it is refused here with the reason, and never sent.
+            return AnalystKeys.VariableProblem(fromEnvironment) is { } unusable
+                ? new(null, null, !string.IsNullOrEmpty(stored), problem, unusable)
+                : new(fromEnvironment, AnalystKeyLookup.Environment, !string.IsNullOrEmpty(stored), problem);
+        }
         return string.IsNullOrEmpty(stored)
             ? new(null, null, false, problem)
             : new(stored, AnalystKeyLookup.CredentialManager, false, problem);
@@ -61,7 +67,7 @@ internal sealed record AnalystHost(string DefaultStore, Func<bool> Elevated, Fun
             try { savedAt = Keys.SavedAt(provider); }
             catch (InvalidOperationException ex) { problem = ex.Message; }
         }
-        return new(variable, lookup.Source, savedAt, lookup.Both, problem);
+        return new(variable, lookup.Source, savedAt, lookup.Both, problem, lookup.VariableProblem);
     }
 
     internal static IAnalystProvider DefaultProvider(AnalystConfiguration configuration, string key) => configuration.Provider switch
@@ -75,13 +81,15 @@ internal sealed record AnalystHost(string DefaultStore, Func<bool> Elevated, Fun
 /// <summary>Which key a provider would use, and where it came from. <see cref="Key"/> is never printed.</summary>
 /// <param name="Both">A key is also saved in the Credential Manager, unused while the environment variable is set.</param>
 /// <param name="Problem">The Credential Manager could not be read; the message names no key.</param>
-internal sealed record AnalystKeyLookup(string? Key, string? Source, bool Both, string? Problem)
+/// <param name="VariableProblem">The provider's environment variable is set but cannot be sent, and why; never its value.</param>
+internal sealed record AnalystKeyLookup(string? Key, string? Source, bool Both, string? Problem, string? VariableProblem = null)
 {
     public const string Environment = "environment";
     public const string CredentialManager = "credential-manager";
 }
 
-internal sealed record AnalystKeyStatus(string? Variable, string? Source, DateTimeOffset? SavedAt, bool Both, string? Problem);
+internal sealed record AnalystKeyStatus(string? Variable, string? Source, DateTimeOffset? SavedAt, bool Both, string? Problem,
+    string? VariableProblem = null);
 
 internal sealed record AnalystDisclosure(string Provider, Uri? RelayUrl, bool DetailedRecords, bool HostDetails, bool Spanish)
 {
@@ -286,7 +294,8 @@ internal sealed class AnalystService(AnalystHost host, string path)
     {
         foreach (var provider in new[] { "anthropic", "relay" })
         {
-            text = SecretScrubber.Redact(text, host.Environment(ProviderDisclosure.KeyVariable(provider)!));
+            var variable = host.Environment(ProviderDisclosure.KeyVariable(provider)!);
+            text = SecretScrubber.Redact(SecretScrubber.Redact(text, variable), AnalystKeys.Normalize(variable));
             // A saved key is scrubbed too, wherever the run's key came from (ADR 0010, amendment 1).
             string? saved = null;
             try { saved = host.Keys.Read(provider); }
