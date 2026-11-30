@@ -34,7 +34,7 @@ internal static class ProgramMain
 
         if (IsVersion(args[0]))
         {
-            Console.WriteLine(GetVersion());
+            Console.WriteLine(VersionLine(InformationalVersion()));
             return 0;
         }
 
@@ -112,11 +112,23 @@ internal static class ProgramMain
     private static bool IsVersion(string command) =>
         command is "version" or "--version" or "-v";
 
-    private static string GetVersion() =>
-        typeof(ProgramMain).Assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-            .Split('+')[0]
-        ?? "0.0.0";
+    internal static string? InformationalVersion() =>
+        typeof(ProgramMain).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+
+    private static string GetVersion() => InformationalVersion()?.Split('+')[0] ?? "0.0.0";
+
+    /// <summary>
+    /// What <c>wpshield version</c> prints: the version and the commit the build came from. Every build of a release
+    /// line carries the same version number, so the commit is what tells two packages apart.
+    /// </summary>
+    internal static string VersionLine(string? informational)
+    {
+        var parts = (informational ?? "").Split('+', 2);
+        var version = parts[0].Length > 0 ? parts[0] : "0.0.0";
+        var revision = parts.Length > 1 ? parts[1] : "";
+        var commit = revision.Length >= 7 && revision.All(Uri.IsHexDigit) ? revision[..7].ToLowerInvariant() : null;
+        return $"WPShield {version} (commit {commit ?? "unknown"}) - research preview, not approved for production traffic";
+    }
 
     private static int PrintVerbHelp(string command)
     {
@@ -369,7 +381,7 @@ internal static class ProgramMain
                           build machine, not on a server.
                           [--repository <dir>] [--output <dir>] [--skip-archive]
 
-              version     Print the version. --version and -v also work.
+              version     Print the version and the commit it was built from. --version and -v also work.
 
             Help:
               wpshield --help             This list. -h, -?, /? and help also work.

@@ -6,6 +6,7 @@
 
 | Pregunta | Primer comando | Requisitos y evidencia |
 | --- | --- | --- |
+| ¿Qué compilación estoy ejecutando? | `wpshield version` | Imprime la versión y el commit del que salió la compilación, por ejemplo `WPShield 0.2.0 (commit 9f82520)`. Todos los paquetes de una misma línea dicen la misma versión, así que el commit es lo que distingue una copia vieja de una nueva. PowerShell ejecuta el `wpshield.exe` del `PATH` salvo que escriba `.\wpshield.exe`; `(Get-Command wpshield.exe).Source` muestra cuál ejecuta. |
 | ¿Cómo está el servidor ahora? | Abre el **Centro de mando** del escritorio | La vista inicial muestra el estado del recolector y los sensores, la actividad de inicio de sesión y web, la salud del servidor, la postura de IIS y la exposición según el firewall. Selecciona una tarjeta para ver el detalle. [Centro de mando](#centro-de-mando-del-escritorio) |
 | ¿Qué regla se activó en mi sitio WordPress en IIS? | `wpshield watch --plain` | Arranca el gateway en Monitor sobre loopback y lee la [evidencia de solicitudes](evidencia-solicitudes.md). |
 | ¿Qué puertos locales están en uso? | `wpshield network-monitor --listeners` | Usa `--protocol tcp --local-address 127.0.0.1` para sockets TCP en loopback IPv4. Añade `--port-hints` para nombres convencionales o `--owners` para el PID. [Inventario](diseno-sensor-red.md#inventario-de-puertos-locales) |
