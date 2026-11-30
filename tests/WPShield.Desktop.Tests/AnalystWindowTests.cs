@@ -25,6 +25,8 @@ public sealed class AnalystWindowTests
     [InlineData("off", false, "analyst.enabled is false")]
     [InlineData("no-provider", false, "No provider is chosen")]
     [InlineData("no-key", false, "No key for relay")]
+    [InlineData("bad-variable", false, "RELAY_API_KEY in this program's environment is not a usable key")]
+    [InlineData("bad-variable", true, "RELAY_API_KEY en el entorno de este programa no es una clave válida")]
     [InlineData("no-store", false, "There is no evidence store")]
     [InlineData("not-elevated", true, "Vuelve a abrir el escritorio como administrador")]
     public Task UnusableConfigurationsOfferARemedyWithoutBuildingAProvider(string reason, bool spanish, string blocker) =>
@@ -32,7 +34,8 @@ public sealed class AnalystWindowTests
         {
             using var fixture = new Fixture(create: reason is not ("no-store" or "not-elevated")) { Elevated = reason != "not-elevated" };
             if (reason == "no-provider") fixture.Set(AnalystSettings.Enabled, "true");
-            if (reason == "no-key") fixture.Enable();
+            if (reason is "no-key" or "bad-variable") fixture.Enable();
+            if (reason == "bad-variable") fixture.Key = "test-key-not-real\u0016-pasted";
             using var window = fixture.Window(spanish);
             var view = window.Value;
             await view.LoadAsync();
@@ -40,6 +43,12 @@ public sealed class AnalystWindowTests
             Assert.False(view.SendButton.IsEnabled);
             Assert.False(view.TestButton.IsEnabled);
             Assert.Contains(blocker, view.BlockerBox.Text, StringComparison.Ordinal);
+            if (reason == "bad-variable")
+            {
+                Assert.Contains("SetEnvironmentVariable('RELAY_API_KEY', $null, 'User')", view.BlockerBox.Text, StringComparison.Ordinal);
+                Assert.DoesNotContain("not-real", view.BlockerBox.Text, StringComparison.Ordinal);
+                Assert.DoesNotContain("No key for relay", view.BlockerBox.Text, StringComparison.Ordinal);
+            }
             if (reason == "no-key")
             {
                 Assert.Contains("wpshield analyst key set relay", view.BlockerBox.Text, StringComparison.Ordinal);

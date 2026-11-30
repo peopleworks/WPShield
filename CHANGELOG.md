@@ -332,6 +332,7 @@ must complete first.
 
 ### Fixed
 
+- The desktop's analyst chat says when the key variable in its own environment is unusable, instead of "No key for relay". It names the variable, the command that removes it, and that the desktop must be closed and reopened: a program keeps the environment it started with, and Refresh does not change it. `AnalystStatus` carries the reason, never the value.
 - A Relay refusal says what the Relay said. `wpshield analyst test` read only Anthropic's `error.message` and printed `400 Bad Request: no error message` for anything else; it now also reads a bare `error` string, `message`/`mensaje`, `detail`/`detalle` and `title`, and otherwise shows a cleaned excerpt of the answer, HTML pages reduced to their text. Always scrubbed of the key.
 - A provider key in an environment variable that carries an invisible character - a line break or a `^V` left by pasting - is refused with the reason and the command that removes it, in `status`, every run and the desktop's key panel, instead of being sent and earning a `400 Bad Request` with no explanation. Surrounding whitespace is trimmed, as a pasted key is. The value is never shown.
 - `wpshield analyst key set <provider> <something>` says that nothing was saved because the key is never typed on the command line, how to paste it at the prompt, and that PowerShell kept the line in its history file. It never echoes what was typed.
