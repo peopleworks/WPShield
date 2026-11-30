@@ -205,6 +205,13 @@ works as before.
 - Someone who fails many times **before** logging on is no longer protected by being connected. The
   allow-list is the answer: add your address before any block is enforced, and update it when it
   changes.
+- **The previous rule can return with nothing broken.** The log has a fixed size (1 MB on the PC where
+  this was built) and overwrites its oldest records. When it no longer reaches back to when Windows
+  started, the reason says `log-too-short`, and past 2,000 of the records it reads, `log-limit`.
+  Other events fill it too. Whether failed attempts write to it, as on a host without Network Level
+  Authentication, was not checked: if they do, an attacker could bring the previous rule back. An
+  administrator can enlarge the log by hand, which helps only with `log-too-short`. WPShield never
+  changes it.
 - If the log was switched off when someone logged on and was switched back on later, their logon is
   missing and nothing shows it.
 - An address shared by an operator who logged on and an attacker is still protected while either is

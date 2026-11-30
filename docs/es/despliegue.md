@@ -158,7 +158,11 @@ eventos** desde PowerShell elevado. El SID funciona en cualquier idioma de Windo
 Windows 11 comprobado, este grupo también puede leer el registro de sesiones de Escritorio remoto,
 que el motor de decisiones usa para distinguir una sesión real de la conexión de un atacante. Si el
 servicio no puede leerlo, toda conexión cuenta como sesión y el motivo en `wpshield decisions` dice
-`access-denied`. **No ejecutes el servicio como administrador:** también ejecuta el gateway.
+`access-denied`. Si dice `log-too-short`, el registro no llega hasta el arranque de Windows,
+normalmente porque es demasiado pequeño. Un administrador puede ampliarlo, por ejemplo a 16 MB. Los
+eventos ya sobrescritos no se recuperan, así que ayuda a partir del siguiente reinicio de Windows:
+`wevtutil sl Microsoft-Windows-TerminalServices-LocalSessionManager/Operational /ms:16777216`.
+**No ejecutes el servicio como administrador:** también ejecuta el gateway.
 
 ```powershell
 Add-LocalGroupMember -SID S-1-5-32-573 -Member 'NT SERVICE\WPShield'

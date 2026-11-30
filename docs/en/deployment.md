@@ -155,8 +155,12 @@ To read Security event 4625, add the service account to **Event Log Readers** fr
 PowerShell. The SID works on every Windows language. On the Windows 11 PC checked, this group can
 also read the Remote Desktop session log, which the decision engine uses to tell a real session from
 an attacker's connection. If the service cannot read that log, every connection counts as a session
-and the reason in `wpshield decisions` says `access-denied`. **Do not run the service as an
-administrator:** it also runs the gateway.
+and the reason in `wpshield decisions` says `access-denied`. If it says `log-too-short`, the log does
+not reach back to when Windows started, usually because it is too small. An administrator can enlarge
+it, for example to 16 MB. Records already overwritten do not come back, so this helps from the next
+restart of Windows: `wevtutil sl
+Microsoft-Windows-TerminalServices-LocalSessionManager/Operational /ms:16777216`. **Do not run the
+service as an administrator:** it also runs the gateway.
 
 ```powershell
 Add-LocalGroupMember -SID S-1-5-32-573 -Member 'NT SERVICE\WPShield'

@@ -220,6 +220,13 @@ leerlo, el motivo dice `access-denied` y la comprobación funciona como antes.
 - Quien falle muchas veces **antes** de iniciar sesión ya no queda protegido por estar conectado. La
   solución es la lista de permitidos: agrega tu dirección antes de que se aplique ningún bloqueo y
   actualízala cuando cambie.
+- **La regla anterior puede volver sin que nada falle.** El registro tiene un tamaño fijo (1 MB en el
+  PC donde se construyó) y sobrescribe sus eventos más antiguos. Cuando ya no llega hasta el arranque
+  de Windows, el motivo dice `log-too-short`, y si hay más de 2000 de los eventos que se leen,
+  `log-limit`. Otros eventos también lo llenan. No se comprobó si los intentos fallidos escriben en
+  él, por ejemplo en un servidor sin autenticación a nivel de red (NLA): si lo hacen, un atacante
+  podría hacer que vuelva la regla anterior. Un administrador puede ampliar el registro a mano, lo
+  que solo ayuda con `log-too-short`. WPShield nunca lo cambia.
 - Si el registro estaba desactivado cuando alguien inició sesión y se activó después, falta ese inicio
   y nada lo indica.
 - Una dirección compartida por un operador que inició sesión y un atacante sigue protegida mientras
