@@ -47,7 +47,11 @@ internal sealed record ProviderTurn(
     IReadOnlyList<AnalystToolCall> ToolCalls,
     long InputTokens,
     long OutputTokens,
-    bool FellBack = false);
+    bool FellBack = false,
+    OllamaContextReading? OllamaContext = null);
+
+/// <summary>What WPShield estimated before a chat and what Ollama reported afterward.</summary>
+internal sealed record OllamaContextReading(int EstimatedInputTokens, long ReportedInputTokens, int OutputReserve, string Thinking);
 
 /// <summary>Everything a conversation is started with. The system prompt and the tools are fixed for the run.</summary>
 internal sealed record AnalystConversationSpec(string SystemPrompt, string FirstMessage, IReadOnlyList<IAnalystTool> Tools, int MaxOutputTokens);
@@ -68,7 +72,7 @@ internal sealed record ProviderCheck(bool Ok, string Summary, IReadOnlyList<KeyV
 /// <summary>A model provider for the analyst's bounded tool loop.</summary>
 internal interface IAnalystProvider
 {
-    /// <summary><c>anthropic</c>, <c>openai</c>, <c>relay</c> or <c>simulated</c>.</summary>
+    /// <summary><c>anthropic</c>, <c>openai</c>, <c>ollama</c>, <c>relay</c> or <c>simulated</c>.</summary>
     string Name { get; }
 
     /// <summary>
@@ -85,3 +89,6 @@ internal interface IAnalystProvider
 
 /// <summary>A provider failure, with a message already scrubbed of the key and of control characters.</summary>
 internal sealed class AnalystProviderException(string message) : Exception(message);
+
+/// <summary>A provider-specific bound stopped a run before a request was sent.</summary>
+internal sealed class AnalystProviderBoundException(string message) : Exception(message);

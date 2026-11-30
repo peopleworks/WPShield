@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using WPShield.Analyst;
 using WPShield.Cli;
 using WPShield.Cli.Analyst;
 using WPShield.Evidence;
@@ -104,6 +105,7 @@ public partial class AnalystKeyPanel : UserControl
                 : L($"From Windows Credential Manager, saved on {saved} UTC for {account}.",
                     $"Del Administrador de credenciales de Windows, guardada el {saved} UTC para {account}."),
             _ when source is null => L("Choose a provider to manage its key.", "Elige un proveedor para gestionar su clave."),
+            _ when variable is null => L("Ollama needs no key.", "Ollama no requiere clave."),
             _ when source.VariableProblem is not null => L($"Not usable: {variable} is set, but it is not a usable key.",
                 $"No utilizable: {variable} está definida, pero no es una clave válida."),
             _ when source.Problem is not null => L("The key source could not be determined.", "No se pudo determinar el origen de la clave."),
@@ -229,9 +231,12 @@ public partial class AnalystKeyPanel : UserControl
         try
         {
             var result = await Task.Run(() => service.TestAsync(cancel.Token, provider), cancel.Token);
-            var source = result.KeySource == AnalystKeyLookup.Environment
-                ? L("Tested the key from the environment.", "Se probó la clave del entorno.")
-                : L("Tested the key from Windows Credential Manager.", "Se probó la clave del Administrador de credenciales de Windows.");
+            var source = result.KeySource switch
+            {
+                AnalystKeyLookup.Environment => L("Tested the key from the environment.", "Se probó la clave del entorno."),
+                AnalystKeyLookup.CredentialManager => L("Tested the key from Windows Credential Manager.", "Se probó la clave del Administrador de credenciales de Windows."),
+                _ => L("Ollama needs no key.", "Ollama no requiere clave.")
+            };
             var outcome = result.Ok ? L("Connection succeeded.", "La conexión funcionó.")
                 : L("The connection check failed.", "Falló la prueba de conexión.");
             var project = result.Ok && result.Provider == "relay"
@@ -274,9 +279,10 @@ public partial class AnalystKeyPanel : UserControl
         var idle = !closed && testing is null && RemoveConfirmation.Visibility != Visibility.Visible;
         var selected = idle && KeyProvider.SelectedValue is string;
         KeyProvider.IsEnabled = idle;
-        KeyPassword.IsEnabled = selected;
-        SaveKeyButton.IsEnabled = selected;
-        RemoveKeyButton.IsEnabled = selected;
+        var needsKey = selected && KeyProvider.SelectedValue is string provider && ProviderDisclosure.KeyVariable(provider) is not null;
+        KeyPassword.IsEnabled = needsKey;
+        SaveKeyButton.IsEnabled = needsKey;
+        RemoveKeyButton.IsEnabled = needsKey;
         TestKeyButton.IsEnabled = selected;
     }
 

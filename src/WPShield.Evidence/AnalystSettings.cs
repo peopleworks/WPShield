@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -17,17 +18,25 @@ public static partial class AnalystSettings
     public const string Effort = "analyst.effort";
     public const string Language = "analyst.language";
     public const string RelayUrl = "analyst.relay_url";
+    public const string OllamaUrl = "analyst.ollama_url";
+    public const string OllamaContext = "analyst.ollama_context";
+    public const string OllamaTimeoutMinutes = "analyst.ollama_timeout_minutes";
     public const string DailyRuns = "analyst.daily_runs";
     public const string DailyInputTokens = "analyst.daily_input_tokens";
 
     public const string DefaultModel = "claude-opus-5-5";
     public const string DefaultEffort = "medium";
+    public const string DefaultOllamaUrl = "http://127.0.0.1:11434";
+    public const int DefaultOllamaContext = 32_768;
+    public const int DefaultOllamaTimeoutMinutes = 15;
 
     private static readonly IReadOnlyList<SettingOption> ProviderOptions =
     [
         new("", "No provider selected", "Sin proveedor"),
-        new("anthropic", "Send directly to Anthropic", "Enviar directamente a Anthropic"),
+        new("anthropic", "Send directly to Anthropic (recommended)", "Enviar directamente a Anthropic (recomendado)"),
         new("openai", "Send directly to OpenAI", "Enviar directamente a OpenAI"),
+        new("ollama", "Use Ollama (free). With a local model, evidence stays on the server. Usually weaker at following rules and using tools.",
+            "Usar Ollama (gratis). Con un modelo local, la evidencia queda en el servidor. Suele seguir peor las reglas y usar peor las herramientas."),
         new("relay", "Send through the PeopleWorks Relay", "Enviar a través del Relay de PeopleWorks")
     ];
 
@@ -55,17 +64,17 @@ public static partial class AnalystSettings
 
     internal static IEnumerable<SettingDefinition> Definitions() =>
     [
-        SettingDefinitions.Boolean(Enabled, "Whether the optional AI analyst may run. Off by default: nothing leaves the host until this is true, a provider is chosen and its key is saved (wpshield analyst key set) or in the environment.",
-            "Permite usar el analista opcional de IA. Desactivado por defecto: para enviar evidencia hay que activarlo, elegir un proveedor y guardar su clave (wpshield analyst key set) o definirla en el entorno.",
+        SettingDefinitions.Boolean(Enabled, "Whether the optional AI analyst may run. Off by default: nothing leaves the host until this is true, a provider is chosen and any required key is saved (wpshield analyst key set) or in the environment.",
+            "Permite usar el analista opcional de IA. Desactivado por defecto: para enviar evidencia hay que activarlo, elegir un proveedor y, si requiere clave, guardarla (wpshield analyst key set) o definirla en el entorno.",
             SettingEffect.NextUse),
-        SettingDefinitions.Choice(Provider, "Where the analyst sends the evidence it reads: anthropic, openai or relay. Empty until chosen.",
-            "Destino de la evidencia que lee el analista: anthropic, openai o relay. Sin proveedor hasta que se elija uno.", "", "relay",
-            "anthropic, openai or relay", ProviderOptions),
+        SettingDefinitions.Choice(Provider, "Where the analyst sends the evidence it reads: anthropic, openai, ollama or relay. Empty until chosen.",
+            "Destino de la evidencia que lee el analista: anthropic, openai, ollama o relay. Sin proveedor hasta que se elija uno.", "", "relay",
+            "anthropic, openai, ollama or relay", ProviderOptions),
         SettingDefinitions.Create(Model, "The model the analyst asks. The report names the model that actually answered.",
             JsonValue.Create(DefaultModel), SettingEffect.NextUse, new(SettingEditorKind.Text, JsonValue.Create(DefaultModel).ToJsonString(),
                 "Modelo que solicita el analista. El informe indica qué modelo respondió."),
             node => Text(node) is { } s && ModelPattern().IsMatch(s) ? null
-                : new(SettingProblemCode.ModelName, "a model name of letters, digits, '.', '-', '_' or ':'", 1, 100)),
+                : new(SettingProblemCode.ModelName, "a model name of letters, digits, '.', '-', '_' or ':', with '/' between name components", 1, 100)),
         SettingDefinitions.Choice(Effort, "How much the model thinks on each turn: low, medium, high, xhigh or max. Higher costs more.",
             "Nivel de razonamiento del modelo en cada turno. Cuanto más alto, mayor coste.", DefaultEffort, DefaultEffort,
             "one of low, medium, high, xhigh, max", EffortOptions),
@@ -75,6 +84,16 @@ public static partial class AnalystSettings
             JsonValue.Create(""), SettingEffect.NextUse, new(SettingEditorKind.HttpsUrl, "\"https://relay.example\"",
                 "Dirección base HTTPS del Relay de PeopleWorks. Se puede dejar vacía; no hay servidor por defecto."),
             node => Text(node) is { } s ? (s.Length == 0 ? null : RelayProblem(s)) : new(SettingProblemCode.HttpsUrl, "an https address")),
+        SettingDefinitions.Create(OllamaUrl, "The Ollama base address. HTTP is allowed for 127.0.0.0/8, ::1 and localhost only. For any other host use HTTPS.",
+            JsonValue.Create(DefaultOllamaUrl), SettingEffect.NextUse, new(SettingEditorKind.HttpsUrl, JsonValue.Create(DefaultOllamaUrl).ToJsonString(),
+                "Dirección base de Ollama. HTTP solo se permite para 127.0.0.0/8, ::1 y localhost. Para cualquier otro host usa HTTPS."),
+            node => OllamaProblem(Text(node))),
+        SettingDefinitions.Number(OllamaContext, "Ollama context size in tokens. Default is unmeasured on a real run.",
+            "Tamaño del contexto de Ollama en tokens. El valor predeterminado aún no se ha medido en una ejecución real.",
+            DefaultOllamaContext, 8_192, 262_144, SettingUnit.Tokens),
+        SettingDefinitions.Number(OllamaTimeoutMinutes, "Total time allowed for an Ollama run in minutes.",
+            "Tiempo total permitido para una ejecución de Ollama en minutos.",
+            DefaultOllamaTimeoutMinutes, 5, 60, SettingUnit.Minutes),
         SettingDefinitions.Number(DailyRuns, "Analyst runs allowed per UTC day. A run past it is refused, never shortened.",
             "Ejecuciones del analista permitidas por día UTC. Al superar el límite se rechaza la ejecución; no se acorta.", 10, 1, 1000),
         SettingDefinitions.Number(DailyInputTokens, "Input tokens the analyst may spend per UTC day on a provider the operator pays. A run past it is refused, never shortened.",
@@ -105,8 +124,27 @@ public static partial class AnalystSettings
         return null;
     }
 
+    private static SettingProblem? OllamaProblem(string? text)
+    {
+        const int MaxLength = 200;
+        const string Expected = "an absolute HTTPS address or an HTTP loopback address (127.0.0.0/8, ::1 or localhost)";
+        if (text is { Length: > MaxLength }) return new(SettingProblemCode.UrlLength, Expected, Maximum: MaxLength);
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Host.Length == 0 ||
+            (uri.Scheme != Uri.UriSchemeHttps && (uri.Scheme != Uri.UriSchemeHttp || !IsOllamaLoopback(uri))))
+            return new(SettingProblemCode.LoopbackOrHttpsUrl, Expected);
+        if (uri.UserInfo.Length > 0 || text!.Contains("://@", StringComparison.Ordinal))
+            return new(SettingProblemCode.UrlCredentials, "an address without a user name or password");
+        return uri.Query.Length > 0 || uri.Fragment.Length > 0
+            ? new(SettingProblemCode.UrlSuffix, "an address without a query or fragment") : null;
+    }
+
+    /// <summary>Whether the Ollama address is permitted to use plain HTTP.</summary>
+    public static bool IsOllamaLoopback(Uri uri) =>
+        uri.IdnHost.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+        (IPAddress.TryParse(uri.IdnHost, out var address) && IPAddress.IsLoopback(address));
+
     private static string? Text(JsonNode node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
-    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$")]
+    [GeneratedRegex(@"\A(?=.{1,100}\z)[A-Za-z0-9][A-Za-z0-9._:-]*(?:/[A-Za-z0-9][A-Za-z0-9._:-]*)*\z")]
     private static partial Regex ModelPattern();
 }

@@ -409,6 +409,32 @@ propio del operador.
     proveedor.
 - **Razonamiento.** `analyst.effort` se traduce a la opción `think` de Ollama donde el modelo la admite, y si no, se
   ignora. `wpshield analyst status` dice cuál de los dos casos aplica.
+
+**Tal como se implementó.** El control estima la entrada como el tamaño en UTF-8 de la solicitud
+de chat serializada dividido entre tres, redondeado hacia arriba, más 32 tokens por mensaje
+y 256 para la plantilla de chat. Se aplica antes de cada llamada, incluido el reintento sin
+`think`. WPShield también envía `truncate: false` y `shift: false` para las versiones de Ollama
+que admiten esos controles. La reserva que se envía como `options.num_predict` es el menor valor entre 16.000 tokens
+y la mitad del contexto configurado. Así queda espacio para la entrada en contextos pequeños.
+La estimación y el contexto por defecto aún no se han medido con un modelo real.
+
+El esquema 3 del almacén de informes añade las mediciones por llamada de chat. El almacén
+sigue leyendo y migrando los esquemas 1 y 2. `wpshield analyst status` lee localmente el último
+informe medido del modelo seleccionado y muestra su modo de razonamiento y los dos recuentos
+de entrada. `test` consulta las capacidades actuales sin llamar al chat. En el primer turno,
+`/api/show` recibe solo el nombre del modelo. WPShield usa los niveles o el valor booleano
+que anuncia el modelo y reintenta una vez sin `think` si la opción se rechaza expresamente.
+[API de Ollama](https://github.com/ollama/ollama/blob/main/docs/api.md) · [Razonamiento](https://docs.ollama.com/capabilities/thinking) · [Campos de la API de chat nativa](https://github.com/ollama/ollama/blob/main/api/types.go)
+
+El aviso de loopback presupone un modelo local en el servidor configurado. WPShield se conecta
+directamente sin seguir redirecciones y rechaza los modelos que Ollama identifica como modelos
+de nube antes de enviar evidencia. El modo local de Ollama desactiva estas funciones en el
+servidor. [Modo local de Ollama](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+
+El aviso existente del chat del escritorio puede mostrar el mensaje genérico de selección de
+proveedor cuando se rechaza una ejecución de Ollama. La CLI y el panel de Ajustes del
+escritorio dan mensajes específicos de Ollama.
+
 ## Cuándo revisar esta decisión
 
 - Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el

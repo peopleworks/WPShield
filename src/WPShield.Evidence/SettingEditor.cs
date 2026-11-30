@@ -18,7 +18,8 @@ public sealed record SettingEditor(SettingEditorKind Kind, string ExampleJson, s
 public enum SettingProblemCode
 {
     Legacy, Boolean, WholeNumber, OutOfRange, Choice, ModelName, HttpsUrl, UrlLength, UrlCredentials, UrlSuffix, RelayBase,
-    AddressList, AddressTable, SiteList, TooMany, InvalidAddress, CanonicalAddress, NetworkTooWide, SpecialAddress, LabelLength, SiteName
+    AddressList, AddressTable, SiteList, TooMany, InvalidAddress, CanonicalAddress, NetworkTooWide, SpecialAddress, LabelLength, SiteName,
+    LoopbackOrHttpsUrl
 }
 
 public sealed record SettingProblem(SettingProblemCode Code, string English, int? Minimum = null, int? Maximum = null, string? Subject = null);

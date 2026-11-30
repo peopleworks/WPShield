@@ -8,7 +8,7 @@ internal sealed record AnalystConfiguration
 {
     public bool Enabled { get; init; }
 
-    /// <summary><c>anthropic</c>, <c>openai</c>, <c>relay</c>, or empty when the operator has not chosen one.</summary>
+    /// <summary><c>anthropic</c>, <c>openai</c>, <c>ollama</c>, <c>relay</c>, or empty when the operator has not chosen one.</summary>
     public string Provider { get; init; } = "";
 
     public string Model { get; init; } = AnalystSettings.DefaultModel;
@@ -19,6 +19,12 @@ internal sealed record AnalystConfiguration
 
     /// <summary>The Relay's base address, or null when none is set.</summary>
     public Uri? RelayUrl { get; init; }
+
+    public Uri OllamaUrl { get; init; } = new(AnalystSettings.DefaultOllamaUrl);
+
+    public int OllamaContext { get; init; } = AnalystSettings.DefaultOllamaContext;
+
+    public int OllamaTimeoutMinutes { get; init; } = AnalystSettings.DefaultOllamaTimeoutMinutes;
 
     public int DailyRuns { get; init; } = 10;
 
@@ -48,6 +54,9 @@ internal sealed record AnalystConfiguration
             Effort = Value(AnalystSettings.Effort).GetValue<string>(),
             Language = Value(AnalystSettings.Language).GetValue<string>(),
             RelayUrl = relay.Length == 0 ? null : new Uri(relay, UriKind.Absolute),
+            OllamaUrl = new Uri(Value(AnalystSettings.OllamaUrl).GetValue<string>(), UriKind.Absolute),
+            OllamaContext = Value(AnalystSettings.OllamaContext).GetValue<int>(),
+            OllamaTimeoutMinutes = Value(AnalystSettings.OllamaTimeoutMinutes).GetValue<int>(),
             DailyRuns = Value(AnalystSettings.DailyRuns).GetValue<int>(),
             DailyInputTokens = Value(AnalystSettings.DailyInputTokens).GetValue<int>()
         };

@@ -114,6 +114,120 @@ public sealed class AnalystCommandTests : IDisposable
         Assert.Equal(0, providersBuilt);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("ClAuDe-fixture")]
+    public void OllamaRequiresAnExplicitNonClaudeModel(string model)
+    {
+        var configuration = new AnalystConfiguration { Enabled = true, Provider = OllamaProvider.ProviderName, Model = model };
+
+        var blocker = AnalystCommand.Blocker(configuration, Host());
+
+        Assert.Contains("wpshield settings set analyst.model <model>", blocker, StringComparison.Ordinal);
+        Assert.Contains("ollama list", blocker, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OllamaStatusAndKeyVerbsWorkWithoutACredentialAndRedactSkipsTheKeylessProvider()
+    {
+        Enable("ollama");
+        store.Setting(AnalystSettings.Model, "\"fixture\"");
+        var host = Host() with
+        {
+            Environment = name =>
+            {
+                Assert.NotNull(name);
+                return name == "RELAY_API_KEY" ? "synthetic-value-for-redaction" : null;
+            },
+            ReadSecret = _ => throw new InvalidOperationException("Ollama must not prompt for a key.")
+        };
+        var service = new AnalystService(host, store.Path);
+
+        var status = service.Status();
+        var (exit, output, _) = Run(host, "status");
+        var (set, keyOutput, _) = Run(host, "key", "set", "ollama");
+        var (remove, removeOutput, _) = Run(host, "key", "remove", "ollama");
+
+        Assert.Equal(0, exit);
+        Assert.Null(status.ConnectionBlocker);
+        Assert.Null(status.KeyVariable);
+        Assert.Null(status.KeySource);
+        Assert.Contains("Ollama needs no key", output, StringComparison.Ordinal);
+        Assert.Contains("No measured run yet", output, StringComparison.Ordinal);
+        Assert.Equal(0, set);
+        Assert.Equal(0, remove);
+        Assert.Contains("Ollama needs no key", keyOutput, StringComparison.Ordinal);
+        Assert.Contains("Ollama needs no key", removeOutput, StringComparison.Ordinal);
+        Assert.Equal("a [redacted] label", service.Redact("a synthetic-value-for-redaction label"));
+        Assert.Equal(0, providersBuilt);
+    }
+
+    [Fact]
+    public void OllamaRunsThroughTheCliAndStatusReadsItsStoredMeasurements()
+    {
+        Enable("ollama");
+        store.Setting(AnalystSettings.Model, "\"team/fixture\"");
+        providers = (configuration, key) =>
+        {
+            Assert.Empty(key);
+            Assert.Equal(32_768, configuration.OllamaContext);
+            return new OllamaProvider(configuration, Echoing(
+                wireKey =>
+                {
+                    Assert.Empty(wireKey);
+                    return (HttpStatusCode.OK, """{"capabilities":["tools"]}""");
+                },
+                wireKey =>
+                {
+                    Assert.Empty(wireKey);
+                    return (HttpStatusCode.OK, """
+                        {"model":"team/fixture:latest","done":true,"done_reason":"stop","prompt_eval_count":400,"eval_count":50,
+                         "message":{"role":"assistant","content":"This is a synthetic answer."}}
+                        """);
+                }));
+        };
+
+        var (exit, output, error) = Run("ask", "What is covered?");
+        var (status, details, _) = Run("status");
+
+        Assert.True(exit == 0, output + error);
+        Assert.Contains("This is a synthetic answer.", output, StringComparison.Ordinal);
+        Assert.Equal(0, status);
+        Assert.Equal(1, providersBuilt);
+        Assert.Contains("model default", details, StringComparison.Ordinal);
+        Assert.Contains("400 reported", details, StringComparison.Ordinal);
+        Assert.Contains("16000 reserved for output", details, StringComparison.Ordinal);
+        Assert.Contains("0 of 2,000,000 input tokens", details, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ChangingOllamasAddressRequiresANewPreviewBeforeConnecting()
+    {
+        Enable("ollama");
+        store.Setting(AnalystSettings.Model, "\"fixture\"");
+        var service = new AnalystService(Host(), store.Path);
+        var prepared = service.Prepare(new AnalystQuestion(AnalystRole.Ask, null, "What is covered?"), service.Status().Disclosure);
+
+        store.Setting(AnalystSettings.OllamaUrl, "\"https://ollama.example\"");
+
+        await Assert.ThrowsAsync<AnalystDisclosureChangedException>(() => service.RunAsync(prepared, CancellationToken.None));
+        Assert.Equal(0, providersBuilt);
+    }
+
+    [Fact]
+    public void OnlyAnOllamaRunUsesTheOllamaTimeout()
+    {
+        Enable("ollama");
+        var host = Host();
+        var service = new AnalystService(host, store.Path);
+        Assert.Equal(TimeSpan.FromMinutes(15), host.RunTimeoutFor("ollama", service.Status().Configuration));
+        store.Setting(AnalystSettings.OllamaTimeoutMinutes, "51");
+        var configuration = service.Status().Configuration;
+        Assert.Equal(TimeSpan.FromMinutes(51), host.RunTimeoutFor("ollama", configuration));
+        Assert.All(new[] { "anthropic", "openai", "relay", "simulated" },
+            provider => Assert.Equal(TimeSpan.FromMinutes(5), host.RunTimeoutFor(provider, configuration)));
+    }
+
     [Fact]
     public void TheRelayNeedsItsAddress()
     {

@@ -100,7 +100,7 @@ internal sealed class AnalystRunner(IAnalystProvider provider, IReadOnlyList<IAn
                 if (turn.StopReason == "max_tokens")
                 {
                     store.Finish(id, new ReportEnd(clock.GetUtcNow(), ReportStatus.Truncated, turn.StopReason,
-                        Bound: $"{MaxOutputTokensPerTurn:N0} output tokens per turn", Text: turn.Text));
+                        Bound: $"{turn.OllamaContext?.OutputReserve ?? MaxOutputTokensPerTurn:N0} output tokens per turn", Text: turn.Text));
                     return id;
                 }
                 if (turn.ToolCalls.Count == 0)
@@ -138,6 +138,10 @@ internal sealed class AnalystRunner(IAnalystProvider provider, IReadOnlyList<IAn
             store.Finish(id, new ReportEnd(clock.GetUtcNow(), ReportStatus.TimedOut,
                 Bound: $"{Timeout.TotalMinutes:0.##} minutes per run", Error: "The run reached its time bound and was stopped."));
             return id;
+        }
+        catch (AnalystProviderBoundException exception)
+        {
+            return Stop(id, null, exception.Message);
         }
         catch (AnalystProviderException exception)
         {
