@@ -5,7 +5,9 @@
 
 WPShield (Windows Power Shield) watches IIS and WordPress sites on Windows Server so you can see the requests that reach your sites, follow failed logons to the host and ask an assistant about the recorded evidence.
 
-[Command center](#command-center) · [Attacks on the host](#attacks-on-the-host) · [Requests to the sites](#requests-to-the-sites) · [Ask about it](#ask-about-it) · [Español](docs/es/)
+**[Project site: peopleworks.github.io/WPShield](https://peopleworks.github.io/WPShield/)** · [Español](docs/es/)
+
+[Command center](#command-center) · [Attacks on the host](#attacks-on-the-host) · [Requests to the sites](#requests-to-the-sites) · [Ask about it and the AI analyst](#ask-about-it)
 
 ## Command center
 
