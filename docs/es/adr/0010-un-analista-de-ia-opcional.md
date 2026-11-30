@@ -278,6 +278,67 @@ previa de un seguimiento usa el mensaje inicial exacto, incluida su fecha y hora
 muestra la primera pregunta conservada, los números de los turnos restantes y un aviso sobre los
 turnos eliminados. El chat de escritorio se implementa por separado sobre la misma API del servicio.
 
+## Enmienda 3 - una respuesta con formato (2026-11-30, propuesta)
+
+La primera respuesta real en el servidor fue correcta y difícil de leer: los títulos salieron como caracteres `#`, las
+cifras que se comparan quedaron dentro de frases y la cobertura ocupó la mitad de la página. El operador pidió una
+respuesta que se lea como un análisis con formato.
+
+**Qué reemplaza y qué no.** Reemplaza dos frases, y solo en la presentación:
+- "el escritorio muestra un informe como texto plano", de la sección 9;
+- "las respuestas siguen siendo texto plano ... se pueden maquetar listas y párrafos", de la enmienda 2.
+
+Todo lo demás sigue en pie:
+- la etiqueta "Análisis de IA: opinión, no evidencia";
+- ningún texto se convierte nunca en un enlace ni en un comando ejecutable;
+- un comando en un informe es texto para que el operador lo lea.
+
+- **Un formato cerrado, que interpreta WPShield.**
+  - **Lo que el modelo puede escribir:**
+    - títulos (`#`, `##`, `###`);
+    - párrafos;
+    - listas con viñetas y numeradas, de un nivel;
+    - **negrita** y *cursiva*;
+    - `código en línea`;
+    - tablas simples con `|`.
+  - **Nada más se interpreta.** Un enlace, una imagen, HTML, una nota al pie o un bloque de código cercado se muestran
+    como el texto que son, y una URL es texto.
+  - **Ninguna biblioteca de Markdown lo dibuja.** El intérprete propio de WPShield convierte el texto en un conjunto
+    pequeño de bloques, así que lo que se puede lograr que haga un dibujante queda acotado por ese conjunto.
+- **Un intérprete, varios dibujantes.**
+  - `WPShield.Analyst` es dueño del intérprete. Convierte el texto en títulos, párrafos, listas y tablas, y cada uno
+    lleva su línea de origen.
+  - El escritorio, la consola y más adelante un PDF dibujan esos bloques y nada más.
+  - Todo tramo de texto se limpia de caracteres de control y de formato.
+  - En la consola se escapa, o se escribe como texto plano, para que el texto del modelo nunca se convierta en marcado
+    de consola, en un color ni en un enlace.
+- **Nada se pierde ni se mueve.**
+  - Lo que el intérprete no reconoce se dibuja como un párrafo, con su texto intacto.
+  - Una tabla es una fila de encabezado, una fila separadora y filas con la misma cantidad de celdas que el
+    encabezado. Una fila con otra cantidad hace que toda la tabla se dibuje como texto. Eso es lo que provocaría un `|`
+    dentro de un nombre elegido por un atacante, y nunca debe poner una cifra bajo la columna equivocada.
+  - Las tablas tienen un tope de 8 columnas, 40 filas y 200 caracteres por celda. Por encima de eso se dibujan como
+    texto.
+- **El marcador de "puede aflojar la protección" sobrevive al formato.**
+  - El marcador de la sección 7 se aplica a cada línea de origen sin el marcado en línea, así que `defense.**allow**`
+    sigue coincidiendo.
+  - Una línea marcada conserva su resaltado, se dibuje como párrafo, como elemento de lista o como fila de tabla. Una
+    fila marcada se resalta entera.
+- **El texto guardado no cambia.**
+  - El almacén de informes guarda el texto del modelo exactamente como hoy, y el formato es solo presentación.
+  - La salida simple (`--plain`, o una consola redirigida) imprime el texto como hoy, byte por byte.
+- **La respuesta tiene una forma.** La regla 8 de las instrucciones del sistema pasa a ser un orden fijo, en el idioma
+  configurado:
+  1. una **respuesta corta** de una a tres frases, que dice cuándo la cobertura fue parcial;
+  2. los **hallazgos**, con una tabla donde se comparan cifras;
+  3. **qué revisar**, como una lista numerada de pasos manuales;
+  4. la **cobertura**, al final.
+
+  La regla 3 no cambia: se sigue nombrando todo hueco que deja el panorama incompleto. La cobertura pasa al final, y
+  el escritorio la muestra plegada, pero nunca se recorta. Las instrucciones del resumen y de la investigación
+  conservan su contenido y siguen este orden.
+- **Aceptación.** Ninguna prueba puede mostrar que un modelo sigue una forma. Una ejecución en el servidor del
+  operador, con `analyst.language` en su idioma, es parte de aceptar la implementación.
 ## Cuándo revisar esta decisión
 
 - Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el

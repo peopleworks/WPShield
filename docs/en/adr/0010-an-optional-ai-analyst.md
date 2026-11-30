@@ -264,6 +264,65 @@ new question and the message formatting. After pruning, a conversation shows its
 question, the remaining turn numbers and a notice about the removed turns. The desktop chat is a
 separate implementation on the same service API.
 
+## Amendment 3 - a formatted answer (2026-11-30, proposed)
+
+The first real answer on the server was right and hard to read: headings came out as `#` characters, numbers that
+compare sat in sentences, and coverage took half the page. The operator asked for an answer that reads as a formatted
+analysis.
+
+**What this supersedes, and what it does not.** It supersedes two sentences, and only on layout:
+- section 9's "the desktop shows a report as plain text";
+- amendment 2's "answers stay plain text ... lists and paragraphs may be laid out".
+
+Everything else in them stands:
+- the "AI analysis: opinion, not evidence" label;
+- no text is ever turned into a link or a runnable command;
+- a command in a report is text for the operator to read.
+
+- **A closed format, parsed by WPShield.**
+  - **What the model may write:**
+    - headings (`#`, `##`, `###`);
+    - paragraphs;
+    - bullet and numbered lists, one level deep;
+    - **bold** and *italic*;
+    - `inline code`;
+    - simple pipe tables.
+  - **Nothing else is interpreted.** A link, an image, HTML, a footnote or a fenced code block shows as the text it
+    is, and a URL is text.
+  - **No Markdown library renders it.** WPShield's own parser turns the text into a small set of blocks, so what a
+    renderer can be made to do is bounded by that set.
+- **One parser, several renderers.**
+  - `WPShield.Analyst` owns the parser. It turns text into headings, paragraphs, lists and tables, each carrying its
+    source line.
+  - The desktop, the console and later a PDF draw those blocks and nothing else.
+  - Every run of text is cleaned of control and format characters.
+  - In the console it is escaped, or written as plain text, so model text can never become console markup, a color
+    or a link.
+- **Nothing is dropped or moved.**
+  - Anything the parser does not recognise renders as a paragraph, with its text intact.
+  - A table is a header row, a separator row and rows with the header's cell count. A row with any other count makes
+    the whole table render as text. That is what a `|` inside an attacker-chosen name would cause, and it must never
+    put a count under the wrong column.
+  - Tables are bounded at 8 columns, 40 rows and 200 characters a cell. Beyond that they render as text.
+- **The loosening marker survives formatting.**
+  - The marker of section 7 runs on each source line with inline markup removed, so `defense.**allow**` still
+    matches.
+  - A marked line keeps its highlight whether it renders as a paragraph, a list item or a table row. A marked row is
+    highlighted whole.
+- **The stored text does not change.**
+  - The report store keeps the model's text exactly as today, and formatting is display only.
+  - Plain output (`--plain`, or a redirected console) prints the text as today, byte for byte.
+- **The answer has a shape.** Rule 8 of the system prompt becomes a fixed order, in the configured language:
+  1. a **short answer** of one to three sentences, which says when coverage was partial;
+  2. the **findings**, with a table wherever numbers compare;
+  3. **what to check**, as a numbered list of manual steps;
+  4. **coverage**, last.
+
+  Rule 3 is unchanged: every gap that makes the picture incomplete is still named. Coverage moves to the end, and the
+  desktop shows it collapsed, but it is never shortened away. The digest and investigation instructions keep their
+  content and follow this order.
+- **Acceptance.** No test can show that a model follows a shape. One run on the operator's server, with
+  `analyst.language` set to the operator's language, is part of accepting the implementation.
 ## Revisiting this decision
 
 - After phase 1 has run for two weeks on the incident host: compare the digests with what the
