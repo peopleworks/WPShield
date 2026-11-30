@@ -159,14 +159,13 @@
           <StackPanel>
             <TextBlock x:Name="ConversationTitle" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,5"/>
             <TextBlock x:Name="RetentionNotice" Foreground="#70512B" TextWrapping="Wrap" Visibility="Collapsed"/>
-            <Expander x:Name="DisclosurePanel" Margin="0,0,0,6">
-              <StackPanel>
-                <TextBox x:Name="DisclosureBox" Style="{StaticResource ReadOnly}" MaxHeight="100" Margin="0,4,0,0"/>
-                <CheckBox x:Name="ConsentBox" Margin="0,5,0,0" IsEnabled="False" Checked="OnConsent" Unchecked="OnConsent">
-                  <TextBlock x:Name="ConsentText" TextWrapping="Wrap"/>
-                </CheckBox>
-              </StackPanel>
+            <Expander x:Name="DisclosurePanel" Margin="0,0,0,4">
+              <TextBox x:Name="DisclosureBox" Style="{StaticResource ReadOnly}" MaxHeight="100" Margin="0,4,0,0"/>
             </Expander>
+            <!-- Outside the section that collapses: Send needs this confirmation, so it must never be out of reach. -->
+            <CheckBox x:Name="ConsentBox" Margin="0,0,0,6" IsEnabled="False" Checked="OnConsent" Unchecked="OnConsent">
+              <TextBlock x:Name="ConsentText" TextWrapping="Wrap"/>
+            </CheckBox>
           </StackPanel>
           <ListBox x:Name="Transcript" Grid.Row="1" Background="Transparent" BorderThickness="0" Margin="0,2,0,4"
                    ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
@@ -253,6 +252,16 @@
                        MaxHeight="105" Padding="8,5" VerticalScrollBarVisibility="Auto" TextChanged="OnComposerChanged"/>
             </StackPanel>
             <TextBlock x:Name="InputHint" TextWrapping="Wrap" Foreground="#7C350D"/>
+            <!-- Why Send is off. The button opens the disclosure and goes to the checkbox; it never checks it. -->
+            <Border x:Name="SendHintPanel" Background="#FFF4DF" BorderBrush="#E9C27A" BorderThickness="1" CornerRadius="6"
+                    Padding="10,5" Margin="0,5,0,0" Visibility="Collapsed">
+              <DockPanel>
+                <Button x:Name="ReviewConsentButton" DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center"
+                        Click="OnReviewConsent"/>
+                <TextBlock x:Name="SendHint" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="#5E3F0B"
+                           AutomationProperties.LiveSetting="Polite"/>
+              </DockPanel>
+            </Border>
             <DockPanel Margin="0,5,0,0">
               <WrapPanel DockPanel.Dock="Right">
                 <Button x:Name="SendButton" Click="OnSend" IsEnabled="False" Style="{StaticResource Primary}"/>

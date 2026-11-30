@@ -45,17 +45,17 @@ internal sealed record AnalystHost(string DefaultStore, Func<bool> Elevated, Fun
             try { stored = Keys.Read(provider); }
             catch (InvalidOperationException ex) { problem = ex.Message; }
         }
-        if (!string.IsNullOrEmpty(fromEnvironment))
-        {
-            // A key pasted into a variable can carry an invisible character. Sent in a header it earns a 400 with no
-            // explanation (seen on a real Relay), so it is refused here with the reason, and never sent.
-            return AnalystKeys.VariableProblem(fromEnvironment) is { } unusable
-                ? new(null, null, !string.IsNullOrEmpty(stored), problem, unusable)
-                : new(fromEnvironment, AnalystKeyLookup.Environment, !string.IsNullOrEmpty(stored), problem);
-        }
+        var unusable = string.IsNullOrEmpty(fromEnvironment) ? null : AnalystKeys.VariableProblem(fromEnvironment);
+        if (!string.IsNullOrEmpty(fromEnvironment) && unusable is null)
+            return new(fromEnvironment, AnalystKeyLookup.Environment, !string.IsNullOrEmpty(stored), problem);
+
+        // A value that cannot be a key (a failed paste can leave one invisible character) is never sent: in a header it
+        // earned a 400 with no explanation on a real Relay. It must not hide a good saved key either, so it counts as
+        // not set, and every caller says it was ignored.
+        var machineWide = unusable is not null && MachineScoped(variable!);
         return string.IsNullOrEmpty(stored)
-            ? new(null, null, false, problem)
-            : new(stored, AnalystKeyLookup.CredentialManager, false, problem);
+            ? new(null, null, false, problem, unusable, machineWide)
+            : new(stored, AnalystKeyLookup.CredentialManager, false, problem, unusable, machineWide);
     }
 
     public AnalystKeyStatus KeyStatus(string provider)
@@ -70,7 +70,7 @@ internal sealed record AnalystHost(string DefaultStore, Func<bool> Elevated, Fun
             try { savedAt = Keys.SavedAt(provider); }
             catch (InvalidOperationException ex) { problem = ex.Message; }
         }
-        return new(variable, lookup.Source, savedAt, lookup.Both, problem, lookup.VariableProblem);
+        return new(variable, lookup.Source, savedAt, lookup.Both, problem, lookup.VariableProblem, lookup.VariableMachineWide);
     }
 
     internal static IAnalystProvider DefaultProvider(AnalystConfiguration configuration, string key) => configuration.Provider switch
@@ -86,15 +86,17 @@ internal sealed record AnalystHost(string DefaultStore, Func<bool> Elevated, Fun
 /// <summary>Which key a provider would use, and where it came from. <see cref="Key"/> is never printed.</summary>
 /// <param name="Both">A key is also saved in the Credential Manager, unused while the environment variable is set.</param>
 /// <param name="Problem">The Credential Manager could not be read; the message names no key.</param>
-/// <param name="VariableProblem">The provider's environment variable is set but cannot be sent, and why; never its value.</param>
-internal sealed record AnalystKeyLookup(string? Key, string? Source, bool Both, string? Problem, string? VariableProblem = null)
+/// <param name="VariableProblem">The provider's environment variable is set but cannot be a key, and why; never its value. It is ignored.</param>
+/// <param name="VariableMachineWide">The ignored variable is also set for the whole machine.</param>
+internal sealed record AnalystKeyLookup(string? Key, string? Source, bool Both, string? Problem, string? VariableProblem = null,
+    bool VariableMachineWide = false)
 {
     public const string Environment = "environment";
     public const string CredentialManager = "credential-manager";
 }
 
 internal sealed record AnalystKeyStatus(string? Variable, string? Source, DateTimeOffset? SavedAt, bool Both, string? Problem,
-    string? VariableProblem = null);
+    string? VariableProblem = null, bool VariableMachineWide = false);
 
 internal sealed record AnalystDisclosure(string Provider, Uri? RelayUrl, bool DetailedRecords, bool HostDetails, bool Spanish, Uri? OllamaUrl = null)
 {
@@ -108,7 +110,8 @@ internal sealed record AnalystDisclosure(string Provider, Uri? RelayUrl, bool De
 internal sealed record AnalystStatus(AnalystConfiguration Configuration, AnalystDisclosure Disclosure, string? KeyVariable,
     bool KeyPresent, bool MachineScoped, AnalystUsage Usage, string? ConnectionBlocker, string? RunBlocker, DateTimeOffset? LastReport,
     string? KeySource = null, DateTimeOffset? KeySavedAt = null, bool BothKeys = false, string? KeyProblem = null,
-    string? KeyVariableProblem = null, (long Id, IReadOnlyList<OllamaContextReading> Readings)? LatestOllamaContext = null);
+    string? KeyVariableProblem = null, (long Id, IReadOnlyList<OllamaContextReading> Readings)? LatestOllamaContext = null,
+    bool KeyVariableMachineWide = false);
 
 internal sealed record PreparedAnalystQuestion(AnalystQuestion Question, AnalystDisclosure Disclosure, string Message,
     DateTimeOffset PreparedAt, long? ConversationId);
@@ -144,7 +147,8 @@ internal sealed class AnalystService(AnalystHost host, string path)
         return new(configuration, disclosure, key.Variable, key.Source is not null,
             key.Variable is not null && key.Source == AnalystKeyLookup.Environment && host.MachineScoped(key.Variable),
             usage, blocker, blocker ?? budgetBlocker, reports?.LatestStarted(), key.Source, key.SavedAt, key.Both, key.Problem, key.VariableProblem,
-            configuration.Provider == OllamaProvider.ProviderName ? reports?.LatestOllamaContext(configuration.Model) : null);
+            configuration.Provider == OllamaProvider.ProviderName ? reports?.LatestOllamaContext(configuration.Model) : null,
+            key.VariableMachineWide);
     }
 
     public (bool Spanish, IReadOnlyList<AnalystReport> Recent, int Count) Reports(int last)

@@ -133,16 +133,23 @@ public sealed class AnalystKeySettingsTests
             seed: keys => { keys.Save("relay", Key); keys.Save("anthropic", Key); });
 
     [Fact]
-    public Task AnUnusableVariableIsNamedWithItsRemedyAndItsValueIsNeverShown() =>
+    public Task AnUnusableVariableIsNamedAndASavedKeyIsUsedInItsPlace() =>
         Verify((window, _, _) =>
         {
             var panel = window.AnalystKey;
             Assert.Contains("Not usable: RELAY_API_KEY is set", panel.SourceText.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("the saved key is used", panel.SourceNote.Text, StringComparison.Ordinal);
+
+            panel.KeyPassword.Password = Key;
+            Click(panel.SaveKeyButton);
+
+            Assert.Contains("From Windows Credential Manager", panel.SourceText.Text, StringComparison.Ordinal);
+            Assert.Contains("It is ignored and the saved key is used", panel.SourceNote.Text, StringComparison.Ordinal);
             Assert.Contains("invisible character", panel.SourceNote.Text, StringComparison.Ordinal);
             Assert.Contains("SetEnvironmentVariable('RELAY_API_KEY', $null, 'User')", panel.SourceNote.Text, StringComparison.Ordinal);
             AssertNoVisibleKey(window, "test-key-not-real");
             return Task.CompletedTask;
-        }, environment: name => name == "RELAY_API_KEY" ? "\u0016test-key-not-real-pasted" : null, seed: keys => keys.Save("relay", Key));
+        }, environment: name => name == "RELAY_API_KEY" ? "test-key-\u0016not-real-pasted" : null);
     [Fact]
     public Task StoreFailuresAreInlineAndThePastedKeyIsCleared() =>
         Verify((window, keys, _) =>

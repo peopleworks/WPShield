@@ -105,6 +105,11 @@ never a command-line argument (shell history and process-creation auditing recor
 from `appsettings*.json` or any file, never logged and never written into a report. Provider messages,
 and the model's own text and tool arguments, are scrubbed of it before they are shown or stored.
 
+**A variable that cannot be a key is ignored.** A failed paste can leave a single invisible character in the
+variable. A value shorter than 8 characters, longer than 1,024, or with a space, a line break or a control character
+inside is never sent. The saved key is used instead, and `status`, Settings and the analyst window say so. A run is
+refused only when no key is saved either.
+
 Use the **user** scope, as above, not the machine scope: a machine variable is readable by every
 process on the host, and `status` warns when the key is also set there. A user variable is stored in
 that account's registry hive (`HKCU\Environment`) in clear text, readable by that account's own
@@ -176,7 +181,9 @@ the provider, model and today's UTC budget. **Test connection** makes the same c
 environment variable, **close and reopen the desktop under the same account** so it sees the new value.
 
 Start a **New conversation** (Ctrl+N) or select one of the 50 most recently active conversations.
-Ctrl+F focuses the filter. Review **What leaves the host** and confirm it for this conversation.
+Ctrl+F focuses the filter. Review **What leaves the host** and check the confirmation below it for this
+conversation. The checkbox stays visible when that section is collapsed. While **Send** is off, a line above it
+says what is missing; **Review and confirm** opens the section and goes to the checkbox, but never checks it.
 Confirmation lives only in the open window. Confirm again after a change to the provider, model,
 Relay or Ollama address or disclosure settings. **What will be sent** shows the exact message, expanded for
 the first turn and available with one click for follow-ups. A follow-up includes up to six earlier
@@ -194,7 +201,7 @@ the day's runs and the same paid input-token budget as the CLI.
 | Review Monitor decisions | Range; which sources return after decisions expire and which protected sources deserve review |
 | Your own question | Free text up to 2,000 characters; do not include credentials or other secrets |
 
-Ranges are `1h`, `6h`, `24h`, `7d` and `30d`. Guided questions follow `analyst.language`. The site
+Ranges are `1h`, `6h`, `24h`, `7d` and `30d`. Guided questions use the desktop's language, and answers use `analyst.language`, which the header shows. The desktop follows the Windows display language unless you start it with `--es` or `--en`. The site
 template includes the ID only, never the site name; the tools still apply both privacy settings to
 their results. Right-click a row in **Attacks**, **Networks** or **Web** and choose **Analyze with
 AI…** to prefill the source without starting a run.

@@ -241,6 +241,14 @@ in `settings_history` - so the key gets its own store, not a setting.
   variable is. Removing it is the Remove button, `key remove`, or Windows' own Credential Manager. There is no
   machine-wide credential.
 - **A new provider** adds a name to the catalog's provider list and nothing to this mechanism.
+- **As built (2026-11-30): a variable that cannot be a key counts as not set.** On the operator's server,
+  `RELAY_API_KEY` held a value too short to be a key, probably left by a failed paste, and the analyst refused to run
+  without trying the saved key.
+  - A value that fails the rules for a saved key (its length, or an inner space or control character) is never sent.
+    The saved key is used in its place, and the run is refused only when there is none.
+  - The order above is unchanged for any value that could be a key.
+  - It is never silent: `status`, Settings and the analyst window name the ignored variable, the reason and how to
+    remove it, never its value. WPShield never changes the environment.
 
 ## Amendment 2 - conversations (2026-11-30, accepted by Pedro Hernández)
 

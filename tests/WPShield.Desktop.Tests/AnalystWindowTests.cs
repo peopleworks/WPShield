@@ -61,6 +61,125 @@ public sealed class AnalystWindowTests
             Assert.Equal(0, fixture.ProvidersBuilt);
         });
 
+    [Theory]
+    [InlineData(false, "RELAY_API_KEY is set, but it is shorter than 8 characters: it is ignored and the saved key is used.")]
+    [InlineData(true, "RELAY_API_KEY está definida, pero no es una clave válida: se ignora y se usa la clave guardada.")]
+    public Task ASavedKeyAnswersAlthoughTheVariableHoldsOneLeftoverCharacter(bool spanish, string notice) =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            using var fixture = new Fixture { Key = "\u0016" };
+            fixture.Enable();
+            fixture.Keys.Save("relay", TestKey);
+            using var window = fixture.Window(spanish);
+            var view = window.Value;
+            await view.LoadAsync();
+
+            Assert.Contains(notice, view.StatusText.Text, StringComparison.Ordinal);
+            Assert.Equal(Visibility.Collapsed, view.BlockerPanel.Visibility);
+            Assert.True(view.TestButton.IsEnabled);
+            await Draft(view, "What happened at 203.0.113.7?");
+            view.ConsentBox.IsChecked = true;
+            Assert.True(view.SendButton.IsEnabled);
+            await view.SendAsync();
+            Assert.Equal(1, fixture.ProvidersBuilt);
+            Assert.Single(view.Transcript.Items);
+        });
+
+    /// <summary>
+    /// Seen on a server: a question ready to send, the disclosure collapsed and Send off. The one thing missing was the
+    /// confirmation, which was hidden inside the collapsed section, and nothing said so.
+    /// </summary>
+    [Fact]
+    public Task TheConfirmationStaysInReachWhenTheDisclosureIsCollapsed() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            using var fixture = new Fixture { Key = TestKey };
+            fixture.Enable();
+            using var window = fixture.Window();
+            var view = window.Value;
+            await view.LoadAsync();
+            await view.TestConnectionAsync();
+            view.DisclosurePanel.IsExpanded = false;
+            Click(Chip(view, "digest"));
+            await view.PreviewReady;
+            await Layout(view);
+
+            Assert.Contains("Write the digest for the last 24h.", view.QuestionPreview.Text, StringComparison.Ordinal);
+            Assert.Equal(Visibility.Collapsed, view.BlockerPanel.Visibility);
+            Assert.True(view.TestButton.IsEnabled);
+            Assert.False(view.SendButton.IsEnabled);
+            Assert.True(view.ConsentBox.IsEnabled);
+            Assert.True(view.ConsentBox.IsVisible, "The confirmation is hidden, so Send can never be turned on.");
+
+            Assert.True(view.SendHintPanel.IsVisible);
+            Assert.Contains("check the confirmation", view.SendHint.Text, StringComparison.Ordinal);
+            Click(view.ReviewConsentButton);
+            await Layout(view);
+            Assert.True(view.DisclosurePanel.IsExpanded);
+            Assert.False(view.ConsentBox.IsChecked, "Only a person confirms what leaves the host.");
+            Assert.False(view.SendButton.IsEnabled);
+            await view.SendAsync();
+            Assert.Empty(fixture.Provider.Started);
+
+            view.ConsentBox.IsChecked = true;
+            Assert.True(view.SendButton.IsEnabled);
+            Assert.Equal(Visibility.Collapsed, view.SendHintPanel.Visibility);
+            view.ConsentBox.IsChecked = false;
+            Assert.False(view.SendButton.IsEnabled);
+            Assert.Equal(Visibility.Visible, view.SendHintPanel.Visibility);
+        });
+
+    [Theory]
+    [InlineData(false, "write a question", "check the confirmation")]
+    [InlineData(true, "escribe una pregunta", "marca la confirmación")]
+    public Task SendSaysWhatIsMissingAndABlockerSpeaksForItself(bool spanish, string question, string confirmation) =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            using var fixture = new Fixture();
+            fixture.Enable();
+            using var window = fixture.Window(spanish);
+            var view = window.Value;
+            await view.LoadAsync();
+            Assert.Equal(Visibility.Visible, view.BlockerPanel.Visibility);
+            Assert.Equal(Visibility.Collapsed, view.SendHintPanel.Visibility);
+
+            fixture.Key = TestKey;
+            await view.LoadAsync();
+            Assert.Contains(confirmation, view.SendHint.Text, StringComparison.Ordinal);
+            Assert.Equal(Visibility.Visible, view.ReviewConsentButton.Visibility);
+            view.ConsentBox.IsChecked = true;
+            Assert.Contains(question, view.SendHint.Text, StringComparison.Ordinal);
+            Assert.Equal(Visibility.Collapsed, view.ReviewConsentButton.Visibility);
+
+            Click(Chip(view, "investigate-target"));
+            await view.PreviewReady;
+            Assert.NotEmpty(view.InputHint.Text);
+            Assert.Equal(Visibility.Collapsed, view.SendHintPanel.Visibility);
+        });
+
+    [Theory]
+    [InlineData(false, "\"es\"", "Answers in Spanish", "what did attackers probe")]
+    [InlineData(true, "\"en\"", "Respuestas en inglés", "qué sondearon los atacantes")]
+    public Task GuidedQuestionsUseTheInterfaceLanguageAndTheHeaderNamesTheAnswerLanguage(bool spanish, string language, string header, string question) =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            using var fixture = new Fixture { Key = TestKey };
+            fixture.Enable();
+            fixture.Set(AnalystSettings.Language, language);
+            using var window = fixture.Window(spanish);
+            var view = window.Value;
+            await view.LoadAsync();
+            Assert.Contains(header, view.StatusText.Text, StringComparison.Ordinal);
+            view.ConsentBox.IsChecked = true;
+            Click(Chip(view, "site-attacks"));
+            view.SiteBox.Text = "42";
+            await view.PreviewReady;
+
+            Assert.Contains(question, view.FreeBox.Text, StringComparison.Ordinal);
+            Assert.Contains(question, view.QuestionPreview.Text, StringComparison.Ordinal);
+            await view.SendAsync();
+            Assert.Contains(question, Assert.Single(fixture.Provider.Started).FirstMessage, StringComparison.Ordinal);
+        });
     [Fact]
     public Task TwoTurnsUseOneConversationAndSendExactlyThePreviewIncludingEarlierOpinion() =>
         DesktopDispatcher.RunAsync(async () =>
@@ -465,7 +584,7 @@ public sealed class AnalystWindowTests
         });
 
     [Fact]
-    public Task SiteTemplatePrefillsButOnlySendsTheNumericIdInTheConfiguredLanguage() =>
+    public Task SiteTemplatePrefillsButOnlySendsTheNumericIdInTheInterfaceLanguage() =>
         DesktopDispatcher.RunAsync(async () =>
         {
             using var fixture = new Fixture { Key = TestKey };
@@ -605,6 +724,7 @@ public sealed class AnalystWindowTests
         public string ReportPath => AnalystReportStore.PathBeside(Store);
         public bool Elevated { get; set; } = true;
         public string? Key { get; set; }
+        public MemoryAnalystKeys Keys { get; } = new();
         public int ProvidersBuilt { get; private set; }
         public FixtureClock Clock { get; } = new();
         public SimulatedProvider Provider { get; set; } = SimulatedProvider.Scripted(SimulatedProvider.Turn("end_turn", "A synthetic opinion."));
@@ -621,7 +741,7 @@ public sealed class AnalystWindowTests
                     ProvidersBuilt++;
                     return Provider;
                 })
-            { Keys = new MemoryAnalystKeys() }, Store);
+            { Keys = Keys }, Store);
         }
 
         public void Set(string key, string json)

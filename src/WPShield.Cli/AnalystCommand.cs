@@ -184,6 +184,9 @@ internal static class AnalystCommand
             output.WriteLine($"  Key              {KeyLine(status, variable)}");
             if (status.BothKeys)
                 output.WriteLine($"                   A key is also saved in the Windows Credential Manager; {variable} is used while it is set.");
+            if (status is { KeySource: AnalystKeyLookup.CredentialManager, KeyVariableProblem: { } ignored })
+                output.WriteLine($"                   {variable} is also set, but {ignored}: it is ignored and the saved key is used. " +
+                    $"To remove it: {AnalystKeys.VariableRemoval(variable, status.KeyVariableMachineWide).English}, then open a new console.");
             if (status.KeyProblem is { } problem)
                 output.WriteLine($"                   {service.Redact(problem)}");
             if (status.MachineScoped)
@@ -246,8 +249,11 @@ internal static class AnalystCommand
             output.WriteLine(host.Keys.Remove(provider)
                 ? $"Removed the saved {provider} key from this account's Windows Credential Manager."
                 : $"There was no saved {provider} key in this account's Windows Credential Manager.");
-            if (!string.IsNullOrEmpty(host.Environment(variable)))
+            var left = host.ResolveKey(provider);
+            if (left.Source == AnalystKeyLookup.Environment)
                 output.WriteLine($"{variable} is still set in this account's environment, and the analyst keeps using it.");
+            else if (left.VariableProblem is { } unused)
+                output.WriteLine($"{variable} is set in this account's environment, but {unused}, so the analyst ignores it.");
             return 0;
         }
 
@@ -258,8 +264,11 @@ internal static class AnalystCommand
         var saved = host.Keys.SavedAt(provider);
         output.WriteLine($"Saved the {provider} key in this account's Windows Credential Manager as {AnalystKeys.TargetName(provider)}" +
             (saved is { } at ? $" on {at.UtcDateTime:yyyy-MM-dd HH:mm} UTC." : ".") + " It is never shown again.");
-        if (!string.IsNullOrEmpty(host.Environment(variable)))
+        var lookup = host.ResolveKey(provider);
+        if (lookup.Source == AnalystKeyLookup.Environment)
             output.WriteLine($"{variable} is also set in this account's environment, and it is read first. Remove it to use the saved key.");
+        else if (lookup.VariableProblem is { } unusable)
+            output.WriteLine($"{variable} is also set in this account's environment, but {unusable}: it is ignored and the saved key is used.");
         output.WriteLine("Check it with 'wpshield analyst test'.");
         return 0;
     }
@@ -380,10 +389,11 @@ internal static class AnalystCommand
         if (configuration.Provider == "relay" && configuration.RelayUrl is null)
             return "analyst.relay_url is not set; there is no default Relay host.";
         lookup = host.ResolveKey(configuration.Provider);
-        if (lookup.VariableProblem is { } unusable)
-            return $"{variable} is set in this account's environment, but {unusable}, so it is not a usable key and nothing is sent. " +
-                $"It is read before a saved key. Remove it with [Environment]::SetEnvironmentVariable('{variable}', $null, 'User') " +
-                $"and open a new console; then save the key with 'wpshield analyst key set {configuration.Provider}' if you have not.";
+        if (lookup is { Key: null, VariableProblem: { } unusable })
+            return $"{variable} is set in this account's environment, but {unusable}, so it is ignored, and " +
+                (lookup.Problem is { } unreadable ? $"no saved key could be read: {unreadable} " : "no key is saved. ") +
+                $"Save the key with 'wpshield analyst key set {configuration.Provider}' or in the desktop's Settings: the saved key is used instead. " +
+                $"To remove the variable: {AnalystKeys.VariableRemoval(variable!, lookup.VariableMachineWide).English}, then open a new console.";
         if (lookup.Key is null)
             return lookup.Problem is { } problem
                 ? $"no key for {configuration.Provider}: {variable} is not set in this account's environment, and {problem}"

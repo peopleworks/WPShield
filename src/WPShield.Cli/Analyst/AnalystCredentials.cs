@@ -55,6 +55,19 @@ internal static class AnalystKeys
             ? "it contains a space, a line break or another invisible character, which pasting often leaves behind"
             : null;
 
+    /// <summary>
+    /// How a person removes an unusable variable; WPShield never changes the environment. A user variable hides a machine
+    /// one, so the user scope comes first and the machine scope only if the message stays.
+    /// </summary>
+    public static (string English, string Spanish) VariableRemoval(string variable, bool machineWide)
+    {
+        var command = $"[Environment]::SetEnvironmentVariable('{variable}', $null, 'User')";
+        return machineWide
+            ? ($"{command} (it is also set for the whole machine: if this message stays, run the command with 'Machine' instead of 'User' in an elevated PowerShell)",
+                $"{command} (también está definida para todo el equipo: si el aviso sigue, ejecuta el comando con 'Machine' en lugar de 'User' en PowerShell como administrador)")
+            : (command, command);
+    }
+
     /// <summary>The credential name for a provider: <c>WPShield/analyst/&lt;provider&gt;</c>.</summary>
     public static string TargetName(string provider)
     {

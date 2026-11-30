@@ -108,6 +108,11 @@ de comandos (el historial de la consola y la auditoría de creación de procesos
 lee de `appsettings*.json` ni de ningún archivo, nunca se registra en un log y nunca se escribe en un
 informe. Los mensajes del proveedor, y el propio texto del modelo y los argumentos de sus llamadas, se limpian de ella antes de mostrarse o guardarse.
 
+**Una variable que no puede ser una clave se ignora.** Un pegado fallido puede dejar un solo carácter invisible en la
+variable. Un valor de menos de 8 caracteres, de más de 1024, o con un espacio, un salto de línea o un carácter de
+control dentro nunca se envía. En su lugar se usa la clave guardada, y `status`, Ajustes y la ventana del analista lo
+dicen. Una ejecución se rechaza solo si tampoco hay una clave guardada.
+
 Use el ámbito de **usuario**, como arriba, y no el de máquina: cualquier proceso del servidor puede leer
 una variable de máquina, y `status` avisa cuando la clave también está ahí. Una variable de usuario se
 guarda en el registro de esa cuenta (`HKCU\Environment`) en texto claro, legible por los procesos de esa
@@ -184,7 +189,10 @@ que se muestra. Tras cambiar una variable de entorno de usuario, **cierre y vuel
 escritorio con la misma cuenta** para que lea el nuevo valor.
 
 Inicie una **Nueva conversación** (Ctrl+N) o elija una de las 50 conversaciones con actividad más
-reciente. Ctrl+F lleva al filtro. Revise **Qué sale del servidor** y confirme para esa conversación.
+reciente. Ctrl+F lleva al filtro. Revise **Qué sale del servidor** y marque
+la confirmación que está debajo, para esa conversación. La casilla sigue visible aunque esa sección esté plegada.
+Mientras **Enviar** está apagado, una línea encima dice qué falta; **Revisar y confirmar** abre la sección y lleva a la
+casilla, pero nunca la marca.
 La confirmación solo se conserva en la ventana abierta. Si cambia el proveedor, el modelo, la
 dirección del Relay o de Ollama o los ajustes de privacidad, confirme de nuevo. **Qué se enviará** muestra el
 mensaje exacto: se abre en el primer turno y se puede consultar con un clic en los siguientes.
@@ -203,7 +211,7 @@ presupuesto de tokens de entrada de pago que la CLI.
 | Revisar decisiones en Monitor | Periodo; qué orígenes vuelven al caducar sus decisiones y cuáles de los protegidos merecen revisión |
 | Tu propia pregunta | Texto libre de hasta 2.000 caracteres; no incluya credenciales ni otros secretos |
 
-Los periodos son `1h`, `6h`, `24h`, `7d` y `30d`. Las preguntas guiadas siguen `analyst.language`.
+Los periodos son `1h`, `6h`, `24h`, `7d` y `30d`. Las preguntas guiadas usan el idioma del escritorio, y las respuestas usan `analyst.language`, que aparece en el encabezado. El escritorio sigue el idioma de Windows, salvo que lo inicies con `--es` o `--en`.
 La plantilla de sitio incluye solo el ID, nunca el nombre; las herramientas siguen aplicando los dos
 ajustes de privacidad a sus resultados. Haga clic derecho en una fila de **Ataques**, **Redes** o
 **Web** y elija **Analizar con IA…** para rellenar el origen sin iniciar un análisis.
