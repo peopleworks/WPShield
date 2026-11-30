@@ -16,7 +16,7 @@ public sealed class AnalystWindowTests
     [Theory]
     [InlineData("off", "analyst.enabled is false")]
     [InlineData("no-provider", "no provider is chosen")]
-    [InlineData("no-key", "RELAY_API_KEY is not set")]
+    [InlineData("no-key", "no key for relay")]
     [InlineData("no-store", "There is no evidence store")]
     public Task UnusableConfigurationsDoNotEnableARunOrBuildAProvider(string reason, string blocker) =>
         DesktopDispatcher.RunAsync(async () =>

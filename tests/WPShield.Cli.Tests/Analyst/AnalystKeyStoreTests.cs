@@ -1,0 +1,181 @@
+using WPShield.Analyst;
+using WPShield.Cli.Analyst;
+using WPShield.Cli.Tests.Mcp;
+using WPShield.Evidence;
+
+namespace WPShield.Cli.Tests.Analyst;
+
+/// <summary>
+/// ADR 0010, amendment 1: the provider key saved in the Windows Credential Manager, read after the environment
+/// variable, typed at a prompt that does not echo it, and never printed. Obviously fake keys only.
+/// </summary>
+public sealed class AnalystKeyStoreTests : IDisposable
+{
+    private const string SavedKey = "test-key-not-real-saved-0123456789";
+    private const string EnvironmentKey = "test-key-not-real-environment-0123";
+    private static readonly DateTimeOffset Now = EvidenceTestStore.Now;
+    private readonly EvidenceTestStore store = new();
+    private readonly Dictionary<string, string> environment = new(StringComparer.Ordinal);
+    private readonly MemoryKeys keys = new();
+    private string? typed;
+
+    public void Dispose() => store.Dispose();
+
+    private sealed class MemoryKeys : IAnalystKeyStore
+    {
+        internal readonly Dictionary<string, string> Values = new(StringComparer.Ordinal);
+
+        public string? Read(string provider) => Values.GetValueOrDefault(provider);
+
+        public DateTimeOffset? SavedAt(string provider) => Values.ContainsKey(provider) ? Now : null;
+
+        public void Save(string provider, string key) => Values[provider] = key;
+
+        public bool Remove(string provider) => Values.Remove(provider);
+    }
+
+    private AnalystHost Host() => new(store.Path, () => true, name => environment.GetValueOrDefault(name), _ => false,
+        new FixedClock(Now), (_, _) => throw new InvalidOperationException("No provider in this test."))
+    {
+        Keys = keys,
+        ReadSecret = _ => typed
+    };
+
+    private (int Exit, string Output, string Error) Run(params string[] args)
+    {
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var exit = AnalystCommand.Run(args, output, error, Host(), CancellationToken.None);
+        return (exit, output.ToString(), error.ToString());
+    }
+
+    private void Enable()
+    {
+        store.Covered(Now.AddHours(-30), Now);
+        store.Setting(AnalystSettings.Provider, "\"relay\"");
+        store.Setting(AnalystSettings.RelayUrl, "\"https://relay.example\"");
+        store.Setting(AnalystSettings.Enabled, "true");
+    }
+
+    [Fact]
+    public void TheEnvironmentVariableIsReadFirstAndASavedKeySecond()
+    {
+        var host = Host();
+        Assert.Equal(new AnalystKeyLookup(null, null, false, null), host.ResolveKey("relay"));
+
+        keys.Values["relay"] = SavedKey;
+        Assert.Equal(new AnalystKeyLookup(SavedKey, AnalystKeyLookup.CredentialManager, false, null), host.ResolveKey("relay"));
+
+        environment["RELAY_API_KEY"] = EnvironmentKey;
+        Assert.Equal(new AnalystKeyLookup(EnvironmentKey, AnalystKeyLookup.Environment, true, null), host.ResolveKey("relay"));
+    }
+
+    [Fact]
+    public void AKeySetAtThePromptIsSavedAndNeverPrinted()
+    {
+        typed = "  " + SavedKey + "  ";
+
+        var (exit, output, _) = Run("key", "set", "relay");
+
+        Assert.Equal(0, exit);
+        Assert.Equal(SavedKey, keys.Values["relay"]);
+        Assert.Contains("Saved the relay key in this account's Windows Credential Manager as WPShield/analyst/relay", output, StringComparison.Ordinal);
+        Assert.Contains("never shown again", output, StringComparison.Ordinal);
+        Assert.DoesNotContain(SavedKey, output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SavingWhileTheVariableIsSetSaysWhichOneIsUsed()
+    {
+        environment["RELAY_API_KEY"] = EnvironmentKey;
+        typed = SavedKey;
+
+        var (_, output, _) = Run("key", "set", "relay");
+
+        Assert.Contains("RELAY_API_KEY is also set in this account's environment, and it is read first", output, StringComparison.Ordinal);
+        Assert.DoesNotContain(EnvironmentKey, output, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null, "The key is empty.")]
+    [InlineData("short", "shorter than 8 characters")]
+    [InlineData("test-key not-real-with-a-space", "contains a space")]
+    [InlineData("test-key-not-real\nsecond-line", "contains a space")]
+    public void ABadKeyIsRefusedWithAHintAndNothingIsSaved(string? key, string hint)
+    {
+        typed = key;
+
+        var exception = Assert.Throws<CliArgumentException>(() => Run("key", "set", "relay"));
+
+        Assert.Contains(hint, exception.Message, StringComparison.Ordinal);
+        Assert.Contains("Nothing was saved.", exception.Message, StringComparison.Ordinal);
+        Assert.Empty(keys.Values);
+    }
+
+    [Theory]
+    [InlineData("key")]
+    [InlineData("key", "set")]
+    [InlineData("key", "show", "relay")]
+    [InlineData("key", "set", "openai-like")]
+    [InlineData("key", "set", "relay", "test-key-not-real-on-the-command-line")]
+    public void TheKeyVerbTakesAnActionAndAProviderNeverTheKey(params string[] args)
+    {
+        Assert.Throws<CliArgumentException>(() => Run(args));
+        Assert.Empty(keys.Values);
+    }
+
+    [Fact]
+    public void RemoveSaysWhatHappened()
+    {
+        keys.Values["relay"] = SavedKey;
+
+        Assert.Contains("Removed the saved relay key", Run("key", "remove", "relay").Output, StringComparison.Ordinal);
+        Assert.Contains("There was no saved relay key", Run("key", "remove", "relay").Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StatusNamesTheSourceAndARunUsesTheSavedKey()
+    {
+        Enable();
+        keys.Values["relay"] = SavedKey;
+
+        var (_, output, _) = Run("status");
+
+        Assert.Contains("present, from the Windows Credential Manager", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("A run would be refused now", output, StringComparison.Ordinal);
+        Assert.DoesNotContain(SavedKey, output, StringComparison.Ordinal);
+        using var opened = EvidenceStore.OpenReadOnly(store.Path);
+        Assert.Null(AnalystCommand.Blocker(AnalystConfiguration.Read(new EvidenceSettings(opened)), Host()));
+    }
+
+    [Fact]
+    public void ASavedKeyIsScrubbedFromMessagesLikeAnEnvironmentKey()
+    {
+        keys.Values["relay"] = SavedKey;
+        var service = new AnalystService(Host(), store.Path);
+
+        Assert.DoesNotContain(SavedKey, service.Redact("provider said: bad token " + SavedKey), StringComparison.Ordinal);
+    }
+
+    /// <summary>The real store, round trip, under a name no other test or product uses, removed afterwards.</summary>
+    [Fact]
+    public void TheWindowsCredentialManagerKeepsAndRemovesAKey()
+    {
+        var provider = "test-" + Guid.NewGuid().ToString("N")[..12];
+        var credentials = new WindowsCredentialStore();
+        try
+        {
+            Assert.Null(credentials.Read(provider));
+            credentials.Save(provider, SavedKey);
+            Assert.Equal(SavedKey, credentials.Read(provider));
+            Assert.NotNull(credentials.SavedAt(provider));
+            Assert.True(credentials.Remove(provider));
+            Assert.Null(credentials.Read(provider));
+            Assert.False(credentials.Remove(provider));
+        }
+        finally
+        {
+            credentials.Remove(provider);
+        }
+    }
+}

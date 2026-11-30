@@ -54,8 +54,8 @@ public static partial class AnalystSettings
 
     internal static IEnumerable<SettingDefinition> Definitions() =>
     [
-        SettingDefinitions.Boolean(Enabled, "Whether the optional AI analyst may run. Off by default: nothing leaves the host until this is true, a provider is chosen and its key is in the environment.",
-            "Permite usar el analista opcional de IA. Desactivado por defecto: para enviar evidencia hay que activarlo, elegir un proveedor y configurar su clave en el entorno.",
+        SettingDefinitions.Boolean(Enabled, "Whether the optional AI analyst may run. Off by default: nothing leaves the host until this is true, a provider is chosen and its key is saved (wpshield analyst key set) or in the environment.",
+            "Permite usar el analista opcional de IA. Desactivado por defecto: para enviar evidencia hay que activarlo, elegir un proveedor y guardar su clave (wpshield analyst key set) o definirla en el entorno.",
             SettingEffect.NextUse),
         SettingDefinitions.Choice(Provider, "Where the analyst sends the evidence it reads: anthropic or relay. Empty until chosen.",
             "Destino de la evidencia que lee el analista. Sin proveedor hasta que se elija uno.", "", "relay", "anthropic or relay", ProviderOptions),

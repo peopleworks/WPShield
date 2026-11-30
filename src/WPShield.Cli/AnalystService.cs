@@ -12,10 +12,39 @@ internal sealed record AnalystHost(string DefaultStore, Func<bool> Elevated, Fun
 {
     public TimeSpan Timeout { get; init; } = AnalystRunner.RunTimeout;
 
+    /// <summary>Where keys may be saved (ADR 0010, amendment 1). A host given none reads no saved key.</summary>
+    public IAnalystKeyStore Keys { get; init; } = NoAnalystKeys.Instance;
+
+    /// <summary>Reads a key typed by the operator without echoing it; <see langword="null"/> when nothing was typed.</summary>
+    public Func<string, string?> ReadSecret { get; init; } = ConsoleSecret.Read;
+
     public static AnalystHost System { get; } = new(
         EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, global::System.Environment.GetEnvironmentVariable,
         name => !string.IsNullOrEmpty(global::System.Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.Machine)),
-        TimeProvider.System, DefaultProvider);
+        TimeProvider.System, DefaultProvider)
+    { Keys = new WindowsCredentialStore() };
+
+    /// <summary>
+    /// The key for a provider: the environment variable of ADR 0010, section 4, first - so existing setups and scheduled
+    /// digests keep working - then the Windows Credential Manager (amendment 1). Never what either holds in a message.
+    /// </summary>
+    public AnalystKeyLookup ResolveKey(string provider)
+    {
+        var variable = ProviderDisclosure.KeyVariable(provider);
+        var fromEnvironment = variable is null ? null : Environment(variable);
+        string? stored = null;
+        string? problem = null;
+        if (variable is not null)
+        {
+            try { stored = Keys.Read(provider); }
+            catch (InvalidOperationException ex) { problem = ex.Message; }
+        }
+        if (!string.IsNullOrEmpty(fromEnvironment))
+            return new(fromEnvironment, AnalystKeyLookup.Environment, !string.IsNullOrEmpty(stored), problem);
+        return string.IsNullOrEmpty(stored)
+            ? new(null, null, false, problem)
+            : new(stored, AnalystKeyLookup.CredentialManager, false, problem);
+    }
 
     internal static IAnalystProvider DefaultProvider(AnalystConfiguration configuration, string key) => configuration.Provider switch
     {
@@ -25,13 +54,27 @@ internal sealed record AnalystHost(string DefaultStore, Func<bool> Elevated, Fun
     };
 }
 
+/// <summary>Which key a provider would use, and where it came from. <see cref="Key"/> is never printed.</summary>
+/// <param name="Both">A key is also saved in the Credential Manager, unused while the environment variable is set.</param>
+/// <param name="Problem">The Credential Manager could not be read; the message names no key.</param>
+internal sealed record AnalystKeyLookup(string? Key, string? Source, bool Both, string? Problem)
+{
+    public const string Environment = "environment";
+    public const string CredentialManager = "credential-manager";
+}
+
 internal sealed record AnalystDisclosure(string Provider, Uri? RelayUrl, bool DetailedRecords, bool HostDetails, bool Spanish)
 {
     public IReadOnlyList<string> Lines(bool spanish) => ProviderDisclosure.Lines(Provider, RelayUrl, DetailedRecords, spanish, HostDetails);
 }
 
+/// <param name="KeySource">Where the key would come from (<see cref="AnalystKeyLookup"/>), or <see langword="null"/>.</param>
+/// <param name="KeySavedAt">When the provider's key was saved in the Credential Manager, if it is.</param>
+/// <param name="BothKeys">Both an environment variable and a saved key exist; the variable is used.</param>
+/// <param name="KeyProblem">The Credential Manager could not be read.</param>
 internal sealed record AnalystStatus(AnalystConfiguration Configuration, AnalystDisclosure Disclosure, string? KeyVariable,
-    bool KeyPresent, bool MachineScoped, AnalystUsage Usage, string? ConnectionBlocker, string? RunBlocker, DateTimeOffset? LastReport);
+    bool KeyPresent, bool MachineScoped, AnalystUsage Usage, string? ConnectionBlocker, string? RunBlocker, DateTimeOffset? LastReport,
+    string? KeySource = null, DateTimeOffset? KeySavedAt = null, bool BothKeys = false, string? KeyProblem = null);
 
 internal sealed record PreparedAnalystQuestion(AnalystQuestion Question, AnalystDisclosure Disclosure, string Message);
 
@@ -53,7 +96,15 @@ internal sealed class AnalystService(AnalystHost host, string path)
         var now = host.Clock.GetUtcNow();
         var usage = reports?.UsageOn(now) ?? new AnalystUsage(0, 0, new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero));
         var variable = ProviderDisclosure.KeyVariable(configuration.Provider);
-        var present = variable is not null && !string.IsNullOrEmpty(host.Environment(variable));
+        var lookup = variable is null ? new AnalystKeyLookup(null, null, false, null) : host.ResolveKey(configuration.Provider);
+        var present = lookup.Key is not null;
+        var fromEnvironment = lookup.Source == AnalystKeyLookup.Environment;
+        DateTimeOffset? savedAt = null;
+        if (variable is not null && lookup.Problem is null)
+        {
+            try { savedAt = host.Keys.SavedAt(configuration.Provider); }
+            catch (InvalidOperationException) { savedAt = null; }
+        }
         var blocker = AnalystCommand.Blocker(configuration, host);
         string? budgetBlocker = null;
         if (blocker is null)
@@ -61,8 +112,8 @@ internal sealed class AnalystService(AnalystHost host, string path)
             try { AnalystRunner.CheckBudget(configuration, usage, configuration.Provider == "anthropic"); }
             catch (AnalystBudgetException ex) { budgetBlocker = ex.Message; }
         }
-        return new(configuration, disclosure, variable, present, variable is not null && present && host.MachineScoped(variable),
-            usage, blocker, blocker ?? budgetBlocker, reports?.LatestStarted());
+        return new(configuration, disclosure, variable, present, variable is not null && fromEnvironment && host.MachineScoped(variable),
+            usage, blocker, blocker ?? budgetBlocker, reports?.LatestStarted(), lookup.Source, savedAt, lookup.Both, lookup.Problem);
     }
 
     public (bool Spanish, IReadOnlyList<AnalystReport> Recent, int Count) Reports(int last)
@@ -162,7 +213,14 @@ internal sealed class AnalystService(AnalystHost host, string path)
     public string Redact(string text)
     {
         foreach (var provider in new[] { "anthropic", "relay" })
+        {
             text = SecretScrubber.Redact(text, host.Environment(ProviderDisclosure.KeyVariable(provider)!));
+            // A saved key is scrubbed too, wherever the run's key came from (ADR 0010, amendment 1).
+            string? saved = null;
+            try { saved = host.Keys.Read(provider); }
+            catch (InvalidOperationException) { saved = null; }
+            text = SecretScrubber.Redact(text, saved);
+        }
         return text;
     }
 
@@ -170,7 +228,7 @@ internal sealed class AnalystService(AnalystHost host, string path)
     {
         if (AnalystCommand.Blocker(configuration, host) is { } blocker)
             throw new AnalystBlockedException(blocker);
-        return host.Environment(ProviderDisclosure.KeyVariable(configuration.Provider)!)!;
+        return host.ResolveKey(configuration.Provider).Key!;
     }
 
     private McpEvidenceAccess Access() => new(path, p => EvidenceAccess.OpenReadOnly(p, host.Elevated()), host.Elevated);
