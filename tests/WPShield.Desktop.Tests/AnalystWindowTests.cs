@@ -466,6 +466,51 @@ public sealed class AnalystWindowTests
                 paragraph => new TextRange(paragraph.ContentStart, paragraph.ContentEnd).Text.Trim().Length == 0);
         });
 
+    /// <summary>
+    /// The shape that broke: eight columns, the last one the longest. At the width the operator used, every cell fits
+    /// on one line; at the narrowest window, every column keeps some width and the last is not starved again.
+    /// </summary>
+    [Fact]
+    public Task AnEightColumnTableGivesEveryColumnItsWordsAndTheLastOneItsRoom() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            const string source = """
+                ## Hallazgos
+                | Dirección | Red /24 | Fallidos | Inexistentes | Cuentas | Primera | Última | Decisión (Monitor) |
+                |---|---|---|---|---|---|---|---|
+                | 203.0.113.242 | 203.0.113.0/24 | 3102 | 0 | 1 | 2026-12-07T07:10:31Z | 2026-12-07T08:42:20Z | would-block 07:11:06Z (60 min) y 08:11:32Z (2 h por repetición) |
+                | 198.51.100.247 | 198.51.100.0/24 | 89 | 0 | 1 | 2026-12-07T10:35:27Z | 2026-12-07T10:41:36Z | would-block 10:41:00Z (60 min) |
+                | 192.0.2.36 | 192.0.2.0/24 | 12 | 12 | 2 | 2026-12-07T11:32:12Z | 2026-12-07T16:55:31Z | ninguna |
+                """;
+            using var fixture = new Fixture { Key = TestKey };
+            fixture.Enable();
+            fixture.Set(AnalystSettings.Language, "\"es\"");
+            fixture.Provider = SimulatedProvider.Scripted(SimulatedProvider.Turn("end_turn", source.ReplaceLineEndings("\n")));
+            using var window = fixture.Window(spanish: true);
+            var view = window.Value;
+            view.Width = 1720;
+            await view.LoadAsync();
+            await FirstTurn(view);
+            await Layout(view);
+
+            var reader = Descendants<RichTextBox>(view.Transcript).First();
+            var table = Assert.Single(reader.Document.Blocks.OfType<Table>());
+            var needs = Assert.IsType<AnswerTableLayout.Source>(table.Tag)
+                .Measure(reader.Document.FontFamily, reader.Document.FontSize, VisualTreeHelper.GetDpi(reader).PixelsPerDip);
+            Assert.All(table.Columns, column => Assert.True(column.Width.IsAbsolute, $"{column.Width}"));
+            for (var i = 0; i < needs.Length; i++)
+                Assert.True(table.Columns[i].Width.Value >= Math.Floor(needs[i].Preferred),
+                    $"column {i}: {table.Columns[i].Width.Value} < {needs[i].Preferred}");
+            Assert.True(table.Columns.Sum(column => column.Width.Value) <= reader.ActualWidth, "the table is wider than its reader");
+
+            view.Width = view.MinWidth;
+            await Layout(view);
+            Assert.All(table.Columns, column => Assert.True(column.Width.IsAbsolute && column.Width.Value >= 1, $"{column.Width}"));
+            Assert.True(table.Columns.Sum(column => column.Width.Value) <= reader.ActualWidth, "the narrow table is wider than its reader");
+            Assert.True(table.Columns[^1].Width.Value > table.Columns.Min(column => column.Width.Value),
+                "the last column is the narrowest again");
+        });
+
     [Theory]
     [InlineData("2026-11-23T12:42:00Z", "2026-11-23 12:42 UTC")]
     [InlineData("2026-11-23T12:42:07.5Z", "2026-11-23 12:42 UTC")]
