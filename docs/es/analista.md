@@ -215,8 +215,11 @@ presupuesto de tokens de entrada de pago que la CLI.
 
 Los periodos son `1h`, `6h`, `24h`, `7d` y `30d`. Las preguntas guiadas usan el idioma del escritorio, y las respuestas usan `analyst.language`, que aparece en el encabezado. El escritorio sigue el idioma de Windows, salvo que lo inicies con `--es` o `--en`.
 La plantilla de sitio incluye solo el ID, nunca el nombre; las herramientas siguen aplicando los dos
-ajustes de privacidad a sus resultados. Haga clic derecho en una fila de **Ataques**, **Redes** o
-**Web** y elija **Analizar con IA…** para rellenar el origen sin iniciar un análisis.
+ajustes de privacidad a sus resultados. Haga clic derecho en una fila de **Ataques**, **Web**,
+**Redes** (una red o una de sus direcciones) o **Protección** y elija **Analizar con IA…** para
+rellenar el origen sin iniciar un análisis. La opción se desactiva si la fila no tiene un objetivo que
+la guía acepte: una dirección, una /24 o una /64. En **Puertos locales**, **Analizar la exposición con
+IA…** elige **Salud y exposición del host**.
 
 Inicie cada turno con **Enviar** o con Intro en el cuadro de texto; Mayús+Intro añade una línea.
 Abrir la ventana, elegir una conversación o rellenar una pregunta guiada nunca envía nada. Solo hay

@@ -70,8 +70,9 @@ view reads the store every 30 seconds while visible and pauses when minimized. U
   Missing and unreadable facts show their status, and snapshots past their next scheduled read show
   **STALE** with their age.
 - **AI analyst** opens the same window as the main navigation. Check the provider, today's budget
-  and what leaves the host before sending a question. **Analyze with AI…** on an Attacks,
-  Networks or Web row fills in its source without sending anything. The conversation list and
+  and what leaves the host before sending a question. **Analyze with AI…** on an Attacks, Web,
+  Networks or Protection row fills in its source without sending anything, and **Analyze exposure
+  with AI…** on a local port chooses the exposure guide. The conversation list and
   transcripts use the same report store as the CLI.
   [From the desktop](analyst.md#from-the-desktop).
 - Outbound connections from web processes are marked **Not measured yet**.
@@ -279,7 +280,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 3,478 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 868 for the CLI, 401 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 136 for the security monitor, 327 for the evidence store, 67 for the IIS log sensor, 206 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 3,490 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 868 for the CLI, 413 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 136 for the security monitor, 327 for the evidence store, 67 for the IIS log sensor, 206 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

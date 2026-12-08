@@ -115,28 +115,40 @@ public partial class AnalystWindow : Window
         UpdateCounter();
     }
 
-    internal static void Open(Window owner, bool spanish, string? target = null) =>
-        Open(owner, target, () =>
+    /// <summary>
+    /// Opens the analyst, or brings it forward, with the guided analysis <paramref name="guide"/> chosen, or with
+    /// "Investigate a source" and <paramref name="target"/> filled in. Nothing is sent until the operator presses Send.
+    /// </summary>
+    internal static void Open(Window owner, bool spanish, string? target = null, string? guide = null) =>
+        Open(owner, target, guide, () =>
         {
             var host = AnalystHost.System;
             return new AnalystWindow(spanish, new AnalystService(host, host.DefaultStore),
                 createKeySettings: () => new SettingsWindow(spanish, AnalystSettings.Provider));
         });
 
-    internal static void Open(Window owner, string? target, Func<AnalystWindow> create)
+    internal static void Open(Window owner, string? target, Func<AnalystWindow> create) => Open(owner, target, null, create);
+
+    internal static void Open(Window owner, string? target, string? guide, Func<AnalystWindow> create)
     {
         if (active is { closed: true }) return;
         if (active is null)
         {
             active = create();
             active.Owner = owner;
-            if (target is not null) active.SelectTarget(target);
+            active.Select(target, guide);
             active.Show();
             return;
         }
-        if (target is not null && active.operation is null) active.SelectTarget(target);
+        if (active.operation is null) active.Select(target, guide);
         if (active.WindowState == WindowState.Minimized) active.WindowState = WindowState.Normal;
         active.Activate();
+    }
+
+    private void Select(string? target, string? guide)
+    {
+        if (target is not null) SelectTarget(target);
+        else if (guide is not null && AnalystQuestions.Catalog.FirstOrDefault(item => item.Id == guide) is { } chosen) SelectTemplate(chosen);
     }
 
     private void SelectTarget(string target)

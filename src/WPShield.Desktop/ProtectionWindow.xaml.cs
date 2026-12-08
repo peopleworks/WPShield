@@ -101,6 +101,8 @@ public partial class ProtectionWindow : Window
             L("Reason", "Motivo"), L("Since (UTC)", "Desde (UTC)"), L("Until (UTC)", "Hasta (UTC)")];
         for (var i = 0; i < headers.Length; i++) Rows.Columns[i].Header = headers[i];
         GridTable.Attach(Rows, "protection", spanish, Search);
+        AnalystMenu.AttachTarget<ProtectionRow>(Rows, spanish, row => row.Target,
+            target => AnalystWindow.Open(Owner ?? this, spanish, target));
         var planned = ProtectionStatus.Planned(spanish);
         (SqlText.Text, SqlStatus.Text, SqlChip.ToolTip) = (planned[0].Name, planned[0].Status, planned[0].Tooltip);
         (GatewayText.Text, GatewayStatus.Text, GatewayChip.ToolTip) = (planned[1].Name, planned[1].Status, planned[1].Tooltip);

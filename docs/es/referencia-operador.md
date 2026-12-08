@@ -73,7 +73,8 @@ y con el servicio detenido. [Modo de solo recolección y permisos](despliegue.md
   marca **CADUCADA** y muestra su antigüedad.
 - **Analista de IA** abre la misma ventana que la navegación principal. Revisa el proveedor, el
   presupuesto de hoy y qué sale del servidor antes de enviar una pregunta. **Analizar con IA…** en
-  una fila de Ataques, Redes o Web rellena el origen sin enviar nada. La lista de conversaciones y
+  una fila de Ataques, Web, Redes o Protección rellena el origen sin enviar nada, y **Analizar la
+  exposición con IA…** en un puerto local elige la guía de exposición. La lista de conversaciones y
   su contenido usan el mismo almacén de informes que la CLI.
   [Desde el escritorio](analista.md#desde-el-escritorio).
 - Las conexiones salientes de procesos web aparecen como **Aún sin medición**.
