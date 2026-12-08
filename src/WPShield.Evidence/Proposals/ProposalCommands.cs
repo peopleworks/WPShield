@@ -153,6 +153,10 @@ public static class OperatorBlocks
         return false;
     }
 
+    /// <summary>Whether WPShield can check what an entry covers: <c>*</c>, an address, a network or a range.</summary>
+    internal static bool Parses(string entry) =>
+        entry is "*" || entry.Equals("Any", StringComparison.OrdinalIgnoreCase) || Range(entry) is not null;
+
     private static (IPAddress First, IPAddress Last)? Range(string entry)
     {
         var dash = entry.IndexOf('-', StringComparison.Ordinal);

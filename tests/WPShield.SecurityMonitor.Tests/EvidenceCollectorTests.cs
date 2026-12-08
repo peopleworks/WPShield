@@ -784,7 +784,7 @@ public sealed class EvidenceCollectorTests : IDisposable
         session.Stop(clock.Now);
 
         using (var store = EvidenceStore.OpenReadOnly(StorePath))
-            Assert.Equal(8, new HostFactsQueries(store).LatestAll().Count);
+            Assert.Equal(9, new HostFactsQueries(store).LatestAll().Count);
         Assert.Empty(Decisions());
         Assert.Equal(0, collector.Engine.ActiveCount);
         Assert.Contains(logger.Entries, e => e.Message.StartsWith("Host facts started", StringComparison.Ordinal));

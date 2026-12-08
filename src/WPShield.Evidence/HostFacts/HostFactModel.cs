@@ -27,6 +27,9 @@ public static class HostFacts
     public const string Sessions = "rdp_sessions";
     public const string Inventory = "host_inventory";
 
+    /// <summary>The operator's own Windows Firewall rules, read back (ADR 0014, section 5).</summary>
+    public const string Blocks = "firewall_blocks";
+
     public const string Accounts = "accounts";
     public const string Services = "services";
     public const string Tasks = "tasks";
@@ -39,7 +42,7 @@ public static class HostFacts
 
     public const string EventSource = "host-facts";
 
-    public static readonly IReadOnlyList<string> All = [Health, Sites, Posture, Ports, Sessions, Inventory];
+    public static readonly IReadOnlyList<string> All = [Health, Sites, Posture, Ports, Sessions, Inventory, Blocks];
     public static readonly IReadOnlyList<string> InventoryKinds = [Accounts, Services, Tasks];
 
     public static readonly TimeSpan HealthCadence = TimeSpan.FromMinutes(5);
@@ -47,6 +50,9 @@ public static class HostFacts
     public static readonly TimeSpan SitesCadence = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan PortsCadence = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan SessionsCadence = TimeSpan.FromMinutes(15);
+
+    /// <summary>The same cadence as <see cref="Ports"/>, whose firewall read it repeats.</summary>
+    public static readonly TimeSpan BlocksCadence = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan PostureCadence = TimeSpan.FromHours(6);
     public static readonly TimeSpan InventoryCadence = TimeSpan.FromHours(6);
 
@@ -78,6 +84,18 @@ public static class HostFacts
     public const int MaxChangeEventsPerDay = 500;
     public const int MaxVolumes = 64;
 
+    /// <summary>The operator's rules kept in one <see cref="Blocks"/> snapshot.</summary>
+    public const int MaxBlockRules = 200;
+
+    /// <summary>Remote-address entries kept across those rules: about 20 bytes each, well inside the payload bound.</summary>
+    public const int MaxBlockEntries = 8000;
+
+    /// <summary>The longest remote-address entry kept, such as a range of two IPv6 addresses.</summary>
+    public const int MaxBlockEntryLength = 96;
+
+    /// <summary>The characters of all those entries together, so the snapshot stays well inside <see cref="MaxPayloadBytes"/>.</summary>
+    public const int MaxBlockEntryChars = 160_000;
+
     /// <summary>The time one snapshot may take before it is stored as <c>partial</c>.</summary>
     public static readonly TimeSpan ReadBudget = TimeSpan.FromSeconds(90);
 
@@ -90,6 +108,7 @@ public static class HostFacts
         Sessions => SessionsCadence,
         Posture => PostureCadence,
         Inventory => InventoryCadence,
+        Blocks => BlocksCadence,
         _ => throw new ArgumentException($"Unknown host fact '{fact}'.", nameof(fact))
     };
 

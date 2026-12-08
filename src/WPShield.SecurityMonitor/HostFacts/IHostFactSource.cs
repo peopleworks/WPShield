@@ -31,6 +31,14 @@ public interface IHostFactSource
 
     /// <param name="kind"><c>accounts</c>, <c>services</c> or <c>tasks</c>.</param>
     HostInventoryReading ReadInventory(string kind, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The operator's own Windows Firewall rules (ADR 0014, section 5). A source that cannot read the firewall says so:
+    /// not measured, never an empty list.
+    /// </summary>
+    HostFactReading ReadBlocks(CancellationToken cancellationToken) =>
+        HostFactReading.Failed(HostFacts.Blocks, null, DateTimeOffset.UtcNow, HostFactStatus.NotMeasured, "not-measured",
+            "This source does not read the Windows Firewall.");
 }
 
 /// <summary>

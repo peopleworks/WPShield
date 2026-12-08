@@ -27,7 +27,7 @@ internal static class HostCommand
         wpshield host - what this server is: the host facts of ADR 0013, from the snapshots the evidence
         collector takes. Read-only; nothing on this server is changed.
 
-        Usage: wpshield host [health|sites|posture|ports|sessions|inventory <accounts|services|tasks>]
+        Usage: wpshield host [health|sites|posture|ports|sessions|blocks|inventory <accounts|services|tasks>]
                              [--all] [--live] [--json] [--store PATH]
 
           (no section)   One screen: every fact with its age and status.
@@ -41,10 +41,14 @@ internal static class HostCommand
                          to any address, each with the rules that open it. Never "reachable": other
                          network filters decide too.
           sessions       Current sessions and RDP logons of the last 7 days with their source address.
+          blocks         Your own Windows Firewall rules - group WPShield, or a name that starts with
+                         WPShield - and what each blocks: its ports and its addresses and networks.
+                         Read-only: WPShield never creates, changes or removes a rule.
           inventory      Non-Microsoft accounts, services or tasks, and what changed. Arguments of
                          services and tasks are never stored or shown, only flags.
           --all          With 'ports': the rules behind every port open to any address, not only the
-                         red ones. With 'inventory tasks': also the Microsoft tasks listed only
+                         red ones. With 'blocks': every address and network of each rule, not only the
+                         first 20. With 'inventory tasks': also the Microsoft tasks listed only
                          because they run a script host, which are otherwise folded into a count.
           --live         Read the host now instead of the snapshots, and write nothing. For when the
                          collector is not running. Run it elevated.
@@ -52,7 +56,7 @@ internal static class HostCommand
           --store PATH   The evidence store. Default: %ProgramData%\WPShield\evidence\wpshield-evidence.db
 
         The WPShield service takes the snapshots: health every 5 minutes,
-        sites, ports and sessions every 15, posture and inventory every 6 hours.
+        sites, ports, sessions and your block rules every 15, posture and inventory every 6 hours.
 
         Exit codes:
           0   answered
@@ -61,7 +65,7 @@ internal static class HostCommand
           3   there is no evidence store
         """;
 
-    private static readonly string[] Sections = ["health", "sites", "posture", "ports", "sessions", "inventory"];
+    private static readonly string[] Sections = ["health", "sites", "posture", "ports", "sessions", "blocks", "inventory"];
     private static readonly string[] Flags = ["--live", "--json", "--all"];
     private static readonly string[] Valued = ["--store"];
     internal const int RowsShown = 60;
@@ -149,8 +153,8 @@ internal static class HostCommand
             if (!HostFacts.IsInventoryKind(kind)) throw new CliArgumentException("inventory needs a kind: accounts, services or tasks.");
         }
         else if (positional.Count > 1) throw new CliArgumentException("Only 'inventory' takes a second word.");
-        if (options.Has("--all") && section != "ports" && !(section == "inventory" && kind == HostFacts.Tasks))
-            throw new CliArgumentException("--all goes with 'ports' or 'inventory tasks'.");
+        if (options.Has("--all") && section is not ("ports" or "blocks") && !(section == "inventory" && kind == HostFacts.Tasks))
+            throw new CliArgumentException("--all goes with 'ports', 'blocks' or 'inventory tasks'.");
         return (section, kind, options);
     }
 
@@ -162,6 +166,7 @@ internal static class HostCommand
         "posture" => HostFacts.Posture,
         "ports" => HostFacts.Ports,
         "sessions" => HostFacts.Sessions,
+        "blocks" => HostFacts.Blocks,
         _ => HostFacts.Inventory
     };
 
@@ -215,6 +220,7 @@ internal static class HostCommand
         if (fact is null or HostFacts.Ports) readings.Add(Guard(HostFacts.Ports, null, () => source.ReadPorts(token)));
         if (fact is null or HostFacts.Sessions)
             readings.Add(Guard(HostFacts.Sessions, null, () => source.ReadSessions(at - HostFacts.SessionWindow, token)));
+        if (fact is null or HostFacts.Blocks) readings.Add(Guard(HostFacts.Blocks, null, () => source.ReadBlocks(token)));
         foreach (var inventoryKind in fact is null ? HostFacts.InventoryKinds : fact == HostFacts.Inventory ? [kind!] : [])
         {
             readings.Add(Guard(HostFacts.Inventory, inventoryKind, () =>
@@ -288,7 +294,7 @@ internal static class HostCommand
                 if (snapshot.Status != HostFactStatus.Ok) output.WriteLine($"  {"",-16} {Problem(snapshot)}");
             }
             output.WriteLine();
-            output.WriteLine("Details: wpshield host health | sites | posture | ports | sessions | inventory <accounts|services|tasks>");
+            output.WriteLine("Details: wpshield host health | sites | posture | ports | sessions | blocks | inventory <accounts|services|tasks>");
             return;
         }
 
@@ -318,6 +324,9 @@ internal static class HostCommand
                 break;
             case "sessions":
                 Sessions(output, reading.Value<HostSessions>());
+                break;
+            case "blocks":
+                Blocks(output, reading.Value<HostFirewallBlocks>(), all);
                 break;
             default:
                 Inventory(output, reading, queries?.InventoryChanges(at.AddDays(-7), at.AddSeconds(1), kind), all);
@@ -373,6 +382,11 @@ internal static class HostCommand
                        $"{ports.Listeners.Count(l => l.Verdict == ExposureVerdicts.OpenToAny)}" +
                        (red.Length > 0 ? $"; RED: {string.Join(", ", red)}" : "; none red") +
                        (ports.FirewallRead ? "" : "; firewall policy not read");
+            case HostFacts.Blocks when snapshot.Value<HostFirewallBlocks>() is { } b:
+                var blocking = b.Blocking.ToArray();
+                return $"{b.Rules.Count} of your rules, {blocking.Length} blocking {blocking.Sum(rule => rule.RemoteAddresses.Count)} " +
+                       $"addresses or networks; limited to some ports: {blocking.Count(rule => rule.PortLimited)}" +
+                       (b.Rules.Sum(rule => rule.Unparsed) is > 0 and var unknown ? $"; entries WPShield cannot check: {unknown}" : "");
             case HostFacts.Sessions when snapshot.Value<HostSessions>() is { } r:
                 return $"{r.Current.Count} sessions ({r.Current.Count(c => c.State == "active")} active); {r.Recent.Count} RDP logons in 7 days " +
                        $"from {r.Recent.Select(x => x.Address).OfType<string>().Distinct().Count()} addresses";
@@ -537,6 +551,45 @@ internal static class HostCommand
         if (hidden > 0)
             output.WriteLine($"  The rules behind the other {hidden} listener(s) open to any address: wpshield host ports --all");
     }
+
+    /// <summary>The operator's own rules. Their addresses are the operator's to read; the console is theirs.</summary>
+    private static void Blocks(TextWriter output, HostFirewallBlocks? blocks, bool all)
+    {
+        if (blocks is null) return;
+        output.WriteLine("  Your rules: group WPShield, or a name that starts with WPShield. WPShield only reads them.");
+        output.WriteLine("  A rule limited to some ports blocks those ports only: the address can still reach the others.");
+        output.WriteLine();
+        if (blocks.Rules.Count == 0)
+        {
+            output.WriteLine("  None of your rules was found. A rule counts when its group is WPShield or its name starts with WPShield.");
+            return;
+        }
+        output.WriteLine($"  {"STATE",-9} {"PORTS",-18} {"ENTRIES",7}  NAME");
+        foreach (var rule in blocks.Rules)
+        {
+            var state = !rule.Enabled ? "disabled" : rule.Block ? "block" : "allow";
+            var ports = rule.PortLimited ? $"{ProtocolName(rule.Protocol)} {Text(rule.LocalPorts!)}" : "all";
+            output.WriteLine($"  {state,-9} {ports,-18} {rule.RemoteAddresses.Count,7}  {Text(rule.Name)}");
+            if (!rule.Blocks) output.WriteLine($"  {"",-9} not counted as a block: it is {(rule.Enabled ? "an allow rule" : "disabled")}.");
+            if (rule.ReviewBy is { } review) output.WriteLine($"  {"",-9} review by {review:yyyy-MM-dd}");
+            if (rule.Unparsed > 0)
+                output.WriteLine($"  {"",-9} entries WPShield cannot check: {rule.Unparsed}. What they cover is unknown, never nothing.");
+            if (rule.Truncated)
+                output.WriteLine($"  {"",-9} more entries than this snapshot keeps: what the rest cover is unknown.");
+            var shown = all ? rule.RemoteAddresses : rule.RemoteAddresses.Take(20).ToArray();
+            if (shown.Count > 0) output.WriteLine($"  {"",-9} {string.Join(", ", shown.Select(Text))}");
+            if (shown.Count < rule.RemoteAddresses.Count)
+                output.WriteLine($"  {"",-9} and {rule.RemoteAddresses.Count - shown.Count} more: wpshield host blocks --all");
+        }
+    }
+
+    private static string ProtocolName(int protocol) => protocol switch
+    {
+        6 => "TCP",
+        17 => "UDP",
+        256 => "any",
+        _ => "protocol " + protocol.ToString(CultureInfo.InvariantCulture)
+    };
 
     private static void Sessions(TextWriter output, HostSessions? sessions)
     {

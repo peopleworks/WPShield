@@ -28,6 +28,7 @@ siguiente fase solo leerán fotos guardadas.
 | `iis_posture` | Los ID, severidades y recuentos del audit, y "grupos como administrador: N de M" | Las propias comprobaciones del audit, de solo lectura | Al arrancar, cada 6 horas y tras cada `wpshield audit` manual | Sí |
 | `listening_ports` | Protocolo, puerto, enlace, ejecutable dueño, veredicto de exposición y, para un puerto abierto a cualquiera, las reglas que lo abren | Las tablas de escucha TCP y UDP y la política del firewall (COM, solo lectura) | 15 minutos | Para nombres de procesos y algunas reglas |
 | `rdp_sessions` | Sesiones actuales; inicios y reconexiones RDP de 7 días con su dirección de origen | `WTSEnumerateSessions`; LocalSessionManager 21 y 25 | 15 minutos | No |
+| `firewall_blocks` | Tus propias reglas de entrada (grupo `WPShield`, o un nombre que empieza por `WPShield`): nombre, estado, acción, puertos y direcciones remotas tal como están escritas, contando las entradas que WPShield no puede comprobar. Como máximo 200 reglas y 8.000 entradas; si hay más, `partial` | La misma lectura del firewall que `listening_ports` (COM, solo lectura) | 15 minutos | Para algunas reglas |
 | `host_inventory` cuentas | Nombre, habilitada, pertenencia a Administradores y a Usuarios de escritorio remoto, último inicio, edad de la contraseña | `NetUserEnum`, `NetLocalGroupGetMembers` | Al arrancar y cada 6 horas | Sí |
 | `host_inventory` servicios | Servicios Win32 que no son de Microsoft: estado, inicio, cuenta, ejecutable, firma, marcas, y si alguno está atascado en un bucle de arranque | La clave de servicios del registro, el administrador de servicios y los registros de control de servicios del log de Sistema de 24 horas | Al arrancar y cada 6 horas | Sí |
 | `host_inventory` tareas | Tareas programadas que no son de Microsoft: ruta, estado, principal, última y próxima ejecución, ejecutable, firma, marcas | El Programador de tareas (COM, solo lectura) | Al arrancar y cada 6 horas | Sí |
@@ -159,8 +160,9 @@ inicio de sesión o por una intrusión.
 wpshield host                                  cada dato con su antigüedad y estado
 wpshield host health                           tiempo encendido, reinicios con su código, CPU, memoria, volúmenes,
                                                nivel de parches, hasta dónde llegan los logs
-wpshield host sites | posture | ports | sessions
+wpshield host sites | posture | ports | sessions | blocks
 wpshield host ports --all                      las reglas detrás de todo puerto abierto a cualquiera
+wpshield host blocks --all                     todas las direcciones y redes de tus reglas, no solo las 20 primeras
 wpshield host inventory accounts|services|tasks
 wpshield host inventory tasks --all            también las tareas tranquilas de Microsoft
 wpshield host ... --json                       un documento JSON
@@ -191,3 +193,4 @@ servidor. Lo que sale es lo que un asistente le pide a `wpshield mcp` o al anali
 puerto, nombres de archivo de ejecutables, horas de reinicio y códigos de pantallazo, y `withheld` en lugar
 de nombres, rutas y direcciones; encendido, los nombres vuelven como texto no confiable. `wpshield mcp` lee
 el ajuste al arrancar.
+`firewall_blocks` no tiene herramienta: tus reglas y sus direcciones no salen del servidor (ADR 0014, sección 8).

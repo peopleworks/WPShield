@@ -27,6 +27,7 @@ stored snapshots only.
 | `iis_posture` | The audit's finding IDs, severities and counts, and "pools as an administrator: N of M" | The audit's own checks, read-only | At start and every 6 hours, and after every manual `wpshield audit` | Yes |
 | `listening_ports` | Protocol, port, binding, owning executable, exposure verdict, and for a port open to any address the rules that open it | The TCP and UDP listener tables and the firewall policy (COM, read-only) | 15 minutes | For process names and some rules |
 | `rdp_sessions` | Current sessions; RDP logons and reconnections of 7 days with their source address | `WTSEnumerateSessions`; LocalSessionManager 21 and 25 | 15 minutes | No |
+| `firewall_blocks` | Your own inbound rules (group `WPShield`, or a name that starts with `WPShield`): name, state, action, ports and remote addresses as written, with the entries WPShield cannot check counted. At most 200 rules and 8,000 entries; more is `partial` | The same firewall read as `listening_ports` (COM, read-only) | 15 minutes | For some rules |
 | `host_inventory` accounts | Name, enabled, Administrators and Remote Desktop Users membership, last logon, password age | `NetUserEnum`, `NetLocalGroupGetMembers` | At start and every 6 hours | Yes |
 | `host_inventory` services | Non-Microsoft Win32 services: state, start mode, run-as account, executable, signature, flags, and whether one is stuck in a start loop | The services registry key, the service control manager, and the System log's service-control records of 24 hours | At start and every 6 hours | Yes |
 | `host_inventory` tasks | Non-Microsoft scheduled tasks: path, state, principal, last and next run, executable, signature, flags | The Task Scheduler (COM, read-only) | At start and every 6 hours | Yes |
@@ -148,8 +149,9 @@ match means the names leaked from this server, through its login screen or an in
 wpshield host                                  every fact with its age and status
 wpshield host health                           uptime, restarts with bugcheck codes, CPU, memory, volumes,
                                                patch level, how far back the logs reach
-wpshield host sites | posture | ports | sessions
+wpshield host sites | posture | ports | sessions | blocks
 wpshield host ports --all                      the rules behind every port open to any address
+wpshield host blocks --all                     every address and network of your rules, not only the first 20
 wpshield host inventory accounts|services|tasks
 wpshield host inventory tasks --all            also the quiet Microsoft script-host tasks
 wpshield host ... --json                       one JSON document
@@ -178,3 +180,4 @@ server. What leaves is what an assistant asks `wpshield mcp` or the AI analyst f
 `mcp.host_details` (off by default): with it off they return counts, statuses, verdicts, port numbers,
 executable file names, restart times and bugcheck codes, and `withheld` for names, paths and addresses;
 with it on, the names come back as untrusted text. `wpshield mcp` reads the setting when it starts.
+`firewall_blocks` has no tool: your rules and their addresses stay on the server (ADR 0014, section 8).

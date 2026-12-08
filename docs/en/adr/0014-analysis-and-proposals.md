@@ -318,6 +318,43 @@ Windows started. It changes proposals in two ways:
 
 The operator's own address still belongs on the allow-list, which is checked first.
 
+## Amendment 3 - the read-back as a fact (2026-12-08, accepted by Pedro Hernández)
+
+The operator asked to see, wherever an address appears, that a network he blocked is blocked. He blocks in the Windows
+Firewall and keeps his blocks in two rules named `WPShield_RDP_BLOCK` and `WPShield_WEB_BLOCK`, which section 5 already
+counts as his. The first step is the fact that section 5 decided and the as-built section left for later.
+
+**Built now.**
+
+- **`firewall_blocks`**, read every 15 minutes from the same read-only firewall read as `listening_ports`, as its own
+  job. It keeps the operator's inbound rules, each with its name, group, state, action, protocol, ports and profiles, its
+  remote addresses as written, and the review date when the description carries one in the generated form.
+- **Unknown is never "not blocked".** An entry WPShield cannot check, such as `LocalSubnet`, is kept and counted. An
+  unreadable firewall stores no rules, only a reason. Past 200 rules, 8,000 entries or 160,000 characters of entries, the
+  snapshot is `partial` and the affected rules are marked truncated: what they leave out is unknown.
+- **`wpshield host blocks`** lists the rules, with `--all` for every entry and `--live` for a read that writes nothing. A
+  rule limited to some ports says so: an address it covers can still reach the other ports.
+- **Still not through MCP (section 8):** the analyst has no tool for it, and the rules and their addresses stay on the
+  server.
+
+**Departures from section 5.**
+
+- **Inbound rules only.** The firewall read behind `listening_ports` reads inbound rules, so an outbound rule of the
+  operator's is not listed, rather than listed as what it is.
+- **No first-seen date yet.** It comes with the impact view (section 6), which needs it. Until then, a snapshot is the
+  earliest evidence of a rule, and snapshots other than the newest are kept 7 days. A rule created before the impact view
+  ships is dated by the first snapshot that view sees, not by when it was made.
+- **`wpshield proposals` still reads the firewall live** to mark `blocked`, with the same test for which rules are the
+  operator's.
+
+**Next, in their own changes.**
+
+1. **Rule names the operator chooses**, besides the group and prefix `WPShield`, which always count. It is a setting
+   that proposals and this fact both use, so the CLI and the desktop cannot disagree.
+2. **Marks wherever an address appears:** Attacks, Web, Networks and Protection. A mark names the rule and when the rules
+   were read. A missing, stale, unreadable or truncated reading is shown as such, never as "not blocked".
+3. **The impact view** of section 6.
+
 ## Revisiting this decision
 
 - After the first month of proposals on the real host: compare what was proposed with what the

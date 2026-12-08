@@ -354,6 +354,53 @@ public sealed class HostCommandTests : IDisposable
     public void AllGoesWithPortsAndTasks(params string[] args) =>
         Assert.True(HostCommand.Parse(args).Options.Has("--all"));
 
+    [Fact]
+    public void BlocksListsYourRulesTheirPortsAndAddressesAndNeverAnotherPrograms()
+    {
+        var (exit, output, _) = Run("blocks", "--live");
+
+        Assert.Equal(0, exit);
+        Assert.Contains("WPShield only reads them.", output, StringComparison.Ordinal);
+        Assert.Contains("blocks those ports only", output, StringComparison.Ordinal);
+        Assert.Contains("block     all                      2  WPShield_WEB_BLOCK", output, StringComparison.Ordinal);
+        Assert.Contains("block     TCP 3389                 2  WPShield_RDP_BLOCK", output, StringComparison.Ordinal);
+        Assert.Contains("review by 2027-03-01", output, StringComparison.Ordinal);
+        Assert.Contains("entries WPShield cannot check: 1", output, StringComparison.Ordinal);
+        Assert.Contains("disabled", Line(output, "disabled"), StringComparison.Ordinal);
+        Assert.Contains("not counted as a block: it is disabled.", output, StringComparison.Ordinal);
+        Assert.Contains("203.0.113.0/255.255.255.0, 198.51.100.0/24", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Another program's rule", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("203.0.113.9", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALongRuleShowsTwentyEntriesUnlessAllIsAsked()
+    {
+        var entries = string.Join(",", Enumerable.Range(1, 25).Select(i => $"198.51.100.{i}"));
+        var source = new Source { Rules = [new(true, true, false, 256, null, entries, 7, null, "WPShield_WEB_BLOCK")] };
+
+        var (_, output, _) = Run(source, "blocks", "--live");
+        var (_, all, _) = Run(source, "blocks", "--all", "--live");
+
+        Assert.Contains("and 5 more: wpshield host blocks --all", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("198.51.100.25", output, StringComparison.Ordinal);
+        Assert.Contains("198.51.100.25", all, StringComparison.Ordinal);
+        Assert.DoesNotContain("more: wpshield host blocks --all", all, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheSummaryCountsYourBlockingRulesAndSaysWhenTheyWereNeverRead()
+    {
+        Recorded();
+        var (_, never, _) = Run();
+        store.Write(s => new HostFactsWriter(s).Write(new Source().ReadBlocks(default) with { TakenAt = Now.AddMinutes(-5) }));
+        var (_, read, _) = Run();
+
+        Assert.Contains("firewall_blocks  no snapshot yet", never, StringComparison.Ordinal);
+        Assert.Contains("3 of your rules, 2 blocking 4 addresses or networks; limited to some ports: 1; entries WPShield cannot check: 1",
+            Line(read, "firewall_blocks"), StringComparison.Ordinal);
+    }
+
     private static string Line(string output, string label) =>
         output.Split('\n').First(l => l.TrimStart().StartsWith(label, StringComparison.Ordinal));
 
@@ -399,6 +446,18 @@ public sealed class HostCommandTests : IDisposable
                 new HostListener("TCP", 3306, "any", null, "mysqld.exe", @"C:\MySQL\mysqld.exe", ExposureVerdicts.Restricted, false),
                 new HostListener("TCP", 1433, "loopback", "127.0.0.1", "sqlservr.exe", null, ExposureVerdicts.LocalOnly, false)
             ], true));
+
+        public IReadOnlyList<FirewallRule> Rules { get; init; } =
+        [
+            new(true, true, false, 256, null, "203.0.113.0/255.255.255.0,198.51.100.0/24", 7, null, "WPShield_WEB_BLOCK"),
+            new(true, true, false, 6, "3389", "192.0.2.0/24,LocalSubnet", 7, null, "WPShield_RDP_BLOCK",
+                Description: "WPShield proposal: review by 2027-03-01"),
+            new(false, true, false, 256, null, "192.0.2.77", 7, null, "WPShield old block"),
+            new(true, true, false, 256, null, "203.0.113.9", 7, null, "Another program's rule")
+        ];
+
+        public HostFactReading ReadBlocks(CancellationToken cancellationToken) =>
+            FirewallBlocks.Read(new FirewallPolicy(1, 0, 0, Rules), null, Now);
 
         public HostFactReading ReadSessions(DateTimeOffset since, CancellationToken cancellationToken) =>
             HostFactReading.Of(HostFacts.Sessions, null, Now,

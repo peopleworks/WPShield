@@ -33,22 +33,24 @@ public sealed class HostFactsSensorTests : IDisposable
         using var store = EvidenceStore.OpenForWriting(StorePath);
         var session = Sensor(source).Start(store, StorePath, Now);
 
-        // One read per tick, in priority order; nine jobs at start.
-        for (var i = 0; i < 9; i++) session.Tick(Now.AddSeconds(i));
+        // One read per tick, in priority order; ten jobs at start.
+        for (var i = 0; i < 10; i++) session.Tick(Now.AddSeconds(i));
         Assert.Equal(1, source.Calls[HostFacts.Health]);
         Assert.Equal(1, source.Calls["restarts"]);
         Assert.Equal(1, source.Calls[HostFacts.Sites]);
+        Assert.Equal(1, source.Calls[HostFacts.Blocks]);
         Assert.Equal(1, source.Calls[HostFacts.Inventory + "/" + HostFacts.Tasks]);
-        Assert.Equal(8, session.Written);
+        Assert.Equal(9, session.Written);
 
         // Five minutes on: health again, nothing else.
         for (var i = 0; i < 3; i++) session.Tick(Now.AddMinutes(5).AddSeconds(i));
         Assert.Equal(2, source.Calls[HostFacts.Health]);
         Assert.Equal(1, source.Calls[HostFacts.Sites]);
 
-        // Fifteen minutes on: sites, ports, sessions and restarts too; posture and inventory wait for six hours.
-        for (var i = 0; i < 6; i++) session.Tick(Now.AddMinutes(15).AddSeconds(i));
+        // Fifteen minutes on: sites, ports, block rules, sessions and restarts too; posture and inventory wait for six hours.
+        for (var i = 0; i < 7; i++) session.Tick(Now.AddMinutes(15).AddSeconds(i));
         Assert.Equal(2, source.Calls[HostFacts.Sites]);
+        Assert.Equal(2, source.Calls[HostFacts.Blocks]);
         Assert.Equal(2, source.Calls["restarts"]);
         Assert.Equal(1, source.Calls[HostFacts.Posture]);
     }
@@ -126,7 +128,7 @@ public sealed class HostFactsSensorTests : IDisposable
         for (var i = 0; i < HostFactsSession.Jobs.Count; i++) session.Tick(Now.AddSeconds(i));
 
         var queries = new HostFactsQueries(store);
-        Assert.Equal(8, session.Written);
+        Assert.Equal(9, session.Written);
         Assert.All(queries.LatestAll(), reading =>
         {
             Assert.Equal(HostFactStatus.NeedsElevation, reading.Status);
@@ -134,7 +136,7 @@ public sealed class HostFactsSensorTests : IDisposable
             Assert.Contains("--live", reading.Remedy, StringComparison.Ordinal);
             Assert.Null(reading.Payload);
         });
-        Assert.Equal(8, queries.LatestAll().Count);
+        Assert.Equal(9, queries.LatestAll().Count);
         Assert.Null(queries.RestartsReadUntil());
         Assert.Contains(logger.Entries, line => line.Contains("restarts is needs-elevation", StringComparison.Ordinal));
     }
@@ -165,11 +167,11 @@ public sealed class HostFactsSensorTests : IDisposable
         var source = new FakeHostFactSource();
         using var store = EvidenceStore.OpenForWriting(StorePath);
         var session = Sensor(source).Start(store, StorePath, Now);
-        for (var i = 0; i < 9; i++) session.Tick(Now.AddSeconds(i));
+        for (var i = 0; i < 10; i++) session.Tick(Now.AddSeconds(i));
 
         source.Tasks = [.. source.Tasks, new HostTask(@"\Updater.example", "ready", "SYSTEM", null, null, @"C:\ProgramData\x\u.exe",
             HostSignature.Unsigned, null, [CommandFlags.HasArguments, CommandFlags.EncodedCommand])];
-        for (var i = 0; i < 12; i++) session.Tick(Now.AddHours(6).AddSeconds(i));
+        for (var i = 0; i < 13; i++) session.Tick(Now.AddHours(6).AddSeconds(i));
 
         var change = Assert.Single(new HostFactsQueries(store).InventoryChanges(Now, Now.AddDays(1), HostFacts.Tasks));
         Assert.Equal("added", change.Change);
@@ -256,6 +258,13 @@ internal sealed class FakeHostFactSource : IHostFactSource
         Count(HostFacts.Ports);
         return HostFactReading.Of(HostFacts.Ports, null, TakenAt,
             new HostPorts([new HostListener("TCP", 445, "any", null, "System", "System", ExposureVerdicts.OpenToAny, true)], true));
+    }
+
+    public HostFactReading ReadBlocks(CancellationToken cancellationToken)
+    {
+        Count(HostFacts.Blocks);
+        return FirewallBlocks.Read(new FirewallPolicy(1, 0, 0,
+            [new FirewallRule(true, true, false, 6, "3389", "203.0.113.0/24", 7, null, "WPShield_RDP_BLOCK")]), null, TakenAt);
     }
 
     public HostFactReading ReadSessions(DateTimeOffset since, CancellationToken cancellationToken)

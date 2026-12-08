@@ -56,7 +56,7 @@ internal sealed class HostFactsSession
     /// <summary>The jobs in priority order: what is cheap and frequent first.</summary>
     internal static readonly IReadOnlyList<string> Jobs =
     [
-        HostFacts.Health, "restarts", HostFacts.Sessions, HostFacts.Ports, HostFacts.Sites, HostFacts.Posture,
+        HostFacts.Health, "restarts", HostFacts.Sessions, HostFacts.Ports, HostFacts.Blocks, HostFacts.Sites, HostFacts.Posture,
         HostFacts.Inventory + "/" + HostFacts.Accounts, HostFacts.Inventory + "/" + HostFacts.Services, HostFacts.Inventory + "/" + HostFacts.Tasks
     ];
 
@@ -69,8 +69,8 @@ internal sealed class HostFactsSession
         // Every fact is read at start; then each on its own cadence.
         foreach (var job in Jobs) due[job] = now;
         owner.Logger.LogInformation(
-            "Host facts started (ADR 0013, read-only - nothing on this server is changed). Health every {Health} min; sites, ports and " +
-            "sessions every {Frequent} min; posture and inventory every {Rare} h. Snapshots go to the evidence store.",
+            "Host facts started (ADR 0013, read-only - nothing on this server is changed). Health every {Health} min; sites, ports, " +
+            "sessions and your firewall block rules every {Frequent} min; posture and inventory every {Rare} h. Snapshots go to the evidence store.",
             (int)HostFacts.HealthCadence.TotalMinutes, (int)HostFacts.SitesCadence.TotalMinutes, (int)HostFacts.PostureCadence.TotalHours);
     }
 
@@ -135,6 +135,7 @@ internal sealed class HostFactsSession
             "restarts" => RestartWork(source, now, token),
             HostFacts.Sessions => () => source.ReadSessions(now - HostFacts.SessionWindow, token),
             HostFacts.Ports => () => source.ReadPorts(token),
+            HostFacts.Blocks => () => source.ReadBlocks(token),
             HostFacts.Sites => () => source.ReadSites(token),
             HostFacts.Posture => () => source.ReadPosture(token),
             _ => () => source.ReadInventory(name[(HostFacts.Inventory.Length + 1)..], token)
