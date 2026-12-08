@@ -60,6 +60,8 @@ public partial class ListenerWindow : Window
             L("Family", "Familia"), L("Port name", "Nombre de puerto"), L("Process · PID", "Proceso · PID")];
         for (int i = 0; i < headers.Length; i++) Rows.Columns[i].Header = headers[i];
         GridTable.Attach(Rows, "listeners", spanish, Search);
+        AnalystMenu.AttachGuide(Rows, L("Analyze exposure with AI…", "Analizar la exposición con IA…"),
+            () => AnalystWindow.Open(this, spanish, guide: "host-health"));
         timer.Tick += OnRefresh;
         initialized = true;
     }

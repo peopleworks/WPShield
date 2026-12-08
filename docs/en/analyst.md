@@ -205,8 +205,11 @@ the day's runs and the same paid input-token budget as the CLI.
 
 Ranges are `1h`, `6h`, `24h`, `7d` and `30d`. Guided questions use the desktop's language, and answers use `analyst.language`, which the header shows. The desktop follows the Windows display language unless you start it with `--es` or `--en`. The site
 template includes the ID only, never the site name; the tools still apply both privacy settings to
-their results. Right-click a row in **Attacks**, **Networks** or **Web** and choose **Analyze with
-AI…** to prefill the source without starting a run.
+their results. Right-click a row in **Attacks**, **Web**, **Networks** (a network or one of its
+addresses) or **Protection** and choose **Analyze with AI…** to prefill the source without starting
+a run. The item is disabled for a row whose target the guide does not accept: anything but an
+address, a /24 or a /64. In **Local ports**, **Analyze exposure with AI…** chooses **Host health and
+exposure**.
 
 Start each turn yourself with **Send** or Enter in the composer; Shift+Enter adds a line. Opening
 the window, selecting a conversation or prefilling a guided question never sends anything. Only one

@@ -753,6 +753,35 @@ public sealed class AnalystWindowTests
             finally { owner.Close(); }
         });
 
+    /// <summary>The right-click on a local port: the exposure guide is chosen, and nothing leaves until Send.</summary>
+    [Fact]
+    public Task OpeningWithAGuideChoosesItAndWaitsForSend() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            using var fixture = new Fixture { Key = TestKey };
+            fixture.Enable();
+            var owner = new Window();
+            owner.Show();
+            try
+            {
+                AnalystWindow? view = null;
+                AnalystWindow.Open(owner, null, "host-health", () => view = fixture.Create());
+                Assert.NotNull(view);
+                await view.LoadAsync();
+                Assert.True(Chip(view, "host-health").IsChecked);
+                Assert.StartsWith("Using the host facts:", view.FreeBox.Text, StringComparison.Ordinal);
+                Assert.False(view.SendButton.IsEnabled);
+                Assert.Empty(fixture.Provider.Started);
+
+                // A second right-click on a source brings the same window forward with that source.
+                AnalystWindow.Open(owner, "203.0.113.7", null, () => throw new InvalidOperationException("A second window."));
+                await view.PreviewReady;
+                Assert.True(Chip(view, "investigate-target").IsChecked);
+                Assert.Equal("203.0.113.7", view.TargetBox.Text);
+            }
+            finally { owner.Close(); }
+        });
+
     [Fact]
     public Task LegacyDigestsAppearAsOneTurnAndReadingDoesNotMigrateTheStore() =>
         DesktopDispatcher.RunAsync(async () =>

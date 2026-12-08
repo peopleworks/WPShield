@@ -108,6 +108,7 @@ public partial class AttacksWindow
         GridRefresh.SetDefaultSort(NetworkDetailRows, new SortDescription(nameof(NetworkAddressRow.LogonAttempts), ListSortDirection.Descending),
             new SortDescription(nameof(NetworkAddressRow.AddressSortKey), ListSortDirection.Ascending));
         GridTable.Attach(NetworkDetailRows, "network-addresses", spanish);
+        AttachAnalystAction<NetworkAddressRow>(NetworkDetailRows, row => row.Address);
         RenderNetworksUnread(L("Reading the evidence store…", "Leyendo el almacén de evidencia…"));
     }
 

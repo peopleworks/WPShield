@@ -14,6 +14,7 @@ must complete first.
 
 ### Added
 
+- **Analyze with AI…** on more of the desktop's tables: a network's addresses in **Networks**, and every decision in **Protection**. On a port in **Local ports**, **Analyze exposure with AI…** opens the analyst with **Host health and exposure** chosen. As before, nothing is sent until you press **Send**, and the item is disabled for a row whose target the guide does not accept. One shared menu now serves every table.
 - When an analyst run uses all its tool calls, it now gets one last turn without tools, and its answer is kept as a **partial analysis** (ADR 0010, amendment 6). WPShield, not the model, adds a notice wherever the answer is shown or copied. A follow-up also tells the model that an earlier partial or cut-off answer is incomplete. After each round, the model sees how many calls remain. If the last turn gives no answer, the run stops as before.
 - **Hide conversations** in the desktop analyst gives the list's space to the chat, and the choice is remembered. While the list is hidden, **New conversation** stays at the top of the chat, and Ctrl+F brings the list back.
 - `analyst.max_tool_calls` sets how many tool calls one analyst run may make: 12 by default, from 5 to 30 (ADR 0010, amendment 5). The model is told the same limit, and a stopped run names the setting. `wpshield analyst status` shows it, and the desktop shows every call of a saved run even after the limit is lowered.
