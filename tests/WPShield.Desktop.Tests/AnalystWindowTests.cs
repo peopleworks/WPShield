@@ -468,7 +468,9 @@ public sealed class AnalystWindowTests
 
     /// <summary>
     /// The shape that broke: eight columns, the last one the longest. At the width the operator used, every cell fits
-    /// on one line; at the narrowest window, every column keeps some width and the last is not starved again.
+    /// on one line; at the narrowest window, every column keeps some width and the last is not starved again. The
+    /// window's content is laid out at a fixed width, as the screenshot tool does: a window cannot be wider than the
+    /// screen it is on, and a CI runner's screen is smaller than the operator's.
     /// </summary>
     [Fact]
     public Task AnEightColumnTableGivesEveryColumnItsWordsAndTheLastOneItsRoom() =>
@@ -488,12 +490,16 @@ public sealed class AnalystWindowTests
             fixture.Provider = SimulatedProvider.Scripted(SimulatedProvider.Turn("end_turn", source.ReplaceLineEndings("\n")));
             using var window = fixture.Window(spanish: true);
             var view = window.Value;
-            view.Width = 1720;
+            var content = (UIElement)view.Content;
+            view.Content = null;
+            var surface = new Border { Child = content, Width = 1720, Height = 1000 };
+            view.Content = new Canvas { Children = { surface } };
             await view.LoadAsync();
             await FirstTurn(view);
             await Layout(view);
 
             var reader = Descendants<RichTextBox>(view.Transcript).First();
+            Assert.True(reader.ActualWidth > 1000, $"the reader is {reader.ActualWidth} wide");
             var table = Assert.Single(reader.Document.Blocks.OfType<Table>());
             var needs = Assert.IsType<AnswerTableLayout.Source>(table.Tag)
                 .Measure(reader.Document.FontFamily, reader.Document.FontSize, VisualTreeHelper.GetDpi(reader).PixelsPerDip);
@@ -503,7 +509,7 @@ public sealed class AnalystWindowTests
                     $"column {i}: {table.Columns[i].Width.Value} < {needs[i].Preferred}");
             Assert.True(table.Columns.Sum(column => column.Width.Value) <= reader.ActualWidth, "the table is wider than its reader");
 
-            view.Width = view.MinWidth;
+            surface.Width = view.MinWidth;
             await Layout(view);
             Assert.All(table.Columns, column => Assert.True(column.Width.IsAbsolute && column.Width.Value >= 1, $"{column.Width}"));
             Assert.True(table.Columns.Sum(column => column.Width.Value) <= reader.ActualWidth, "the narrow table is wider than its reader");
