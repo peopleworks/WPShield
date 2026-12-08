@@ -119,10 +119,17 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
 
     internal FrameworkElement Answer(string source, string automationName, Func<FlowDocument, string, RichTextBox> createReader)
     {
+        RichTextBox Reader(FlowDocument document, string name)
+        {
+            var reader = createReader(document, name);
+            AnswerTableLayout.Attach(reader);
+            return reader;
+        }
+
         var blocks = AnalystMarkup.Parse(source).ToArray();
         var warnings = ReportRenderer.MarkFormatted(blocks, spanish);
         var coverage = Array.FindLastIndex(blocks, block => NamedHeading(block, AnalystPrompts.Coverage));
-        if (coverage < 0) return createReader(Document(blocks, warnings, announce: true), automationName);
+        if (coverage < 0) return Reader(Document(blocks, warnings, announce: true), automationName);
 
         var heading = (AnalystMarkup.Heading)blocks[coverage];
         var next = Array.FindIndex(blocks, coverage + 1, block => block is AnalystMarkup.Heading title && title.Level <= heading.Level);
@@ -136,14 +143,14 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
             header += count == 1 ? L(" (1 coverage gap)", " (1 brecha de cobertura)")
                 : L($" ({N(count)} coverage gaps)", $" ({N(count)} brechas de cobertura)");
         var panel = new StackPanel();
-        panel.Children.Add(createReader(Document(blocks[..coverage], warnings, announce: true), automationName));
+        panel.Children.Add(Reader(Document(blocks[..coverage], warnings, announce: true), automationName));
         panel.Children.Add(new Expander
         {
             Header = header,
             Margin = new Thickness(0, 3, 0, 3),
-            Content = createReader(Document(details, warnings), header)
+            Content = Reader(Document(details, warnings), header)
         });
-        if (next < blocks.Length) panel.Children.Add(createReader(Document(blocks[next..], warnings), automationName));
+        if (next < blocks.Length) panel.Children.Add(Reader(Document(blocks[next..], warnings), automationName));
         return panel;
     }
 
@@ -254,8 +261,9 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
     }
 
     /// <summary>
-    /// A table that reads like one: columns sized to their content, alignment from the separator row (or numbers to
-    /// the right), the header aligned with its column, banded rows and hairline rules. A marked row is amber, whole.
+    /// A table that reads like one: columns sized to their content (<see cref="AnswerTableLayout"/>), alignment from
+    /// the separator row (or numbers to the right), the header aligned with its column, banded rows and hairline rules.
+    /// A marked row is amber, whole.
     /// </summary>
     private static Table DrawTable(AnalystMarkup.Table source, IReadOnlyDictionary<int, string> warnings)
     {
@@ -267,11 +275,17 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
             BorderThickness = new Thickness(1)
         };
         var columns = source.Header.Cells.Count;
-        for (var i = 0; i < columns; i++)
-        {
-            var widest = source.Rows.Select(row => row.Cells[i].Text.Length).Append(source.Header.Cells[i].Text.Length).Max();
-            table.Columns.Add(new TableColumn { Width = new GridLength(Math.Clamp(widest, 6, 40), GridUnitType.Star) });
-        }
+        // Until its reader lays it out, a share of 100 by text length: WPF reads stars as shares of 100, not of their sum.
+        var weights = Enumerable.Range(0, columns)
+            .Select(i => (double)Math.Clamp(source.Rows.Select(row => row.Cells[i].Text.Length).Append(source.Header.Cells[i].Text.Length).Max(), 6, 40))
+            .ToArray();
+        foreach (var weight in weights)
+            table.Columns.Add(new TableColumn { Width = new GridLength(weight * 100 / weights.Sum(), GridUnitType.Star) });
+        table.Tag = new AnswerTableLayout.Source(Enumerable.Range(0, columns)
+            .Select(i => (IReadOnlyList<IReadOnlyList<AnswerTableLayout.Piece>>)new[] { Pieces(source.Header.Cells[i], null, header: true) }
+                .Concat(source.Rows.Select(row => Pieces(row.Cells[i], i == 0 ? warnings.GetValueOrDefault(row.Index) : null, header: false)))
+                .ToArray())
+            .ToArray());
         var group = new TableRowGroup();
         table.RowGroups.Add(group);
         AddRow(source.Header, header: true, band: false);
@@ -305,6 +319,18 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
             }
             group.Rows.Add(rendered);
         }
+    }
+
+    /// <summary>A cell's text as <see cref="AddRuns"/> draws it, for <see cref="AnswerTableLayout"/> to measure.</summary>
+    private static IReadOnlyList<AnswerTableLayout.Piece> Pieces(AnalystMarkup.Line line, string? warning, bool header)
+    {
+        var normal = header ? FontWeights.SemiBold : FontWeights.Normal;
+        var pieces = new List<AnswerTableLayout.Piece>();
+        if (warning is not null) pieces.Add(new(warning, FontWeights.SemiBold, FontStyles.Normal, Code: false));
+        foreach (var part in line.Runs)
+            pieces.Add(new(CleanAnswerRun(part.Text), part.Style == AnalystInlineStyle.Bold ? FontWeights.Bold : normal,
+                part.Style == AnalystInlineStyle.Italic ? FontStyles.Italic : FontStyles.Normal, part.Style == AnalystInlineStyle.Code));
+        return pieces;
     }
 
     private static TextAlignment Align(AnalystColumnAlign alignment) => alignment switch
