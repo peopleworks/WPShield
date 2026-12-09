@@ -343,6 +343,7 @@ internal static class HostCommand
                 break;
             case "blocks":
                 Blocks(output, reading.Value<HostFirewallBlocks>(), all);
+                if (!live && queries is not null) SeenAgain(output, queries.BlocksFollowUp(at), all);
                 break;
             default:
                 Inventory(output, reading, queries?.InventoryChanges(at.AddDays(-7), at.AddSeconds(1), kind), all);
@@ -599,6 +600,77 @@ internal static class HostCommand
         }
     }
 
+    /// <summary>
+    /// Addresses your whole blocks cover that the evidence saw again afterwards (ADR 0014, amendment 7). It says "seen
+    /// again", never "failed": the reasons it can happen are named, and quiet is never offered as proof.
+    /// </summary>
+    private static void SeenAgain(TextWriter output, BlockFollowUp follow, bool all)
+    {
+        output.WriteLine();
+        output.WriteLine("  Seen again after your rules covered them (failed logons and IIS log requests, from the store):");
+        if (follow.State != OperatorBlockIndex.Read)
+        {
+            output.WriteLine($"  Not judged: the newest reading of your rules is {follow.State}. Only a complete reading from the last 45 minutes is judged.");
+            return;
+        }
+        output.WriteLine($"  Judged: {follow.Judged.Count} rule(s) that close every protocol, port and profile.");
+        if (follow.NotJudged.Count > 0)
+            output.WriteLine($"  Not judged: {follow.NotJudged.Count} rule(s) limited to some ports, protocols or profiles - the store does not record which local port an attempt reached.");
+        if (follow.OldestReading is { } oldest && follow.ReadAt is { } read)
+            output.WriteLine($"  Readings of your rules kept from {Time(oldest)} to {Time(read)}. A rule older than the oldest reading shows as covered since at least then.");
+        if (follow.LogonGaps) output.WriteLine("  Failed logons were not recorded for part of that span: quiet there proves nothing.");
+        if (follow.WebGaps) output.WriteLine("  The IIS logs were not read for part of that span: quiet there proves nothing.");
+        output.WriteLine();
+        if (follow.Addresses.Count == 0)
+        {
+            output.WriteLine(follow.Truncated
+                ? "  More evidence than one answer reads, and none of the newest part read was covered: this says nothing about the rest."
+                : "  Nothing was seen again after your rules covered it. Quiet is not proof: an attacker may simply have stopped.");
+            return;
+        }
+        output.WriteLine($"  {"ADDRESS",-40} {"COVERED SINCE",-23} {"LOGONS",8} {"WEB",8}  RULE");
+        var shown = all ? follow.Addresses : follow.Addresses.Take(RowsShown).ToArray();
+        foreach (var seen in shown)
+        {
+            var since = (seen.SinceAtLeast ? ">= " : "") + Time(seen.Since);
+            output.WriteLine($"  {Text(seen.Address),-40} {since,-23} {Count(seen.Logons),8} {Count(seen.WebRequests),8}  {Text(seen.Rule)}");
+        }
+        if (shown.Count < follow.Addresses.Count)
+            output.WriteLine($"  and {follow.Addresses.Count - shown.Count} more: wpshield host blocks --all");
+        if (follow.Truncated) output.WriteLine($"  More addresses than one answer keeps: this list is a lower bound.");
+        output.WriteLine();
+        output.WriteLine("  Counts are lower bounds: an hour that straddles the cover time counts once. Seen again is not proof a rule failed.");
+        output.WriteLine("  Check: the firewall is on for the active profile, nothing changed the rule between readings, and the address");
+        output.WriteLine("  is not handed on by a gateway or proxy, whose own address is the one the firewall sees.");
+
+        static string Count(long value) => value == 0 ? "-" : ">= " + value.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static JsonObject SeenAgainJson(BlockFollowUp follow) => new()
+    {
+        ["state"] = follow.State,
+        ["reason"] = follow.Reason,
+        ["readAt"] = follow.ReadAt,
+        ["oldestReading"] = follow.OldestReading,
+        ["judgedRules"] = follow.Judged.Count,
+        ["notJudgedRules"] = follow.NotJudged.Count,
+        ["logonGaps"] = follow.LogonGaps,
+        ["webGaps"] = follow.WebGaps,
+        ["truncated"] = follow.Truncated,
+        ["countsAreLowerBounds"] = true,
+        ["addresses"] = new JsonArray([.. follow.Addresses.Select(s => (JsonNode)new JsonObject
+        {
+            ["address"] = s.Address,
+            ["rule"] = s.Rule,
+            ["coveredSince"] = s.Since,
+            ["coveredSinceAtLeast"] = s.SinceAtLeast,
+            ["logons"] = s.Logons,
+            ["lastLogon"] = s.LastLogon,
+            ["webRequests"] = s.WebRequests,
+            ["lastWeb"] = s.LastWeb
+        })])
+    };
+
     private static string ProtocolName(int protocol) => protocol switch
     {
         6 => "TCP",
@@ -697,6 +769,8 @@ internal static class HostCommand
         };
         if (queries is not null && (section is null or "health"))
             document["restarts"] = Restarts(queries.Restarts(at - HostFacts.RestartWindow, at.AddSeconds(1)));
+        if (queries is not null && section == "blocks")
+            document["seenAgain"] = SeenAgainJson(queries.BlocksFollowUp(at));
         return document;
     }
 

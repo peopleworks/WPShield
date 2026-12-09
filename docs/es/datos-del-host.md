@@ -162,7 +162,8 @@ wpshield host health                           tiempo encendido, reinicios con s
                                                nivel de parches, hasta dónde llegan los logs
 wpshield host sites | posture | ports | sessions | blocks
 wpshield host ports --all                      las reglas detrás de todo puerto abierto a cualquiera
-wpshield host blocks --all                     todas las direcciones y redes de tus reglas, no solo las 20 primeras
+wpshield host blocks --all                     todas las direcciones y redes de tus reglas, no solo las 20 primeras,
+                                               y hasta 200 direcciones vistas otra vez tras cubrirlas una regla
 wpshield host inventory accounts|services|tasks
 wpshield host inventory tasks --all            también las tareas tranquilas de Microsoft
 wpshield host ... --json                       un documento JSON
@@ -196,4 +197,6 @@ el ajuste al arrancar.
 `firewall_blocks` no tiene herramienta propia: tus reglas y sus direcciones no salen del servidor (ADR 0014, sección 8).
 Las herramientas de direcciones del analista solo dicen si cada dirección que devuelven está bloqueada (ADR 0014, enmienda 6).
 El escritorio lo lee en local para marcar lo que ya bloqueaste y apartarlo con **Solo lo pendiente**
-([referencia del operador](referencia-operador.md#lo-que-ya-bloqueaste), ADR 0014, enmienda 4).
+([referencia del operador](referencia-operador.md#lo-que-ya-bloqueaste), ADR 0014, enmienda 4). `wpshield host blocks`
+lista además las direcciones que una regla completa cubre y que la evidencia volvió a ver después
+([¿funcionan tus bloqueos?](referencia-operador.md#funcionan-tus-bloqueos), ADR 0014, enmienda 7).

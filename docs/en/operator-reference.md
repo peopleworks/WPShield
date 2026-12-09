@@ -175,6 +175,26 @@ ports, one protocol or some firewall profiles, is marked and stays listed. Witho
 is off and its tooltip says why: an unread reading is never shown as "not blocked". WPShield reads your
 rules; it never changes them (ADR 0014, amendment 4).
 
+#### Do your blocks hold?
+
+`wpshield host blocks` ends with **Seen again after your rules covered them**: the addresses a rule
+of yours closes on every protocol, port and profile that still showed up in failed logons or in the IIS
+logs after the rule covered them, with the rule, the time it covered them from, and lower-bound counts.
+It reads the store only, never `--live`, and `--json` gives the same under `seenAgain`.
+
+- **Covered since** is the oldest reading of an unbroken run of complete readings, no more than 45
+  minutes apart, in which a rule closed the address. A gap, a partial reading or the rule leaving and
+  coming back starts the run again. Readings are kept 7 days, so a rule older than that shows
+  **>= the oldest reading**.
+- Only rules on every protocol, port and profile are judged. The store does not record which local
+  port an attempt reached, so a rule limited to some ports is listed as not judged.
+- Web rows for proxied sites, your own addresses, the allow-list and private ranges are left out: for
+  them the firewall did not see the logged address.
+- **Seen again is not proof a rule failed.** Check that the firewall is on for the active profile, that
+  nothing changed the rule between readings, and that no gateway or proxy hands the address on.
+  **Quiet is not proof either**: an attacker may simply have stopped, and the output says when the
+  evidence was not recorded for part of the span (ADR 0014, amendment 7).
+
 ### Editing settings in the desktop
 
 **Settings** uses on/off controls, bounded number boxes, drop-down choices with explanations, and
@@ -296,7 +316,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 3,568 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 877 for the CLI, 424 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 137 for the security monitor, 380 for the evidence store, 67 for the IIS log sensor, 210 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 3,582 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 878 for the CLI, 424 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 137 for the security monitor, 393 for the evidence store, 67 for the IIS log sensor, 210 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

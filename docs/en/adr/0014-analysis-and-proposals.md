@@ -420,6 +420,29 @@ the desktop does (amendment 4).
 
 ADR 0010, amendment 7, records the analyst's side: what the disclosure now says.
 
+## Amendment 7 - do your blocks hold? (2026-12-08, requested by Pedro Hernández)
+
+The operator blocked networks by hand and asked whether the rules work. The store can answer part of that, and only
+that part: an address a rule closes today that the evidence saw again after the rule covered it.
+
+- **Covered since** comes from the kept `firewall_blocks` readings: the oldest reading of an unbroken run of complete
+  readings, no more than three cadences apart, in which a rule closed the address on every protocol, port and profile.
+  A gap, a partial or truncated reading, or the rule leaving and coming back ends the run. A run that reaches the
+  oldest kept reading says **at least since**.
+- An attempt counts only between the cover time and the newest reading. Hourly rows that straddle the cover time
+  count once, so every count is a lower bound. The read is bounded and takes the newest hours first; when it is cut,
+  an empty answer says it proves nothing.
+- **Judged:** rules on every protocol, port and profile only. `auth_failures.port` is the remote port, so the store
+  cannot say whether an attempt reached a port a limited rule closes; those rules are listed as not judged.
+- Web rows with a protection reason (proxied site, own address, allow-list, private range) are left out: the firewall
+  did not see the logged address.
+- The wording is **seen again**, never "failed", and the output names the usual reasons: the firewall off for the active
+  profile, the rule changed between readings, a gateway or proxy that hands the address on. **Quiet is never offered as
+  proof**, and a gap in the evidence for the span is said.
+- **Where:** `wpshield host blocks` and its `--json`, from the store only. No MCP tool, no analyst answer, no desktop
+  view yet, no new table and no migration. Nothing reaches the decision engine, and WPShield still never changes the
+  firewall.
+
 ## Revisiting this decision
 
 - After the first month of proposals on the real host: compare what was proposed with what the

@@ -187,6 +187,27 @@ los últimos 45 minutos, **Solo lo pendiente** queda apagado y su descripción e
 lectura que falta nunca se muestra como «no bloqueada». WPShield lee tus reglas; nunca las cambia
 (ADR 0014, enmienda 4).
 
+#### ¿Funcionan tus bloqueos?
+
+`wpshield host blocks` termina con la sección **Seen again after your rules covered them** (vistas otra
+vez después de que tus reglas las cubrieran; la CLI escribe en inglés): las direcciones que una regla tuya cierra en todo protocolo, puerto y perfil y que aun así aparecieron en
+inicios de sesión fallidos o en los logs de IIS después de que la regla las cubriera, con la regla, desde
+cuándo las cubre y conteos mínimos. Lee solo el almacén, nunca `--live`, y `--json` da lo mismo bajo
+`seenAgain`.
+
+- **Cubierta desde** es la lectura más antigua de una serie sin cortes de lecturas completas, separadas
+  por no más de 45 minutos, en la que una regla cerraba la dirección. Un hueco, una lectura parcial o que
+  la regla desaparezca y vuelva reinician la serie. Las lecturas se guardan 7 días, así que una regla más
+  antigua aparece como **>= la lectura más antigua**.
+- Solo se juzgan reglas en todo protocolo, puerto y perfil. El almacén no registra a qué puerto local
+  llegó un intento, así que una regla limitada a algunos puertos aparece como no juzgada.
+- Quedan fuera las filas web de sitios detrás de un proxy, de tus propias direcciones, de la lista de
+  permitidos y de rangos privados: para ellas el firewall no vio la dirección registrada.
+- **Verla otra vez no prueba que la regla falle.** Comprueba que el firewall esté activo en el perfil en
+  uso, que nada cambiara la regla entre lecturas y que ninguna pasarela ni proxy entregue la dirección.
+  **El silencio tampoco prueba nada**: puede que el atacante simplemente parara, y la salida avisa cuando
+  la evidencia no se registró durante parte del intervalo (ADR 0014, enmienda 7).
+
 ### Editar ajustes en el escritorio
 
 **Ajustes** usa controles de activado o desactivado, cuadros numéricos con límites, opciones
