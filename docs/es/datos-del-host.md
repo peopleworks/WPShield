@@ -163,7 +163,7 @@ wpshield host health                           tiempo encendido, reinicios con s
 wpshield host sites | posture | ports | sessions | blocks
 wpshield host ports --all                      las reglas detrás de todo puerto abierto a cualquiera
 wpshield host blocks --all                     todas las direcciones y redes de tus reglas, no solo las 20 primeras,
-                                               y cada dirección vista otra vez tras cubrirla una regla
+                                               y hasta 200 direcciones vistas otra vez tras cubrirlas una regla
 wpshield host inventory accounts|services|tasks
 wpshield host inventory tasks --all            también las tareas tranquilas de Microsoft
 wpshield host ... --json                       un documento JSON

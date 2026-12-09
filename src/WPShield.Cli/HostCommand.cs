@@ -623,7 +623,9 @@ internal static class HostCommand
         output.WriteLine();
         if (follow.Addresses.Count == 0)
         {
-            output.WriteLine("  Nothing was seen again after your rules covered it. Quiet is not proof: an attacker may simply have stopped.");
+            output.WriteLine(follow.Truncated
+                ? "  More evidence than one answer reads, and none of the newest part read was covered: this says nothing about the rest."
+                : "  Nothing was seen again after your rules covered it. Quiet is not proof: an attacker may simply have stopped.");
             return;
         }
         output.WriteLine($"  {"ADDRESS",-40} {"COVERED SINCE",-23} {"LOGONS",8} {"WEB",8}  RULE");

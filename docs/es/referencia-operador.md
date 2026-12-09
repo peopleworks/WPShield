@@ -189,8 +189,8 @@ lectura que falta nunca se muestra como «no bloqueada». WPShield lee tus regla
 
 #### ¿Funcionan tus bloqueos?
 
-`wpshield host blocks` termina con **Vistas otra vez después de que tus reglas las cubrieran**: las
-direcciones que una regla tuya cierra en todo protocolo, puerto y perfil y que aun así aparecieron en
+`wpshield host blocks` termina con la sección **Seen again after your rules covered them** (vistas otra
+vez después de que tus reglas las cubrieran; la CLI escribe en inglés): las direcciones que una regla tuya cierra en todo protocolo, puerto y perfil y que aun así aparecieron en
 inicios de sesión fallidos o en los logs de IIS después de que la regla las cubriera, con la regla, desde
 cuándo las cubre y conteos mínimos. Lee solo el almacén, nunca `--live`, y `--json` da lo mismo bajo
 `seenAgain`.
@@ -202,7 +202,7 @@ cuándo las cubre y conteos mínimos. Lee solo el almacén, nunca `--live`, y `-
 - Solo se juzgan reglas en todo protocolo, puerto y perfil. El almacén no registra a qué puerto local
   llegó un intento, así que una regla limitada a algunos puertos aparece como no juzgada.
 - Quedan fuera las filas web de sitios detrás de un proxy, de tus propias direcciones, de la lista de
-  permitidas y de rangos privados: para ellas el firewall no vio la dirección registrada.
+  permitidos y de rangos privados: para ellas el firewall no vio la dirección registrada.
 - **Verla otra vez no prueba que la regla falle.** Comprueba que el firewall esté activo en el perfil en
   uso, que nada cambiara la regla entre lecturas y que ninguna pasarela ni proxy entregue la dirección.
   **El silencio tampoco prueba nada**: puede que el atacante simplemente parara, y la salida avisa cuando

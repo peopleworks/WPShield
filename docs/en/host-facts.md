@@ -152,7 +152,7 @@ wpshield host health                           uptime, restarts with bugcheck co
 wpshield host sites | posture | ports | sessions | blocks
 wpshield host ports --all                      the rules behind every port open to any address
 wpshield host blocks --all                     every address and network of your rules, not only the first 20,
-                                               and every address seen again after a rule covered it
+                                               and up to 200 addresses seen again after a rule covered them
 wpshield host inventory accounts|services|tasks
 wpshield host inventory tasks --all            also the quiet Microsoft script-host tasks
 wpshield host ... --json                       one JSON document

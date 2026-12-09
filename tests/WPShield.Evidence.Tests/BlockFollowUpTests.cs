@@ -167,7 +167,7 @@ public sealed class BlockFollowUpTests : IDisposable
         using var store = Open();
         Recorded(store, Now.AddHours(-8));
         Readings(store, Now.AddHours(-6), Now, Block("203.0.113.0/24"));
-        Web(store, "203.0.113.7", Now.AddHours(-2), protection: "proxied");
+        Web(store, "203.0.113.7", Now.AddHours(-2), protection: "behind a proxy (http.proxied_sites)");
         Web(store, "203.0.113.9", Now.AddHours(-2));
 
         var seen = Assert.Single(BlockFollowUp.Read(store, Now).Addresses);
@@ -205,6 +205,36 @@ public sealed class BlockFollowUpTests : IDisposable
 
         Assert.Equal(OperatorBlockIndex.Stale, follow.State);
         Assert.Empty(follow.Addresses);
+    }
+
+    [Fact]
+    public void AnIPv6AddressIsJudgedLikeAnyOther()
+    {
+        using var store = Open();
+        Recorded(store, Now.AddHours(-8));
+        Readings(store, Now.AddHours(-6), Now, Block("2001:db8:1::/48"));
+        Logons(store, "2001:db8:1::7", Now.AddHours(-1));
+        Logons(store, "2001:db8:2::7", Now.AddHours(-1));
+
+        var seen = Assert.Single(BlockFollowUp.Read(store, Now).Addresses);
+
+        Assert.Equal("2001:db8:1::7", seen.Address);
+    }
+
+    /// <summary>A bounded read takes the newest hours first, so what it drops is older than what it keeps.</summary>
+    [Fact]
+    public void ABoundedReadKeepsTheNewestHoursAndSaysItWasCut()
+    {
+        using var store = Open();
+        Recorded(store, Now.AddHours(-8));
+        Readings(store, Now.AddHours(-6), Now, Block("203.0.113.0/24"));
+        for (var i = 0; i < 5; i++) Logons(store, "192.0.2." + (10 + i), Now.AddHours(-5 + i));
+        Logons(store, "203.0.113.7", Now.AddMinutes(-20));
+
+        var follow = BlockFollowUp.Read(store, Now, maxEvidenceRows: 2);
+
+        Assert.True(follow.Truncated);
+        Assert.Equal("203.0.113.7", Assert.Single(follow.Addresses).Address);
     }
 
     [Fact]

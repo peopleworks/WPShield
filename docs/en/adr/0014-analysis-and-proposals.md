@@ -422,6 +422,8 @@ ADR 0010, amendment 7, records the analyst's side: what the disclosure now says.
 
 ## Amendment 7 - do your blocks hold? (2026-12-08, accepted by Pedro Hernández)
 
+## Amendment 7 - do your blocks hold? (2026-12-08, requested by Pedro Hernández)
+
 The operator blocked networks by hand and asked whether the rules work. The store can answer part of that, and only
 that part: an address a rule closes today that the evidence saw again after the rule covered it.
 
@@ -430,7 +432,8 @@ that part: an address a rule closes today that the evidence saw again after the 
   A gap, a partial or truncated reading, or the rule leaving and coming back ends the run. A run that reaches the
   oldest kept reading says **at least since**.
 - An attempt counts only between the cover time and the newest reading. Hourly rows that straddle the cover time
-  count once, so every count is a lower bound.
+  count once, so every count is a lower bound. The read is bounded and takes the newest hours first; when it is cut,
+  an empty answer says it proves nothing.
 - **Judged:** rules on every protocol, port and profile only. `auth_failures.port` is the remote port, so the store
   cannot say whether an attempt reached a port a limited rule closes; those rules are listed as not judged.
 - Web rows with a protection reason (proxied site, own address, allow-list, private range) are left out: the firewall

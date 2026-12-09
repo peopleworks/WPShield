@@ -20,7 +20,8 @@ public sealed record SeenAgain(string Address, string Rule, DateTimeOffset Since
 /// an attempt reached, so they are listed, never judged.</param>
 /// <param name="LogonGaps">Whether failed logons went unrecorded for part of the span: quiet there proves nothing.</param>
 /// <param name="WebGaps">The same for the IIS log sensor.</param>
-/// <param name="Truncated">More evidence rows than one answer reads: the addresses are a lower bound.</param>
+/// <param name="Truncated">More evidence rows than one answer reads, newest hours first: the addresses are a lower bound,
+/// and an empty list then says nothing.</param>
 public sealed record BlockFollowUp(string State, string? Reason, DateTimeOffset? ReadAt, DateTimeOffset? OldestReading,
     IReadOnlyList<SeenAgain> Addresses, IReadOnlyList<string> Judged, IReadOnlyList<string> NotJudged,
     bool LogonGaps, bool WebGaps, bool Truncated)
@@ -43,7 +44,10 @@ public sealed record BlockFollowUp(string State, string? Reason, DateTimeOffset?
     /// Reads the follow-up from the store, never from the host. Nothing is judged unless the newest reading is complete
     /// and current; a partial reading, a gap between readings or a truncated rule ends a run rather than extending it.
     /// </summary>
-    public static BlockFollowUp Read(EvidenceStore store, DateTimeOffset now)
+    public static BlockFollowUp Read(EvidenceStore store, DateTimeOffset now) => Read(store, now, MaxEvidenceRows);
+
+    /// <summary>The same, with the evidence-row bound a test can make small.</summary>
+    internal static BlockFollowUp Read(EvidenceStore store, DateTimeOffset now, int maxEvidenceRows)
     {
         ArgumentNullException.ThrowIfNull(store);
         var queries = new HostFactsQueries(store);
@@ -87,12 +91,12 @@ public sealed record BlockFollowUp(string State, string? Reason, DateTimeOffset?
         var seen = new Dictionary<string, Tally>(StringComparer.Ordinal);
         var truncated = Tally.Read(store, """
             SELECT address, attempts, first_ts, last_ts FROM hourly_sources
-            WHERE hour >= $h AND last_ts > $since LIMIT $max;
-            """, oldest, CoveredSince, until, seen, web: false);
+            WHERE hour >= $h AND last_ts > $since ORDER BY hour DESC LIMIT $max;
+            """, oldest, CoveredSince, until, seen, web: false, maxEvidenceRows);
         truncated |= Tally.Read(store, """
             SELECT address, requests, first_ts, last_ts FROM web_hourly_sources
-            WHERE hour >= $h AND last_ts > $since AND protection IS NULL LIMIT $max;
-            """, oldest, CoveredSince, until, seen, web: true);
+            WHERE hour >= $h AND last_ts > $since AND protection IS NULL ORDER BY hour DESC LIMIT $max;
+            """, oldest, CoveredSince, until, seen, web: true, maxEvidenceRows);
 
         var coverage = new EvidenceQueries(store).Coverage(oldest, until);
         var addresses = seen
@@ -192,12 +196,12 @@ public sealed record BlockFollowUp(string State, string? Reason, DateTimeOffset?
         /// </summary>
         public static bool Read(EvidenceStore store, string sql, DateTimeOffset oldest,
             Func<string, (DateTimeOffset Since, bool AtLeast, string Rule)?> coveredSince, DateTimeOffset until,
-            Dictionary<string, Tally> seen, bool web)
+            Dictionary<string, Tally> seen, bool web, int maxRows)
         {
             var rows = 0;
             var limit = EvidenceStore.ToMs(until);
             using var command = store.Command(sql, null, ("$h", EvidenceStore.ToMs(oldest) / 3_600_000),
-                ("$since", EvidenceStore.ToMs(oldest)), ("$max", MaxEvidenceRows));
+                ("$since", EvidenceStore.ToMs(oldest)), ("$max", maxRows));
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {
@@ -226,7 +230,7 @@ public sealed record BlockFollowUp(string State, string? Reason, DateTimeOffset?
                     if (tally.LastLogon is null || latest > tally.LastLogon) tally.LastLogon = latest;
                 }
             }
-            return rows >= MaxEvidenceRows;
+            return rows >= maxRows;
         }
     }
 }
