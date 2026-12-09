@@ -433,6 +433,28 @@ public sealed class HostCommandTests : IDisposable
         Assert.Contains("\"coveredSinceAtLeast\": true", json, StringComparison.Ordinal);
     }
 
+    /// <summary>Right after the collector starts there is one reading of the rules: the verb answers, and says why nothing is judged yet.</summary>
+    [Fact]
+    public void BlocksWithOneReadingSaysSeenAgainStartsWithTheNext()
+    {
+        store.Covered(Now.AddHours(-4), Now);
+        store.Write(s => new HostFactsWriter(s).Write(FirewallBlocks.Read(new FirewallPolicy(1, 0, 0,
+            [new FirewallRule(true, true, false, 256, null, "203.0.113.0/24", 7, null, "WPShield_WEB_BLOCK")]), null, Now.AddMinutes(-1))));
+        store.Append(store.Failure(30, "203.0.113.7"));
+
+        var (exit, output, error) = Run("blocks");
+        var (jsonExit, json, _) = Run("blocks", "--json");
+
+        Assert.Equal(0, exit);
+        Assert.Equal("", error);
+        Assert.Contains("Judged: 1 rule(s)", output, StringComparison.Ordinal);
+        Assert.Contains("Your rules have been read once so far, at 2026-11-24 11:59 UTC. Seen again starts with the next reading, within 15 minutes.",
+            output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Nothing was seen again", output, StringComparison.Ordinal);
+        Assert.Equal(0, jsonExit);
+        Assert.Contains("\"followed\": false", json, StringComparison.Ordinal);
+    }
+
     private static string Line(string output, string label) =>
         output.Split('\n').First(l => l.TrimStart().StartsWith(label, StringComparison.Ordinal));
 

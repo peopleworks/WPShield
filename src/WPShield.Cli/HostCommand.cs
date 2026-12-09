@@ -616,6 +616,12 @@ internal static class HostCommand
         output.WriteLine($"  Judged: {follow.Judged.Count} rule(s) that close every protocol, port and profile.");
         if (follow.NotJudged.Count > 0)
             output.WriteLine($"  Not judged: {follow.NotJudged.Count} rule(s) limited to some ports, protocols or profiles - the store does not record which local port an attempt reached.");
+        if (!follow.Followed)
+        {
+            output.WriteLine($"  Your rules have been read once so far{(follow.ReadAt is { } once ? ", at " + Time(once) : "")}. Seen again starts with " +
+                $"the next reading, within {(int)HostFacts.BlocksCadence.TotalMinutes} minutes.");
+            return;
+        }
         if (follow.OldestReading is { } oldest && follow.ReadAt is { } read)
             output.WriteLine($"  Readings of your rules kept from {Time(oldest)} to {Time(read)}. A rule older than the oldest reading shows as covered since at least then.");
         if (follow.LogonGaps) output.WriteLine("  Failed logons were not recorded for part of that span: quiet there proves nothing.");
@@ -652,6 +658,7 @@ internal static class HostCommand
         ["reason"] = follow.Reason,
         ["readAt"] = follow.ReadAt,
         ["oldestReading"] = follow.OldestReading,
+        ["followed"] = follow.Followed,
         ["judgedRules"] = follow.Judged.Count,
         ["notJudgedRules"] = follow.NotJudged.Count,
         ["logonGaps"] = follow.LogonGaps,

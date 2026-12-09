@@ -29,6 +29,12 @@ public sealed record BlockFollowUp(string State, string? Reason, DateTimeOffset?
     /// <summary>How many addresses one answer keeps, most seen first.</summary>
     public const int MaxAddresses = 200;
 
+    /// <summary>
+    /// Whether the readings kept span any time at all. With one reading - the collector has just started - nothing can
+    /// have been seen again yet, so an empty list then means "not followed yet", never "nothing came back".
+    /// </summary>
+    public bool Followed => OldestReading is { } oldest && ReadAt is { } read && read > oldest;
+
     /// <summary>How many snapshot rows the history walk reads: a week at the 15-minute cadence, with room.</summary>
     internal const int MaxSnapshots = 1_000;
 
@@ -62,7 +68,8 @@ public sealed record BlockFollowUp(string State, string? Reason, DateTimeOffset?
         var segments = Segments(store, latest.TakenAt, out var reachesOldest);
         var oldest = segments[^1].From;
         var until = latest.TakenAt;
-        if (judged.Length == 0)
+        // One reading so far spans no time: there is nothing to follow yet, and the evidence is not read over an empty range.
+        if (judged.Length == 0 || until <= oldest)
             return new(current.State, null, until, oldest, [], judged, notJudged, false, false, false);
 
         var sinceCache = new Dictionary<string, (DateTimeOffset Since, bool AtLeast, string Rule)?>(StringComparer.Ordinal);

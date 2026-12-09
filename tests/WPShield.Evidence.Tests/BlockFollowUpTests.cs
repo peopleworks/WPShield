@@ -237,6 +237,31 @@ public sealed class BlockFollowUpTests : IDisposable
         Assert.Equal("203.0.113.7", Assert.Single(follow.Addresses).Address);
     }
 
+    /// <summary>
+    /// The first reading after the collector starts spans no time. It used to throw, because the evidence was read over an
+    /// empty range; it must answer "not followed yet" instead, and never "nothing came back".
+    /// </summary>
+    [Fact]
+    public void OneReadingIsNotFollowedYetAndNeverThrows()
+    {
+        using var store = Open();
+        Recorded(store, Now.AddHours(-8));
+        Readings(store, Now, Now, Block("203.0.113.0/24"));
+        Logons(store, "203.0.113.7", Now.AddMinutes(-5));
+
+        var follow = BlockFollowUp.Read(store, Now);
+
+        Assert.Equal(OperatorBlockIndex.Read, follow.State);
+        Assert.False(follow.Followed);
+        Assert.Equal(["WPShield_RDP_BLOCK"], follow.Judged);
+        Assert.Equal(Now, follow.ReadAt);
+        Assert.Equal(Now, follow.OldestReading);
+        Assert.Empty(follow.Addresses);
+
+        Readings(store, Now.AddMinutes(15), Now.AddMinutes(15), Block("203.0.113.0/24"));
+        Assert.True(BlockFollowUp.Read(store, Now.AddMinutes(15)).Followed);
+    }
+
     [Fact]
     public void NoReadingIsUnreadAndNothingIsJudged()
     {

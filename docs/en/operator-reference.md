@@ -186,6 +186,9 @@ It reads the store only, never `--live`, and `--json` gives the same under `seen
   minutes apart, in which a rule closed the address. A gap, a partial reading or the rule leaving and
   coming back starts the run again. Readings are kept 7 days, so a rule older than that shows
   **>= the oldest reading**.
+- Right after the collector starts there is one reading, which spans no time: the section says your
+  rules were read once and that seen again starts with the next reading, within 15 minutes. `--json`
+  says `"followed": false`.
 - Only rules on every protocol, port and profile are judged. The store does not record which local
   port an attempt reached, so a rule limited to some ports is listed as not judged.
 - Web rows for proxied sites, your own addresses, the allow-list and private ranges are left out: for
@@ -316,7 +319,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 3,582 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 878 for the CLI, 424 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 137 for the security monitor, 393 for the evidence store, 67 for the IIS log sensor, 210 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 3,584 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 879 for the CLI, 424 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 137 for the security monitor, 394 for the evidence store, 67 for the IIS log sensor, 210 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 
