@@ -441,6 +441,29 @@ cada dirección que ya devuelve una herramienta del analista, si las propias reg
 
 La enmienda 7 del ADR 0010 recoge el lado del analista: lo que dice ahora la divulgación.
 
+## Enmienda 7 - ¿funcionan tus bloqueos? (2026-12-08, aceptada por Pedro Hernández)
+
+El operador bloqueó redes a mano y preguntó si las reglas funcionan. El almacén puede responder parte de eso, y solo esa
+parte: una dirección que una regla cierra hoy y que la evidencia volvió a ver después de que la regla la cubriera.
+
+- **Cubierta desde** sale de las lecturas guardadas de `firewall_blocks`: la lectura más antigua de una serie sin cortes
+  de lecturas completas, separadas por no más de tres ciclos, en la que una regla cerraba la dirección en todo
+  protocolo, puerto y perfil. Un hueco, una lectura parcial o truncada, o que la regla desaparezca y vuelva, cortan la
+  serie. Una serie que llega a la lectura más antigua guardada dice **al menos desde**.
+- Un intento cuenta solo entre la hora de cobertura y la lectura más reciente. Las filas por hora que cruzan la hora de
+  cobertura cuentan una vez, así que cada conteo es un mínimo.
+- **Se juzgan:** solo reglas en todo protocolo, puerto y perfil. `auth_failures.port` es el puerto remoto, así que el
+  almacén no puede decir si un intento llegó a un puerto que cierra una regla limitada; esas reglas aparecen como no
+  juzgadas.
+- Quedan fuera las filas web con un motivo de protección (sitio detrás de un proxy, dirección propia, lista de
+  permitidas, rango privado): el firewall no vio la dirección registrada.
+- La redacción es **vista otra vez**, nunca «falló», y la salida nombra los motivos habituales: el firewall apagado en el
+  perfil activo, la regla cambiada entre lecturas, una pasarela o un proxy que entrega la dirección. **El silencio nunca
+  se ofrece como prueba**, y se avisa de un hueco en la evidencia del intervalo.
+- **Dónde:** `wpshield host blocks` y su `--json`, solo desde el almacén. Ninguna herramienta MCP, ninguna respuesta del
+  analista, aún ninguna vista del escritorio, ninguna tabla nueva y ninguna migración. Nada llega al motor de
+  decisiones, y WPShield sigue sin cambiar nunca el firewall.
+
 ## Revisar esta decisión
 
 - Tras el primer mes de propuestas en el servidor real: comparar lo propuesto con lo que el operador

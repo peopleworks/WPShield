@@ -401,6 +401,38 @@ public sealed class HostCommandTests : IDisposable
             Line(read, "firewall_blocks"), StringComparison.Ordinal);
     }
 
+    /// <summary>ADR 0014, amendment 7: from the store only, never from a live read, and never worded as a failure.</summary>
+    [Fact]
+    public void BlocksSaysWhichCoveredAddressesWereSeenAgainFromTheStoreOnly()
+    {
+        store.Covered(Now.AddHours(-4), Now);
+        store.Write(s =>
+        {
+            var writer = new HostFactsWriter(s);
+            for (var at = Now.AddHours(-2); at <= Now.AddMinutes(-5); at += TimeSpan.FromMinutes(15))
+                writer.Write(FirewallBlocks.Read(new FirewallPolicy(1, 0, 0,
+                    [new FirewallRule(true, true, false, 256, null, "203.0.113.0/24", 7, null, "WPShield_WEB_BLOCK")]), null, at));
+        });
+        store.Append(store.Failure(30, "203.0.113.7"), store.Failure(29, "203.0.113.7"));
+
+        var (exit, output, _) = Run("blocks");
+        var (_, live, _) = Run("blocks", "--live");
+        var (_, json, _) = Run("blocks", "--json");
+
+        Assert.Equal(0, exit);
+        Assert.Contains("Seen again after your rules covered them", output, StringComparison.Ordinal);
+        Assert.Contains("Judged: 1 rule(s)", output, StringComparison.Ordinal);
+        var row = Line(output, "203.0.113.7");
+        Assert.Contains(">= 2026-11-24 10:00 UTC", row, StringComparison.Ordinal);
+        Assert.Contains(">= 2", row, StringComparison.Ordinal);
+        Assert.Contains("WPShield_WEB_BLOCK", row, StringComparison.Ordinal);
+        Assert.Contains("Seen again is not proof a rule failed.", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("failed.", output.Replace("not proof a rule failed.", "", StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.DoesNotContain("Seen again", live, StringComparison.Ordinal);
+        Assert.Contains("\"seenAgain\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"coveredSinceAtLeast\": true", json, StringComparison.Ordinal);
+    }
+
     private static string Line(string output, string label) =>
         output.Split('\n').First(l => l.TrimStart().StartsWith(label, StringComparison.Ordinal));
 

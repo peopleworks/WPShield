@@ -151,7 +151,8 @@ wpshield host health                           uptime, restarts with bugcheck co
                                                patch level, how far back the logs reach
 wpshield host sites | posture | ports | sessions | blocks
 wpshield host ports --all                      the rules behind every port open to any address
-wpshield host blocks --all                     every address and network of your rules, not only the first 20
+wpshield host blocks --all                     every address and network of your rules, not only the first 20,
+                                               and every address seen again after a rule covered it
 wpshield host inventory accounts|services|tasks
 wpshield host inventory tasks --all            also the quiet Microsoft script-host tasks
 wpshield host ... --json                       one JSON document
@@ -183,4 +184,6 @@ with it on, the names come back as untrusted text. `wpshield mcp` reads the sett
 `firewall_blocks` has no tool of its own: your rules and their addresses stay on the server (ADR 0014, section 8).
 The analyst's address tools say only whether each address they return is blocked (ADR 0014, amendment 6).
 The desktop reads it locally to mark what you already blocked and to set it aside with **Pending only**
-([operator reference](operator-reference.md#what-you-already-blocked), ADR 0014, amendment 4).
+([operator reference](operator-reference.md#what-you-already-blocked), ADR 0014, amendment 4). `wpshield host blocks`
+also lists the addresses a whole rule covers that the evidence saw again afterwards
+([do your blocks hold?](operator-reference.md#do-your-blocks-hold), ADR 0014, amendment 7).
