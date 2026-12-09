@@ -169,6 +169,23 @@ dos medidas por dirección. Un guion indica que falta evidencia de esa direcció
 Selecciona filas para ver qué proporción representaron en el periodo. **Ambos** muestra las dos
 medidas históricas. La pestaña ofrece evidencia de solo lectura.
 
+#### Lo que ya bloqueaste
+
+La columna **Firewall** de **Ataques**, **Web**, **Redes**, las direcciones de una red y **Protección** muestra
+qué hacen tus propias reglas del Firewall de Windows con la fila, según la foto más reciente de
+`firewall_blocks` ([datos del host](datos-del-host.md)): **Bloqueada por ti**, **Bloqueada en TCP 3389** o
+**Bloqueada en parte**, con el nombre de la regla. Una fila bloqueada entera en todos los puertos se ve
+atenuada. Cada pie dice cuántas de tus reglas bloquean y cuándo se leyeron.
+
+**Solo lo pendiente**, una sola elección para las tres pestañas, aparta esas filas y dice cuántas. En
+**Redes** vuelve a numerar lo que queda. En **Accesos** y **Web**, **%** y **% acum.** pasan a ser
+proporciones de las redes que siguen en la lista, así que la línea del 80 % marca las redes que conviene
+bloquear después. Son proporciones de la lista, no del canal, y la nota bajo la tabla lo dice. Una red
+cubierta en parte, o solo en algunos puertos, se marca y sigue en la lista. Sin una lectura completa de
+los últimos 45 minutos, **Solo lo pendiente** queda apagado y su descripción emergente dice por qué: una
+lectura que falta nunca se muestra como «no bloqueada». WPShield lee tus reglas; nunca las cambia
+(ADR 0014, enmienda 4).
+
 ### Editar ajustes en el escritorio
 
 **Ajustes** usa controles de activado o desactivado, cuadros numéricos con límites, opciones

@@ -75,6 +75,8 @@ public partial class AttacksWindow : Window
     private string? selected;
     private Task? loading;
     private AddressLabels labels = AddressLabels.None;
+    private OperatorBlockIndex blocks = OperatorBlockIndex.None;
+    private bool pendingOnly;
     private EvidenceProblem? storeProblem;
     private bool defaultApplied;
     private string? storedError;
@@ -159,9 +161,10 @@ public partial class AttacksWindow : Window
         DetailRecentLabel.Text = L("Latest attempts", "Últimos intentos");
         string[] headers = [L("Address", "Dirección"), L("Label", "Etiqueta"), L("Attempts", "Intentos"), L("Accounts", "Cuentas"),
             L("Most tried", "Más probadas"), L("Nonexistent", "Inexistentes"), L("Type", "Tipo"), L("Network", "Red"),
-            L("Neighbors", "Vecinas"), L("Decision", "Decisión"), L("Last (UTC)", "Último (UTC)")];
+            L("Neighbors", "Vecinas"), L("Firewall", "Firewall"), L("Decision", "Decisión"), L("Last (UTC)", "Último (UTC)")];
         DetailDecisionsLabel.Text = L("Decisions, last 30 days (Monitor: nothing is blocked)", "Decisiones, últimos 30 días (Monitor: no se bloquea nada)");
         for (var i = 0; i < headers.Length; i++) Rows.Columns[i].Header = headers[i];
+        FirewallMarks.MuteBlockedRows(Rows);
         GridTable.Attach(Rows, "attacks", spanish, Search, refilter: Render);
         AttachAnalystAction<AttackSource>(Rows, row => row.Address);
         RangeWeek.ToolTip = RangeMonth.ToolTip = L("Checking the WPShield evidence store…", "Comprobando el almacén de evidencia de WPShield…");
@@ -169,6 +172,7 @@ public partial class AttacksWindow : Window
         flush.Tick += OnFlush;
         InitializeWeb();
         InitializeNetworks();
+        UpdatePendingToggles();
     }
 
     private string L(string english, string es) => spanish ? es : english;
@@ -249,6 +253,7 @@ public partial class AttacksWindow : Window
             if (closed) return;
             labels = status.Labels;
             decisions = status.Decisions;
+            TakeBlocks(status.Blocks);
             ShowStore(null);
             if (!defaultApplied)
             {
@@ -346,6 +351,7 @@ public partial class AttacksWindow : Window
             if (closed) return;
             stored[wanted] = data;
             labels = data.Labels;
+            TakeBlocks(data.Blocks);
             storedDetail = null;
         }
         catch (EvidenceAccessException ex)
@@ -469,11 +475,23 @@ public partial class AttacksWindow : Window
         }
         // Search the bounded evidence snapshot before taking the display limit, including the displayed decision.
         var active = storeProblem is null ? decisions : null;
-        var marked = view.Rows.Select(row => row with { Decision = AttackDecisions.Mark(active, row.Address, spanish, now) });
-        var visible = (filter is null ? marked : marked.Where(row => filter(row))).Take(rowLimit).ToArray();
+        var marked = view.Rows.Select(row =>
+        {
+            var mark = blocks.For(row.Address);
+            return row with
+            {
+                Decision = AttackDecisions.Mark(active, row.Address, spanish, now),
+                Firewall = FirewallMarks.Text(mark, spanish),
+                Blocked = FirewallMarks.Hides(blocks, mark)
+            };
+        }).ToArray();
+        // "Pending only" sets aside what the operator's rules already block whole; the cards keep counting everything.
+        var hidden = Hiding ? marked.Count(row => row.Blocked) : 0;
+        var pending = Hiding ? marked.Where(row => !row.Blocked) : marked;
+        var visible = (filter is null ? pending : pending.Where(row => filter(row))).Take(rowLimit).ToArray();
         RenderCards(view);
         RenderChart(view.Buckets);
-        GridRefresh.Replace(Rows, visible, static item => (item as AttackSource)?.Address, view.MatchingRows);
+        GridRefresh.Replace(Rows, visible, static item => (item as AttackSource)?.Address, view.MatchingRows - hidden);
         Empty.Text = isStored
             ? view.NoData
                 ? L("No data: the WPShield service recorded nothing for this period. That is not the same as no attacks.",
@@ -492,6 +510,7 @@ public partial class AttacksWindow : Window
         Footer.Text += " · " + (probing && store is not null
             ? L("decisions: reading…", "decisiones: leyendo…")
             : AttackDecisions.Status(storeProblem is null && store is not null ? decisions : null, spanish, clock.GetUtcNow()));
+        Footer.Text += " · " + BlocksFooter(hidden);
         if (selected is not null) RenderDetail(selected);
     }
 
@@ -1019,6 +1038,7 @@ public partial class AttacksWindow : Window
                 if (closed) return;
                 labels = status.Labels;
                 decisions = status.Decisions;
+                TakeBlocks(status.Blocks);
                 foreach (var key in stored.Keys.ToArray()) stored[key] = stored[key] with { Labels = labels };
                 if (storedDetail is { Detail: { } detail } state)
                     storedDetail = state with { Detail = detail with { Source = detail.Source with { Label = AttackBoard.LabelFor(labels, detail.Source.Address) } } };

@@ -24,10 +24,17 @@ public partial class AttacksWindow
     private readonly Dictionary<NetworkMode, SortDescription[]> networkSorts = [];
     private readonly HashSet<string> networkSelection = new(StringComparer.Ordinal);
 
-    private enum NetworkMode { Logons, Web, Both }
+    internal enum NetworkMode { Logons, Web, Both }
 
+    /// <param name="Firewall">What the operator's own firewall rules do about the network; empty when nothing.</param>
+    /// <param name="Blocked">Blocked whole, on every port, by a complete reading: muted, and set aside by "Pending only".</param>
+    /// <param name="ListedShare">
+    /// With "Pending only", the share of what is still listed rather than of the channel total, and likewise
+    /// <paramref name="ListedCumulative"/>: the 80/20 of what is left to do. <see langword="null"/> otherwise.
+    /// </param>
     internal sealed record NetworkRow(string Network, int Rank, string Label, string Decision, string Channel, bool InBoth,
-        EvidenceNetwork? Logon, WebEvidenceNetwork? Web, NetworkChannelMatch? Match)
+        EvidenceNetwork? Logon, WebEvidenceNetwork? Web, NetworkChannelMatch? Match, string Firewall = "", bool Blocked = false,
+        double? ListedShare = null, double? ListedCumulative = null)
     {
         public string NetworkSortKey => AddressOrder.Key(Network);
         public long? LogonAttempts => Logon?.Attempts ?? Match?.LogonAttempts;
@@ -35,15 +42,15 @@ public partial class AttacksWindow
         public double? LogonShare => Logon?.Share ?? Match?.LogonShare;
         public double? WebShare => Web?.Share ?? Match?.WebShare;
         public double? CombinedShare => Match?.CombinedShare;
-        public double? Share => Logon?.Share ?? Web?.Share;
-        public double? CumulativeShare => Logon?.CumulativeShare ?? Web?.CumulativeShare;
+        public double? Share => ListedShare ?? Logon?.Share ?? Web?.Share;
+        public double? CumulativeShare => ListedCumulative ?? Logon?.CumulativeShare ?? Web?.CumulativeShare;
         public long? Addresses => Logon?.Addresses ?? Web?.Addresses;
         public DateTimeOffset? First => Logon?.First ?? Web?.First;
         public DateTimeOffset? Last => Logon?.Last ?? Web?.Last;
         public double? UnknownShare => Logon is { } logon ? (double)logon.UnknownAccount / logon.Attempts : null;
     }
 
-    internal sealed record NetworkAddressRow(string Address, long? LogonAttempts, long? WebSignals)
+    internal sealed record NetworkAddressRow(string Address, long? LogonAttempts, long? WebSignals, string Firewall = "", bool Blocked = false)
     {
         public string AddressSortKey => AddressOrder.Key(Address);
     }
@@ -54,8 +61,7 @@ public partial class AttacksWindow
         NetworkLogonsMode.Content = L("Logons", "Accesos");
         NetworkWebMode.Content = "Web";
         NetworkBothMode.Content = L("Both", "Ambos");
-        NetworksFooter.Text = L("Evidence only: nothing is decided or blocked from this view.",
-            "Solo evidencia: desde esta vista no se decide ni se bloquea nada.");
+        NetworksFooter.Text = NetworksFooterText();
 
         AddNetworkColumn(NetworkRows, L("Network", "Red"), L("Network", "Red"), nameof(NetworkRow.Network), 121,
             sort: nameof(NetworkRow.NetworkSortKey), address: true);
@@ -91,11 +97,13 @@ public partial class AttacksWindow
             114, "MM-dd HH:mm", modes: [NetworkMode.Logons, NetworkMode.Web]);
         AddNetworkColumn(NetworkRows, L("Last seen (UTC)", "Última vez (UTC)"), L("Last (UTC)", "Último (UTC)"), nameof(NetworkRow.Last),
             114, "MM-dd HH:mm", modes: [NetworkMode.Logons, NetworkMode.Web]);
+        AddNetworkColumn(NetworkRows, L("Your firewall rules", "Tus reglas del firewall"), "Firewall", nameof(NetworkRow.Firewall), 130);
         AddNetworkColumn(NetworkRows, L("Decision in force", "Decisión vigente"), L("Decision", "Decisión"), nameof(NetworkRow.Decision), 100);
         AddNetworkColumn(NetworkRows, L("Channel", "Canal"), L("Channel", "Canal"), nameof(NetworkRow.Channel), 145)
             .ElementStyle = (Style)FindResource("NetworkChannelText");
         UpdateNetworkColumns();
         GridRefresh.SetDefaultSort(NetworkRows, DefaultNetworkSort(networkMode));
+        FirewallMarks.MuteBlockedRows(NetworkRows);
         GridTable.Attach(NetworkRows, "networks", spanish);
         AttachAnalystAction<NetworkRow>(NetworkRows, row => row.Network);
         NetworkLogonsMode.IsChecked = true;
@@ -105,8 +113,11 @@ public partial class AttacksWindow
         AddNetworkColumn(NetworkDetailRows, L("Failed logons", "Accesos fallidos"), L("Logons", "Accesos"), nameof(NetworkAddressRow.LogonAttempts), 91, "N0");
         AddNetworkColumn(NetworkDetailRows, L("Web attack signals", "Señales de ataque web"), L("Web signals", "Señales web"), nameof(NetworkAddressRow.WebSignals),
             108, "N0");
+        AddNetworkColumn(NetworkDetailRows, L("Your firewall rules", "Tus reglas del firewall"), "Firewall", nameof(NetworkAddressRow.Firewall), 150,
+            flexible: true);
         GridRefresh.SetDefaultSort(NetworkDetailRows, new SortDescription(nameof(NetworkAddressRow.LogonAttempts), ListSortDirection.Descending),
             new SortDescription(nameof(NetworkAddressRow.AddressSortKey), ListSortDirection.Ascending));
+        FirewallMarks.MuteBlockedRows(NetworkDetailRows);
         GridTable.Attach(NetworkDetailRows, "network-addresses", spanish);
         AttachAnalystAction<NetworkAddressRow>(NetworkDetailRows, row => row.Address);
         RenderNetworksUnread(L("Reading the evidence store…", "Leyendo el almacén de evidencia…"));
@@ -230,6 +241,7 @@ public partial class AttacksWindow
     private void RenderNetworks(StoredNetworks data)
     {
         networkSnapshot = data;
+        TakeBlocks(data.Blocks);
         NetworksHeadline.Text = NetworkHeadline(data);
         RenderNetworkCoverage(data);
         var now = clock.GetUtcNow();
@@ -239,8 +251,9 @@ public partial class AttacksWindow
             var decisionText = data.Decisions.For(network) is { } decision && decision.ExpiresAt > now
                 ? AttackDecisions.Action(decision.Action, spanish)
                 : data.Decisions.Truncated ? "—" : L("None in force", "Ninguna vigente");
+            var mark = blocks.For(network);
             return new(network, index + 1, DisplayText.Clean(data.Labels.ForNetwork(network), 64), decisionText,
-                NetworkChannel(data, both), both, logon, web, match);
+                NetworkChannel(data, both), both, logon, web, match, FirewallMarks.Text(mark, spanish), FirewallMarks.Hides(blocks, mark));
         }
         var rows = networkMode switch
         {
@@ -248,9 +261,20 @@ public partial class AttacksWindow
             NetworkMode.Both => data.Channels.Matches.Select((match, index) => Row(match.Network, index, match: match)).ToArray(),
             _ => data.Channels.Logons.Rows.Select((logon, index) => Row(logon.Network, index, logon: logon)).ToArray()
         };
+        var hidden = Hiding ? rows.Count(row => row.Blocked) : 0;
+        if (Hiding) rows = Pending(rows, networkMode);
+        networkListed = Hiding ? rows : null;
         BindNetworkRows(rows);
-        NetworksEmpty.Text = rows.Length > 0 ? "" : EmptyNetworksMessage(data);
-        NetworksNote.Text = NetworkNotes(data, rows.Length);
+        NetworksEmpty.Text = rows.Length > 0 ? "" : hidden > 0
+            ? L("Every listed network is already blocked by your firewall rules.", "Todas las redes listadas ya están bloqueadas por tus reglas del firewall.")
+            : EmptyNetworksMessage(data);
+        NetworksNote.Text = NetworkNotes(data, rows.Length + hidden);
+        if (pendingOnly)
+            NetworksNote.Text = (NetworksNote.Text + "  " + PendingNote(hidden) + (Hiding && networkMode != NetworkMode.Both
+                ? L(" · % and cumulative % are shares of the networks still listed, not of the channel total",
+                    " · % y % acumulado son proporciones de las redes que siguen listadas, no del total del canal")
+                : "")).Trim();
+        NetworksFooter.Text = NetworksFooterText();
         RenderNetworkChart();
         if (networkDetail is { } network && rows.FirstOrDefault(row => row.Network == network) is { } selectedRow)
             _ = OpenNetworkDetailAsync(selectedRow);
@@ -525,8 +549,12 @@ public partial class AttacksWindow
         var logonDefault = logonsTruncated || snapshot.LogonCoverage.State != CoverageReport.Full ? (long?)null : 0;
         var webDefault = webTruncated || snapshot.WebCoverage != CoverageReport.Full ? (long?)null : 0;
         var rows = logons.Keys.Union(web.Keys, StringComparer.Ordinal)
-            .Select(address => new NetworkAddressRow(address, logons.TryGetValue(address, out var attempts) ? attempts : logonDefault,
-                web.TryGetValue(address, out var signals) ? signals : webDefault)).ToArray();
+            .Select(address =>
+            {
+                var mark = blocks.For(address);
+                return new NetworkAddressRow(address, logons.TryGetValue(address, out var attempts) ? attempts : logonDefault,
+                    web.TryGetValue(address, out var signals) ? signals : webDefault, FirewallMarks.Text(mark, spanish), FirewallMarks.Hides(blocks, mark));
+            }).ToArray();
         GridRefresh.Replace(NetworkDetailRows, rows);
         NetworkDetailStatus.Text = L($"Source addresses · {rows.Length:N0}", $"Direcciones de origen · {rows.Length:N0}") +
             (logonsTruncated || webTruncated ? L(" · Address limit reached", " · Se alcanzó el límite de direcciones") : "");

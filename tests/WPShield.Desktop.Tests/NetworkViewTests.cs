@@ -361,6 +361,133 @@ public sealed class NetworkViewTests
     private static AttacksWindow.NetworkRow Row(AttacksWindow window, string network) =>
         Assert.Single(window.NetworkRows.Items.OfType<AttacksWindow.NetworkRow>(), row => row.Network == network);
 
+    // =============================================================================================
+    //  The operator's own firewall blocks (ADR 0014, amendment 4).
+    // =============================================================================================
+
+    [Fact]
+    public Task ABlockedNetworkIsMarkedAndPendingOnlyRecountsTheEightyTwentyOverWhatIsLeft() =>
+        Verify(store =>
+        {
+            SeedPareto(store);
+            Blocks(store, Now.AddMinutes(-5), ("WPShield_WEB_BLOCK", Leading, null));
+        }, (window, _) =>
+        {
+            var leading = window.NetworkRows.Items.Cast<AttacksWindow.NetworkRow>().Single(row => row.Network == Leading);
+            Assert.Equal("Blocked by you · WPShield_WEB_BLOCK", leading.Firewall);
+            Assert.True(leading.Blocked);
+            Assert.Equal(5, window.NetworkRows.Items.Count);
+            Assert.True(window.NetworkPendingOnly.IsEnabled);
+            Assert.Contains("firewall: 1 rules of yours that block", window.NetworksFooter.Text, StringComparison.Ordinal);
+
+            Click(window.NetworkPendingOnly, true);
+
+            var rows = window.NetworkRows.Items.Cast<AttacksWindow.NetworkRow>().OrderBy(row => row.Rank).ToArray();
+            Assert.Equal(4, rows.Length);
+            Assert.DoesNotContain(rows, row => row.Network == Leading);
+            // Two networks tie at 2 attempts; either may lead, and the chart follows the table.
+            Assert.Contains(rows[0].Network, new[] { Second, "192.0.2.0/24" });
+            Assert.Equal(1, rows[0].Rank);
+            // 2 of the 6 attempts still listed, not 2 of the channel's 10.
+            Assert.Equal(2.0 / 6, rows[0].Share!.Value, 6);
+            Assert.Equal(1.0, rows[^1].CumulativeShare!.Value, 6);
+            Assert.Equal(rows[0].Network, window.NetworkBars[0].Name);
+            Assert.Contains("1 blocked rows set aside", window.NetworksNote.Text, StringComparison.Ordinal);
+            Assert.Contains("shares of the networks still listed", window.NetworksNote.Text, StringComparison.Ordinal);
+            // One choice for the whole window.
+            Assert.True(window.PendingOnly.IsChecked);
+            Assert.True(window.WebPendingOnly.IsChecked);
+
+            Click(window.NetworkPendingOnly, false);
+            Assert.Equal(5, window.NetworkRows.Items.Count);
+            Assert.Equal(0.4, window.NetworkRows.Items.Cast<AttacksWindow.NetworkRow>().Single(row => row.Network == Leading).Share!.Value, 6);
+            return Task.CompletedTask;
+        });
+
+    /// <summary>Half a network blocked is not done: its other addresses still reach the host.</summary>
+    [Fact]
+    public Task ANetworkPartlyBlockedOrBlockedOnSomePortsIsMarkedAndNeverSetAside() =>
+        Verify(store =>
+        {
+            SeedPareto(store);
+            Blocks(store, Now.AddMinutes(-5), ("WPShield_half", "203.0.113.0/25", null), ("WPShield_RDP_BLOCK", Second, "3389"));
+        }, (window, _) =>
+        {
+            Click(window.NetworkPendingOnly, true);
+            var rows = window.NetworkRows.Items.Cast<AttacksWindow.NetworkRow>().ToArray();
+            Assert.Equal(5, rows.Length);
+            Assert.Equal("Partly blocked · WPShield_half", rows.Single(row => row.Network == Leading).Firewall);
+            Assert.Equal("Blocked on TCP 3389 · WPShield_RDP_BLOCK", rows.Single(row => row.Network == Second).Firewall);
+            Assert.DoesNotContain(rows, row => row.Blocked);
+            Assert.Contains("0 blocked rows set aside", window.NetworksNote.Text, StringComparison.Ordinal);
+            return Task.CompletedTask;
+        });
+
+    /// <summary>An old reading still marks what it knew, but nothing is hidden on it: unknown is not "blocked".</summary>
+    [Fact]
+    public Task AnOldReadingMarksButTheFilterIsOffAndSaysWhy() =>
+        Verify(store =>
+        {
+            SeedPareto(store);
+            Blocks(store, Now.AddHours(-3), ("WPShield_WEB_BLOCK", Leading, null));
+        }, (window, _) =>
+        {
+            Assert.False(window.NetworkPendingOnly.IsEnabled);
+            Assert.Contains("unknown is not", (string)window.NetworkPendingOnly.ToolTip, StringComparison.Ordinal);
+            Click(window.NetworkPendingOnly, true);
+            var rows = window.NetworkRows.Items.Cast<AttacksWindow.NetworkRow>().ToArray();
+            Assert.Equal(5, rows.Length);
+            Assert.Equal("Blocked by you · WPShield_WEB_BLOCK", rows.Single(row => row.Network == Leading).Firewall);
+            Assert.False(rows.Single(row => row.Network == Leading).Blocked);
+            Assert.Contains("firewall: old reading", window.NetworksFooter.Text, StringComparison.Ordinal);
+            Assert.Contains("Pending only hides nothing without a complete reading", window.NetworksNote.Text, StringComparison.Ordinal);
+            return Task.CompletedTask;
+        });
+
+    [Fact]
+    public Task WithoutAFirewallReadingTheFooterSaysTheRulesWereNotReadYet() =>
+        Verify(SeedPareto, (window, _) =>
+        {
+            Assert.All(window.NetworkRows.Items.Cast<AttacksWindow.NetworkRow>(), row => Assert.Equal("", row.Firewall));
+            Assert.False(window.NetworkPendingOnly.IsEnabled);
+            Assert.Contains("firewall: the service has not read your rules yet", window.NetworksFooter.Text, StringComparison.Ordinal);
+            return Task.CompletedTask;
+        });
+
+    [Fact]
+    public Task TheAttacksAndWebRowsCarryTheSameMarkAndPendingOnlySetsThemAside() =>
+        Verify(store =>
+        {
+            SeedPareto(store);
+            Blocks(store, Now.AddMinutes(-5), ("WPShield_RDP_BLOCK", "203.0.113.20", null));
+        }, async (window, _) =>
+        {
+            window.Views.SelectedItem = window.AttackTab;
+            window.RangeWeek.IsChecked = true;
+            await window.LoadStoredAsync();
+            var rows = window.Rows.Items.Cast<AttackSource>().ToArray();
+            var blocked = rows.Single(row => row.Address == "203.0.113.20");
+            Assert.Equal("Blocked by you · WPShield_RDP_BLOCK", blocked.Firewall);
+            Assert.True(blocked.Blocked);
+            Assert.Equal("", rows.Single(row => row.Address == "203.0.113.7").Firewall);
+
+            Click(window.PendingOnly, true);
+            Assert.DoesNotContain(window.Rows.Items.Cast<AttackSource>(), row => row.Address == "203.0.113.20");
+            Assert.Equal(rows.Length - 1, window.Rows.Items.Count);
+            Assert.Contains("1 blocked rows set aside (Pending only)", window.Footer.Text, StringComparison.Ordinal);
+        });
+
+    private static void Click(CheckBox toggle, bool on)
+    {
+        toggle.IsChecked = on;
+        toggle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+    }
+
+    /// <summary>Records a <c>firewall_blocks</c> snapshot of the given operator rules, on every port unless ports are named.</summary>
+    private static void Blocks(EvidenceStore store, DateTimeOffset at, params (string Name, string Remote, string? Ports)[] rules) =>
+        new HostFactsWriter(store).Write(FirewallBlocks.Read(new FirewallPolicy(1, 0, 0, rules.Select(rule =>
+            new FirewallRule(true, true, false, rule.Ports is null ? 256 : 6, rule.Ports, rule.Remote, 7, null, rule.Name)).ToArray()), null, at));
+
     private static Task Verify(Action<EvidenceStore> seed, Func<AttacksWindow, string, Task> verify, bool spanish = false) =>
         DesktopDispatcher.RunAsync(async () =>
         {

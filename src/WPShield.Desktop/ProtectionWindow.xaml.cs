@@ -98,8 +98,9 @@ public partial class ProtectionWindow : Window
         SearchLabel.Content = L("_Search", "_Buscar");
         Search.ToolTip = L("Target, label or rule", "Destino, etiqueta o regla");
         string[] headers = [L("Target", "Destino"), L("Label", "Etiqueta"), L("Rule", "Regla"), L("Action", "Acción"),
-            L("Reason", "Motivo"), L("Since (UTC)", "Desde (UTC)"), L("Until (UTC)", "Hasta (UTC)")];
+            L("Firewall", "Firewall"), L("Reason", "Motivo"), L("Since (UTC)", "Desde (UTC)"), L("Until (UTC)", "Hasta (UTC)")];
         for (var i = 0; i < headers.Length; i++) Rows.Columns[i].Header = headers[i];
+        FirewallMarks.MuteBlockedRows(Rows);
         GridTable.Attach(Rows, "protection", spanish, Search);
         AnalystMenu.AttachTarget<ProtectionRow>(Rows, spanish, row => row.Target,
             target => AnalystWindow.Open(Owner ?? this, spanish, target));
@@ -265,7 +266,8 @@ public partial class ProtectionWindow : Window
                   ? L($" (the newest {EvidenceProtectionStore.Shown:N0} are listed; the tab counts them all)",
                       $" (se listan los {EvidenceProtectionStore.Shown:N0} más recientes; la pestaña los cuenta todos)")
                   : "");
-        return tabText + L(" · Monitor: nothing is blocked · ", " · Monitor: no se bloquea nada · ") + refresh;
+        return tabText + L(" · Monitor: nothing is blocked · ", " · Monitor: no se bloquea nada · ") +
+            FirewallMarks.Status(read.Blocks ?? OperatorBlockIndex.None, spanish) + " · " + refresh;
     }
 
     private static void Paint(StatusLine line, TextBlock title, TextBlock detail, System.Windows.Shapes.Ellipse dot)

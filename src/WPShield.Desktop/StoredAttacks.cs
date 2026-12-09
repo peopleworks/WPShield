@@ -5,16 +5,18 @@ using WPShield.Evidence.Decisions;
 namespace WPShield.Desktop;
 
 /// <summary>What opening the store told the window: the labels, the range to open with, and the decisions in force.</summary>
-internal sealed record AttackStoreStatus(AddressLabels Labels, string DefaultRange, ActiveDecisions Decisions);
+/// <param name="Blocks">What the operator's own firewall rules block; <see langword="null"/> means not read.</param>
+internal sealed record AttackStoreStatus(AddressLabels Labels, string DefaultRange, ActiveDecisions Decisions,
+    OperatorBlockIndex? Blocks = null);
 
 /// <summary>One read of the evidence store for a 7-day or 30-day range, kept until the next refresh.</summary>
 /// <param name="LastHour">Attempts in the last hour, or <see langword="null"/> when the service recorded none of it.</param>
 internal sealed record StoredAttacks(AttackRange Range, EvidenceWindow Window, EvidenceSummary Summary,
     IReadOnlyList<EvidenceSource> Sources, IReadOnlyList<EvidenceBucket> Timeline, long? LastHour, CoverageReport Coverage,
-    AddressLabels Labels);
+    AddressLabels Labels, OperatorBlockIndex? Blocks = null);
 
 internal sealed record StoredNetworks(EvidenceWindow Window, NetworkChannelComparison Channels, CoverageReport LogonCoverage,
-    string WebCoverage, AddressLabels Labels, ActiveDecisions Decisions);
+    string WebCoverage, AddressLabels Labels, ActiveDecisions Decisions, OperatorBlockIndex? Blocks = null);
 
 internal sealed record StoredNetworkAddresses(IReadOnlyList<EvidenceSource> Logons, WebNetworkAddresses Web);
 
@@ -46,7 +48,7 @@ internal sealed class EvidenceAttackStore(string path, Func<bool> elevated) : IA
     {
         using var store = EvidenceAccess.OpenReadOnly(path, elevated());
         return new(AddressLabels.Read(store), AttacksCommand.DefaultRange(new EvidenceSettings(store)),
-            new EvidenceQueries(store).ActiveDecisions(now));
+            new EvidenceQueries(store).ActiveDecisions(now), OperatorBlockIndex.ReadFrom(store, now));
     }
 
     public IReadOnlyList<DecisionRecord> Decisions(string address, DateTimeOffset from, DateTimeOffset to)
@@ -68,7 +70,7 @@ internal sealed class EvidenceAttackStore(string path, Func<bool> elevated) : IA
             queries.Timeline(window.From, window.To, window.Bucket),
             lastHour == 0 && !lastHourRecorded ? null : lastHour,
             CoverageReport.Analyse(queries.Coverage(window.From, window.To), window.From, window.To),
-            AddressLabels.Read(store));
+            AddressLabels.Read(store), OperatorBlockIndex.ReadFrom(store, now));
     }
 
     public EvidenceSourceHistory History(string address, EvidenceWindow window)
@@ -85,7 +87,7 @@ internal sealed class EvidenceAttackStore(string path, Func<bool> elevated) : IA
         var channels = new WebEvidenceQueries(store).CompareNetworks(window.From, window.To, EvidenceQueries.MaxSources);
         return new(window, channels, CoverageReport.Analyse(channels.Logons.Coverage, window.From, window.To),
             EvidenceWebStore.AllSiteCoverage(window, channels.Web.Coverage, channels.Web.Sites),
-            AddressLabels.Read(store), queries.ActiveDecisions(now));
+            AddressLabels.Read(store), queries.ActiveDecisions(now), OperatorBlockIndex.ReadFrom(store, now));
     }
 
     public StoredNetworkAddresses NetworkSources(EvidenceWindow window, string network)

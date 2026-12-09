@@ -159,6 +159,22 @@ address. A dash indicates missing evidence for an address in a channel. Select r
 they accounted for in the selected period. **Both** reports both historical measures. The tab
 serves as read-only evidence.
 
+#### What you already blocked
+
+The **Firewall** column in **Attacks**, **Web**, **Networks**, a network's addresses and **Protection** shows what
+your own Windows Firewall rules do about the row, from the newest `firewall_blocks` snapshot
+([host facts](host-facts.md)): **Blocked by you**, **Blocked on TCP 3389** or **Partly blocked**, with the rule's
+name. A row blocked whole on every port is muted. Each footer says how many of your rules block and when
+they were read.
+
+**Pending only**, one choice for the three tabs, sets those rows aside and says how many. In **Networks**
+it ranks what is left again. In **Logons** and **Web**, **%** and **Cum. %** become shares of the networks
+still listed, so the 80% line marks the networks worth blocking next. They are shares of the list, not of
+the channel, and the note under the table says so. A network partly covered, or covered only on some
+ports, is marked and stays listed. Without a complete reading from the last 45 minutes, **Pending only**
+is off and its tooltip says why: an unread reading is never shown as "not blocked". WPShield reads your
+rules; it never changes them (ADR 0014, amendment 4).
+
 ### Editing settings in the desktop
 
 **Settings** uses on/off controls, bounded number boxes, drop-down choices with explanations, and
@@ -280,7 +296,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 3,512 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 871 for the CLI, 413 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 136 for the security monitor, 346 for the evidence store, 67 for the IIS log sensor, 206 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 3,539 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 871 for the CLI, 423 for the desktop monitor, 495 for the gateway, 58 for the network sensor, 14 for the network filter, 136 for the security monitor, 363 for the evidence store, 67 for the IIS log sensor, 206 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

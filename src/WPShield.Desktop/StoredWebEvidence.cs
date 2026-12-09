@@ -5,7 +5,7 @@ namespace WPShield.Desktop;
 
 internal sealed record StoredWebEvidence(EvidenceWindow Window, long? SiteId, IReadOnlyList<WebSiteCoverage> Sites,
     CoverageReport Coverage, CoverageReport? SiteCoverage, WebSummary Summary, IReadOnlyList<WebSource> Sources,
-    IReadOnlyList<WebBucket> Timeline, AddressLabels Labels, bool HasData);
+    IReadOnlyList<WebBucket> Timeline, AddressLabels Labels, bool HasData, OperatorBlockIndex? Blocks = null);
 
 internal sealed record StoredWebDetail(IReadOnlyList<WebRuleCount> Counts, IReadOnlyList<WebFindingRecord> Findings);
 
@@ -51,7 +51,8 @@ internal sealed class EvidenceWebStore(string path, Func<bool> elevated, Func<Da
             }).ToArray();
         }
         return new(window, siteId, sites, coverage, logCoverage, summary,
-            queries.TopSources(window.From, window.To, siteId, SourceLimit), timeline, AddressLabels.Read(store), hasData);
+            queries.TopSources(window.From, window.To, siteId, SourceLimit), timeline, AddressLabels.Read(store), hasData,
+            OperatorBlockIndex.ReadFrom(store, now()));
     }
 
     internal StoredWebDetail ReadDetail(StoredWebEvidence snapshot, string address)
