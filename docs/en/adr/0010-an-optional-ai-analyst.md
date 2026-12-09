@@ -481,7 +481,25 @@ never looks complete. This amendment keeps that rule without throwing the work a
 - **Not proven yet.** The tests use scripted and simulated providers. They check what WPShield sends, not that each real
   provider accepts it. A partial answer is likely, not guaranteed.
 
-## Revisiting this decision- After phase 1 has run for two weeks on the incident host: compare the digests with what the
+## Amendment 7 - the analyst knows what the operator blocked (2026-12-08, accepted by Pedro Hernández)
+
+The operator asked the analyst which networks to block next. Without his own firewall rules it kept naming networks he
+had already blocked. `top_sources`, `web_top_sources`, `source_history` and `address_report` now say, for each address
+(and, in `address_report`, its network), what the operator's own firewall rules do about it, from the same index the
+desktop reads (ADR 0014, amendment 6). No tool and no parameter is added, so the strict-schema budget is unchanged.
+
+- **What leaves:** for each target the tools already return, its state (`blocked`, `limited`, `partly`, `not_blocked` or
+  `unknown`), the ports or profiles a limited rule covers, and a `firewall_reading` with the read time and counts. The
+  rules' own address lists never leave.
+- **The rule's name** is the operator's text about this host, so it leaves only with `mcp.host_details`, as untrusted
+  text, and reads `withheld` otherwise.
+- **Unknown is never "not blocked".** `not_blocked` is said only on a complete reading from the last 45 minutes.
+- **The disclosure says so:** the list of what leaves names the firewall state, and, with `mcp.host_details`, the rules'
+  names. The operator confirms that list before a conversation's first send, as before.
+
+## Revisiting this decision
+
+- After phase 1 has run for two weeks on the incident host: compare the digests with what the
   operator found by hand, and the spend with the budgets.
 - When an action ADR exists: decide whether any recommendation may become a proposed action. A
   loosening one never may (section 2).

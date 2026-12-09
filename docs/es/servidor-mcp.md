@@ -59,6 +59,13 @@ de sesión fallidos, las decisiones sobre ella o su /24 o /64 y la que está en 
 web y sus hallazgos más recientes, su etiqueta, y si la lista de permitidos o un rango privado impiden
 que el motor de decisiones decida contra ella.
 
+`top_sources`, `web_top_sources`, `source_history` y `address_report` dicen además qué hacen tus propias
+reglas del Firewall de Windows con cada dirección (y, en `address_report`, con su red): `blocked`,
+`limited` a algunos puertos, protocolos o perfiles, `partly`, `not_blocked` o `unknown`, con un
+`firewall_reading` que da la hora de lectura. `not_blocked` solo se dice con una lectura completa de
+los últimos 45 minutos. El nombre de la regla solo vuelve con `mcp.host_details`, y las listas de
+direcciones de las reglas nunca salen ([ADR 0014, enmienda 6](adr/0014-analisis-y-propuestas.md)).
+
 Las herramientas del host (`host_health`, `iis_sites`, `iis_posture`, `listening_ports`,
 `rdp_sessions` y `host_inventory`) responden qué *es* el servidor, a partir de los datos del host del
 [ADR 0013](adr/0013-datos-del-host-y-centro-de-mando.md). Leen las fotos que el recolector de WPShield

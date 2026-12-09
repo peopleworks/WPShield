@@ -35,8 +35,8 @@ internal static class ProviderDisclosure
                 ? "  - las instrucciones del analista, su pregunta y cada resultado de herramienta que el modelo pida;"
                 : "  - the analyst's instructions, your question, and every tool result the model asks for;",
             spanish
-                ? "  - en esos resultados: conteos, direcciones de origen y sus redes, cobertura, decisiones de bloqueo, ajustes y sus etiquetas de direcciones, que nombran sus propias direcciones;"
-                : "  - in those results: counts, source addresses and their networks, coverage, block decisions, settings, and your address labels, which name your own addresses;",
+                ? "  - en esos resultados: conteos, direcciones de origen y sus redes, si sus propias reglas del firewall ya las bloquean, cobertura, decisiones de bloqueo, ajustes y sus etiquetas de direcciones, que nombran sus propias direcciones;"
+                : "  - in those results: counts, source addresses and their networks, whether your own firewall rules already block them, coverage, block decisions, settings, and your address labels, which name your own addresses;",
             detailedRecords
                 ? spanish
                     ? "  - los nombres de cuenta probados (entre ellos cuentas reales de este servidor), los intentos y eventos sueltos, quién pidió cada decisión y quién cambió cada ajuste, porque mcp.detailed_records es true."
@@ -46,8 +46,8 @@ internal static class ProviderDisclosure
                     : "  - no account names and no single records: mcp.detailed_records is false.",
             hostDetails
                 ? spanish
-                    ? "  - también los nombres, rutas y direcciones del host y los orígenes de RDP, porque mcp.host_details es true."
-                    : "  - also host names, paths and addresses and RDP sources, because mcp.host_details is true."
+                    ? "  - también los nombres, rutas y direcciones del host, los orígenes de RDP y los nombres de sus reglas del firewall, porque mcp.host_details es true."
+                    : "  - also host names, paths and addresses, RDP sources and the names of your firewall rules, because mcp.host_details is true."
                 : spanish
                     ? "  - los datos del host incluyen conteos, veredictos y puertos; se ocultan los nombres, rutas y direcciones de detalle (mcp.host_details es false)."
                     : "  - host facts include counts, verdicts and ports; the detailed names, paths and addresses are withheld (mcp.host_details is false)."

@@ -424,6 +424,22 @@ así, sin distinguir mayúsculas.
 - Es un ajuste del catálogo con la auditoría de siempre: `NextUse`, validado, anotado en `settings_history` y editable como
   lista en la ventana **Configuración** del escritorio.
 
+## Enmienda 6 - el analista sabe qué bloqueó el operador (2026-12-08, aceptada por Pedro Hernández)
+
+La enmienda 3 dejó `firewall_blocks` fuera de MCP (sección 8). Esta enmienda deja pasar una respuesta, y nada más: para
+cada dirección que ya devuelve una herramienta del analista, si las propias reglas del operador la bloquean. Lee
+`OperatorBlockIndex`, como el escritorio (enmienda 4).
+
+- `top_sources`, `web_top_sources`, `source_history` y `address_report` (para la dirección y su red) llevan un estado
+  `firewall`: `blocked`, `limited` (con los puertos, el protocolo o los perfiles), `partly`, `not_blocked` o `unknown`.
+  Cada respuesta lleva un `firewall_reading` con su estado, hora de lectura y conteos.
+- **Las reglas y sus listas de direcciones siguen sin salir del servidor.** Ninguna herramienta lista las reglas, y la
+  respuesta sobre un objetivo nunca incluye las demás entradas de la regla que lo cubre.
+- El nombre de la regla solo sale con `mcp.host_details`, como texto no confiable (ADR 0013, sección 5).
+- `not_blocked` solo se dice con una lectura completa y actual; si no, el estado es `unknown`.
+
+La enmienda 7 del ADR 0010 recoge el lado del analista: lo que dice ahora la divulgación.
+
 ## Revisar esta decisión
 
 - Tras el primer mes de propuestas en el servidor real: comparar lo propuesto con lo que el operador

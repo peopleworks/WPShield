@@ -147,6 +147,7 @@ internal sealed partial class EvidenceTools
                 var summary = queries.Summary(period.From, period.To);
                 var sources = queries.TopSources(period.From, period.To, limit + 1);
                 var labels = Labels(store);
+                var blocks = Blocks(store);
                 var items = new JsonArray();
                 foreach (var source in sources.Take(limit))
                     items.Add(new JsonObject
@@ -159,8 +160,10 @@ internal sealed partial class EvidenceTools
                         ["last"] = Iso(source.Last),
                         ["distinct_accounts_tried"] = source.Accounts,
                         ["network"] = Address(source.Network),
-                        ["other_sources_in_network"] = source.Neighbors
+                        ["other_sources_in_network"] = source.Neighbors,
+                        ["firewall"] = FirewallMark(blocks, source.Address)
                     });
+                AddFirewallReading(body, notes, blocks);
                 if (!summary.Detailed)
                     notes.Add("distinct_accounts_tried is null: the detailed rows for this period were pruned and hourly aggregates do not keep it.");
                 body["coverage"] = CoverageStatement(queries, period);
@@ -186,11 +189,14 @@ internal sealed partial class EvidenceTools
                 var allowed = access.DetailedRecords;
                 var history = queries.SourceHistory(canonical, period.From, period.To, recent: allowed ? DefaultLimit + 1 : 0);
                 var timeline = history.Timeline;
+                var blocks = Blocks(store);
+                AddFirewallReading(body, notes, blocks);
                 var result = new JsonObject
                 {
                     ["address"] = canonical,
                     ["label"] = Labels(store).Find(canonical),
                     ["network"] = EvidenceQueries.Network(canonical),
+                    ["firewall"] = FirewallMark(blocks, canonical),
                     ["first_seen_ever"] = history.FirstSeen is { } first ? Iso(first) : null,
                     ["days_seen_ever"] = history.DaysSeen,
                     ["failed_logons_in_range"] = timeline.Sum(b => b.Attempts),

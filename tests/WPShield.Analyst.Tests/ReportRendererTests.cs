@@ -142,6 +142,20 @@ public sealed class ReportRendererTests
         Assert.Contains("never blocks", text, StringComparison.Ordinal);
     }
 
+    /// <summary>ADR 0014, amendment 6: whether your own rules block an address leaves; the rules' names only with host details.</summary>
+    [Theory]
+    [InlineData(false, "whether your own firewall rules already block them", "the names of your firewall rules", false)]
+    [InlineData(true, "whether your own firewall rules already block them", "the names of your firewall rules", true)]
+    public void TheDisclosureSaysTheFirewallStateLeavesAndTheRuleNamesOnlyWithHostDetails(bool hostDetails, string state, string names, bool namesLeave)
+    {
+        var text = string.Join("\n", ProviderDisclosure.Lines("anthropic", null, false, spanish: false, hostDetails: hostDetails));
+
+        Assert.Contains(state, text, StringComparison.Ordinal);
+        Assert.Equal(namesLeave, text.Contains(names, StringComparison.Ordinal));
+        Assert.Contains("si sus propias reglas del firewall ya las bloquean",
+            string.Join("\n", ProviderDisclosure.Lines("anthropic", null, false, spanish: true, hostDetails: hostDetails)), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void WithNoProviderTheDisclosureSaysNothingLeaves()
     {

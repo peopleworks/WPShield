@@ -99,6 +99,8 @@ internal sealed partial class EvidenceTools
                 var summary = web.Summary(period.From, period.To, siteId);
                 var sources = web.TopSources(period.From, period.To, siteId, limit + 1);
                 var labels = Labels(store);
+                var blocks = Blocks(store);
+                AddFirewallReading(body, notes, blocks);
                 body["result"] = new JsonObject
                 {
                     ["site_id"] = siteId,
@@ -119,7 +121,8 @@ internal sealed partial class EvidenceTools
                         ["first"] = Iso(s.First),
                         ["last"] = Iso(s.Last),
                         ["network"] = Address(s.Network),
-                        ["other_sources_in_network"] = s.Neighbors
+                        ["other_sources_in_network"] = s.Neighbors,
+                        ["firewall"] = FirewallMark(blocks, s.Address)
                     }).ToArray()),
                     ["truncated"] = sources.Count > limit
                 };
@@ -219,12 +222,16 @@ internal sealed partial class EvidenceTools
             var single = AddressRanges.Single(IPAddress.Parse(canonical));
             var allowEntry = options.Allow.Where(n => AddressRanges.Overlaps(n, single)).Select(n => (IPNetwork?)n).FirstOrDefault();
             var privateRange = AddressRanges.PrivateRangeOf(single);
+            var blocks = Blocks(store);
+            AddFirewallReading(body, notes, blocks);
 
             body["result"] = new JsonObject
             {
                 ["address"] = canonical,
                 ["network"] = EvidenceQueries.Network(canonical),
                 ["label"] = Labels(store).Find(canonical),
+                ["firewall"] = FirewallMark(blocks, canonical),
+                ["network_firewall"] = FirewallMark(blocks, EvidenceQueries.Network(canonical)),
                 ["seen_in_range"] = new JsonObject
                 {
                     ["failed_logons"] = attempts > 0,
