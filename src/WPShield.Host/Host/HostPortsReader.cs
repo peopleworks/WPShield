@@ -92,7 +92,7 @@ internal static class HostPortsReader
                     ComLateBound.GetInt(rule, "Protocol"), ComLateBound.GetString(rule, "LocalPorts"), ComLateBound.GetString(rule, "RemoteAddresses"),
                     ComLateBound.GetInt(rule, "Profiles"), ComLateBound.GetString(rule, "ApplicationName"), ComLateBound.GetString(rule, "Name"),
                     Optional(rule, "LocalAppPackageId"), Optional(rule, "LocalUserOwner"), Optional(rule, "ServiceName"),
-                    Optional(rule, "Grouping")));
+                    Optional(rule, "Grouping"), Optional(rule, "Description")));
             }
             return (new FirewallPolicy(active, disabled, allow, rules), null);
         }

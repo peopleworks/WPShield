@@ -331,6 +331,48 @@ reconexión registrados desde que arrancó Windows. Esto cambia las propuestas d
 
 La dirección del operador debe seguir en la lista de permitidos, que se comprueba primero.
 
+## Enmienda 3 - la relectura como dato (2026-12-08, aceptada por Pedro Hernández)
+
+El operador pidió ver, dondequiera que aparezca una dirección, que una red que bloqueó está bloqueada. Bloquea en el
+Firewall de Windows y concentra sus bloqueos en dos reglas, `WPShield_RDP_BLOCK` y `WPShield_WEB_BLOCK`, que la sección 5
+ya cuenta como suyas. El primer paso es el dato que decidió la sección 5 y que la sección «Tal como se construyó» dejó
+para después.
+
+**Lo que se construye ahora.**
+
+- **`firewall_blocks`**, leído cada 15 minutos desde la misma lectura de solo consulta del firewall que `listening_ports`,
+  como un trabajo propio. Guarda las reglas de entrada del operador, cada una con su nombre, grupo, estado, acción,
+  protocolo, puertos y perfiles, sus direcciones remotas tal como están escritas y la fecha de revisión cuando la
+  descripción la trae en la forma generada.
+- **Lo desconocido nunca es «no bloqueado».** Una entrada que WPShield no puede comprobar, como `LocalSubnet`, se guarda y
+  se cuenta. Un firewall ilegible no guarda reglas, solo un motivo. Por encima de 200 reglas, 8.000 entradas o 160.000
+  caracteres de entradas, la foto queda `partial` y las reglas afectadas se marcan como truncadas: lo que dejan fuera es
+  desconocido.
+- **`wpshield host blocks`** lista las reglas, con `--all` para todas las entradas y `--live` para una lectura que no
+  escribe nada. Una regla limitada a algunos puertos lo dice: una dirección que cubre aún puede llegar a los demás.
+- **Sigue sin pasar por MCP (sección 8):** el analista no tiene herramienta para esto, y las reglas y sus direcciones no
+  salen del servidor.
+
+**Diferencias con la sección 5.**
+
+- **Solo reglas de entrada.** La lectura del firewall de `listening_ports` lee las reglas de entrada, así que una regla de
+  salida del operador no aparece, en lugar de aparecer como lo que es.
+- **Todavía sin fecha de primera vez.** Llega con la vista de impacto (sección 6), que la necesita. Hasta entonces, una
+  foto es la evidencia más antigua de una regla, y las fotos que no son la más reciente se guardan 7 días. Una regla
+  creada antes de que exista la vista de impacto queda fechada por la primera foto que vea esa vista, no por cuándo se
+  creó.
+- **`wpshield proposals` sigue leyendo el firewall en vivo** para marcar `blocked`, con la misma prueba de qué reglas son
+  del operador.
+
+**Lo siguiente, cada uno en su propio cambio.**
+
+1. **Nombres de regla que elige el operador**, además del grupo y el prefijo `WPShield`, que siempre cuentan. Es un ajuste
+   que usan las propuestas y este dato, para que la CLI y el escritorio no puedan discrepar.
+2. **Marcas dondequiera que aparezca una dirección:** Ataques, Web, Redes y Protección. Una marca nombra la regla y cuándo
+   se leyeron las reglas. Una lectura que falta, caducada, ilegible o truncada se muestra como tal, nunca como «no
+   bloqueada».
+3. **La vista de impacto** de la sección 6.
+
 ## Revisar esta decisión
 
 - Tras el primer mes de propuestas en el servidor real: comparar lo propuesto con lo que el operador
