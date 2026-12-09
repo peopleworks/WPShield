@@ -180,6 +180,7 @@ server. What leaves is what an assistant asks `wpshield mcp` or the AI analyst f
 `mcp.host_details` (off by default): with it off they return counts, statuses, verdicts, port numbers,
 executable file names, restart times and bugcheck codes, and `withheld` for names, paths and addresses;
 with it on, the names come back as untrusted text. `wpshield mcp` reads the setting when it starts.
-`firewall_blocks` has no tool: your rules and their addresses stay on the server (ADR 0014, section 8).
+`firewall_blocks` has no tool of its own: your rules and their addresses stay on the server (ADR 0014, section 8).
+The analyst's address tools say only whether each address they return is blocked (ADR 0014, amendment 6).
 The desktop reads it locally to mark what you already blocked and to set it aside with **Pending only**
 ([operator reference](operator-reference.md#what-you-already-blocked), ADR 0014, amendment 4).

@@ -193,6 +193,7 @@ servidor. Lo que sale es lo que un asistente le pide a `wpshield mcp` o al anali
 puerto, nombres de archivo de ejecutables, horas de reinicio y códigos de pantallazo, y `withheld` en lugar
 de nombres, rutas y direcciones; encendido, los nombres vuelven como texto no confiable. `wpshield mcp` lee
 el ajuste al arrancar.
-`firewall_blocks` no tiene herramienta: tus reglas y sus direcciones no salen del servidor (ADR 0014, sección 8).
+`firewall_blocks` no tiene herramienta propia: tus reglas y sus direcciones no salen del servidor (ADR 0014, sección 8).
+Las herramientas de direcciones del analista solo dicen si cada dirección que devuelven está bloqueada (ADR 0014, enmienda 6).
 El escritorio lo lee en local para marcar lo que ya bloqueaste y apartarlo con **Solo lo pendiente**
 ([referencia del operador](referencia-operador.md#lo-que-ya-bloqueaste), ADR 0014, enmienda 4).

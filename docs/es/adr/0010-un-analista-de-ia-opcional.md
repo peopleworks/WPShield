@@ -508,7 +508,30 @@ regla sin perder el trabajo hecho.
 - **Aún no demostrado.** Las pruebas usan proveedores con respuestas preparadas y simuladas. Comprueban lo que envía
   WPShield, no que cada proveedor real lo acepte. Una respuesta parcial es probable, pero no está garantizada.
 
-## Cuándo revisar esta decisión- Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el
+## Enmienda 7 - el analista sabe qué bloqueó el operador (2026-12-08, aceptada por Pedro Hernández)
+
+El operador le preguntó al analista qué redes bloquear después. Sin sus propias reglas del firewall, el analista seguía
+nombrando redes que ya había bloqueado. `top_sources`, `web_top_sources`, `source_history` y `address_report` dicen ahora,
+para cada dirección y su red, qué hacen con ella las propias reglas del firewall del operador,
+con el mismo índice que lee el escritorio (ADR 0014, enmienda 6). No se añade ninguna herramienta ni ningún parámetro, así
+que el presupuesto del esquema estricto no cambia.
+
+- **Lo que sale:** para cada objetivo que las herramientas ya devuelven, su estado (`blocked`, `limited`, `partly`,
+  `not_blocked` o `unknown`), los puertos o perfiles que cubre una regla limitada, y un `firewall_reading` con la hora de
+  lectura y los conteos. Las listas de direcciones de las reglas nunca salen.
+- **El nombre de la regla** es texto del operador sobre este servidor, así que solo sale con `mcp.host_details`, como texto
+  no confiable, y si no se lee `withheld`.
+- **Lo desconocido nunca es «no bloqueado».** `not_blocked` solo se dice con una lectura completa de los últimos 45
+  minutos.
+- **Las instrucciones dicen lo que significa:** un objetivo marcado `blocked` nunca se vuelve a recomendar, `unknown`
+  nunca se lee como «nada lo bloquea», y una marca de una lectura que no es actual y completa se presenta como tal. El
+  párrafo queda fuera de las reglas numeradas, que no cambian.
+- **La divulgación lo dice:** la lista de lo que sale nombra el estado del firewall y, con `mcp.host_details`, los nombres
+  de las reglas. El operador confirma esa lista antes del primer envío de una conversación, como antes.
+
+## Cuándo revisar esta decisión
+
+- Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el
   operador encontró a mano, y el gasto con los presupuestos.
 - Cuando exista un ADR de acciones: decidir si alguna recomendación puede convertirse en una acción
   propuesta. Una que afloje la protección nunca puede (sección 2).

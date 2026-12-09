@@ -225,6 +225,25 @@ public sealed class McpAnalystToolsTests : IDisposable
         }
     }
 
+    /// <summary>ADR 0014, amendment 6: the analyst's own path carries the firewall marks and the reading they come from.</summary>
+    [Fact]
+    public void TheAnalystSeesWhatTheOperatorsRulesAlreadyBlock()
+    {
+        Seed(detailed: false);
+        store.Write(s => new HostFactsWriter(s).Write(FirewallBlocks.Read(new FirewallPolicy(1, 0, 0,
+            [new FirewallRule(true, true, false, 256, null, "203.0.113.0/24", 7, null, "WPShield_RDP_BLOCK")]), null, Now.AddMinutes(-5))));
+
+        var answer = Tools().Single(t => t.Name == "top_sources").Invoke(new JsonObject { ["range"] = "24h" }, CancellationToken.None);
+
+        Assert.False(answer.IsError, answer.Json);
+        var json = JsonNode.Parse(answer.Json)!;
+        Assert.Equal("read", (string)json["firewall_reading"]!["state"]!);
+        var source = json["result"]!["sources"]!.AsArray().Single(s => (string)s!["address"]! == "203.0.113.7")!;
+        Assert.Equal("blocked", (string)source["firewall"]!["state"]!);
+        Assert.Equal("withheld", (string)source["firewall"]!["rule"]!);
+        Assert.DoesNotContain("WPShield_RDP_BLOCK", answer.Json, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AttackerTextArrivesWrappedAsUntrustedWhenDetailIsAllowed()
     {

@@ -506,6 +506,20 @@ public sealed class AnalystRunnerTests : IDisposable
         }
     }
 
+    /// <summary>ADR 0010, amendment 7: what the operator already blocked is never recommended again, and unknown is never "not blocked".</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThePromptSaysABlockedTargetIsNeverRecommendedAgain(bool spanish)
+    {
+        foreach (var role in Enum.GetValues<AnalystRole>())
+        {
+            var prompt = AnalystPrompts.System(role, spanish, AnalystSettings.DefaultMaxToolCalls);
+            Assert.Contains("never recommend blocking it again", prompt, StringComparison.Ordinal);
+            Assert.Contains("unknown means the rules could not be read, never that nothing blocks it", prompt, StringComparison.Ordinal);
+        }
+    }
+
     /// <summary>A fixed clock whose timer fires only when <see cref="Elapse"/> is called.</summary>
     private sealed class ManualTimeout : TimeProvider
     {

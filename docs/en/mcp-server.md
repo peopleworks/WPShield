@@ -56,6 +56,14 @@ its ID, the number of its `W3SVC` log folder; `web_summary` lists the IDs the se
 about it or its /24 or /64 and the one in force now, its web counts and newest findings, its label, and
 whether the allow-list or a private range keeps the decision engine from deciding against it.
 
+`top_sources`, `web_top_sources`, `source_history` and `address_report` also say what your own Windows
+Firewall rules do about each address (`firewall`) and its network (`network_firewall`): `blocked`, `limited` to
+some ports, protocols or profiles, `partly`, `not_blocked` or `unknown`, with a `firewall_reading` that
+gives the read time. `not_blocked` is said only on a complete reading from the last 45 minutes in
+which every entry was understood. The
+rule's name comes back only with `mcp.host_details`, and the rules' address lists never leave
+([ADR 0014, amendment 6](adr/0014-analysis-and-proposals.md)).
+
 The host tools - `host_health`, `iis_sites`, `iis_posture`, `listening_ports`, `rdp_sessions` and
 `host_inventory` - answer what the server *is*, from the host facts of
 [ADR 0013](adr/0013-host-facts-and-the-command-center.md). They read the snapshots the WPShield
