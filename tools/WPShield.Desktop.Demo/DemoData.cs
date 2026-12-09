@@ -45,7 +45,8 @@ internal static class DemoData
             new(AuthFailureFeed.SecurityChannel, "read", null, null, RecentLogonCoverage,
                 failures.Count(f => f.Channel == AttemptPairing.SecurityChannel)),
             new(AuthFailureFeed.RdpCoreChannel, "read", null, null, RecentLogonCoverage,
-                failures.Count(f => f.Channel == AttemptPairing.RdpChannel))
+                failures.Count(f => f.Channel == AttemptPairing.RdpChannel)),
+            new(SqlLogonFeed.Channel, "read", null, null, null, failures.Count(f => f.Channel == AttemptPairing.SqlServerChannel))
         ]);
     }
 
@@ -94,6 +95,19 @@ internal static class DemoData
                     unknown ? "unknown-account" : "bad-password", smb ? 3 : 10, 1000 + failures.Count));
             }
         }
+        // SQL Server logins over the last day from one of the same sources: a login that exists, and a name that does not.
+        for (var hoursAgo = 22; hoursAgo >= 0; hoursAgo--)
+        {
+            var hour = Hour.AddHours(-hoursAgo);
+            for (var i = 0; i < 2 + hoursAgo % 4; i++)
+            {
+                var at = hour.AddMinutes(5 + i * 11).AddSeconds(17);
+                if (at >= Now) continue;
+                var guess = i % 3 == 2;
+                failures.Add(new(at, AttemptPairing.SqlServerChannel, addresses[4], null, guess ? "demo-reports" : "sa",
+                    guess ? "unknown-account" : "bad-password", null, 1000 + failures.Count));
+            }
+        }
         return failures;
     }
 
@@ -103,6 +117,8 @@ internal static class DemoData
         writer.Append(Failures);
         writer.BeginCoverage(EvidenceWriter.RawSource, Now.AddDays(-7), Now.AddHours(-24));
         writer.BeginCoverage(EvidenceWriter.RawSource, RecentLogonCoverage, Now);
+        writer.BeginCoverage(EvidenceWriter.SqlServerSource, Now.AddDays(-7), Now.AddHours(-24));
+        writer.BeginCoverage(EvidenceWriter.SqlServerSource, RecentLogonCoverage, Now);
         writer.RecordEngineStart(Now.AddHours(-5));
         writer.RecordDecision(new(Now.AddMinutes(-18), DecisionActions.WouldBlock, Addresses[0], DecisionRules.RepeatedFailures,
             DecisionActions.MonitorMode, "Repeated failed logons in the demo window", AttemptPairing.SecurityChannel, Now.AddMinutes(42)));

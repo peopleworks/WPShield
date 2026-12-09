@@ -19,6 +19,58 @@ public sealed class ProtectionStatusTests
     private static EvidenceCoverage Row(string status, DateTimeOffset from, DateTimeOffset to, string? reason = null) =>
         new(EvidenceWriter.RawSource, from, to, status, reason);
 
+    private static EvidenceCoverage SqlRow(string status, DateTimeOffset from, DateTimeOffset to, string? reason = null) =>
+        new(EvidenceWriter.SqlServerSource, from, to, status, reason);
+
+    /// <summary>
+    /// The SQL Server chip is earned from its own coverage (ADR 0009, amendment 3): green while it records, amber with the
+    /// remedy when the Application log cannot be read, and never green because Windows logons are being recorded.
+    /// </summary>
+    [Fact]
+    public void TheSqlServerChipIsEarnedFromItsOwnCoverage()
+    {
+        var collector = ProtectionStatus.Collector(Read());
+
+        var recording = ProtectionStatus.SqlLogins(Read() with { SqlCoverage = [SqlRow("collected", Now.AddHours(-3), Now)] }, collector, Running, false);
+        Assert.Equal((Tone.Green, "recording"), (recording.Tone, recording.Status));
+        Assert.Contains("18456", recording.Tooltip, StringComparison.Ordinal);
+        Assert.Contains("a quiet log, not a blind sensor", recording.Tooltip, StringComparison.Ordinal);
+        Assert.False(recording.Planned);
+
+        var blind = ProtectionStatus.SqlLogins(Read() with { SqlCoverage = [SqlRow("unavailable", Now.AddMinutes(-30), Now, "mssql-18456: access-denied")] },
+            collector, Running, false);
+        Assert.Equal((Tone.Amber, "configured but blind"), (blind.Tone, blind.Status));
+        Assert.Contains("the Application log (SQL Server logins) could not be read: access denied", blind.Tooltip, StringComparison.Ordinal);
+        Assert.Contains(EvidenceCollector.EventLogReadersRemedy, blind.Tooltip, StringComparison.Ordinal);
+
+        var retrying = ProtectionStatus.SqlLogins(Read() with
+        {
+            SqlCoverage = [SqlRow("collected", Now.AddHours(-3), Now.AddSeconds(-30)), SqlRow("unavailable", Now.AddSeconds(-30), Now, "mssql-18456: query-failed")]
+        }, collector, Running, true);
+        Assert.Equal((Tone.Amber, "registrando, con un problema"), (retrying.Tone, retrying.Status));
+        Assert.Contains("cada minuto", retrying.Tooltip, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheSqlServerChipNamesAnOlderCollectorAndNeverBlamesAStoppedOne()
+    {
+        // Windows logons recording and nothing at all from the SQL Server sensor: the collector running predates it.
+        var older = ProtectionStatus.SqlLogins(Read(), ProtectionStatus.Collector(Read()), Running, false);
+        Assert.Equal((Tone.Grey, "not read by this service"), (older.Tone, older.Status));
+        Assert.Contains("older than this desktop", older.Tooltip, StringComparison.Ordinal);
+
+        var stopped = Read(current: false) with { SqlCoverage = [SqlRow("collected", Now.AddHours(-3), Now.AddHours(-1))] };
+        var chip = ProtectionStatus.SqlLogins(stopped, ProtectionStatus.Collector(stopped), Stopped, false);
+        Assert.Equal((Tone.Grey, "not recording"), (chip.Tone, chip.Status));
+        Assert.Contains(ProtectionStatus.Time(Now.AddHours(-1)), chip.Tooltip, StringComparison.Ordinal);
+
+        var never = ProtectionStatus.SqlLogins(Read(current: false), ProtectionStatus.Collector(Read(current: false)), Stopped, false);
+        Assert.Contains("never recorded", never.Tooltip, StringComparison.Ordinal);
+
+        var unread = ProtectionStatus.SqlLogins(null, ProtectionStatus.Collector(null), Running, true);
+        Assert.Equal((Tone.Grey, "sin lectura"), (unread.Tone, unread.Status));
+    }
+
     private static DecisionRecord Decision(string action, string target, string rule, DateTimeOffset at, DateTimeOffset? until,
         string reason = "10 failed logons in 2 minutes (threshold 10 in 10 minutes)") =>
         new(at, action, target, rule, DecisionActions.MonitorMode, reason, "security-4625", until);
@@ -198,7 +250,8 @@ public sealed class ProtectionStatusTests
     {
         var planned = ProtectionStatus.Planned(spanish: false);
 
-        Assert.Equal(["SQL Server logins", "Requests to the sites (gateway)"], planned.Select(p => p.Name));
+        // SQL Server logins left this list when their sensor began recording (ADR 0009, amendment 3).
+        Assert.Equal(["Requests to the sites (gateway)"], planned.Select(p => p.Name));
         Assert.All(planned, p =>
         {
             Assert.True(p.Planned);

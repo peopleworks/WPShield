@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using WPShield.Cli;
@@ -32,6 +33,42 @@ public sealed class AttacksCommandTests : IDisposable
         .Append(store.Failure(50, "203.0.113.10", "admin"), store.Failure(40, "203.0.113.10", "admin"),
             store.Failure(30, "203.0.113.10", "sa", "unknown-account"), store.Failure(20, "203.0.113.11", "backup"),
             store.Failure(10, "198.51.100.7", "pedro"), store.Failure(5, null, type: 3));
+
+    /// <summary>
+    /// SQL Server logins are counted with Windows logons and keep a coverage line of their own (ADR 0009, amendment 3):
+    /// time their sensor did not record holds none of them, and the answer says so instead of letting it read as zero.
+    /// </summary>
+    [Fact]
+    public void SqlServerLogins_AreCountedAndTheirOwnCoverageIsStated()
+    {
+        Attacked().Covered(Now.AddHours(-6), Now, source: EvidenceWriter.SqlServerSource)
+            .Append(new AuthFailure(Now.AddMinutes(-3), AttemptPairing.SqlServerChannel, IPAddress.Parse("203.0.113.10"), null, "sa",
+                "bad-password", null, 9001));
+
+        var (exit, output, _) = Run("--range", "24h");
+        var (_, history, _) = Run("--source", "203.0.113.10");
+
+        Assert.Equal(0, exit);
+        Assert.Contains("SQL Server       logins recorded for part of the range", output, StringComparison.Ordinal);
+        Assert.Contains("sa  bad-password  SQL Server", history, StringComparison.Ordinal);
+        Assert.Contains("In this range    4 attempt(s)", history, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SqlServerLogins_NeverRecordedAreSaidToBeMissingNotZero()
+    {
+        Attacked();
+
+        var (exit, output, _) = Run();
+        var (_, json, _) = Run("--json");
+
+        Assert.Equal(0, exit);
+        Assert.Contains("SQL Server       logins not recorded in this range: none are counted, which is not the same as none tried",
+            output, StringComparison.Ordinal);
+        using var document = JsonDocument.Parse(json);
+        Assert.Equal("none", document.RootElement.GetProperty("sqlServerCoverage").GetProperty("state").GetString());
+        Assert.Equal("full", document.RootElement.GetProperty("coverage").GetProperty("state").GetString());
+    }
 
     [Fact]
     public void ElevatedWithNoStore_SaysThereIsNoStoreAndThatItIsNotTheSameAsNoAttacks()

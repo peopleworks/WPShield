@@ -181,8 +181,8 @@ public partial class AttacksWindow
             AttacksTab.Networks => (L("Evidence store  /  Windows", "Almacén de evidencia  /  Windows"),
                 L("Failed logons and web attack signals by source network.", "Inicios de sesión fallidos y señales de ataque web por red de origen.")),
             _ => (L("Security  /  Windows", "Seguridad  /  Windows"),
-                L("Failed Windows logons: Remote Desktop, SMB and network logons (Security 4625, RdpCoreTS 140).",
-                    "Inicios de sesión fallidos de Windows: Escritorio remoto, SMB e inicios de red (Seguridad 4625, RdpCoreTS 140)."))
+                L("Failed logons: Remote Desktop, SMB and network logons (Security 4625, RdpCoreTS 140) and SQL Server logins (Application 18456).",
+                    "Inicios de sesión fallidos: Escritorio remoto, SMB e inicios de red (Seguridad 4625, RdpCoreTS 140) y SQL Server (Aplicación 18456)."))
         };
     }
 

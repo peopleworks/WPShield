@@ -111,6 +111,37 @@ public sealed class EvidenceStoreTests : IDisposable
         Assert.Equal(1, summary.Sources);
     }
 
+    /// <summary>
+    /// Only a 4625 and a Remote Desktop 140 are one attempt. A SQL Server login beside a 4625 from the same address
+    /// in the same second is two attempts, and so are two of anything else.
+    /// </summary>
+    [Fact]
+    public void ASqlServerLoginIsNeverPairedWithAWindowsLogon()
+    {
+        var security = Failure(5, "198.51.100.4", type: 3);
+        var sql = Failure(5, "198.51.100.4", "sa", channel: AttemptPairing.SqlServerChannel, seconds: 0.5);
+        var nla = Failure(5, null, type: 3, seconds: 0.2);
+        var sqlLocal = Failure(5, null, "app", channel: AttemptPairing.SqlServerChannel, seconds: 0.4);
+        var rdp = Failure(5, "198.51.100.4", channel: AttemptPairing.RdpChannel, seconds: 1);
+
+        Assert.False(AttemptPairing.IsSameAttempt(security, sql));
+        Assert.False(AttemptPairing.IsSameAttempt(sql, security));
+        Assert.False(AttemptPairing.IsSameAttempt(nla, sqlLocal));
+        Assert.False(AttemptPairing.IsSameAttempt(sql, rdp));
+        Assert.True(AttemptPairing.IsSameAttempt(security, rdp));
+        Assert.Equal(2, AttemptPairing.Pair([security, sql]).Count);
+        Assert.Equal(2, AttemptPairing.Pair([nla, sqlLocal]).Count);
+
+        using var store = EvidenceStore.OpenForWriting(DbPath);
+        var writer = new EvidenceWriter(store);
+        Assert.Equal(2, writer.Append([security, sql]));
+        var summary = new EvidenceQueries(store).Summary(Now.AddHours(-1), Now);
+        Assert.Equal(2, summary.Attempts);
+        Assert.Equal(1, summary.Sources);
+        // Its own catch-up anchor: the collector reads the SQL Server channel from its last stored record.
+        Assert.Equal(sql.RecordId, writer.LastRecord(AttemptPairing.SqlServerChannel)?.RecordId);
+    }
+
     [Fact]
     public void ThePairingBufferHoldsRecordsUntilTheirPartnerCanArrive()
     {

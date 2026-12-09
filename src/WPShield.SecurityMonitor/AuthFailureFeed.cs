@@ -266,7 +266,7 @@ public static class AuthFailureFeed
         _ => 0
     };
 
-    private static DateTimeOffset Utc(DateTime time) => new(time.Kind == DateTimeKind.Utc ? time : time.ToUniversalTime(), TimeSpan.Zero);
+    internal static DateTimeOffset Utc(DateTime time) => new(time.Kind == DateTimeKind.Utc ? time : time.ToUniversalTime(), TimeSpan.Zero);
 
     internal static string? UnavailableReason(Exception error) => error switch
     {

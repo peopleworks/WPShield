@@ -4,16 +4,17 @@ using System.Text;
 
 namespace WPShield.Evidence;
 
-/// <summary>One failed Windows authentication, as the event log recorded it.</summary>
+/// <summary>One failed logon on this host, as an event log recorded it: to Windows, or to SQL Server.</summary>
 /// <param name="Channel">
-/// <c>security-4625</c> (Security log, any logon type) or <c>rdpcorets-140</c> (Remote Desktop's own
+/// <c>security-4625</c> (Security log, any logon type), <c>rdpcorets-140</c> (Remote Desktop's own
 /// record of a wrong user name or password, which carries the client address when NLA left 4625
-/// without one).
+/// without one) or <c>mssql-18456</c> (a failed SQL Server login, from the Application log; ADR 0009,
+/// amendment 3).
 /// </param>
 /// <param name="Address">The source address, or <see langword="null"/> when the record has none.</param>
 /// <param name="Account">
-/// The account name the client tried, cleaned and bounded by <see cref="EvidenceText.Clean"/>. The
-/// attacker chose this text; it is evidence, never a label to trust.
+/// The account name - or the SQL Server login - the client tried, cleaned and bounded by
+/// <see cref="EvidenceText.Clean"/>. The attacker chose this text; it is evidence, never a label to trust.
 /// </param>
 /// <param name="Reason">A stable code: <c>unknown-account</c>, <c>bad-password</c>, <c>locked-out</c>...</param>
 public sealed record AuthFailure(DateTimeOffset Timestamp, string Channel, IPAddress? Address, int? Port,
@@ -28,7 +29,20 @@ public static class AttemptPairing
 {
     public const string SecurityChannel = "security-4625";
     public const string RdpChannel = "rdpcorets-140";
+
+    /// <summary>
+    /// A failed SQL Server login (event 18456). Never paired: SQL Server authentication writes no 4625, and a
+    /// Windows authentication that Windows refused is a 4625 and a SQL Server 18452 or 17806, never an 18456.
+    /// </summary>
+    public const string SqlServerChannel = "mssql-18456";
+
     public static readonly TimeSpan Window = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// Whose accounts a record names: <c>sql</c> for a SQL Server login, <c>windows</c> for the rest. A login
+    /// named <c>sa</c> and a Windows account named <c>sa</c> are different accounts.
+    /// </summary>
+    public static string Realm(string channel) => channel == SqlServerChannel ? "sql" : "windows";
 
     /// <summary>
     /// How many earlier records one record is compared with. A flood of thousands of failures in the
@@ -37,9 +51,15 @@ public static class AttemptPairing
     /// </summary>
     public const int MaxCandidates = 256;
 
+    /// <summary>
+    /// Whether two records are one attempt: a 4625 and a Remote Desktop 140, and nothing else. Any other pair -
+    /// a SQL Server login beside a 4625 from the same address, say - is two attempts.
+    /// </summary>
     public static bool IsSameAttempt(AuthFailure a, AuthFailure b)
     {
-        if (a.Channel == b.Channel || (a.Timestamp - b.Timestamp).Duration() > Window) return false;
+        if (!(a.Channel == SecurityChannel && b.Channel == RdpChannel) && !(a.Channel == RdpChannel && b.Channel == SecurityChannel))
+            return false;
+        if ((a.Timestamp - b.Timestamp).Duration() > Window) return false;
         var rdp = a.Channel == RdpChannel ? a : b;
         var security = ReferenceEquals(rdp, a) ? b : a;
         // NLA: 4625 type 3 without an address, 140 with it. Otherwise both name the same address.

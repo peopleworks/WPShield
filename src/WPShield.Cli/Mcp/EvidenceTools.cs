@@ -277,7 +277,7 @@ internal sealed partial class EvidenceTools
                 }).ToArray()),
                 ["truncated"] = rows.Count > MaxLimit
             };
-            notes.Add("Only failed logons record coverage today. Other evidence kinds (the events table) carry no coverage intervals, so their absence proves nothing.");
+            notes.Add("Failed Windows logons (source auth-failures) and SQL Server logins (source sql-logons) each record their own coverage. Other evidence kinds (the events table) carry no coverage intervals, so their absence proves nothing.");
         });
     });
 
@@ -321,7 +321,7 @@ internal sealed partial class EvidenceTools
                 }).ToArray()),
                 ["truncated"] = kinds.Count > MaxLimit
             };
-            notes.Add("Failed Windows logons are not listed here: they have their own tools (attacks_summary, top_sources, source_history).");
+            notes.Add("Failed Windows logons and SQL Server logins are not listed here: they have their own tools (attacks_summary, top_sources, source_history).");
         });
     });
 
@@ -531,7 +531,8 @@ internal sealed partial class EvidenceTools
     private static JsonObject CoverageStatement(EvidenceQueries queries, TimeRange period, IReadOnlyList<EvidenceCoverage>? rows = null)
     {
         rows ??= queries.Coverage(period.From, period.To);
-        return CoverageStatement(rows, period, rows.Select(r => r.Source).Prepend(EvidenceWriter.RawSource));
+        // Both logon sources are always named: a store or a range the SQL Server sensor never recorded says so.
+        return CoverageStatement(rows, period, rows.Select(r => r.Source).Prepend(EvidenceWriter.SqlServerSource).Prepend(EvidenceWriter.RawSource));
     }
 
     /// <summary>The same statement for the sources named, in that order, whether or not they recorded anything.</summary>

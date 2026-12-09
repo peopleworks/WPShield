@@ -111,7 +111,9 @@ internal static class Screenshots
         };
         TextOptions.SetTextRenderingMode(surface, TextRenderingMode.Grayscale);
         // A canvas keeps the surface at design size on smaller monitors without detaching WPF templates.
-        var host = new Canvas();
+        // It is not hit-testable: the window is shown, if transparently, so wherever the pointer happens to
+        // rest would otherwise draw a hover border or a highlighted row into the capture.
+        var host = new Canvas { IsHitTestVisible = false };
         host.Children.Add(surface);
         window.Content = host;
         window.Width = Width;

@@ -24,7 +24,7 @@ internal sealed class WPShieldMcpTools(EvidenceTools tools)
     private const string Site = "Only this IIS site, by its ID: the number of its W3SVC log folder. web_summary lists the IDs the sensor knows.";
 
     [McpServerTool(Name = "attacks_summary", Title = "Failed logons: summary", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Totals of failed Windows logons recorded on this server (Remote Desktop, SMB and other network logons): attempts, source addresses, attempts on nonexistent accounts, and from when the range was fully recorded." + Safety)]
+    [Description("Totals of failed logons recorded on this server - Windows logons (Remote Desktop, SMB and other network logons) and SQL Server logins from the network: attempts, source addresses, attempts on nonexistent accounts, and from when the range was fully recorded. Each source has its own coverage." + Safety)]
     public CallToolResult AttacksSummary(
         [Description(Range)] string? range = null,
         [Description(From)] string? from = null,
@@ -77,7 +77,7 @@ internal sealed class WPShieldMcpTools(EvidenceTools tools)
         Result("decisions", () => tools.Decisions(range, limit, target, from, to));
 
     [McpServerTool(Name = "evidence_kinds", Title = "Other evidence: kinds", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("The kinds of evidence other than failed Windows logons stored in a range (for example HTTP requests the gateway refused, SQL Server or FTP logons), with a count for each." + Safety)]
+    [Description("The kinds of evidence other than failed logons stored in a range (for example HTTP requests the gateway refused, or FTP logons), with a count for each. Failed Windows logons and SQL Server logins have their own tools." + Safety)]
     public CallToolResult EvidenceKinds(
         [Description(Range)] string? range = null,
         [Description(From)] string? from = null,

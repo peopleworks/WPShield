@@ -104,11 +104,9 @@ public partial class ProtectionWindow : Window
         GridTable.Attach(Rows, "protection", spanish, Search);
         AnalystMenu.AttachTarget<ProtectionRow>(Rows, spanish, row => row.Target,
             target => AnalystWindow.Open(Owner ?? this, spanish, target));
-        var planned = ProtectionStatus.Planned(spanish);
-        (SqlText.Text, SqlStatus.Text, SqlChip.ToolTip) = (planned[0].Name, planned[0].Status, planned[0].Tooltip);
-        (GatewayText.Text, GatewayStatus.Text, GatewayChip.ToolTip) = (planned[1].Name, planned[1].Status, planned[1].Tooltip);
-        AutomationProperties.SetName(SqlChip, planned[0].Name + ": " + planned[0].Status);
-        AutomationProperties.SetName(GatewayChip, planned[1].Name + ": " + planned[1].Status);
+        var gateway = ProtectionStatus.Planned(spanish)[0];
+        (GatewayText.Text, GatewayStatus.Text, GatewayChip.ToolTip) = (gateway.Name, gateway.Status, gateway.Tooltip);
+        AutomationProperties.SetName(GatewayChip, gateway.Name + ": " + gateway.Status);
         TabInForce.IsChecked = true;
         timer.Tick += OnTick;
         Render();
@@ -202,6 +200,14 @@ public partial class ProtectionWindow : Window
         AutomationProperties.SetName(LogonChip, logons.Name + ": " + logons.Status);
         AutomationProperties.SetHelpText(LogonChip, logons.Tooltip);
 
+        var sql = ProtectionStatus.SqlLogins(read, collector, serviceRead, spanish);
+        SqlText.Text = sql.Name;
+        SqlStatus.Text = sql.Status;
+        SqlDot.Fill = Brush(sql.Tone);
+        SqlChip.ToolTip = sql.Tooltip;
+        AutomationProperties.SetName(SqlChip, sql.Name + ": " + sql.Status);
+        AutomationProperties.SetHelpText(SqlChip, sql.Tooltip);
+
         var counts = ProtectionStatus.Counts(read, now);
         WouldBlockValue.Text = counts.WouldBlock;
         ProtectedValue.Text = counts.Protected;
@@ -236,6 +242,10 @@ public partial class ProtectionWindow : Window
         LogonStatus.Text = reading;
         LogonDot.Fill = Grey;
         LogonChip.ToolTip = null;
+        SqlText.Text = ProtectionStatus.SqlLogins(null, ProtectionStatus.Collector(null), serviceRead, spanish).Name;
+        SqlStatus.Text = reading;
+        SqlDot.Fill = Grey;
+        SqlChip.ToolTip = null;
         foreach (var value in new[] { WouldBlockValue, ProtectedValue, RefusedValue, ReportValue }) value.Text = "—";
         TabInForce.Content = ProtectionStatus.TabTitle(DecisionTab.InForce, "—", spanish);
         TabDay.Content = ProtectionStatus.TabTitle(DecisionTab.Day, "—", spanish);
