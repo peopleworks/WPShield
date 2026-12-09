@@ -32,6 +32,47 @@ public sealed class ProtectionStatusTests
                 active ?? [], false),
             day ?? [], month ?? [], dayRows ?? [], monthRows ?? [], dayCoverage, monthCoverage, JsonValue.Create("monitor"), labels);
 
+    /// <summary>A decision beside the operator's own rule: marked, and muted only when the rule blocks it whole on every port.</summary>
+    [Fact]
+    public void ADecisionRowSaysWhetherTheOperatorsOwnFirewallAlreadyBlocksItsTarget()
+    {
+        var active = new DecisionRecord[]
+        {
+            new(Now.AddMinutes(-20), DecisionActions.WouldBlock, "203.0.113.0/24", DecisionRules.Network, DecisionActions.MonitorMode,
+                "Synthetic", AttemptPairing.SecurityChannel, Now.AddMinutes(40)),
+            new(Now.AddMinutes(-20), DecisionActions.WouldBlock, "198.51.100.7", DecisionRules.RepeatedFailures, DecisionActions.MonitorMode,
+                "Synthetic", AttemptPairing.SecurityChannel, Now.AddMinutes(40))
+        };
+        var blocks = OperatorBlockIndex.From(FirewallBlocks.Read(new FirewallPolicy(1, 0, 0,
+            [new FirewallRule(true, true, false, 256, null, "203.0.113.0/24", 7, null, "WPShield_WEB_BLOCK")]), null, Now.AddMinutes(-5)), Now);
+
+        var rows = ProtectionStatus.Rows(Read(active: active) with { Blocks = blocks }, DecisionTab.InForce, "", spanish: true, Now);
+
+        Assert.Equal("Bloqueada por ti · WPShield_WEB_BLOCK", rows.Single(r => r.Target == "203.0.113.0/24").Firewall);
+        Assert.True(rows.Single(r => r.Target == "203.0.113.0/24").Blocked);
+        Assert.Equal("", rows.Single(r => r.Target == "198.51.100.7").Firewall);
+        Assert.Equal("203.0.113.0/24", Assert.Single(ProtectionStatus.Rows(Read(active: active) with { Blocks = blocks }, DecisionTab.InForce,
+            "web_block", false, Now)).Target);
+        // Without a reading, nothing is marked and nothing is muted.
+        Assert.All(ProtectionStatus.Rows(Read(active: active), DecisionTab.InForce, "", false, Now), r => Assert.False(r.Blocked));
+    }
+
+    [Theory]
+    [InlineData(false, 5, "firewall: 1 rule of yours that blocks, 2 entries, read 2026-")]
+    [InlineData(true, 5, "firewall: 1 regla tuya que bloquea, 2 entradas, leídas 2026-")]
+    [InlineData(false, 120, "firewall: old reading (2026-")]
+    [InlineData(true, 120, "firewall: lectura antigua (2026-")]
+    public void TheFooterSaysHowFreshTheFirewallReadingIs(bool spanish, int minutesAgo, string expected)
+    {
+        var blocks = OperatorBlockIndex.From(FirewallBlocks.Read(new FirewallPolicy(1, 0, 0,
+            [new FirewallRule(true, true, false, 256, null, "203.0.113.0/24,198.51.100.0/24", 7, null, "WPShield_WEB_BLOCK")]), null,
+            Now.AddMinutes(-minutesAgo)), Now);
+
+        Assert.StartsWith(expected, FirewallMarks.Status(blocks, spanish), StringComparison.Ordinal);
+        Assert.Equal(spanish ? "firewall: el servicio aún no ha leído tus reglas" : "firewall: the service has not read your rules yet",
+            FirewallMarks.Status(OperatorBlockIndex.None, spanish));
+    }
+
     [Fact]
     public void TheCollectorIsRecordingOnlyWhenTheStoresOneDefinitionSaysSo()
     {

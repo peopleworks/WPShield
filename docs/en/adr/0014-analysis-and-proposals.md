@@ -355,6 +355,39 @@ counts as his. The first step is the fact that section 5 decided and the as-buil
    were read. A missing, stale, unreadable or truncated reading is shown as such, never as "not blocked".
 3. **The impact view** of section 6.
 
+## Amendment 4 - the marks, and what is left to do (2026-12-08, accepted by Pedro Hernández)
+
+The second step of amendment 3. The operator works his blocks with the 80/20 of the Networks tab: block the few networks
+that make most of the attempts, then look again. Once they are blocked, they stay at the top of the list and hide what
+comes next.
+
+**Built now.**
+
+- **One index, `OperatorBlockIndex`,** built from the newest `firewall_blocks` snapshot. Every view asks it, so no two
+  views can disagree. It answers whether a rule of the operator's covers an address or a network **whole** or **partly**,
+  names the rule, and says when the rule is limited to some ports. A rule on every port wins over one limited to ports,
+  and a whole cover over a partial one.
+- **A "Firewall" column** in Attacks, Web, Networks, a network's addresses and Protection: *Blocked by you*,
+  *Blocked on TCP 3389* or *Partly blocked*, with the rule's name, which is shown as untrusted text. A row blocked whole on
+  every port is muted.
+- **"Pending only"**, one choice for the Attacks, Web and Networks tabs, sets aside the rows blocked whole on every port
+  and says how many it set aside. In Networks it ranks what is left again. In Logons and Web, its share and cumulative
+  share become shares of the networks still listed. The list is the channel's ranked top and the channel's total
+  includes attempts with no address, so these are shares of the list, never of the channel, and the note under the
+  table says so. The 80% line then marks the networks worth blocking next.
+- **Every footer states the reading:** how many rules block, how many entries, how many WPShield could not check, and when
+  they were read.
+
+**Unknown is still never "not blocked".** Rows are set aside only on a complete, current reading. A reading older than
+three collector cycles (45 minutes), a `partial` one, an unreadable firewall or no snapshot at all leaves "Pending only"
+off, and its tooltip says why. An old or partial reading still marks what it knew, and a window left open judges its
+reading again at every render. A network that is only partly covered, or covered only on some ports, on one protocol or
+on some firewall profiles, is marked and never set aside: part of it may still reach the host. The snapshot does not say
+which profile is active, so a rule on some profiles is never taken as covering.
+
+**Unchanged.** It is evidence. Nothing here reaches the decision engine, its protected list or `AddressProtection`, and
+nothing changes the firewall. The desktop reads the store read-only, as before. The analyst still has no tool for it.
+
 ## Revisiting this decision
 
 - After the first month of proposals on the real host: compare what was proposed with what the

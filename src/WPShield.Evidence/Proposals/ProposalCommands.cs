@@ -153,6 +153,33 @@ public static class OperatorBlocks
         return false;
     }
 
+    /// <summary>
+    /// The address ranges of a rule's entries that WPShield can check. <c>*</c> and <c>Any</c> cover every IPv4 and IPv6
+    /// address; an entry it cannot check gives no range, so it never counts as covering anything.
+    /// </summary>
+    internal static IReadOnlyList<(IPAddress First, IPAddress Last)> Ranges(IEnumerable<string> entries)
+    {
+        var ranges = new List<(IPAddress First, IPAddress Last)>();
+        foreach (var entry in entries)
+        {
+            if (entry is "*" || entry.Equals("Any", StringComparison.OrdinalIgnoreCase))
+            {
+                ranges.Add((IPAddress.Any, IPAddress.Broadcast));
+                ranges.Add((IPAddress.IPv6Any, IPAddress.Parse("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff")));
+            }
+            else if (Range(entry) is { } range) ranges.Add(range);
+        }
+        return ranges;
+    }
+
+    /// <summary>Whether a range covers every address of <paramref name="target"/>.</summary>
+    internal static bool Contains((IPAddress First, IPAddress Last) range, IPNetwork target) => Within(target, range.First, range.Last);
+
+    /// <summary>Whether a range covers some address of <paramref name="target"/>.</summary>
+    internal static bool Overlaps((IPAddress First, IPAddress Last) range, IPNetwork target) =>
+        target.BaseAddress.AddressFamily == range.First.AddressFamily &&
+        Compare(range.First, Last(target)) <= 0 && Compare(target.BaseAddress, range.Last) <= 0;
+
     /// <summary>Whether WPShield can check what an entry covers: <c>*</c>, an address, a network or a range.</summary>
     internal static bool Parses(string entry) =>
         entry is "*" || entry.Equals("Any", StringComparison.OrdinalIgnoreCase) || Range(entry) is not null;

@@ -373,6 +373,40 @@ para después.
    bloqueada».
 3. **La vista de impacto** de la sección 6.
 
+## Enmienda 4 - las marcas, y lo que queda por hacer (2026-12-08, aceptada por Pedro Hernández)
+
+El segundo paso de la enmienda 3. El operador trabaja sus bloqueos con el 80/20 de la pestaña Redes: bloquea las pocas
+redes que concentran la mayoría de los intentos y vuelve a mirar. Una vez bloqueadas, siguen arriba en la lista y tapan
+lo que viene después.
+
+**Lo que se construye ahora.**
+
+- **Un índice, `OperatorBlockIndex`,** construido con la foto más reciente de `firewall_blocks`. Todas las vistas le
+  preguntan a él, así que dos vistas no pueden discrepar. Responde si una regla del operador cubre una dirección o una red
+  **entera** o **en parte**, nombra la regla y dice cuándo la regla se limita a algunos puertos. Una regla en todos los
+  puertos gana a una limitada a puertos, y una cobertura entera a una parcial.
+- **Una columna «Firewall»** en Ataques, Web, Redes, las direcciones de una red y Protección: *Bloqueada por ti*,
+  *Bloqueada en TCP 3389* o *Bloqueada en parte*, con el nombre de la regla, que se muestra como texto no confiable. Una
+  fila bloqueada entera en todos los puertos se ve atenuada.
+- **«Solo lo pendiente»**, una sola elección para las pestañas Ataques, Web y Redes, aparta las filas bloqueadas enteras en
+  todos los puertos y dice cuántas apartó. En Redes vuelve a numerar lo que queda. En Accesos y Web, su proporción y su
+  proporción acumulada pasan a ser proporciones de las redes que siguen en la lista. La lista es lo más alto del canal y
+  el total del canal incluye intentos sin dirección, así que son proporciones de la lista, nunca del canal, y la nota bajo
+  la tabla lo dice. La línea del 80 % marca entonces las redes que conviene bloquear después.
+- **Cada pie de vista dice la lectura:** cuántas reglas bloquean, cuántas entradas, cuántas no pudo comprobar WPShield y
+  cuándo se leyeron.
+
+**Lo desconocido sigue sin ser «no bloqueado».** Solo se apartan filas con una lectura completa y actual. Una lectura de
+más de tres ciclos del recolector (45 minutos), una `partial`, un firewall ilegible o la falta de foto dejan «Solo lo
+pendiente» apagado, y su descripción emergente dice por qué. Una lectura antigua o parcial sigue marcando lo que sabía, y
+una ventana abierta vuelve a juzgar su lectura en cada repintado. Una red cubierta solo en parte, o solo en algunos
+puertos, en un protocolo o en algunos perfiles del firewall, se marca y nunca se aparta: una parte de ella aún puede llegar
+al host. La foto no dice qué perfil está activo, así que una regla en algunos perfiles nunca se toma como cobertura.
+
+**Sin cambios.** Es evidencia. Nada de esto llega al motor de decisiones, a su lista de protegidas ni a
+`AddressProtection`, y nada cambia el firewall. El escritorio lee el almacén en solo lectura, como antes. El analista
+sigue sin herramienta para esto.
+
 ## Revisar esta decisión
 
 - Tras el primer mes de propuestas en el servidor real: comparar lo propuesto con lo que el operador

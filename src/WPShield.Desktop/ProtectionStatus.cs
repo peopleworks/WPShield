@@ -23,7 +23,7 @@ namespace WPShield.Desktop;
 internal sealed record ProtectionRead(DateTimeOffset At, IReadOnlyList<EvidenceCoverage> RecentCoverage, ActiveDecisions Active,
     IReadOnlyDictionary<string, long> DayCounts, IReadOnlyDictionary<string, long> MonthCounts,
     IReadOnlyList<DecisionRecord> Day, IReadOnlyList<DecisionRecord> Month, string DayCoverage, string MonthCoverage,
-    JsonNode? Mode, JsonNode? Labels);
+    JsonNode? Mode, JsonNode? Labels, OperatorBlockIndex? Blocks = null);
 
 /// <summary>The evidence store as the Protection window asks it: one read-only open per refresh, closed again at once.</summary>
 internal interface IProtectionStore
@@ -52,7 +52,7 @@ internal sealed class EvidenceProtectionStore(string path, Func<bool> elevated) 
             queries.Decisions(day, end, Shown + 1), queries.Decisions(month, end, Shown + 1),
             CoverageReport.Analyse(queries.Coverage(day, now), day, now).State,
             CoverageReport.Analyse(queries.Coverage(month, now), month, now).State,
-            settings.Get(DefenseSettings.Mode), settings.Get(AddressLabels.SettingKey));
+            settings.Get(DefenseSettings.Mode), settings.Get(AddressLabels.SettingKey), OperatorBlockIndex.ReadFrom(store, now));
     }
 }
 
@@ -114,7 +114,9 @@ internal sealed record SensorChip(string Name, Tone Tone, string Status, string 
 internal enum DecisionTab { InForce, Day, Month }
 
 /// <summary>One row of the decisions table, cleaned for display.</summary>
-internal sealed record ProtectionRow(string Target, string Label, string Rule, string Action, string Reason, string Since, string Until)
+/// <param name="Firewall">What the operator's own firewall rules do about the target (<see cref="FirewallMarks"/>); empty when nothing.</param>
+internal sealed record ProtectionRow(string Target, string Label, string Rule, string Action, string Reason, string Since, string Until,
+    string Firewall = "", bool Blocked = false)
 {
     /// <summary>What the target column sorts by: an address or a network as a number (<see cref="AddressOrder"/>).</summary>
     public string TargetSortKey => AddressOrder.Key(Target);
@@ -122,7 +124,8 @@ internal sealed record ProtectionRow(string Target, string Label, string Rule, s
     internal bool Matches(string query) => query.Length == 0 ||
         Target.Contains(query, StringComparison.OrdinalIgnoreCase) ||
         Label.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-        Rule.Contains(query, StringComparison.OrdinalIgnoreCase);
+        Rule.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+        Firewall.Contains(query, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <param name="WouldBlock">Would-block decisions in force now.</param>
@@ -425,15 +428,18 @@ internal static class ProtectionStatus
     {
         if (read is null) return [];
         var matcher = AddressLabels.From(read.Labels);
+        var blocks = (read.Blocks ?? OperatorBlockIndex.None).At(now);
         IEnumerable<DecisionRecord> records = tab switch
         {
             DecisionTab.InForce => read.Active.Decisions.Where(d => d.ExpiresAt > now),
             DecisionTab.Day => read.Day.Take(EvidenceProtectionStore.Shown),
             _ => read.Month.Take(EvidenceProtectionStore.Shown)
         };
-        return records.Select(d => new ProtectionRow(DisplayText.Clean(d.Target, 64), LabelOf(read.Labels, matcher, d.Target),
-                DisplayText.Clean(d.RuleId, 16), AttackDecisions.Action(d.Action, spanish), DisplayText.Clean(d.Reason, 200),
-                Time(d.Timestamp), d.ExpiresAt is { } until && d.Action != DecisionActions.Expire ? Time(until) : ""))
+        return records.Select(d => (Decision: d, Mark: blocks.For(d.Target))).Select(r => new ProtectionRow(
+                DisplayText.Clean(r.Decision.Target, 64), LabelOf(read.Labels, matcher, r.Decision.Target),
+                DisplayText.Clean(r.Decision.RuleId, 16), AttackDecisions.Action(r.Decision.Action, spanish), DisplayText.Clean(r.Decision.Reason, 200),
+                Time(r.Decision.Timestamp), r.Decision.ExpiresAt is { } until && r.Decision.Action != DecisionActions.Expire ? Time(until) : "",
+                FirewallMarks.Text(r.Mark, spanish), FirewallMarks.Hides(blocks, r.Mark)))
             .Where(r => r.Matches(query.Trim())).ToArray();
     }
 

@@ -181,3 +181,5 @@ server. What leaves is what an assistant asks `wpshield mcp` or the AI analyst f
 executable file names, restart times and bugcheck codes, and `withheld` for names, paths and addresses;
 with it on, the names come back as untrusted text. `wpshield mcp` reads the setting when it starts.
 `firewall_blocks` has no tool: your rules and their addresses stay on the server (ADR 0014, section 8).
+The desktop reads it locally to mark what you already blocked and to set it aside with **Pending only**
+([operator reference](operator-reference.md#what-you-already-blocked), ADR 0014, amendment 4).

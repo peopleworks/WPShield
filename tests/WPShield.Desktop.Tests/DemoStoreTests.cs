@@ -49,6 +49,10 @@ public sealed class DemoStoreTests
         Assert.Contains(ports.Listeners, port => port.Port == 445 && port.Red);
         Assert.Contains(ports.Listeners, port => port.Verdict == ExposureVerdicts.Restricted);
         Assert.NotNull(host.Latest(HostFacts.Inventory, HostFacts.Services));
+        var blocks = OperatorBlockIndex.ReadFrom(store, now);
+        Assert.True(blocks.Complete);
+        Assert.True(blocks.For("198.51.100.41")!.Done);
+        Assert.Null(blocks.For("192.0.2.0/24"));
         Assert.Single(host.InventoryChanges(week, now, HostFacts.Tasks));
     }
 

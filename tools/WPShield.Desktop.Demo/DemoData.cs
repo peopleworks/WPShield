@@ -190,6 +190,13 @@ internal static class DemoData
             new("TCP", 443, "any", null, "demo-web.exe", null, ExposureVerdicts.OpenToAny, false),
             new("TCP", 5985, "specific", Addresses[7], "demo-admin.exe", null, ExposureVerdicts.Restricted, false)
         ], true)));
+        // The operator's own block rules: one network whole and one address, so the views show both kinds of mark and
+        // "Pending only" has something to set aside. The would-block network stays unblocked: it is what is left to do.
+        writer.Write(FirewallBlocks.Read(new FirewallPolicy(1, 0, 0,
+        [
+            new FirewallRule(true, true, false, 256, null, "198.51.100.0/24", 7, null, "WPShield_RDP_BLOCK"),
+            new FirewallRule(true, true, false, 256, null, "203.0.113.21", 7, null, "WPShield_WEB_BLOCK")
+        ]), null, Now.AddMinutes(-4)));
         writer.Write(HostFactReading.Of(HostFacts.Sites, null, Now.AddMinutes(-4), new HostSites(
             Sites.Select((name, i) => new HostSite(i + 1, name, "Started", [new("https", 443, name, false)],
                 $"demo-pool-{i % 10 + 1}", i % 10 < 6 ? "SpecificUser" : "ApplicationPoolIdentity", i % 10 < 6)).ToArray())));

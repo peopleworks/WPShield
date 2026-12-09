@@ -36,7 +36,7 @@ public partial class AttacksWindow
 
     internal sealed record WebSiteChoice(long? Id, string Name);
     internal sealed record WebCard(string Title, string Value, string? Note = null, bool Alert = false);
-    internal sealed record WebRow(WebSource Source, string Label, double Share)
+    internal sealed record WebRow(WebSource Source, string Label, double Share, string Firewall = "", bool Blocked = false)
     {
         public long Observations => Source.Observations + Source.LoginPosts + Source.XmlrpcPosts;
 
@@ -74,6 +74,7 @@ public partial class AttacksWindow
             (L("Network", "Red"), L("Network", "Red"), "Source.Network", 130, GridColumnKind.Address),
             (L("Neighbors", "Vecinas"), L("Neigh.", "Vec."), "Source.Neighbors", 66, GridColumnKind.Number),
             (L("Share of recorded requests", "Proporción de peticiones registradas"), "%", nameof(WebRow.Share), 65, GridColumnKind.Percent),
+            (L("Your firewall rules", "Tus reglas del firewall"), "Firewall", nameof(WebRow.Firewall), 190, GridColumnKind.Text),
             (L("Decision", "Decisión"), L("Decision", "Decisión"), null, 80, GridColumnKind.Text),
             (L("Last (UTC)", "Último (UTC)"), L("Last", "Último"), "Source.Last", 138, GridColumnKind.Time)
         ];
@@ -112,6 +113,7 @@ public partial class AttacksWindow
             new SortDescription("Source.Requests", ListSortDirection.Descending),
             new SortDescription("Source.Findings", ListSortDirection.Descending),
             new SortDescription(nameof(WebRow.AddressSortKey), ListSortDirection.Ascending));
+        FirewallMarks.MuteBlockedRows(WebRows);
         GridTable.Attach(WebRows, "web", spanish);
         AttachAnalystAction<WebRow>(WebRows, row => row.Source.Address);
         BindWebSites([]);
@@ -309,6 +311,7 @@ public partial class AttacksWindow
     private void RenderWeb(StoredWebEvidence data)
     {
         webSnapshot = data;
+        TakeBlocks(data.Blocks);
         BindWebSites(data.Sites);
         WebElevate.Visibility = Visibility.Collapsed;
         WebCoverage.Text = CoverageText(data);
@@ -316,8 +319,14 @@ public partial class AttacksWindow
         RenderWebChart();
 
         var requests = data.Summary.Requests;
-        var rows = data.Sources.Select(source => new WebRow(source, AttackBoard.LabelFor(data.Labels, source.Address),
-            requests > 0 ? (double)source.Requests / requests : 0)).ToArray();
+        var marked = data.Sources.Select(source =>
+        {
+            var mark = blocks.For(source.Address);
+            return new WebRow(source, AttackBoard.LabelFor(data.Labels, source.Address), requests > 0 ? (double)source.Requests / requests : 0,
+                FirewallMarks.Text(mark, spanish), FirewallMarks.Hides(blocks, mark));
+        }).ToArray();
+        var hidden = Hiding ? marked.Count(row => row.Blocked) : 0;
+        var rows = Hiding ? marked.Where(row => !row.Blocked).ToArray() : marked;
         var current = rows.FirstOrDefault(row => row.Source.Address == webSelected);
         bindingWeb = true;
         GridRefresh.Replace(WebRows, rows, static item => (item as WebRow)?.Source.Address);
@@ -337,7 +346,8 @@ public partial class AttacksWindow
         var summary = data.Summary;
         WebFooter.Text = EvidenceOnly + "  ·  " +
             L($"{rows.Length:N0} of {summary.Sources:N0} addresses shown. Whole-hour totals from {Minute(summary.HoursFrom)} to {Minute(summary.HoursTo)} UTC.",
-                $"{rows.Length:N0} de {summary.Sources:N0} direcciones visibles. Totales por horas completas de {Minute(summary.HoursFrom)} a {Minute(summary.HoursTo)} UTC.");
+                $"{rows.Length:N0} de {summary.Sources:N0} direcciones visibles. Totales por horas completas de {Minute(summary.HoursFrom)} a {Minute(summary.HoursTo)} UTC.") +
+            "  ·  " + BlocksFooter(hidden);
         if (!data.HasData) WebFooter.Text = EvidenceOnly;
     }
 

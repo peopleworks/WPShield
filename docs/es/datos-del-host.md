@@ -194,3 +194,5 @@ puerto, nombres de archivo de ejecutables, horas de reinicio y códigos de panta
 de nombres, rutas y direcciones; encendido, los nombres vuelven como texto no confiable. `wpshield mcp` lee
 el ajuste al arrancar.
 `firewall_blocks` no tiene herramienta: tus reglas y sus direcciones no salen del servidor (ADR 0014, sección 8).
+El escritorio lo lee en local para marcar lo que ya bloqueaste y apartarlo con **Solo lo pendiente**
+([referencia del operador](referencia-operador.md#lo-que-ya-bloqueaste), ADR 0014, enmienda 4).

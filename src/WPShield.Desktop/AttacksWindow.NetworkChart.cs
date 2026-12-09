@@ -25,7 +25,22 @@ public partial class AttacksWindow
     private void RenderNetworkChart()
     {
         NetworkBars = [];
-        if (networkSnapshot is { Channels: var channels })
+        if (networkListed is { } listed)
+        {
+            // "Pending only": the chart draws what is still listed, and its cumulative line is a share of that list.
+            var both = networkMode == NetworkMode.Both;
+            var running = 0.0;
+            var bars = listed.Take(ChartNetworkLimit).Select(row => both
+                ? new NetworkBar(row.Network, row.CombinedShare ?? 0, running += row.CombinedShare ?? 0)
+                : new NetworkBar(row.Network, ListedValue(row, networkMode), row.CumulativeShare ?? 0)).ToList();
+            if (listed.Length > bars.Count)
+                bars.Add(both
+                    ? new(L("Other networks", "Otras redes"), listed.Skip(bars.Count).Sum(row => row.CombinedShare ?? 0),
+                        listed.Sum(row => row.CombinedShare ?? 0), true)
+                    : new(L("Other networks", "Otras redes"), listed.Skip(bars.Count).Sum(row => ListedValue(row, networkMode)), 1, true));
+            NetworkBars = bars;
+        }
+        else if (networkSnapshot is { Channels: var channels })
         {
             var logons = channels.Logons;
             var web = channels.Web;

@@ -25,9 +25,11 @@ internal sealed record AttackBucket(DateTimeOffset Start, DateTimeOffset End, in
 /// empty when none, "—" when the store could not be read.
 /// </param>
 /// <param name="UnknownAttempts">Attempts on account names that do not exist, as a count; <c>UnknownShare</c> is the same as a share.</param>
+/// <param name="Firewall">What the operator's own firewall rules do about the address (<see cref="FirewallMarks"/>); empty when nothing.</param>
+/// <param name="Blocked">Blocked whole, on every port, by a complete reading: the row is muted and "Pending only" sets it aside.</param>
 internal sealed record AttackSource(string Address, int Attempts, DateTimeOffset First, DateTimeOffset Last,
     int? Accounts, string TopAccounts, double UnknownShare, string LogonTypes, string Network, int Neighbors, string Label = "",
-    string Decision = "", int UnknownAttempts = 0)
+    string Decision = "", int UnknownAttempts = 0, string Firewall = "", bool Blocked = false)
 {
     /// <summary>What the address column sorts by: the address as a number (<see cref="AddressOrder"/>).</summary>
     public string AddressSortKey => AddressOrder.Key(Address);
@@ -39,7 +41,8 @@ internal sealed record AttackSource(string Address, int Attempts, DateTimeOffset
         Address.Contains(query, StringComparison.OrdinalIgnoreCase) ||
         TopAccounts.Contains(query, StringComparison.OrdinalIgnoreCase) ||
         Network.StartsWith(query, StringComparison.OrdinalIgnoreCase) ||
-        Label.Contains(query, StringComparison.OrdinalIgnoreCase);
+        Label.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+        Firewall.Contains(query, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <param name="Detailed">False when the answer comes from hourly aggregates: counts exact, names gone.</param>
