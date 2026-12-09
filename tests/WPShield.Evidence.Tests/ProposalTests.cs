@@ -329,6 +329,40 @@ public sealed class ProposalTests : IDisposable
         Assert.Equal(operators, OperatorBlocks.IsOperators(Rule(name, "*", group)));
     }
 
+    /// <summary>Names the operator chose count too, as the rule's name or its start, without regard to case.</summary>
+    [Theory]
+    [InlineData("Block RDP attackers", true)]
+    [InlineData("block rdp attackers 2026", true)]
+    [InlineData("  Block RDP attackers", true)]
+    [InlineData("Old Block RDP attackers", false)]
+    [InlineData("Another program's rule", false)]
+    public void ARuleIsTheOperatorsByANameTheOperatorChose(string name, bool operators)
+    {
+        IReadOnlyList<string> names = ["Block RDP attackers", " "];
+        Assert.Equal(operators, OperatorBlocks.IsOperators(Rule(name, "*", null), names));
+        Assert.False(OperatorBlocks.IsOperators(Rule(name, "*", null)));
+        var target = new IPNetwork(IPAddress.Parse("203.0.113.0"), 24);
+        Assert.Equal(operators, OperatorBlocks.Covering([Rule(name, "203.0.113.0/24")], target, names) is not null);
+        Assert.Null(OperatorBlocks.Covering([Rule(name, "203.0.113.0/24")], target));
+    }
+
+    [Theory]
+    [InlineData("""["Block RDP attackers","Web abusers"]""", null)]
+    [InlineData("""[]""", null)]
+    [InlineData("""["  "]""", SettingProblemCode.RuleName)]
+    [InlineData("""["bad\u0007name"]""", SettingProblemCode.RuleName)]
+    [InlineData("""[7]""", SettingProblemCode.RuleName)]
+    [InlineData("""{"a":"b"}""", SettingProblemCode.RuleNameList)]
+    public void TheRuleNameSettingTakesAShortListOfPrintableNames(string json, SettingProblemCode? problem)
+    {
+        var definition = SettingCatalog.All[OperatorRuleSettings.Names];
+        Assert.Equal(problem, definition.ValidateDetailed(System.Text.Json.Nodes.JsonNode.Parse(json)!)?.Code);
+        var tooMany = new System.Text.Json.Nodes.JsonArray(Enumerable.Range(0, OperatorRuleSettings.MaxNames + 1)
+            .Select(i => (System.Text.Json.Nodes.JsonNode?)("Rule " + i)).ToArray());
+        Assert.Equal(SettingProblemCode.TooMany, definition.ValidateDetailed(tooMany)?.Code);
+        Assert.Equal(SettingEffect.NextUse, definition.Effect);
+    }
+
     [Fact]
     public void ARuleCoversATargetOnlyWhenItBlocksAllOfIt()
     {

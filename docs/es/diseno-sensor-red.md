@@ -350,6 +350,7 @@ wpshield settings history
 | `proposals.max_commands` | `50` | próximo uso | Máximo de comandos o entradas de lista que imprime una ejecución |
 | `proposals.review_days` | `90` | próximo uso | Días hasta la fecha de revisión escrita en cada regla generada |
 | `proposals.return_days` | `2` | próximo uso | Días con intentos que convierten a un objetivo decidido en reincidente, propuesto esté activo o no |
+| `firewall.rule_names` | `[]` | próximo uso | Nombres de tus propias reglas de bloqueo del firewall, además del grupo `WPShield` y los nombres que empiezan por `WPShield`; cada uno coincide con una regla que se llama así o empieza así. Lo leen `wpshield proposals`, `firewall_blocks` (en un máximo de 15 minutos) y `wpshield host --live` |
 
 `list`, `get` y `history` abren el almacén en solo lectura y, si no pueden abrirlo, fallan en lugar
 de mostrar los valores por defecto. `set` y `reset` necesitan una consola elevada y un `--reason`.

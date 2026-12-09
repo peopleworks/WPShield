@@ -393,7 +393,7 @@ public sealed class HostCommandTests : IDisposable
     {
         Recorded();
         var (_, never, _) = Run();
-        store.Write(s => new HostFactsWriter(s).Write(new Source().ReadBlocks(default) with { TakenAt = Now.AddMinutes(-5) }));
+        store.Write(s => new HostFactsWriter(s).Write(new Source().ReadBlocks([], default) with { TakenAt = Now.AddMinutes(-5) }));
         var (_, read, _) = Run();
 
         Assert.Contains("firewall_blocks  no snapshot yet", never, StringComparison.Ordinal);
@@ -456,8 +456,8 @@ public sealed class HostCommandTests : IDisposable
             new(true, true, false, 256, null, "203.0.113.9", 7, null, "Another program's rule")
         ];
 
-        public HostFactReading ReadBlocks(CancellationToken cancellationToken) =>
-            FirewallBlocks.Read(new FirewallPolicy(1, 0, 0, Rules), null, Now);
+        public HostFactReading ReadBlocks(IReadOnlyList<string> ruleNames, CancellationToken cancellationToken) =>
+            FirewallBlocks.Read(new FirewallPolicy(1, 0, 0, Rules), null, Now, ruleNames);
 
         public HostFactReading ReadSessions(DateTimeOffset since, CancellationToken cancellationToken) =>
             HostFactReading.Of(HostFacts.Sessions, null, Now,

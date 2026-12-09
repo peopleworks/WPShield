@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using WPShield.Evidence;
+using WPShield.Evidence.Proposals;
 using WPShield.SecurityMonitor;
 
 namespace WPShield.Cli;
@@ -220,7 +221,8 @@ internal static class HostCommand
         if (fact is null or HostFacts.Ports) readings.Add(Guard(HostFacts.Ports, null, () => source.ReadPorts(token)));
         if (fact is null or HostFacts.Sessions)
             readings.Add(Guard(HostFacts.Sessions, null, () => source.ReadSessions(at - HostFacts.SessionWindow, token)));
-        if (fact is null or HostFacts.Blocks) readings.Add(Guard(HostFacts.Blocks, null, () => source.ReadBlocks(token)));
+        if (fact is null or HostFacts.Blocks)
+            readings.Add(Guard(HostFacts.Blocks, null, () => source.ReadBlocks(RuleNames(path, elevated()), token)));
         foreach (var inventoryKind in fact is null ? HostFacts.InventoryKinds : fact == HostFacts.Inventory ? [kind!] : [])
         {
             readings.Add(Guard(HostFacts.Inventory, inventoryKind, () =>
@@ -245,6 +247,20 @@ internal static class HostCommand
     }
 
     /// <summary>The attempted account names, for the full-name indicator of a live read; <see langword="null"/> when the store is unreadable.</summary>
+    /// <summary>The operator's own rule names from the store's settings; none when the store cannot be read.</summary>
+    private static IReadOnlyList<string> RuleNames(string path, bool elevated)
+    {
+        try
+        {
+            using var store = EvidenceAccess.OpenReadOnly(path, elevated);
+            return OperatorRuleSettings.Read(new EvidenceSettings(store));
+        }
+        catch (Exception exception) when (exception is EvidenceAccessException or SqliteException)
+        {
+            return [];
+        }
+    }
+
     private static IReadOnlyList<string>? AttemptedNames(string path, bool elevated, DateTimeOffset at)
     {
         try

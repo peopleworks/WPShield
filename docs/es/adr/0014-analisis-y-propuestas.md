@@ -407,6 +407,23 @@ al host. La foto no dice qué perfil está activo, así que una regla en algunos
 `AddressProtection`, y nada cambia el firewall. El escritorio lee el almacén en solo lectura, como antes. El analista
 sigue sin herramienta para esto.
 
+## Enmienda 5 - nombres de regla que elige el operador (2026-12-08, aceptada por Pedro Hernández)
+
+El primer punto que la enmienda 3 dejó para un cambio propio. El grupo `WPShield` y un nombre que empieza por `WPShield`
+siguen contando siempre. Un operador cuyas reglas antiguas tienen otros nombres los pone en **`firewall.rule_names`**:
+hasta 20 entradas de 1 a 64 caracteres imprimibles, cada una coincide con una regla que se llama así o cuyo nombre empieza
+así, sin distinguir mayúsculas.
+
+- **Un ajuste, todos los lectores.** `wpshield proposals` marca `blocked` con él, la lectura de `firewall_blocks` del
+  recolector lo toma de los ajustes del almacén en cada lectura (en el hilo del bucle, el único que toca SQLite), y
+  `wpshield host --live` lo lee del almacén cuando puede y sigue sin él cuando no. La CLI y el escritorio no pueden
+  discrepar sobre de quién es una regla.
+- **Un nombre dice de quién es una regla, nunca qué hace.** Una regla que coincide se sigue leyendo por lo que es: una regla
+  que permite nunca es un bloqueo, una regla desactivada nunca cuenta y sus direcciones se comprueban como las de cualquier
+  otra.
+- Es un ajuste del catálogo con la auditoría de siempre: `NextUse`, validado, anotado en `settings_history` y editable como
+  lista en la ventana **Configuración** del escritorio.
+
 ## Revisar esta decisión
 
 - Tras el primer mes de propuestas en el servidor real: comparar lo propuesto con lo que el operador
