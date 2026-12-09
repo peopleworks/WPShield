@@ -816,7 +816,7 @@ public sealed class EvidenceCollectorTests : IDisposable
     {
         for (var i = 0; i < 5; i++)
         {
-            clock.Now = Now.AddMinutes(10 * i);
+            clock.Now = Now.AddMinutes(10.0 * i);
             CollectorSession.Start(SqlCollector(), clock.Now).Stop(clock.Now.AddMinutes(5));
         }
 

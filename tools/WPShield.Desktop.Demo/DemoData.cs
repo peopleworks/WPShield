@@ -101,7 +101,7 @@ internal static class DemoData
             var hour = Hour.AddHours(-hoursAgo);
             for (var i = 0; i < 2 + hoursAgo % 4; i++)
             {
-                var at = hour.AddMinutes(5 + i * 11).AddSeconds(17);
+                var at = hour.AddMinutes(5 + i * 11.0).AddSeconds(17);
                 if (at >= Now) continue;
                 var guess = i % 3 == 2;
                 failures.Add(new(at, AttemptPairing.SqlServerChannel, addresses[4], null, guess ? "demo-reports" : "sa",

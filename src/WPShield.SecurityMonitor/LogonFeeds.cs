@@ -33,15 +33,12 @@ public static class LogonFeeds
 
     private sealed class Both(IDisposable windows, IDisposable sql) : IDisposable
     {
+        // SQL Server's feed first; the Windows feed is disposed even when that throws.
         public void Dispose()
         {
-            try
+            using (windows)
             {
                 sql.Dispose();
-            }
-            finally
-            {
-                windows.Dispose();
             }
         }
     }
