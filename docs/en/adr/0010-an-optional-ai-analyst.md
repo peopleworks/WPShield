@@ -494,6 +494,8 @@ desktop reads (ADR 0014, amendment 6). No tool and no parameter is added, so the
 - **The rule's name** is the operator's text about this host, so it leaves only with `mcp.host_details`, as untrusted
   text, and reads `withheld` otherwise.
 - **Unknown is never "not blocked".** `not_blocked` is said only on a complete reading from the last 45 minutes.
+- **The instructions say what it means:** a target marked `blocked` is never recommended again, and `unknown` is never
+  read as "nothing blocks it". The paragraph sits outside the numbered rules, which stay as they were.
 - **The disclosure says so:** the list of what leaves names the firewall state, and, with `mcp.host_details`, the rules'
   names. The operator confirms that list before a conversation's first send, as before.
 

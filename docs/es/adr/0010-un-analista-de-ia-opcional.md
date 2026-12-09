@@ -523,6 +523,8 @@ que el presupuesto del esquema estricto no cambia.
   no confiable, y si no se lee `withheld`.
 - **Lo desconocido nunca es «no bloqueado».** `not_blocked` solo se dice con una lectura completa de los últimos 45
   minutos.
+- **Las instrucciones dicen lo que significa:** un objetivo marcado `blocked` nunca se vuelve a recomendar, y `unknown`
+  nunca se lee como «nada lo bloquea». El párrafo queda fuera de las reglas numeradas, que no cambian.
 - **La divulgación lo dice:** la lista de lo que sale nombra el estado del firewall y, con `mcp.host_details`, los nombres
   de las reglas. El operador confirma esa lista antes del primer envío de una conversación, como antes.
 
