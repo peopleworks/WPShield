@@ -29,10 +29,10 @@ internal sealed class WindowsHostFactSource : IHostFactSource
 
     public HostFactReading ReadPorts(CancellationToken cancellationToken) => HostPortsReader.Read(cancellationToken);
 
-    public HostFactReading ReadBlocks(CancellationToken cancellationToken)
+    public HostFactReading ReadBlocks(IReadOnlyList<string> ruleNames, CancellationToken cancellationToken)
     {
         var (policy, problem) = HostPortsReader.ReadPolicy(cancellationToken);
-        return FirewallBlocks.Read(policy, problem, DateTimeOffset.UtcNow);
+        return FirewallBlocks.Read(policy, problem, DateTimeOffset.UtcNow, ruleNames);
     }
 
     public HostFactReading ReadSessions(DateTimeOffset since, CancellationToken cancellationToken) =>

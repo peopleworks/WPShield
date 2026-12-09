@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using WPShield.Evidence;
+using WPShield.Evidence.Proposals;
 
 namespace WPShield.SecurityMonitor;
 
@@ -48,6 +49,7 @@ internal sealed class HostFactsSession
     private readonly HostFactsSensor owner;
     private readonly HostFactsWriter writer;
     private readonly HostFactsQueries queries;
+    private readonly EvidenceSettings settings;
     private readonly string storePath;
     private readonly Dictionary<string, DateTimeOffset> due = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> lastStatus = new(StringComparer.Ordinal);
@@ -66,6 +68,7 @@ internal sealed class HostFactsSession
         this.storePath = storePath;
         writer = new HostFactsWriter(store);
         queries = new HostFactsQueries(store);
+        settings = new EvidenceSettings(store);
         // Every fact is read at start; then each on its own cadence.
         foreach (var job in Jobs) due[job] = now;
         owner.Logger.LogInformation(
@@ -135,7 +138,7 @@ internal sealed class HostFactsSession
             "restarts" => RestartWork(source, now, token),
             HostFacts.Sessions => () => source.ReadSessions(now - HostFacts.SessionWindow, token),
             HostFacts.Ports => () => source.ReadPorts(token),
-            HostFacts.Blocks => () => source.ReadBlocks(token),
+            HostFacts.Blocks => BlocksWork(source, token),
             HostFacts.Sites => () => source.ReadSites(token),
             HostFacts.Posture => () => source.ReadPosture(token),
             _ => () => source.ReadInventory(name[(HostFacts.Inventory.Length + 1)..], token)
@@ -156,6 +159,13 @@ internal sealed class HostFactsSession
             running = null;
             Complete(new Job(name, now, task, cancellation), now);
         }
+    }
+
+    /// <summary>The operator's rule names are read here, on the loop thread, which alone touches SQLite.</summary>
+    private Func<object> BlocksWork(IHostFactSource source, CancellationToken token)
+    {
+        var names = OperatorRuleSettings.Read(settings);
+        return () => source.ReadBlocks(names, token);
     }
 
     private Func<object> RestartWork(IHostFactSource source, DateTimeOffset now, CancellationToken token)

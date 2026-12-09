@@ -36,7 +36,8 @@ public interface IHostFactSource
     /// The operator's own Windows Firewall rules (ADR 0014, section 5). A source that cannot read the firewall says so:
     /// not measured, never an empty list.
     /// </summary>
-    HostFactReading ReadBlocks(CancellationToken cancellationToken) =>
+    /// <param name="ruleNames">The operator's own rule names, read from the store's settings (<see cref="WPShield.Evidence.Proposals.OperatorRuleSettings"/>).</param>
+    HostFactReading ReadBlocks(IReadOnlyList<string> ruleNames, CancellationToken cancellationToken) =>
         HostFactReading.Failed(HostFacts.Blocks, null, DateTimeOffset.UtcNow, HostFactStatus.NotMeasured, "not-measured",
             "This source does not read the Windows Firewall.");
 }

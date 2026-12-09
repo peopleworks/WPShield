@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using WPShield.Evidence;
+using WPShield.Evidence.Proposals;
 
 namespace WPShield.SecurityMonitor.Tests;
 
@@ -53,6 +54,26 @@ public sealed class HostFactsSensorTests : IDisposable
         Assert.Equal(2, source.Calls[HostFacts.Blocks]);
         Assert.Equal(2, source.Calls["restarts"]);
         Assert.Equal(1, source.Calls[HostFacts.Posture]);
+    }
+
+    /// <summary>The operator's own rule names come from the store's settings, read again at every blocks read.</summary>
+    [Fact]
+    public void TheBlocksReadUsesTheOperatorsRuleNamesFromTheSettings()
+    {
+        var source = new FakeHostFactSource();
+        using var store = EvidenceStore.OpenForWriting(StorePath);
+        var session = Sensor(source).Start(store, StorePath, Now);
+        for (var i = 0; i < 10; i++) session.Tick(Now.AddSeconds(i));
+        Assert.Empty(source.RuleNames!);
+        var first = new HostFactsQueries(store).Latest(HostFacts.Blocks)!.Value<HostFirewallBlocks>()!;
+        Assert.Equal(["WPShield_RDP_BLOCK"], first.Rules.Select(rule => rule.Name));
+
+        new EvidenceSettings(store).Set(OperatorRuleSettings.Names, """["block rdp"]""", "test", "Name my older rule", Now);
+        for (var i = 0; i < 7; i++) session.Tick(Now.AddMinutes(15).AddSeconds(i));
+
+        Assert.Equal(["block rdp"], source.RuleNames);
+        var second = new HostFactsQueries(store).Latest(HostFacts.Blocks)!.Value<HostFirewallBlocks>()!;
+        Assert.Equal(["WPShield_RDP_BLOCK", "Block RDP attackers"], second.Rules.Select(rule => rule.Name));
     }
 
     [Fact]
@@ -260,11 +281,16 @@ internal sealed class FakeHostFactSource : IHostFactSource
             new HostPorts([new HostListener("TCP", 445, "any", null, "System", "System", ExposureVerdicts.OpenToAny, true)], true));
     }
 
-    public HostFactReading ReadBlocks(CancellationToken cancellationToken)
+    /// <summary>The rule names the last blocks read was given, read by the sensor from the store's settings.</summary>
+    public IReadOnlyList<string>? RuleNames { get; private set; }
+
+    public HostFactReading ReadBlocks(IReadOnlyList<string> ruleNames, CancellationToken cancellationToken)
     {
         Count(HostFacts.Blocks);
+        RuleNames = ruleNames;
         return FirewallBlocks.Read(new FirewallPolicy(1, 0, 0,
-            [new FirewallRule(true, true, false, 6, "3389", "203.0.113.0/24", 7, null, "WPShield_RDP_BLOCK")]), null, TakenAt);
+            [new FirewallRule(true, true, false, 6, "3389", "203.0.113.0/24", 7, null, "WPShield_RDP_BLOCK"),
+             new FirewallRule(true, true, false, 256, null, "198.51.100.0/24", 7, null, "Block RDP attackers")]), null, TakenAt, ruleNames);
     }
 
     public HostFactReading ReadSessions(DateTimeOffset since, CancellationToken cancellationToken)

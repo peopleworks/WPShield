@@ -94,12 +94,13 @@ internal static class ProposalsCommand
             {
                 var settings = new EvidenceSettings(store);
                 var options = ProposalSettings.Read(settings);
+                var ruleNames = OperatorRuleSettings.Read(settings);
                 var pass = protection().Begin(DefenseOptions.Read(settings));
                 var (rules, firewallProblem) = firewall();
                 var at = now();
                 var set = new ProposalQueries(store).Build(at, options,
                     network => pass.Check(network) is { Verdict: not ProtectionVerdict.Decide } refused ? refused.Reason ?? "protected" : null,
-                    network => rules is null ? null : OperatorBlocks.Covering(rules, network));
+                    network => rules is null ? null : OperatorBlocks.Covering(rules, network, ruleNames));
 
                 if (export is not null) return Export(output, error, set, export);
                 if (shell is { } chosen) return Commands(output, set, at, chosen, ports, firewallProblem);

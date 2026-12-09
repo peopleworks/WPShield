@@ -388,6 +388,21 @@ which profile is active, so a rule on some profiles is never taken as covering.
 **Unchanged.** It is evidence. Nothing here reaches the decision engine, its protected list or `AddressProtection`, and
 nothing changes the firewall. The desktop reads the store read-only, as before. The analyst still has no tool for it.
 
+## Amendment 5 - rule names the operator chooses (2026-12-08, accepted by Pedro Hernández)
+
+The first item that amendment 3 left for its own change. Group `WPShield` and a name that starts with `WPShield` still
+always count. An operator whose older rules have other names lists them in **`firewall.rule_names`**: up to 20 entries of
+1 to 64 printable characters, each matching a rule whose name is it or starts with it, without regard to case.
+
+- **One setting, every reader.** `wpshield proposals` marks `blocked` with it, the collector's `firewall_blocks` read
+  takes it from the store's settings at every read (on the loop thread, which alone touches SQLite), and
+  `wpshield host --live` reads it from the store when it can, and goes without it when it cannot. The CLI and the desktop
+  cannot disagree about whose a rule is.
+- **A name says whose a rule is, never what it does.** A rule that matches is still read for what it is: an allow rule is
+  never a block, a disabled rule never counts, and its addresses are checked like any other's.
+- It is a catalog setting with the usual audit: `NextUse`, validated, recorded in `settings_history`, edited in the
+  desktop's **Settings** window as a list.
+
 ## Revisiting this decision
 
 - After the first month of proposals on the real host: compare what was proposed with what the

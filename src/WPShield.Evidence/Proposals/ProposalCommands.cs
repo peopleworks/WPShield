@@ -114,24 +114,30 @@ public static partial class ProposalCommands
 /// </summary>
 public static class OperatorBlocks
 {
-    /// <summary>Whether a rule is the operator's, by group or by name.</summary>
-    public static bool IsOperators(FirewallRule rule)
+    /// <summary>
+    /// Whether a rule is the operator's: group <c>WPShield</c>, a name that starts with <c>WPShield</c>, or a name that is
+    /// or starts with one of <paramref name="names"/> (<see cref="OperatorRuleSettings"/>), all without regard to case.
+    /// </summary>
+    public static bool IsOperators(FirewallRule rule, IReadOnlyList<string>? names = null)
     {
         ArgumentNullException.ThrowIfNull(rule);
+        var name = rule.Name?.TrimStart();
         return string.Equals(rule.Group?.Trim(), ProposalCommands.Group, StringComparison.OrdinalIgnoreCase) ||
-               (rule.Name?.TrimStart().StartsWith("WPShield", StringComparison.OrdinalIgnoreCase) ?? false);
+               (name?.StartsWith("WPShield", StringComparison.OrdinalIgnoreCase) ?? false) ||
+               (name is not null && names is not null &&
+                names.Any(chosen => chosen.Trim().Length > 0 && name.StartsWith(chosen.Trim(), StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>
     /// The name of an enabled inbound block rule of the operator's that covers all of <paramref name="target"/>, or
     /// <see langword="null"/>. A rule limited to ports still counts: it is the operator's block of that target.
     /// </summary>
-    public static string? Covering(IEnumerable<FirewallRule> rules, IPNetwork target)
+    public static string? Covering(IEnumerable<FirewallRule> rules, IPNetwork target, IReadOnlyList<string>? names = null)
     {
         ArgumentNullException.ThrowIfNull(rules);
         foreach (var rule in rules)
         {
-            if (!rule.Enabled || !rule.Inbound || rule.Allow || !IsOperators(rule)) continue;
+            if (!rule.Enabled || !rule.Inbound || rule.Allow || !IsOperators(rule, names)) continue;
             if (Covers(rule.RemoteAddresses, target)) return rule.Name ?? "(unnamed rule)";
         }
         return null;

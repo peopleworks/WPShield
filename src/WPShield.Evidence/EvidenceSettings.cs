@@ -71,6 +71,7 @@ public static class SettingCatalog
             SettingEffect.NextStart),
     }.Concat(Decisions.DefenseSettings.Definitions()).Concat(AnalystSettings.Definitions())
       .Concat(WebSettings.Definitions()).Concat(Proposals.ProposalSettings.Definitions())
+      .Concat(Proposals.OperatorRuleSettings.Definitions())
       .ToDictionary(d => d.Key, StringComparer.Ordinal);
 
     public const int MaxLabels = 1000;
