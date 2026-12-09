@@ -12,12 +12,20 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ## [Unreleased]
 
+### Added
+
+- **SQL Server logins** (ADR 0009, amendment 3; ADR 0007, amendment 2). The WPShield service records failed SQL Server logins from the network - event 18456 in the Application log, from every Database Engine instance - beside failed Windows logons, and its decision engine counts them in Monitor. An address's failures add up across both services, while an account belongs to its service: the SQL Server login `sa` and a Windows account `sa` are two accounts. Each attempt keeps the login, a reason code and the address, never the reason text, because SQL Server writes the requested database into it. A login from the host itself is not read. Their coverage is their own (`sql-logons`): an Application log the service cannot read is SQL Server's gap, retried every minute, and never stops Windows logons. **Attacks** reads them live and from the store, with `SQL` in its type column; **Protection** earns its **SQL Server logins** chip, which said "planned"; the command center's attack tile, now **Logon attacks**, says whether SQL Server's were recorded for the hour; `wpshield attacks` gives their coverage a line of its own and `sqlServerCoverage` in JSON; and the MCP tools and the analyst count them as failed logons.
+
 ### Fixed
 
 - **`wpshield host blocks` no longer stops with "The range must end after it starts"** right after the
   collector starts. The first reading of your rules spans no time, and the seen-again section read the
   evidence over that empty range. It now says your rules were read once and that seen again starts with
   the next reading, within 15 minutes; `--json` gives `"followed": false`.
+
+### Known limitations
+
+- An instance whose login auditing does not record failed logins writes nothing to read, and the SQL Server sensor cannot tell that from a quiet instance. A translated instance's reasons all read `other`: they count as failures, never as names that exist or not. Lockouts (18486) and expired logins (18487, 18488) are not read yet. Past the detailed retention, the hourly aggregates no longer say which service an attempt came from.
 
 ## [0.3.0] - 2026-12-09
 

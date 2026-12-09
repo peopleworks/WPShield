@@ -24,7 +24,8 @@ decisions WPShield made. The decision behind it, and everything this page summar
 | "When did the attempts peak?" | `attack_timeline` |
 | "Was the collector running all of yesterday? Is that quiet hour real?" | `coverage` |
 | "Why was this address blocked? What did WPShield decide today?" | `decisions` |
-| "What other evidence is there - refused HTTP requests, SQL Server logons?" | `evidence_kinds`, `evidence_events` |
+| "Is SQL Server being attacked?" | `attacks_summary`, `top_sources`, `source_history`; their coverage names `sql-logons` beside `auth-failures` |
+| "What other evidence is there - refused HTTP requests, FTP logons?" | `evidence_kinds`, `evidence_events` |
 | "What is the retention? May you show account names?" | `list_settings` |
 | "Which addresses are labelled as ours?" | `address_labels` |
 | "What did the IIS logs show today? Did a PHP file answer that should not have? Which sites' logs were not read?" | `web_summary` |

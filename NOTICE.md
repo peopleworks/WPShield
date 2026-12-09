@@ -101,7 +101,7 @@ continuous integration so the claim stays falsifiable.
 *WordPress* is a registered trademark of the WordPress Foundation. *WooCommerce*, *Jetpack* and
 *Automattic* are trademarks of Automattic Inc. *Elementor* is a trademark of Elementor Ltd.
 *Google* and *Site Kit* are trademarks of Google LLC. *Microsoft*, *Windows*, *Windows Server*,
-*Internet Information Services (IIS)*, *Microsoft Defender*, *Azure*, *.NET* and *GitHub* are
+*Internet Information Services (IIS)*, *Microsoft Defender*, *SQL Server*, *Azure*, *.NET* and *GitHub* are
 trademarks of Microsoft Corporation. *PHP* is a trademark of The PHP Group. *Cloudflare* is a
 trademark of Cloudflare, Inc. *Claude* is a trademark of Anthropic.
 

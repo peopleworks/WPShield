@@ -48,6 +48,10 @@ failed logons and then follows new ones live:
   Windows often writes 4625 without the client address; Remote Desktop's own record carries it. A
   4625 and a 140 for the same attempt, within two seconds, are counted once: the one with the
   address is kept, and when both have it the 4625 is kept because it names the account.
+- **SQL Server 18456** (Windows Logs → Application), from every Database Engine instance on the host:
+  failed SQL Server logins that came from the network. They are never paired with a Windows record,
+  and their **Type** says `SQL`. A line under the cards says when the Application log could not
+  be read or does not reach back over the whole window ([ADR 0009, amendment 3](adr/0009-deciding-what-to-block.md)).
 
 The cards show failed attempts, distinct source addresses, the share of attempts on account names
 that do not exist (guessing, rather than a known user mistyping) and the last hour. The timeline
@@ -161,10 +165,13 @@ network)** is green when it recorded within the allowance; amber when it is conf
 its coverage reports a problem, with a tooltip that names the cause and the remedy (for an unreadable
 Security log: add `NT SERVICE\WPShield` to Event Log Readers and restart the service, or run
 `wpshield evidence collect` elevated when there is no service); grey when nothing is recording or the
-store could not be read. **SQL Server logins** and **Requests to the sites (gateway)** are drawn
-dotted and disabled, marked **planned**: [ADR 0007](adr/0007-local-evidence-store.md) names both as
-later sources of the evidence store, but neither is recorded into it yet, so the engine does not see
-them.
+store could not be read. **SQL Server logins** is earned the same way from its own coverage (source
+`sql-logons`), never from the Windows collector's: green while it records - also on a host without
+SQL Server, where the Application log is read and holds nothing to record - amber with the cause and
+the remedy when the log cannot be read, and grey when nothing records or the collector running is
+older than the desktop. **Requests to the sites (gateway)** is drawn dotted and disabled, marked
+**planned**: [ADR 0007](adr/0007-local-evidence-store.md) names it as a later source of the evidence
+store, but it is not recorded into it yet, so the engine does not see it.
 
 **Decisions (Monitor).** Four counts: **would block** decisions in force now, and **protected**,
 **refused** and **report** records of the last 24 hours, counted exactly in the store. **In force**,
@@ -269,6 +276,10 @@ tried, its attempts per hour or per day, and its latest attempts. `--range` defa
   types and single attempts are no longer kept for that period.
 - **Coverage:** recorded for the whole range, the gaps with the reason the service wrote down, or
   none. A range nobody recorded is `no data` (exit code 2, `null` in JSON), never zero.
+- **SQL Server:** whether SQL Server logins were recorded for the whole range, part of it or none of
+  it (`sqlServerCoverage` in JSON). They are counted with Windows logons, and a time their sensor did
+  not record holds none of them, which is not the same as nobody trying. Their latest attempts say
+  `SQL Server` where a Windows attempt gives its logon type.
 - **Range:** from 24 hours up a range starts on a whole hour (30 days on a whole UTC day), so it is
   never shorter than its name and the hourly totals add up exactly.
 
@@ -278,6 +289,7 @@ Range            last 24 hours: 2026-11-23 23:00 to 2026-11-24 23:54 UTC
 Records          detailed: every attempt and the account it named
 Coverage         gaps - these times were not recorded and read as no data, never as zero:
                    2026-11-24 14:54 to 2026-11-24 16:34 UTC  (service-stopped: service not running)
+SQL Server       logins recorded for part of the range: the rest holds none, which is not the same as none tried
 
 Failed attempts       725  (8 without a source address)
 Source addresses      5
@@ -362,7 +374,10 @@ decision is a record of what Block mode would have done. Block mode needs the en
 PR #86), which does not exist yet; `defense.mode` accepts only `monitor` until it does.
 
 **What it sees.** Only live failed logons, after a 4625 and a 140 of the same attempt have been
-paired, and only records that arrived after the service started. The catch-up read at start is stored
+paired, and only records that arrived after the service started. Failed SQL Server logins from the
+network are live evidence too ([amendment 3](adr/0009-deciding-what-to-block.md)): an address's
+failures add up across both services, an account belongs to its service, and a decision SQL Server
+asked for has `requested_by` `mssql-18456`. The catch-up read at start is stored
 and never handed to the engine. That includes its last seconds, which go through the pairing buffer
 with the live records, so they are marked by channel and record ID rather than by a time cut. The
 engine never reads the `decisions` table. Its state lives in memory and ends with the process: a
@@ -797,6 +812,10 @@ completed and whether capture drops occurred. If Windows omits the source port, 
 result is `unknown`. That run exercises missing evidence and leaves a positive match unverified.
 
 ### SQL Server login evidence
+
+This is an on-demand reader of one instance, and it stays name-free. The WPShield service also
+records failed SQL Server logins continuously, from every instance, into the evidence store, login
+names included (see [Attacks](#attacks) and [ADR 0009, amendment 3](adr/0009-deciding-what-to-block.md)).
 
 Read one minute of existing **Windows Logs → Application** events for one local Database Engine
 instance. The standalone command needs permission to read Application and runs independently of

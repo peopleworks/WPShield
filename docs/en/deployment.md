@@ -138,8 +138,8 @@ same directory, and exercises the edit against a real copy of the shipped file.
 
 ### The evidence collector and Event Log Readers
 
-The service continuously records **failed Windows logons**, **IIS W3C evidence** and **host facts**
-into the local evidence store of
+The service continuously records **failed Windows logons**, **failed SQL Server logins**, **IIS W3C
+evidence** and **host facts** into the local evidence store of
 [ADR 0007](adr/0007-local-evidence-store.md),
 `C:\ProgramData\WPShield\evidence\wpshield-evidence.db`. It runs inside the gateway's process,
 because there is one WPShield service. On start it catches up from the Windows logs since the last
@@ -150,6 +150,14 @@ could not, and why. A quiet period and an unrecorded one never look alike.
 
 Stored history never restores a block. The live logon decision engine remains in Monitor. The IIS
 and host-fact readers write evidence only.
+
+Failed SQL Server logins (event 18456, from every Database Engine instance on the host) come from
+the **Application log**, which the service account reads without joining any group, and only from
+the network: a login from the host itself is not read. They keep a coverage of their own
+(`sql-logons`), so an unreadable Application log is SQL Server's gap, retried every minute, and never
+stops Windows logon collection. An instance writes 18456 only while its login auditing records
+failed logins, which is SQL Server's default; WPShield never changes that setting.
+[ADR 0009, amendment 3](adr/0009-deciding-what-to-block.md)
 
 To read Security event 4625, add the service account to **Event Log Readers** from elevated
 PowerShell. The SID works on every Windows language. **Do not run the service as an administrator:**
