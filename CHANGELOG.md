@@ -6,11 +6,17 @@ section, because in a research preview what a change does not yet cover matters 
 changes — and the project will follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it reaches its first release.
 
-WPShield has **not** been released yet. Everything below is unreleased research-preview work, and
-none of it is approved for production traffic. See [ROADMAP.md](ROADMAP.md) for the milestones that
-must complete first.
+WPShield has **not** been released yet. A version heading below names the packages built from
+`main` at that point; it is not a GitHub release, and none of it is approved for production traffic.
+See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ## [Unreleased]
+
+## [0.3.0] - 2026-12-09
+
+The first version cut. It gathers everything from the bootstrap to this date, including the work that
+carried the 0.2.0 number, which was never cut on its own. `wpshield version` names the commit, which is
+what tells two builds of 0.3.0 apart.
 
 ### Added
 
@@ -1484,4 +1490,5 @@ must complete first.
   window. `PHP-CONTENT-002` proves only the minimal-carrier polyglot; on a real photograph the JPEG
   `EOI` sits far past the sample window and the rule stays silent.
 
-[Unreleased]: https://github.com/peopleworks/WPShield/compare/81ab7500e8446e86c64a30640dc61f9f020c2693...HEAD
+[Unreleased]: https://github.com/peopleworks/WPShield/compare/ef3eeafdd42a2a7e4d61607b8d1c4b715a5c9f9c...HEAD
+[0.3.0]: https://github.com/peopleworks/WPShield/compare/81ab7500e8446e86c64a30640dc61f9f020c2693...ef3eeafdd42a2a7e4d61607b8d1c4b715a5c9f9c

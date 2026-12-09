@@ -24,13 +24,15 @@
       the "never present WPShield as production-ready" invariant exists to prevent, so the number
       is set here and nowhere else.
 
-      The minor tracks the roadmap milestone in flight: 0.2.x is M2. 1.0.0 is not a confidence
+      The minor moves when a body of roadmap work is cut into a version in CHANGELOG.md. 0.2.x
+      was M2. 0.3.0, cut on 2026-12-09, is the first cut: everything from the bootstrap to that
+      date, through the evidence store, the host facts and the desktop of M4 and M5. 1.0.0 is not a confidence
       adjective to be awarded when the project feels finished - it is earned when M1 through M7
       are complete and WPShield has run in front of real traffic under the controlled M7 rollout.
       Until then the leading 0 is the honest statement, and it is the same statement the release
       workflow makes by marking every release a prerelease.
     -->
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
   </PropertyGroup>
 
   <PropertyGroup Label="Language and compilation">
@@ -131,7 +133,7 @@
       EmbedUntrackedSources covers generated files that are not in git, such as the AssemblyInfo
       the SDK writes, which a debugger would otherwise fail to resolve.
 
-      The visible effect is that AssemblyInformationalVersion becomes `0.2.0+<commit sha>` and the
+      The visible effect is that AssemblyInformationalVersion becomes `0.3.0+<commit sha>` and the
       assembly gains a RepositoryUrl metadata attribute. A binary now names the commit it was
       built from, which is the answer to the question above, and it is checkable on any copy:
       `[Reflection.Assembly]::LoadFrom('WPShield.Gateway.dll').GetCustomAttributes(
