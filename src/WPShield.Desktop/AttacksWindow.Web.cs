@@ -74,7 +74,7 @@ public partial class AttacksWindow
             (L("Network", "Red"), L("Network", "Red"), "Source.Network", 130, GridColumnKind.Address),
             (L("Neighbors", "Vecinas"), L("Neigh.", "Vec."), "Source.Neighbors", 66, GridColumnKind.Number),
             (L("Share of recorded requests", "Proporción de peticiones registradas"), "%", nameof(WebRow.Share), 65, GridColumnKind.Percent),
-            (L("Your firewall rules", "Tus reglas del firewall"), "Firewall", nameof(WebRow.Firewall), 120, GridColumnKind.Text),
+            (L("Your firewall rules", "Tus reglas del firewall"), "Firewall", nameof(WebRow.Firewall), 190, GridColumnKind.Text),
             (L("Decision", "Decisión"), L("Decision", "Decisión"), null, 80, GridColumnKind.Text),
             (L("Last (UTC)", "Último (UTC)"), L("Last", "Último"), "Source.Last", 138, GridColumnKind.Time)
         ];

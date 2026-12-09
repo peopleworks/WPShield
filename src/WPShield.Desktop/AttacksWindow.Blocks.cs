@@ -10,10 +10,14 @@ namespace WPShield.Desktop;
 /// </summary>
 public partial class AttacksWindow
 {
+    /// <summary>
+    /// The newest reading, judged now: a window can stay open past the 45 minutes after which a reading is old, and an old
+    /// reading must stop setting rows aside even if no store read has come back since.
+    /// </summary>
+    private OperatorBlockIndex blocks => blocksRead.At(clock.GetUtcNow());
+
     /// <summary>Whether rows are being set aside now: asked for, and the reading is complete and current.</summary>
     private bool Hiding => pendingOnly && blocks.Complete;
-
-    internal OperatorBlockIndex Blocks => blocks;
 
     private CheckBox[] PendingToggles => [PendingOnly, WebPendingOnly, NetworkPendingOnly];
 
@@ -21,12 +25,13 @@ public partial class AttacksWindow
     private void TakeBlocks(OperatorBlockIndex? index)
     {
         if (index is null) return;
-        blocks = index;
+        blocksRead = index;
         UpdatePendingToggles();
     }
 
     private void UpdatePendingToggles()
     {
+        var blocks = this.blocks;
         foreach (var toggle in PendingToggles)
         {
             toggle.Content = L("Pending only", "Solo lo pendiente");
@@ -42,9 +47,11 @@ public partial class AttacksWindow
     {
         pendingOnly = sender is CheckBox { IsChecked: true };
         UpdatePendingToggles();
-        Render();
-        if (webSnapshot is { } web) RenderWeb(web);
-        if (networkSnapshot is { } networks) RenderNetworks(networks);
+        // Only the tab on screen: rendering a hidden tab would open or close its detail pane under the visible one.
+        // A tab rendered later reads the same choice.
+        if (showingAttacks) Render();
+        else if (showingWeb && webSnapshot is { } web) RenderWeb(web);
+        else if (showingNetworks && networkSnapshot is { } networks) RenderNetworks(networks);
     }
 
     /// <summary>The footer's firewall part: the reading, and what "Pending only" set aside.</summary>
@@ -56,7 +63,9 @@ public partial class AttacksWindow
 
     /// <summary>What "Pending only" set aside, or why it set nothing aside.</summary>
     private string PendingNote(int hidden) => !pendingOnly ? "" : blocks.Complete
-        ? L($"{hidden:N0} blocked rows set aside (Pending only)", $"{hidden:N0} filas bloqueadas ocultas (Solo lo pendiente)")
+        ? hidden == 1
+            ? L("1 blocked row set aside (Pending only)", "1 fila bloqueada oculta (Solo lo pendiente)")
+            : L($"{hidden:N0} blocked rows set aside (Pending only)", $"{hidden:N0} filas bloqueadas ocultas (Solo lo pendiente)")
         : L("Pending only hides nothing without a complete reading", "«Solo lo pendiente» no oculta nada sin una lectura completa");
 
     private string NetworksFooterText() =>
@@ -65,6 +74,30 @@ public partial class AttacksWindow
 
     /// <summary>The networks still listed with "Pending only": what is left, so its rank and its 80/20 are recounted.</summary>
     private NetworkRow[]? networkListed;
+
+    private DataGridTextColumn? shareColumn;
+    private DataGridTextColumn? cumulativeColumn;
+
+    /// <summary>The share columns say what their denominator is: the channel, or the networks still listed.</summary>
+    private void RetitleShares(bool listed)
+    {
+        Retitle(shareColumn, listed ? L("Share of the networks still listed", "Proporción de las redes que siguen listadas")
+            : L("Share of channel total", "Proporción del total del canal"));
+        Retitle(cumulativeColumn, listed ? L("Cumulative share of the networks still listed", "Proporción acumulada de las redes que siguen listadas")
+            : L("Cumulative share", "Proporción acumulada"));
+
+        static void Retitle(DataGridTextColumn? column, string title)
+        {
+            if (column?.Header is not TextBlock header) return;
+            header.ToolTip = title;
+            System.Windows.Automation.AutomationProperties.SetName(header, title);
+        }
+    }
+
+    /// <summary>The 80/20 of what is left, after the channel's own, which stays true of the channel.</summary>
+    private string PendingHeadline(int count) => count <= 0 ? "" : count == 1
+        ? L(" · Pending: 1 listed network makes 80% of what is left", " · Pendiente: 1 red listada concentra el 80 % de lo que queda")
+        : L($" · Pending: {count:N0} listed networks make 80% of what is left", $" · Pendiente: {count:N0} redes listadas concentran el 80 % de lo que queda");
 
     /// <summary>
     /// The rows that are not blocked, ranked again from 1. In Logons and Web the share and the cumulative share become

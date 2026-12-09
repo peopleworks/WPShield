@@ -378,7 +378,8 @@ public sealed class NetworkViewTests
             Assert.True(leading.Blocked);
             Assert.Equal(5, window.NetworkRows.Items.Count);
             Assert.True(window.NetworkPendingOnly.IsEnabled);
-            Assert.Contains("firewall: 1 rules of yours that block", window.NetworksFooter.Text, StringComparison.Ordinal);
+            Assert.Contains("firewall: 1 rule of yours that blocks, 1 entry", window.NetworksFooter.Text, StringComparison.Ordinal);
+            Assert.Equal("Share of channel total", ((TextBlock)window.NetworkRows.Columns.Single(c => c.SortMemberPath == "Share").Header).ToolTip);
 
             Click(window.NetworkPendingOnly, true);
 
@@ -392,8 +393,13 @@ public sealed class NetworkViewTests
             Assert.Equal(2.0 / 6, rows[0].Share!.Value, 6);
             Assert.Equal(1.0, rows[^1].CumulativeShare!.Value, 6);
             Assert.Equal(rows[0].Network, window.NetworkBars[0].Name);
-            Assert.Contains("1 blocked rows set aside", window.NetworksNote.Text, StringComparison.Ordinal);
+            Assert.Contains("1 blocked row set aside", window.NetworksNote.Text, StringComparison.Ordinal);
             Assert.Contains("shares of the networks still listed", window.NetworksNote.Text, StringComparison.Ordinal);
+            // The channel's 80/20 stays true of the channel; what is left gets its own.
+            Assert.Contains("3 networks make 80%", window.NetworksHeadline.Text, StringComparison.Ordinal);
+            Assert.Contains("Pending: 3 listed networks make 80% of what is left", window.NetworksHeadline.Text, StringComparison.Ordinal);
+            Assert.Equal("Share of the networks still listed",
+                ((TextBlock)window.NetworkRows.Columns.Single(c => c.SortMemberPath == "Share").Header).ToolTip);
             // One choice for the whole window.
             Assert.True(window.PendingOnly.IsChecked);
             Assert.True(window.WebPendingOnly.IsChecked);
@@ -474,8 +480,41 @@ public sealed class NetworkViewTests
             Click(window.PendingOnly, true);
             Assert.DoesNotContain(window.Rows.Items.Cast<AttackSource>(), row => row.Address == "203.0.113.20");
             Assert.Equal(rows.Length - 1, window.Rows.Items.Count);
-            Assert.Contains("1 blocked rows set aside (Pending only)", window.Footer.Text, StringComparison.Ordinal);
+            Assert.Contains("1 blocked row set aside (Pending only)", window.Footer.Text, StringComparison.Ordinal);
         });
+
+    /// <summary>A window left open: the reading ages past 45 minutes with no new read, and stops setting rows aside.</summary>
+    [Fact]
+    public Task AReadingThatAgesWhileTheWindowIsOpenStopsSettingRowsAside()
+    {
+        var clock = new MovableClock();
+        return Verify(store =>
+        {
+            SeedPareto(store);
+            Blocks(store, Now.AddMinutes(-5), ("WPShield_WEB_BLOCK", Leading, null));
+        }, (window, _) =>
+        {
+            Click(window.NetworkPendingOnly, true);
+            Assert.Equal(4, window.NetworkRows.Items.Count);
+
+            clock.Advance(TimeSpan.FromHours(1));
+            Click(window.NetworkPendingOnly, true);
+
+            Assert.False(window.NetworkPendingOnly.IsEnabled);
+            Assert.Equal(5, window.NetworkRows.Items.Count);
+            Assert.Contains("firewall: old reading", window.NetworksFooter.Text, StringComparison.Ordinal);
+            return Task.CompletedTask;
+        }, clock: clock);
+    }
+
+    private sealed class MovableClock : TimeProvider
+    {
+        private DateTimeOffset now = Now;
+
+        public void Advance(TimeSpan by) => now += by;
+
+        public override DateTimeOffset GetUtcNow() => now;
+    }
 
     private static void Click(CheckBox toggle, bool on)
     {
@@ -488,7 +527,8 @@ public sealed class NetworkViewTests
         new HostFactsWriter(store).Write(FirewallBlocks.Read(new FirewallPolicy(1, 0, 0, rules.Select(rule =>
             new FirewallRule(true, true, false, rule.Ports is null ? 256 : 6, rule.Ports, rule.Remote, 7, null, rule.Name)).ToArray()), null, at));
 
-    private static Task Verify(Action<EvidenceStore> seed, Func<AttacksWindow, string, Task> verify, bool spanish = false) =>
+    private static Task Verify(Action<EvidenceStore> seed, Func<AttacksWindow, string, Task> verify, bool spanish = false,
+        TimeProvider? clock = null) =>
         DesktopDispatcher.RunAsync(async () =>
         {
             var directory = Directory.CreateTempSubdirectory("wpshield-networks-view-");
@@ -498,7 +538,7 @@ public sealed class NetworkViewTests
                 using (var store = EvidenceStore.OpenForWriting(path)) seed(store);
                 var window = new AttacksWindow(spanish, end => new AuthFailureSnapshot(end.AddDays(-1), end, [], []),
                     (_, _) => new NoWatch(), new EvidenceAttackStore(path, () => true), settings: null,
-                    clock: new DemoClock());
+                    clock: clock ?? new DemoClock());
                 window.Live.IsChecked = false;
                 window.Show();
                 try

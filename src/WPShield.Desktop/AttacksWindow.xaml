@@ -163,7 +163,7 @@
               <DataGridTextColumn local:GridColumns.Kind="Address" Binding="{Binding Network}" SortMemberPath="NetworkSortKey" Width="150"/>
               <DataGridTextColumn local:GridColumns.Kind="Number" Binding="{Binding Neighbors}" Width="80"/>
               <!-- What the operator's own firewall rules block (ADR 0014, amendment 4): evidence, never a decision. -->
-              <DataGridTextColumn local:GridColumns.Kind="Text" Binding="{Binding Firewall}" Width="1.2*" MinWidth="110"/>
+              <DataGridTextColumn local:GridColumns.Kind="Text" Binding="{Binding Firewall}" Width="1.6*" MinWidth="185"/>
               <!-- The decision in force (Monitor). Before "Last", which the code finds as the last column. -->
               <DataGridTextColumn local:GridColumns.Kind="Text" Binding="{Binding Decision}" Width="*" MinWidth="100"/>
               <DataGridTextColumn local:GridColumns.Kind="Time" Binding="{Binding Last, StringFormat=HH:mm:ss}" Width="140"/>

@@ -267,7 +267,7 @@ public partial class ProtectionWindow : Window
                       $" (se listan los {EvidenceProtectionStore.Shown:N0} más recientes; la pestaña los cuenta todos)")
                   : "");
         return tabText + L(" · Monitor: nothing is blocked · ", " · Monitor: no se bloquea nada · ") +
-            FirewallMarks.Status(read.Blocks ?? OperatorBlockIndex.None, spanish) + " · " + refresh;
+            FirewallMarks.Status((read.Blocks ?? OperatorBlockIndex.None).At(read.At), spanish) + " · " + refresh;
     }
 
     private static void Paint(StatusLine line, TextBlock title, TextBlock detail, System.Windows.Shapes.Ellipse dot)

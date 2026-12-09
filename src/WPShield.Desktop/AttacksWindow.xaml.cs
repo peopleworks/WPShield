@@ -75,7 +75,7 @@ public partial class AttacksWindow : Window
     private string? selected;
     private Task? loading;
     private AddressLabels labels = AddressLabels.None;
-    private OperatorBlockIndex blocks = OperatorBlockIndex.None;
+    private OperatorBlockIndex blocksRead = OperatorBlockIndex.None;
     private bool pendingOnly;
     private EvidenceProblem? storeProblem;
     private bool defaultApplied;
@@ -460,7 +460,9 @@ public partial class AttacksWindow : Window
         if (Rows.Columns[^1] is DataGridTextColumn { Binding: Binding { StringFormat: var current } } last && current != lastFormat)
             last.Binding = new Binding(nameof(AttackSource.Last)) { StringFormat = lastFormat };
         var filter = GridTable.For(Rows).Filter();
-        var maxRows = filter is null ? rowLimit : int.MaxValue;
+        UpdatePendingToggles();
+        // A filter or "Pending only" reads every row first, so what is left is never cut before it is counted.
+        var maxRows = filter is null && !Hiding ? rowLimit : int.MaxValue;
         var now = clock.GetUtcNow();
         view = isStored
             ? data is null ? null : StoredAttackBoard.View(data, "", maxRows)

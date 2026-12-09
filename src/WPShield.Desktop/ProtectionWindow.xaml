@@ -196,7 +196,7 @@
             <DataGridTextColumn local:GridColumns.Kind="Text" Binding="{Binding Rule}" Width="*" MinWidth="110"/>
             <DataGridTextColumn local:GridColumns.Kind="Text" Binding="{Binding Action}" Width="*" MinWidth="90"/>
             <!-- What the operator's own firewall rules block: evidence beside the decision, never part of it. -->
-            <DataGridTextColumn local:GridColumns.Kind="Text" Binding="{Binding Firewall}" Width="*" MinWidth="110"/>
+            <DataGridTextColumn local:GridColumns.Kind="Text" Binding="{Binding Firewall}" Width="1.2*" MinWidth="190"/>
             <!-- The one star column, so the reason takes what is left and never collapses to nothing. -->
             <DataGridTextColumn local:GridColumns.Kind="Text" Binding="{Binding Reason}" Width="2*" MinWidth="155"/>
             <DataGridTextColumn local:GridColumns.Kind="Time" Binding="{Binding Since}" Width="130"/>

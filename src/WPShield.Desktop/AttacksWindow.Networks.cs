@@ -75,10 +75,10 @@ public partial class AttacksWindow
         AddNetworkColumn(NetworkRows, L("Rule findings", "Hallazgos de reglas"), L("Finds", "Hall."), "Web.Findings", 53, "N0", modes: [NetworkMode.Web]);
         AddNetworkColumn(NetworkRows, L("wp-login POSTs", "POST a wp-login"), L("Login", "Acceso"), "Web.LoginPosts", 60, "N0", modes: [NetworkMode.Web]);
         AddNetworkColumn(NetworkRows, L("XML-RPC POSTs", "POST a XML-RPC"), "XML-RPC", "Web.XmlrpcPosts", 69, "N0", modes: [NetworkMode.Web]);
-        AddNetworkColumn(NetworkRows, L("Share of channel total", "Proporción del total del canal"), "%", nameof(NetworkRow.Share), 55, "P1",
+        shareColumn = AddNetworkColumn(NetworkRows, L("Share of channel total", "Proporción del total del canal"), "%", nameof(NetworkRow.Share), 55, "P1",
             modes: [NetworkMode.Logons, NetworkMode.Web]);
-        AddNetworkColumn(NetworkRows, L("Cumulative share", "Proporción acumulada"), L("Cum. %", "% acum."), nameof(NetworkRow.CumulativeShare), 64, "P1",
-            modes: [NetworkMode.Logons, NetworkMode.Web]);
+        cumulativeColumn = AddNetworkColumn(NetworkRows, L("Cumulative share", "Proporción acumulada"), L("Cum. %", "% acum."),
+            nameof(NetworkRow.CumulativeShare), 64, "P1", modes: [NetworkMode.Logons, NetworkMode.Web]);
         AddNetworkColumn(NetworkRows, L("Share of logon failures", "Proporción de accesos fallidos"), L("Logons %", "% accesos"), nameof(NetworkRow.LogonShare),
             99, "P1", modes: [NetworkMode.Both]);
         AddNetworkColumn(NetworkRows, L("Share of web signals", "Proporción de señales web"), L("Web %", "% web"), nameof(NetworkRow.WebShare),
@@ -97,7 +97,7 @@ public partial class AttacksWindow
             114, "MM-dd HH:mm", modes: [NetworkMode.Logons, NetworkMode.Web]);
         AddNetworkColumn(NetworkRows, L("Last seen (UTC)", "Última vez (UTC)"), L("Last (UTC)", "Último (UTC)"), nameof(NetworkRow.Last),
             114, "MM-dd HH:mm", modes: [NetworkMode.Logons, NetworkMode.Web]);
-        AddNetworkColumn(NetworkRows, L("Your firewall rules", "Tus reglas del firewall"), "Firewall", nameof(NetworkRow.Firewall), 130);
+        AddNetworkColumn(NetworkRows, L("Your firewall rules", "Tus reglas del firewall"), "Firewall", nameof(NetworkRow.Firewall), 190);
         AddNetworkColumn(NetworkRows, L("Decision in force", "Decisión vigente"), L("Decision", "Decisión"), nameof(NetworkRow.Decision), 100);
         AddNetworkColumn(NetworkRows, L("Channel", "Canal"), L("Channel", "Canal"), nameof(NetworkRow.Channel), 145)
             .ElementStyle = (Style)FindResource("NetworkChannelText");
@@ -264,6 +264,9 @@ public partial class AttacksWindow
         var hidden = Hiding ? rows.Count(row => row.Blocked) : 0;
         if (Hiding) rows = Pending(rows, networkMode);
         networkListed = Hiding ? rows : null;
+        RetitleShares(Hiding && networkMode != NetworkMode.Both);
+        if (Hiding && networkMode != NetworkMode.Both && rows.Length > 0)
+            NetworksHeadline.Text += PendingHeadline(Array.FindIndex(rows, row => row.ListedCumulative >= 0.8 - 1e-9) + 1);
         BindNetworkRows(rows);
         NetworksEmpty.Text = rows.Length > 0 ? "" : hidden > 0
             ? L("Every listed network is already blocked by your firewall rules.", "Todas las redes listadas ya están bloqueadas por tus reglas del firewall.")

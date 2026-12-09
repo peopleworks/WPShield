@@ -181,7 +181,8 @@ atenuada. Cada pie dice cuántas de tus reglas bloquean y cuándo se leyeron.
 **Redes** vuelve a numerar lo que queda. En **Accesos** y **Web**, **%** y **% acum.** pasan a ser
 proporciones de las redes que siguen en la lista, así que la línea del 80 % marca las redes que conviene
 bloquear después. Son proporciones de la lista, no del canal, y la nota bajo la tabla lo dice. Una red
-cubierta en parte, o solo en algunos puertos, se marca y sigue en la lista. Sin una lectura completa de
+cubierta en parte, o solo en algunos puertos, un protocolo o algunos perfiles del firewall, se marca y
+sigue en la lista. Sin una lectura completa de
 los últimos 45 minutos, **Solo lo pendiente** queda apagado y su descripción emergente dice por qué: una
 lectura que falta nunca se muestra como «no bloqueada». WPShield lee tus reglas; nunca las cambia
 (ADR 0014, enmienda 4).

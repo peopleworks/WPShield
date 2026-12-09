@@ -428,7 +428,7 @@ internal static class ProtectionStatus
     {
         if (read is null) return [];
         var matcher = AddressLabels.From(read.Labels);
-        var blocks = read.Blocks ?? OperatorBlockIndex.None;
+        var blocks = (read.Blocks ?? OperatorBlockIndex.None).At(now);
         IEnumerable<DecisionRecord> records = tab switch
         {
             DecisionTab.InForce => read.Active.Decisions.Where(d => d.ExpiresAt > now),

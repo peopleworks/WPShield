@@ -17,11 +17,18 @@ public enum BlockCoverage
 
 /// <summary>The operator's rule that blocks a target, and how.</summary>
 /// <param name="Rule">The rule's name, as the snapshot keeps it: text the operator can edit, never trusted.</param>
-/// <param name="Ports">The ports it is limited to, such as <c>TCP 3389</c>; <see langword="null"/> when it blocks every port.</param>
-public sealed record BlockMark(BlockCoverage Coverage, string Rule, string? Ports)
+/// <param name="Ports">
+/// The protocol and ports it is limited to, such as <c>TCP 3389</c>, or <c>TCP</c> for a TCP rule on every port, which
+/// leaves UDP open; <see langword="null"/> when it blocks every protocol and port.
+/// </param>
+/// <param name="Profiles">
+/// The firewall profiles it applies to (1 domain, 2 private, 4 public) when not all of them; <see langword="null"/> when
+/// it applies to every profile. Which profile is active is not in the snapshot, so a rule on some profiles is never done.
+/// </param>
+public sealed record BlockMark(BlockCoverage Coverage, string Rule, string? Ports, int? Profiles = null)
 {
-    /// <summary>Blocked whole, on every port: nothing from it reaches this host, so a view may set it aside.</summary>
-    public bool Done => Coverage == BlockCoverage.Whole && Ports is null;
+    /// <summary>Blocked whole, on every protocol, port and profile: nothing from it reaches this host, so a view may set it aside.</summary>
+    public bool Done => Coverage == BlockCoverage.Whole && Ports is null && Profiles is null;
 }
 
 /// <summary>
@@ -48,6 +55,13 @@ public sealed class OperatorBlockIndex
     public const string Unread = "unread";
 
     private readonly Rule[] rules;
+
+    /// <summary>A complete reading that has aged past three collector cycles since it was built.</summary>
+    /// <remarks>Views keep an index while they stay open, so they ask again at every render: a reading is current or not now.</remarks>
+    public OperatorBlockIndex At(DateTimeOffset now) =>
+        State == Read && TakenAt is { } taken && HostFacts.IsStale(HostFacts.Blocks, taken, now)
+            ? new(Stale, "stale", TakenAt, rules, Entries, Unparsed)
+            : this;
 
     private OperatorBlockIndex(string state, string? reason, DateTimeOffset? takenAt, Rule[] rules, int entries, int unparsed)
     {
@@ -102,7 +116,8 @@ public sealed class OperatorBlockIndex
         if (reading.Status is not (HostFactStatus.Ok or HostFactStatus.Partial) || reading.Value<HostFirewallBlocks>() is not { } blocks)
             return new(Unread, reading.Reason ?? reading.Status, reading.TakenAt, [], 0, 0);
         var blocking = blocks.Blocking.ToArray();
-        var built = blocking.Select(rule => new Rule(rule.Name, rule.PortLimited ? Ports(rule) : null, OperatorBlocks.Ranges(rule.RemoteAddresses))).ToArray();
+        var built = blocking.Select(rule => new Rule(rule.Name, Ports(rule), (rule.Profiles & AllProfiles) == AllProfiles ? null : rule.Profiles & AllProfiles,
+            OperatorBlocks.Ranges(rule.RemoteAddresses))).ToArray();
         var state = HostFacts.IsStale(HostFacts.Blocks, reading.TakenAt, now) ? Stale
             : reading.Status == HostFactStatus.Partial || blocks.Rules.Any(rule => rule.Truncated) ? Partial : Read;
         var reason = state switch { Stale => "stale", Partial => reading.Reason ?? "partial", _ => null };
@@ -123,14 +138,18 @@ public sealed class OperatorBlockIndex
             var coverage = rule.Ranges.Any(range => OperatorBlocks.Contains(range, network)) ? BlockCoverage.Whole
                 : rule.Ranges.Any(range => OperatorBlocks.Overlaps(range, network)) ? (BlockCoverage?)BlockCoverage.Partly : null;
             if (coverage is null) continue;
-            var mark = new BlockMark(coverage.Value, rule.Name, rule.Ports);
+            var mark = new BlockMark(coverage.Value, rule.Name, rule.Ports, rule.Profiles);
             if (best is null || Rank(mark) > Rank(best)) best = mark;
             if (mark.Done) break;
         }
         return best;
     }
 
-    private static int Rank(BlockMark mark) => (mark.Coverage == BlockCoverage.Whole ? 2 : 0) + (mark.Ports is null ? 1 : 0);
+    private static int Rank(BlockMark mark) =>
+        (mark.Coverage == BlockCoverage.Whole ? 4 : 0) + (mark.Ports is null ? 2 : 0) + (mark.Profiles is null ? 1 : 0);
+
+    /// <summary>Domain, private and public: a rule whose mask holds all three applies whichever profile is active.</summary>
+    private const int AllProfiles = 7;
 
     private static IPNetwork? Target(string? text)
     {
@@ -139,13 +158,19 @@ public sealed class OperatorBlockIndex
         return IPAddress.TryParse(text.Trim(), out var address) ? AddressRanges.Single(address) : null;
     }
 
-    private static string Ports(HostBlockRule rule) => (rule.Protocol switch
+    /// <summary>What a rule is limited to, or <see langword="null"/> on every protocol and port.</summary>
+    private static string? Ports(HostBlockRule rule)
     {
-        6 => "TCP",
-        17 => "UDP",
-        256 => "",
-        _ => "protocol " + rule.Protocol.ToString(CultureInfo.InvariantCulture)
-    } + " " + rule.LocalPorts).Trim();
+        if (rule.Protocol == 256 && !rule.PortLimited) return null;
+        var protocol = rule.Protocol switch
+        {
+            6 => "TCP",
+            17 => "UDP",
+            256 => "",
+            _ => "protocol " + rule.Protocol.ToString(CultureInfo.InvariantCulture)
+        };
+        return (protocol + (rule.PortLimited ? " " + rule.LocalPorts!.Trim() : "")).Trim();
+    }
 
-    private sealed record Rule(string Name, string? Ports, IReadOnlyList<(IPAddress First, IPAddress Last)> Ranges);
+    private sealed record Rule(string Name, string? Ports, int? Profiles, IReadOnlyList<(IPAddress First, IPAddress Last)> Ranges);
 }

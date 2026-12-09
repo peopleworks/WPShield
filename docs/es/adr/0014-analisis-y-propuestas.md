@@ -373,7 +373,7 @@ para después.
    bloqueada».
 3. **La vista de impacto** de la sección 6.
 
-## Enmienda 4 - las marcas, y lo que queda por hacer (2026-12-09, aceptada por Pedro Hernández)
+## Enmienda 4 - las marcas, y lo que queda por hacer (2026-12-08, aceptada por Pedro Hernández)
 
 El segundo paso de la enmienda 3. El operador trabaja sus bloqueos con el 80/20 de la pestaña Redes: bloquea las pocas
 redes que concentran la mayoría de los intentos y vuelve a mirar. Una vez bloqueadas, siguen arriba en la lista y tapan
@@ -398,9 +398,10 @@ lo que viene después.
 
 **Lo desconocido sigue sin ser «no bloqueado».** Solo se apartan filas con una lectura completa y actual. Una lectura de
 más de tres ciclos del recolector (45 minutos), una `partial`, un firewall ilegible o la falta de foto dejan «Solo lo
-pendiente» apagado, y su descripción emergente dice por qué. Una lectura antigua o parcial sigue marcando lo que sabía.
-Una red cubierta solo en parte, o solo en algunos puertos, se marca y nunca se aparta: una parte de ella aún llega al
-host.
+pendiente» apagado, y su descripción emergente dice por qué. Una lectura antigua o parcial sigue marcando lo que sabía, y
+una ventana abierta vuelve a juzgar su lectura en cada repintado. Una red cubierta solo en parte, o solo en algunos
+puertos, en un protocolo o en algunos perfiles del firewall, se marca y nunca se aparta: una parte de ella aún puede llegar
+al host. La foto no dice qué perfil está activo, así que una regla en algunos perfiles nunca se toma como cobertura.
 
 **Sin cambios.** Es evidencia. Nada de esto llega al motor de decisiones, a su lista de protegidas ni a
 `AddressProtection`, y nada cambia el firewall. El escritorio lee el almacén en solo lectura, como antes. El analista

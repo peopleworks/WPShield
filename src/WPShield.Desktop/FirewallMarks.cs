@@ -14,17 +14,32 @@ namespace WPShield.Desktop;
 /// </summary>
 internal static class FirewallMarks
 {
-    private static readonly Brush Muted = Frozen("#7A8C96");
+    // About 4.6:1 on white: set back from the live rows and still readable.
+    private static readonly Brush Muted = Frozen("#66777F");
 
     /// <summary>The column text: empty when no rule of the operator covers the target.</summary>
     internal static string Text(BlockMark? mark, bool spanish)
     {
         if (mark is null) return "";
+        var limits = string.Join(", ", new[] { mark.Ports, Profiles(mark.Profiles, spanish) }.Where(part => !string.IsNullOrEmpty(part)));
         var what = mark.Coverage == BlockCoverage.Partly
             ? spanish ? "Bloqueada en parte" : "Partly blocked"
-            : mark.Ports is null ? spanish ? "Bloqueada por ti" : "Blocked by you"
-            : (spanish ? "Bloqueada en " : "Blocked on ") + mark.Ports;
+            : limits.Length == 0 ? spanish ? "Bloqueada por ti" : "Blocked by you"
+            : (spanish ? "Bloqueada en " : "Blocked on ") + limits;
         return what + " · " + DisplayText.Clean(mark.Rule, 64);
+    }
+
+    /// <summary>The profiles a rule is limited to, as Windows names them; empty when it applies to every profile.</summary>
+    private static string? Profiles(int? mask, bool spanish)
+    {
+        if (mask is not { } profiles) return null;
+        var names = new List<string>();
+        if ((profiles & 1) != 0) names.Add(spanish ? "Dominio" : "Domain");
+        if ((profiles & 2) != 0) names.Add(spanish ? "Privado" : "Private");
+        if ((profiles & 4) != 0) names.Add(spanish ? "Público" : "Public");
+        if (names.Count == 0) return spanish ? "ningún perfil" : "no profile";
+        return (spanish ? (names.Count == 1 ? "perfil " : "perfiles ") : "") + string.Join("/", names) +
+            (spanish ? "" : names.Count == 1 ? " profile" : " profiles");
     }
 
     /// <summary>Whether a view may set the row aside: blocked whole, on every port, by a complete reading.</summary>
@@ -40,8 +55,10 @@ internal static class FirewallMarks
         return index.State switch
         {
             OperatorBlockIndex.Read => spanish
-                ? $"firewall: {index.Rules:N0} reglas tuyas que bloquean, {index.Entries:N0} entradas{unchecked_}, leídas {at} UTC"
-                : $"firewall: {index.Rules:N0} rules of yours that block, {index.Entries:N0} entries{unchecked_}, read {at} UTC",
+                ? $"firewall: {index.Rules:N0} {(index.Rules == 1 ? "regla tuya que bloquea" : "reglas tuyas que bloquean")}, " +
+                  $"{index.Entries:N0} {(index.Entries == 1 ? "entrada" : "entradas")}{unchecked_}, leídas {at} UTC"
+                : $"firewall: {index.Rules:N0} {(index.Rules == 1 ? "rule of yours that blocks" : "rules of yours that block")}, " +
+                  $"{index.Entries:N0} {(index.Entries == 1 ? "entry" : "entries")}{unchecked_}, read {at} UTC",
             OperatorBlockIndex.Stale => spanish
                 ? $"firewall: lectura antigua ({at} UTC); se marca, no se oculta nada"
                 : $"firewall: old reading ({at} UTC); rows are marked, none is hidden",

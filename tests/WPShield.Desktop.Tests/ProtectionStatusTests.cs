@@ -58,8 +58,8 @@ public sealed class ProtectionStatusTests
     }
 
     [Theory]
-    [InlineData(false, 5, "firewall: 1 rules of yours that block, 2 entries, read 2026-")]
-    [InlineData(true, 5, "firewall: 1 reglas tuyas que bloquean, 2 entradas, leídas 2026-")]
+    [InlineData(false, 5, "firewall: 1 rule of yours that blocks, 2 entries, read 2026-")]
+    [InlineData(true, 5, "firewall: 1 regla tuya que bloquea, 2 entradas, leídas 2026-")]
     [InlineData(false, 120, "firewall: old reading (2026-")]
     [InlineData(true, 120, "firewall: lectura antigua (2026-")]
     public void TheFooterSaysHowFreshTheFirewallReadingIs(bool spanish, int minutesAgo, string expected)

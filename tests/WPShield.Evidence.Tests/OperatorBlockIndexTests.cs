@@ -10,8 +10,9 @@ public sealed class OperatorBlockIndexTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
 
-    private static FirewallRule Rule(string name, string remote, string? ports = null, bool enabled = true, bool allow = false) =>
-        new(enabled, true, allow, ports is null ? 256 : 6, ports, remote, 7, null, name);
+    private static FirewallRule Rule(string name, string remote, string? ports = null, bool enabled = true, bool allow = false,
+        int? protocol = null, int profiles = 7) =>
+        new(enabled, true, allow, protocol ?? (ports is null ? 256 : 6), ports, remote, profiles, null, name);
 
     private static OperatorBlockIndex Index(params FirewallRule[] rules) =>
         OperatorBlockIndex.From(FirewallBlocks.Read(new FirewallPolicy(1, 0, 0, rules), null, Now.AddMinutes(-5)), Now);
@@ -50,6 +51,43 @@ public sealed class OperatorBlockIndexTests
         Assert.NotNull(mark);
         Assert.Equal("TCP 3389", mark.Ports);
         Assert.False(mark.Done);
+    }
+
+    /// <summary>A TCP rule on every port leaves UDP open: marked as TCP, never done.</summary>
+    [Fact]
+    public void ATcpRuleOnEveryPortIsMarkedTcpAndIsNotDone()
+    {
+        var mark = Index(Rule("WPShield_tcp", "203.0.113.0/24", protocol: 6)).For("203.0.113.7");
+
+        Assert.Equal("TCP", mark!.Ports);
+        Assert.False(mark.Done);
+    }
+
+    /// <summary>Which profile is active is not in the snapshot, so a rule on some profiles is never done.</summary>
+    [Theory]
+    [InlineData(4, 4)]
+    [InlineData(3, 3)]
+    [InlineData(7, null)]
+    [InlineData(0x7FFFFFFF, null)]
+    public void ARuleOnSomeProfilesIsMarkedWithThemAndIsNotDone(int profiles, int? expected)
+    {
+        var mark = Index(Rule("WPShield_public", "203.0.113.0/24", profiles: profiles)).For("203.0.113.7");
+
+        Assert.Equal(expected, mark!.Profiles);
+        Assert.Equal(expected is null, mark.Done);
+    }
+
+    /// <summary>An index kept open is judged again: a reading that ages past three cycles stops being complete.</summary>
+    [Fact]
+    public void AReadingIsJudgedAgainAtTheTimeItIsAsked()
+    {
+        var index = Index(Rule("WPShield_WEB_BLOCK", "203.0.113.0/24"));
+
+        Assert.Same(index, index.At(Now));
+        var later = index.At(Now.AddHours(1));
+        Assert.Equal(OperatorBlockIndex.Stale, later.State);
+        Assert.False(later.Complete);
+        Assert.True(later.For("203.0.113.7")!.Done);
     }
 
     [Fact]

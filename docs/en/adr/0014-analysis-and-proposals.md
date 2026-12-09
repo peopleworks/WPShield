@@ -355,7 +355,7 @@ counts as his. The first step is the fact that section 5 decided and the as-buil
    were read. A missing, stale, unreadable or truncated reading is shown as such, never as "not blocked".
 3. **The impact view** of section 6.
 
-## Amendment 4 - the marks, and what is left to do (2026-12-09, accepted by Pedro Hernández)
+## Amendment 4 - the marks, and what is left to do (2026-12-08, accepted by Pedro Hernández)
 
 The second step of amendment 3. The operator works his blocks with the 80/20 of the Networks tab: block the few networks
 that make most of the attempts, then look again. Once they are blocked, they stay at the top of the list and hide what
@@ -380,8 +380,10 @@ comes next.
 
 **Unknown is still never "not blocked".** Rows are set aside only on a complete, current reading. A reading older than
 three collector cycles (45 minutes), a `partial` one, an unreadable firewall or no snapshot at all leaves "Pending only"
-off, and its tooltip says why. An old or partial reading still marks what it knew. A network that is only partly covered,
-or covered only on some ports, is marked and never set aside: part of it still reaches the host.
+off, and its tooltip says why. An old or partial reading still marks what it knew, and a window left open judges its
+reading again at every render. A network that is only partly covered, or covered only on some ports, on one protocol or
+on some firewall profiles, is marked and never set aside: part of it may still reach the host. The snapshot does not say
+which profile is active, so a rule on some profiles is never taken as covering.
 
 **Unchanged.** It is evidence. Nothing here reaches the decision engine, its protected list or `AddressProtection`, and
 nothing changes the firewall. The desktop reads the store read-only, as before. The analyst still has no tool for it.
