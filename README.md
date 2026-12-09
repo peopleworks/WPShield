@@ -21,7 +21,9 @@ store. [Desktop guide](docs/en/operator-reference.md#desktop-command-center) · 
 
 The desktop’s **Attacks** view shows failed RDP, SMB and other network logons from the last 24 hours and updates live. The **7 d** and **30 d** views use the evidence store. Address labels help identify known sources in the desktop and in `wpshield attacks`. [Attacks guide](docs/en/network-sensor-design.md#attacks)
 
-![The Attacks view groups failed logons by source and network, with labels and would-block decisions beside the matching addresses.](docs/assets/screenshots/attacks-en.png)
+A **Firewall** column in Attacks, Web, Networks and Protection says which rows your own Windows Firewall rules already block, and **Pending only** sets them aside, so the Networks 80/20 shows what to block next. `wpshield host blocks` reads your rules back and lists the covered addresses that were seen again afterwards. WPShield reads your rules; it never changes them. [What you already blocked](docs/en/operator-reference.md#what-you-already-blocked)
+
+![The Attacks view groups failed logons by source and network, with labels and would-block decisions beside the matching addresses, and mutes the rows your own firewall rules already block.](docs/assets/screenshots/attacks-en.png)
 
 ## Requests to the sites
 
@@ -57,7 +59,7 @@ Use the read-only `wpshield mcp` server with Claude Desktop or Claude Code to as
   <img src="docs/assets/ask-evidence-light.svg" alt="An assistant asks about a synthetic address and receives its recorded history and coverage from the read-only evidence store.">
 </picture>
 
-Or ask from the desktop. The optional **AI analyst**, off by default, answers in a fixed shape: a short answer, a table of findings, manual checks and the coverage gaps. It flags any line that would loosen protection, and it never acts. Anthropic is the recommended provider; OpenAI and a local Ollama model also work. [Analyst guide](docs/en/analyst.md)
+Or ask from the desktop. The optional **AI analyst**, off by default, answers in a fixed shape: a short answer, a table of findings, manual checks and the coverage gaps. It flags any line that would loosen protection, knows which addresses your own firewall rules already block, and never acts. Anthropic is the recommended provider; OpenAI and a local Ollama model also work. [Analyst guide](docs/en/analyst.md)
 
 ![The AI analyst answers which address attacked the most with a short-answer card, a table of failed logons with addresses left and counts right, and two lines flagged in amber as possibly loosening protection.](docs/assets/screenshots/analyst-en.png)
 
@@ -93,6 +95,7 @@ the gateway in the traffic path.
    ```powershell
    .\wpshield.exe attacks --range 24h
    .\wpshield.exe host
+   .\wpshield.exe host blocks
    .\wpshield.exe web --range 24h
    ```
 
@@ -117,7 +120,7 @@ the gateway in the traffic path.
 | Decisions in Monitor | Records `would-block` decisions; no enforcement ([ADR 0009](docs/en/adr/0009-deciding-what-to-block.md)). |
 | MCP server | Read-only queries over the local evidence store ([ADR 0008](docs/en/adr/0008-read-only-mcp-server.md)). |
 | Optional AI analyst | Off by default; reads evidence and offers advice, never acts ([ADR 0010](docs/en/adr/0010-an-optional-ai-analyst.md)). |
-| Proposals | `wpshield proposals` lists what to block yourself, with each command and its undo; WPShield never runs them. The read-back of your rules and the desktop view are being built ([ADR 0014](docs/en/adr/0014-analysis-and-proposals.md)). |
+| Proposals and your blocks | `wpshield proposals` lists what to block yourself, with each command and its undo; WPShield never runs them. Your own block rules are read back, marked in every view and the analyst, and checked against what was seen after them ([ADR 0014](docs/en/adr/0014-analysis-and-proposals.md)). |
 | Validation | Windows build and tests; portable projects also tested on Linux ([CI](.github/workflows/build.yml)). |
 
 See the [roadmap](ROADMAP.md) for milestones, validation and production activation criteria.

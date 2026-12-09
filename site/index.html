@@ -632,18 +632,18 @@ footer p { max-width: 46rem; }
       <div>
         <h2 lang="en">Attacks on the host</h2>
         <h2 lang="es">Ataques al servidor</h2>
-        <p lang="en">The desktop’s <strong>Attacks</strong> view shows failed RDP, SMB and other network logons from the last 24 hours and updates live. The <strong>7 d</strong> and <strong>30 d</strong> views use the evidence store. Address labels help identify known sources in the desktop and in <code>wpshield attacks</code>.</p>
-        <p lang="es">La vista <strong>Ataques</strong> del escritorio muestra los intentos fallidos por RDP, SMB y otros accesos de red de las últimas 24 horas, con actualizaciones en vivo. Las vistas de <strong>7 d</strong> y <strong>30 d</strong> consultan el almacén de evidencia. Las etiquetas ayudan a identificar orígenes conocidos en el escritorio y en <code>wpshield attacks</code>.</p>
+        <p lang="en">The desktop’s <strong>Attacks</strong> view shows failed RDP, SMB and other network logons from the last 24 hours and updates live. The <strong>7 d</strong> and <strong>30 d</strong> views use the evidence store. Address labels help identify known sources in the desktop and in <code>wpshield attacks</code>. A <strong>Firewall</strong> column says which rows your own Windows Firewall rules already block, and <strong>Pending only</strong> sets them aside, so the Networks 80/20 shows what to block next. WPShield reads your rules; it never changes them.</p>
+        <p lang="es">La vista <strong>Ataques</strong> del escritorio muestra los intentos fallidos por RDP, SMB y otros accesos de red de las últimas 24 horas, con actualizaciones en vivo. Las vistas de <strong>7 d</strong> y <strong>30 d</strong> consultan el almacén de evidencia. Las etiquetas ayudan a identificar orígenes conocidos en el escritorio y en <code>wpshield attacks</code>. Una columna <strong>Firewall</strong> dice qué filas ya bloquean tus propias reglas del Firewall de Windows, y <strong>Solo lo pendiente</strong> las aparta, así que el 80/20 de Redes muestra qué bloquear después. WPShield lee tus reglas; nunca las cambia.</p>
         <a lang="en" href="https://github.com/peopleworks/WPShield/blob/main/docs/en/network-sensor-design.md#attacks">Attacks guide</a>
         <a lang="es" href="https://github.com/peopleworks/WPShield/blob/main/docs/es/diseno-sensor-red.md#ataques">Guía de Ataques</a>
       </div>
       <figure class="figure">
         <div class="fig-frame">
         <picture lang="en">
-          <img src="assets/screenshots/attacks-en.png" width="1440" height="900" loading="lazy" alt="The Attacks view groups failed logons by source and network, with labels and would-block decisions beside the matching addresses.">
+          <img src="assets/screenshots/attacks-en.png" width="1440" height="900" loading="lazy" alt="The Attacks view groups failed logons by source and network, with labels and would-block decisions beside the matching addresses, and mutes the rows your own firewall rules already block.">
         </picture>
         <picture lang="es">
-          <img src="assets/screenshots/attacks-es.png" width="1440" height="900" loading="lazy" alt="La vista Ataques agrupa los intentos fallidos por origen y red, con etiquetas y decisiones de Monitor junto a las direcciones correspondientes.">
+          <img src="assets/screenshots/attacks-es.png" width="1440" height="900" loading="lazy" alt="La vista Ataques agrupa los intentos fallidos por origen y red, con etiquetas y decisiones de Monitor junto a las direcciones correspondientes, y atenúa las filas que tus propias reglas del firewall ya bloquean.">
         </picture>
         </div>
       <figcaption lang="en">Desktop Attacks view with synthetic logon records.</figcaption>
@@ -720,8 +720,8 @@ footer p { max-width: 46rem; }
       <div>
         <h2 lang="en">The AI analyst</h2>
         <h2 lang="es">El analista de IA</h2>
-        <p lang="en">Off by default, the optional analyst reads the evidence through the same read-only tools and answers in a fixed shape: a short answer, a table of findings, manual checks and the coverage gaps. It flags any line that would loosen protection, and it never acts. Anthropic is recommended; OpenAI and a local Ollama model also work.</p>
-        <p lang="es">Desactivado por defecto, el analista opcional lee la evidencia con las mismas herramientas de solo lectura y responde con una forma fija: una respuesta corta, una tabla de hallazgos, comprobaciones manuales y los huecos de cobertura. Marca toda línea que aflojaría la protección y nunca actúa. Se recomienda Anthropic; también funcionan OpenAI y un modelo local con Ollama.</p>
+        <p lang="en">Off by default, the optional analyst reads the evidence through the same read-only tools and answers in a fixed shape: a short answer, a table of findings, manual checks and the coverage gaps. It flags any line that would loosen protection, knows which addresses your own firewall rules already block, and never acts. Anthropic is recommended; OpenAI and a local Ollama model also work.</p>
+        <p lang="es">Desactivado por defecto, el analista opcional lee la evidencia con las mismas herramientas de solo lectura y responde con una forma fija: una respuesta corta, una tabla de hallazgos, comprobaciones manuales y los huecos de cobertura. Marca toda línea que aflojaría la protección, sabe qué direcciones ya bloquean tus propias reglas del firewall y nunca actúa. Se recomienda Anthropic; también funcionan OpenAI y un modelo local con Ollama.</p>
         <a lang="en" href="https://github.com/peopleworks/WPShield/blob/main/docs/en/analyst.md">Analyst guide and what leaves the host</a>
         <a lang="es" href="https://github.com/peopleworks/WPShield/blob/main/docs/es/analista.md">Guía del analista y qué sale del servidor</a>
       </div>
