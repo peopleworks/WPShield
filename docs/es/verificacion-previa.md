@@ -168,7 +168,8 @@ Restart-Service WPShield
 ```
 
 Por SID, porque el nombre del grupo está traducido. El reinicio, porque un servicio lee sus
-pertenencias a grupos cuando arranca.
+pertenencias a grupos cuando arranca. Los inicios fallidos de SQL Server salen del registro de
+aplicación, que la cuenta lee sin el grupo, así que `PRE-020` no los afecta.
 
 | Situación | Estado |
 | --- | --- |

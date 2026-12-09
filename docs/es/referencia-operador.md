@@ -11,7 +11,8 @@
 | ¿Qué regla se activó en mi sitio WordPress en IIS? | `wpshield watch --plain` | Arranca el gateway en Monitor sobre loopback y lee la [evidencia de solicitudes](evidencia-solicitudes.md). |
 | ¿Qué puertos locales están en uso? | `wpshield network-monitor --listeners` | Usa `--protocol tcp --local-address 127.0.0.1` para sockets TCP en loopback IPv4. Añade `--port-hints` para nombres convencionales o `--owners` para el PID. [Inventario](diseno-sensor-red.md#inventario-de-puertos-locales) |
 | ¿Puedo ver los puertos en una ventana? | `dotnet run --project src/WPShield.Desktop -c Release` | Ventana para TCP y UDP con el nombre del proceso si su hora de inicio confirma el PID. Busca dirección, puerto, PID, proceso o nombre de puerto. [Monitor de escritorio](diseno-sensor-red.md#monitor-de-escritorio) |
-| ¿Quién intenta acceder al servidor? | Abre **Ataques** en el escritorio | Fallos de RDP, SMB y de red de las últimas 24 horas, con actualizaciones en vivo, totales, cronología y detalle por origen. **7 d** y **30 d** usan el almacén de evidencia. Requiere permisos de administrador y avisa si faltan. [Ataques](diseno-sensor-red.md#ataques) |
+| ¿Quién intenta acceder al servidor? | Abre **Ataques** en el escritorio | Fallos de RDP, SMB y de red, y de inicio de sesión de SQL Server que llegan por la red, de las últimas 24 horas, con actualizaciones en vivo, totales, cronología y detalle por origen. **7 d** y **30 d** usan el almacén de evidencia. Requiere permisos de administrador y avisa si faltan. [Ataques](diseno-sensor-red.md#ataques) |
+| ¿Están atacando SQL Server? | Abre **Ataques** (su **Tipo** dice `SQL`), o `wpshield attacks` | Los inicios de sesión fallidos de SQL Server que llegan por la red, del evento 18456 del registro de aplicación de cada instancia, contados junto con los de Windows y decididos por el mismo motor: una dirección suma en los dos, una cuenta pertenece a su servicio. Los nombres de login se guardan como los de cuenta; el texto del motivo, nunca. El chip **Inicios de sesión de SQL Server** de **Protección** dice si se están registrando, y `wpshield attacks` avisa en su propia línea cuando no. Un inicio de sesión desde el propio servidor no se lee. [ADR 0009, enmienda 3](adr/0009-decidir-que-bloquear.md) |
 | ¿Qué registró IIS por sitio y dirección? | Abre **Ataques → Web** en el escritorio | Revisa la cobertura y los remedios, y filtra por periodo o sitio. Selecciona una dirección para ver reglas, observaciones y rutas depuradas. [Pestaña Web del escritorio](#pestaña-web-del-escritorio) |
 | ¿Qué redes concentran más accesos fallidos o señales de ataque web? | Abre **Ataques → Redes** en el escritorio | Compara **Accesos**, **Web** y las redes observadas en **Ambos** canales. [Pestaña Redes del escritorio](#pestaña-redes-del-escritorio) |
 | ¿Quién intentó acceder la semana pasada? | `wpshield attacks --range 7d` | Totales y orígenes principales desde el almacén, o historial de un origen con `--source`. Identifica agregados por hora y muestra periodos sin cobertura como «sin datos». Ejecuta con elevación y usa `--json` para scripts. [Historial](diseno-sensor-red.md#historial-de-ataques-desde-la-línea-de-comandos) |
@@ -60,11 +61,13 @@ y los datos del host. La vista inicial lee el almacén cada 30 segundos mientras
 pausa al minimizar. Para validar en primer plano, ejecuta `wpshield evidence collect` con elevación
 y con el servicio detenido. [Modo de solo recolección y permisos](despliegue.md#recolectar-sin-ruta-de-tráfico)
 
-- **WPShield, Ataques RDP / SMB y Web** muestran el estado de los sensores y la actividad registrada.
-  La media de intentos usa las horas completas registradas de los últimos siete días. La tasa web
-  abarca la última hora UTC completa y la parte transcurrida de la actual. `WEB-OBS-001` se pone rojo
-  si se registra una observación, verde si se registran cero con cobertura completa de todos los
-  sitios y gris si no se puede establecer el cero.
+- **WPShield, Ataques a inicios de sesión y Web** muestran el estado de los sensores y la actividad
+  registrada. Los intentos suman los inicios de SQL Server a los de Windows, y el estado de la
+  tarjeta dice si los de SQL Server se registraron en esa hora (`solo inicios de Windows`, `cobertura
+  de SQL Server incompleta`). La media de intentos usa las horas completas registradas de los
+  últimos siete días. La tasa web abarca la última hora UTC completa y la parte transcurrida de la
+  actual. `WEB-OBS-001` se pone rojo si se registra una observación, verde si se registran cero con
+  cobertura completa de todos los sitios y gris si no se puede establecer el cero.
 - **Salud del servidor, Postura de IIS y Exposición** muestran las últimas instantáneas. Salud
   incluye tendencias de 24 horas, reinicios registrados con sus códigos y datos de actualizaciones.
   Postura sigue la proporción de pools que dejaron de usar una identidad administradora. Exposición

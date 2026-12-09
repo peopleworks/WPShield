@@ -53,6 +53,11 @@ horas de inicios de sesión fallidos y luego sigue los nuevos en vivo:
   Windows suele escribir el 4625 sin la dirección del cliente; el registro propio de Escritorio remoto
   sí la trae. Un 4625 y un 140 del mismo intento, con menos de dos segundos de diferencia, se cuentan
   una vez: se conserva el que tiene dirección y, si ambos la tienen, el 4625, porque indica la cuenta.
+- **SQL Server 18456** (Registros de Windows → Aplicación), de cada instancia del motor de base de
+  datos del servidor: inicios de sesión fallidos de SQL Server que llegaron por la red. Nunca se
+  emparejan con un registro de Windows, y su **Tipo** dice `SQL`. Una línea bajo las tarjetas
+  avisa cuando no se pudo leer el registro de aplicación o no llega atrás todo el periodo
+  ([ADR 0009, enmienda 3](adr/0009-decidir-que-bloquear.md)).
 
 Las tarjetas muestran los intentos fallidos, las direcciones de origen distintas, la proporción de
 intentos a nombres de cuenta que no existen (adivinan nombres; no es un usuario conocido
@@ -173,9 +178,13 @@ configurado pero a ciegas o su cobertura indica un problema, con una informació
 la causa y el remedio (para un registro de seguridad ilegible: añadir `NT SERVICE\WPShield` a Lectores
 del registro de eventos y reiniciar el servicio, o ejecutar `wpshield evidence collect` con elevación
 si no hay servicio); en gris si no se registra nada o no se pudo leer el almacén. **Inicios de sesión
-de SQL Server** y **Solicitudes a los sitios (gateway)** aparecen punteados y deshabilitados, marcados
-**planificado**: la [ADR 0007](adr/0007-almacen-local-de-evidencia.md) nombra ambos como fuentes
-futuras del almacén de evidencia, pero ninguno se registra aún en él, así que el motor no los ve.
+de SQL Server** se gana igual, con su propia cobertura (origen `sql-logons`) y nunca con la del
+recolector de Windows: en verde mientras registra (también en un servidor sin SQL Server, donde el
+registro de aplicación se lee y no tiene nada que registrar), en ámbar con la causa y el remedio si
+no se puede leer el registro, y en gris si no se registra nada o el recolector en marcha es anterior
+al monitor. **Solicitudes a los sitios (gateway)** aparece punteado y deshabilitado, marcado
+**planificado**: la [ADR 0007](adr/0007-almacen-local-de-evidencia.md) lo nombra como fuente futura
+del almacén de evidencia, pero aún no se registra en él, así que el motor no lo ve.
 
 **Decisiones (Monitor).** Cuatro recuentos: decisiones **bloquearía** vigentes ahora, y registros
 **protegida**, **rechazada** e **informe** de las últimas 24 horas, contados con exactitud en el
@@ -287,6 +296,10 @@ indica `--range`, se usa el ajuste `attacks.default_range`. Cada respuesta dice 
   guardan para ese periodo.
 - **Coverage:** registrado en todo el rango, los huecos con el motivo que anotó el servicio, o nada.
   Un rango que nadie registró es `no data` (código de salida 2, `null` en JSON), nunca cero.
+- **SQL Server:** si los inicios de sesión de SQL Server se registraron en todo el rango, en parte o
+  en nada (`sqlServerCoverage` en JSON). Se cuentan junto con los de Windows, y un tiempo que su
+  sensor no registró no tiene ninguno, que no es lo mismo que nadie lo intentara. Sus últimos intentos
+  dicen `SQL Server` donde un intento de Windows da su tipo de inicio.
 - **Range:** desde 24 horas, un rango empieza en una hora completa (30 días, en un día UTC
   completo), así que nunca es más corto que su nombre y los totales por hora cuadran exactamente.
 
@@ -298,6 +311,7 @@ Range            last 24 hours: 2026-11-23 23:00 to 2026-11-24 23:54 UTC
 Records          detailed: every attempt and the account it named
 Coverage         gaps - these times were not recorded and read as no data, never as zero:
                    2026-11-24 14:54 to 2026-11-24 16:34 UTC  (service-stopped: service not running)
+SQL Server       logins recorded for part of the range: the rest holds none, which is not the same as none tried
 
 Failed attempts       725  (8 without a source address)
 Source addresses      5
@@ -385,7 +399,11 @@ modo Block. El modo Block necesita el aplicador de la ADR 0006 (en el PR #86), q
 hasta entonces `defense.mode` solo acepta `monitor`.
 
 **Qué ve.** Solo inicios de sesión fallidos en vivo, después de emparejar el 4625 y el 140 de un
-mismo intento, y solo los que llegaron después de arrancar el servicio. La lectura de puesta al día
+mismo intento, y solo los que llegaron después de arrancar el servicio. Los inicios de sesión
+fallidos de SQL Server que llegan por la red también son evidencia en vivo
+([enmienda 3](adr/0009-decidir-que-bloquear.md)): los fallos de una dirección se suman entre los dos
+servicios, una cuenta pertenece a su servicio, y una decisión que pidió SQL Server tiene
+`requested_by` `mssql-18456`. La lectura de puesta al día
 del arranque se guarda y nunca se entrega al motor. Eso incluye sus últimos segundos, que pasan por el
 búfer de emparejamiento junto con los registros en vivo; por eso se marcan por canal e identificador
 de registro y no con un corte de tiempo. El motor nunca lee la tabla `decisions`. Su estado vive en
@@ -850,6 +868,11 @@ el puerto de origen, el resultado esperado es `unknown`. Esa prueba verifica el 
 incompleta y deja pendiente la comprobación de una coincidencia positiva.
 
 ### Evidencia de inicios de sesión de SQL Server
+
+Esta es una lectura bajo demanda de una instancia, y sigue sin nombres. El servicio WPShield también
+registra de forma continua los inicios de sesión fallidos de SQL Server, de todas las instancias, en
+el almacén de evidencia, con los nombres de login (vea [Ataques](#ataques) y la
+[ADR 0009, enmienda 3](adr/0009-decidir-que-bloquear.md)).
 
 La consulta lee el último minuto de **Registros de Windows → Aplicación** para una instancia local
 del motor de SQL Server. La consulta independiente solo requiere permiso de lectura del registro
