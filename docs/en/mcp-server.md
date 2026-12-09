@@ -57,9 +57,10 @@ about it or its /24 or /64 and the one in force now, its web counts and newest f
 whether the allow-list or a private range keeps the decision engine from deciding against it.
 
 `top_sources`, `web_top_sources`, `source_history` and `address_report` also say what your own Windows
-Firewall rules do about each address (and, in `address_report`, its network): `blocked`, `limited` to
+Firewall rules do about each address (`firewall`) and its network (`network_firewall`): `blocked`, `limited` to
 some ports, protocols or profiles, `partly`, `not_blocked` or `unknown`, with a `firewall_reading` that
-gives the read time. `not_blocked` is said only on a complete reading from the last 45 minutes. The
+gives the read time. `not_blocked` is said only on a complete reading from the last 45 minutes in
+which every entry was understood. The
 rule's name comes back only with `mcp.host_details`, and the rules' address lists never leave
 ([ADR 0014, amendment 6](adr/0014-analysis-and-proposals.md)).
 

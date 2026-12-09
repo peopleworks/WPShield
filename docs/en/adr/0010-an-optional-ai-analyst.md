@@ -485,7 +485,7 @@ never looks complete. This amendment keeps that rule without throwing the work a
 
 The operator asked the analyst which networks to block next. Without his own firewall rules it kept naming networks he
 had already blocked. `top_sources`, `web_top_sources`, `source_history` and `address_report` now say, for each address
-(and, in `address_report`, its network), what the operator's own firewall rules do about it, from the same index the
+and its network, what the operator's own firewall rules do about it, from the same index the
 desktop reads (ADR 0014, amendment 6). No tool and no parameter is added, so the strict-schema budget is unchanged.
 
 - **What leaves:** for each target the tools already return, its state (`blocked`, `limited`, `partly`, `not_blocked` or
@@ -494,8 +494,9 @@ desktop reads (ADR 0014, amendment 6). No tool and no parameter is added, so the
 - **The rule's name** is the operator's text about this host, so it leaves only with `mcp.host_details`, as untrusted
   text, and reads `withheld` otherwise.
 - **Unknown is never "not blocked".** `not_blocked` is said only on a complete reading from the last 45 minutes.
-- **The instructions say what it means:** a target marked `blocked` is never recommended again, and `unknown` is never
-  read as "nothing blocks it". The paragraph sits outside the numbered rules, which stay as they were.
+- **The instructions say what it means:** a target marked `blocked` is never recommended again, `unknown` is never read
+  as "nothing blocks it", and a mark from a reading that is not current and complete is reported as such. The paragraph
+  sits outside the numbered rules, which stay as they were.
 - **The disclosure says so:** the list of what leaves names the firewall state, and, with `mcp.host_details`, the rules'
   names. The operator confirms that list before a conversation's first send, as before.
 

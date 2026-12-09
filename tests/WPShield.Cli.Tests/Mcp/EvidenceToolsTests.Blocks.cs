@@ -40,6 +40,9 @@ public sealed partial class EvidenceToolsTests
         Assert.Equal("limited", (string)limited["state"]!);
         Assert.Equal("TCP 3389", (string)limited["limited_to"]!["untrusted"]!);
         Assert.Equal("not_blocked", (string)Source(answer, "sources", "192.0.2.44")["firewall"]!["state"]!);
+        // The network is what the analyst recommends: 203.0.113.0/24 is closed, 198.51.100.0/24 only for one address.
+        Assert.Equal("blocked", (string)Source(answer, "sources", "203.0.113.7")["network_firewall"]!["state"]!);
+        Assert.Equal("partly", (string)Source(answer, "sources", "198.51.100.20")["network_firewall"]!["state"]!);
         Assert.Contains(answer["notes"]!.AsArray(), note => ((string)note!).StartsWith("firewall says what", StringComparison.Ordinal));
         // The rules' address lists never leave: only the state of each target.
         Assert.DoesNotContain("192.0.2.200", answer.ToJsonString(), StringComparison.Ordinal);
@@ -61,6 +64,20 @@ public sealed partial class EvidenceToolsTests
         Assert.Equal("unknown", (string)Source(old, "sources", "192.0.2.44")["firewall"]!["state"]!);
         // An old reading still says what it knew.
         Assert.Equal("blocked", (string)Source(old, "sources", "203.0.113.7")["firewall"]!["state"]!);
+    }
+
+    /// <summary>An entry WPShield cannot check, such as a keyword, may cover the target: "not blocked" becomes "unknown".</summary>
+    [Fact]
+    public void AnEntryNobodyCouldCheckMakesNotBlockedUnknown()
+    {
+        Seed(extra: store => SeedBlocks(store, Now.AddMinutes(-5), BlockOf("LocalSubnet,203.0.113.0/24")));
+
+        var answer = Ok(Tools().TopSources("24h"));
+
+        Assert.False((bool)answer["firewall_reading"]!["current_and_complete"]!);
+        Assert.Equal(1, (int)answer["firewall_reading"]!["entries_not_checked"]!);
+        Assert.Equal("unknown", (string)Source(answer, "sources", "192.0.2.44")["firewall"]!["state"]!);
+        Assert.Equal("blocked", (string)Source(answer, "sources", "203.0.113.7")["firewall"]!["state"]!);
     }
 
     [Fact]

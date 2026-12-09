@@ -161,7 +161,8 @@ internal sealed partial class EvidenceTools
                         ["distinct_accounts_tried"] = source.Accounts,
                         ["network"] = Address(source.Network),
                         ["other_sources_in_network"] = source.Neighbors,
-                        ["firewall"] = FirewallMark(blocks, source.Address)
+                        ["firewall"] = FirewallMark(blocks, source.Address),
+                        ["network_firewall"] = FirewallMark(blocks, source.Network)
                     });
                 AddFirewallReading(body, notes, blocks);
                 if (!summary.Detailed)
@@ -197,6 +198,7 @@ internal sealed partial class EvidenceTools
                     ["label"] = Labels(store).Find(canonical),
                     ["network"] = EvidenceQueries.Network(canonical),
                     ["firewall"] = FirewallMark(blocks, canonical),
+                    ["network_firewall"] = FirewallMark(blocks, EvidenceQueries.Network(canonical)),
                     ["first_seen_ever"] = history.FirstSeen is { } first ? Iso(first) : null,
                     ["days_seen_ever"] = history.DaysSeen,
                     ["failed_logons_in_range"] = timeline.Sum(b => b.Attempts),

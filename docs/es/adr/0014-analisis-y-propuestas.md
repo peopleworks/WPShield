@@ -430,13 +430,14 @@ La enmienda 3 dejó `firewall_blocks` fuera de MCP (sección 8). Esta enmienda d
 cada dirección que ya devuelve una herramienta del analista, si las propias reglas del operador la bloquean. Lee
 `OperatorBlockIndex`, como el escritorio (enmienda 4).
 
-- `top_sources`, `web_top_sources`, `source_history` y `address_report` (para la dirección y su red) llevan un estado
-  `firewall`: `blocked`, `limited` (con los puertos, el protocolo o los perfiles), `partly`, `not_blocked` o `unknown`.
+- `top_sources`, `web_top_sources`, `source_history` y `address_report` llevan un estado `firewall` para la dirección y
+  un estado `network_firewall` para su /24 o /64: `blocked`, `limited` (con los puertos, el protocolo o los perfiles), `partly`, `not_blocked` o `unknown`.
   Cada respuesta lleva un `firewall_reading` con su estado, hora de lectura y conteos.
 - **Las reglas y sus listas de direcciones siguen sin salir del servidor.** Ninguna herramienta lista las reglas, y la
   respuesta sobre un objetivo nunca incluye las demás entradas de la regla que lo cubre.
 - El nombre de la regla solo sale con `mcp.host_details`, como texto no confiable (ADR 0013, sección 5).
-- `not_blocked` solo se dice con una lectura completa y actual; si no, el estado es `unknown`.
+- `not_blocked` solo se dice con una lectura completa y actual en la que se entendió cada entrada; si no, el estado es
+  `unknown`.
 
 La enmienda 7 del ADR 0010 recoge el lado del analista: lo que dice ahora la divulgación.
 

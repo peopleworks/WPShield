@@ -4,7 +4,8 @@ using WPShield.Evidence;
 namespace WPShield.Cli.Mcp;
 
 /// <summary>
-/// What the operator's own firewall rules already block, beside every address the tools return (ADR 0014, amendment 6;
+/// What the operator's own firewall rules already block, beside each address and network that <c>top_sources</c>,
+/// <c>web_top_sources</c>, <c>source_history</c> and <c>address_report</c> return (ADR 0014, amendment 6;
 /// ADR 0010). It answers from the newest <c>firewall_blocks</c> snapshot through <see cref="OperatorBlockIndex"/>, the
 /// same index the desktop reads, so the analyst and the desktop cannot disagree.
 /// </summary>
@@ -21,16 +22,24 @@ internal sealed partial class EvidenceTools
         "the operator listed in firewall.rule_names) do about each target, from the reading described under firewall_reading: " +
         "blocked (every address, protocol, port and profile), limited (every address, but only on some ports, protocols or " +
         "profiles, so it may still reach the others), partly (only some of its addresses), not_blocked (no rule of the " +
-        "operator's covers it, said only on a complete, current reading) or unknown. It describes what the operator did by " +
-        "hand; WPShield never changes the firewall, and evidence from before a rule was made still shows the target.";
+        "operator's covers it, said only on a complete, current reading) or unknown. network_firewall is the same for the " +
+        "source's /24 or /64. When firewall_reading.current_and_complete is false, every mark is what an older or incomplete " +
+        "reading knew: say so, and do not treat blocked as proof the rule is still there. It describes what the operator did " +
+        "by hand; WPShield never changes the firewall, and evidence from before a rule was made still shows the target.";
 
     /// <summary>The reading every mark in an answer comes from.</summary>
     private OperatorBlockIndex Blocks(EvidenceStore store) => OperatorBlockIndex.ReadFrom(store, Now);
 
+    /// <summary>
+    /// Whether "not blocked" may be said: a complete, current reading in which every entry was understood. An entry that
+    /// could not be parsed may cover the target, so its presence turns "not blocked" into "unknown".
+    /// </summary>
+    private static bool Conclusive(OperatorBlockIndex index) => index.Complete && index.Unparsed == 0;
+
     private static JsonObject FirewallReading(OperatorBlockIndex index) => new()
     {
         ["state"] = index.State,
-        ["current_and_complete"] = index.Complete,
+        ["current_and_complete"] = Conclusive(index),
         ["read_at"] = index.TakenAt is { } taken ? Iso(taken) : null,
         ["rules_that_block"] = index.Rules,
         ["entries"] = index.Entries,
@@ -42,7 +51,7 @@ internal sealed partial class EvidenceTools
     private JsonObject FirewallMark(OperatorBlockIndex index, string target)
     {
         var mark = index.For(target);
-        if (mark is null) return new() { ["state"] = index.Complete ? "not_blocked" : "unknown" };
+        if (mark is null) return new() { ["state"] = Conclusive(index) ? "not_blocked" : "unknown" };
         var node = new JsonObject
         {
             ["state"] = mark.Coverage == BlockCoverage.Partly ? "partly" : mark.Done ? "blocked" : "limited",

@@ -122,7 +122,8 @@ internal sealed partial class EvidenceTools
                         ["last"] = Iso(s.Last),
                         ["network"] = Address(s.Network),
                         ["other_sources_in_network"] = s.Neighbors,
-                        ["firewall"] = FirewallMark(blocks, s.Address)
+                        ["firewall"] = FirewallMark(blocks, s.Address),
+                        ["network_firewall"] = FirewallMark(blocks, s.Network)
                     }).ToArray()),
                     ["truncated"] = sources.Count > limit
                 };

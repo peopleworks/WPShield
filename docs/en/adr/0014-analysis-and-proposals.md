@@ -409,13 +409,14 @@ Amendment 3 kept `firewall_blocks` out of MCP (section 8). This amendment lets o
 address an analyst tool already returns, whether the operator's own rules block it. It reads `OperatorBlockIndex`, as
 the desktop does (amendment 4).
 
-- `top_sources`, `web_top_sources`, `source_history` and `address_report` (for the address and its network) carry a
-  `firewall` state: `blocked`, `limited` (with the ports, protocol or profiles), `partly`, `not_blocked` or `unknown`.
+- `top_sources`, `web_top_sources`, `source_history` and `address_report` carry a `firewall` state for the address and a
+  `network_firewall` state for its /24 or /64: `blocked`, `limited` (with the ports, protocol or profiles), `partly`, `not_blocked` or `unknown`.
   Each answer carries a `firewall_reading` with its state, read time and counts.
 - **The rules and their address lists still stay on the server.** No tool lists the rules, and the answer about one
   target never includes the other entries of the rule that covers it.
 - The rule's name leaves only with `mcp.host_details`, as untrusted text (ADR 0013, section 5).
-- `not_blocked` is said only on a complete, current reading; otherwise the state is `unknown`.
+- `not_blocked` is said only on a complete, current reading in which every entry was understood; otherwise the state is
+  `unknown`.
 
 ADR 0010, amendment 7, records the analyst's side: what the disclosure now says.
 
