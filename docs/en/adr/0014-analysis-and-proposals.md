@@ -420,8 +420,6 @@ the desktop does (amendment 4).
 
 ADR 0010, amendment 7, records the analyst's side: what the disclosure now says.
 
-## Amendment 7 - do your blocks hold? (2026-12-08, accepted by Pedro Hernández)
-
 ## Amendment 7 - do your blocks hold? (2026-12-08, requested by Pedro Hernández)
 
 The operator blocked networks by hand and asked whether the rules work. The store can answer part of that, and only

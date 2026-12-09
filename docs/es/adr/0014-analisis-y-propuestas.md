@@ -441,8 +441,6 @@ cada dirección que ya devuelve una herramienta del analista, si las propias reg
 
 La enmienda 7 del ADR 0010 recoge el lado del analista: lo que dice ahora la divulgación.
 
-## Enmienda 7 - ¿funcionan tus bloqueos? (2026-12-08, aceptada por Pedro Hernández)
-
 ## Enmienda 7 - ¿funcionan tus bloqueos? (2026-12-08, solicitada por Pedro Hernández)
 
 El operador bloqueó redes a mano y preguntó si las reglas funcionan. El almacén puede responder parte de eso, y solo esa
