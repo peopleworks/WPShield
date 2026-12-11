@@ -529,6 +529,34 @@ que el presupuesto del esquema estricto no cambia.
 - **La divulgación lo dice:** la lista de lo que sale nombra el estado del firewall y, con `mcp.host_details`, los nombres
   de las reglas. El operador confirma esa lista antes del primer envío de una conversación, como antes.
 
+## Enmienda 8 - el analista conoce la lista de bloqueo web (2026-12-10, solicitada por Pedro Hernández)
+
+El operador pidió que el analista se mantenga al día con todo lo que WPShield añade. La lista de bloqueo web del ADR 0014,
+enmienda 8, viaja en tres respuestas que el analista ya tiene (ADR 0014, enmienda 9). No se añade ninguna herramienta ni
+ningún parámetro, así que el presupuesto del esquema estricto no cambia.
+
+- **Lo que sale:**
+  - `web_summary`: los conteos de la lista;
+  - `web_top_sources`: el estado de cada dirección devuelta;
+  - `address_report`: la entrada de la dirección, con sus peticiones distintas, sus sitios y las reglas que puntuaron 100;
+  - el estado de la regla, de la instantánea `firewall_blocks`;
+  - los rechazos como códigos (`allow_list`, `special_address`, `private_range`), nunca como texto libre.
+
+  La lista de direcciones de la regla nunca sale, y su nombre es una constante de WPShield.
+- **Solo desde el almacén.** El analista no provoca ninguna lectura en vivo, así que la nota dice que la CLI y el
+  escritorio rechazan además las direcciones propias de este servidor y cualquier dirección con una sesión de Escritorio
+  remoto, y pueden listar menos. `in_rule` y la
+  ausencia de la regla son `unknown` salvo con una lectura actual y completa.
+- **Las instrucciones dicen lo que significa.** Un párrafo nuevo, fuera de las reglas numeradas, que no cambian, dice
+  que:
+  - cuando el operador deba revisar o aplicar la lista, el analista nombra `wpshield proposals --web` o la pestaña
+    **Bloqueo web** del escritorio;
+  - nunca escribe él mismo el comando del firewall;
+  - una dirección con `in_rule` en yes nunca se vuelve a recomendar para un bloqueo web.
+- **Una pregunta guiada,** **Lista de bloqueo web**, pregunta qué direcciones califican, cuántas no tiene aún la regla,
+  si está encendida y qué revisar antes de aplicarla.
+- **La divulgación lo dice:** la lista de lo que sale nombra ahora si una dirección está en la lista de bloqueo web.
+
 ## Cuándo revisar esta decisión
 
 - Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el
