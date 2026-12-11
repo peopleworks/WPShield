@@ -463,21 +463,25 @@ rule added to the catalog at 100 counts without a second list.
 - **Distinct requests, not requests.** A crawler that follows one stale link twice sends one distinct request; a
   scanner that asks every site for `/.env` sends one per site. One address blocked on web ports is blocked for every
   site on the host, so one request is never enough.
-- **Refused** as in section 3: the allow-list, the host's own addresses, private ranges, and everything when a fact
-  needed to check cannot be read.
+- **Refused** as in section 3: the allow-list, the host's own addresses, private ranges, an address holding a Remote
+  Desktop session, and everything when the session table cannot be read. On web ports the session check guards no
+  lockout; it stays because a refusal that depends on which rule is asked for is one more thing to get wrong.
 - **Addresses only, never a network.** On web ports a /24 blocks visitors; the roll-up of section 2 does not apply.
 - **Not a decision.** Built from history, like every proposal; nothing reaches the decision engine (ADR 0011).
 
 **One rule.** `WPShield web`, group `WPShield`, inbound, block, TCP 80 and 443 only, every profile, at most 1,000
 addresses, most distinct requests first. The firewall documents no limit; tools that keep block lists in rules split
-them at a thousand, and the `firewall_blocks` read-back keeps 8,000 entries across all rules. Limited to web ports, it
+them at a thousand. The `firewall_blocks` read-back keeps 8,000 entries and 160,000 characters across all rules; a full
+web rule takes 1,000 entries and at most 40,000 characters, IPv6 included. Limited to web ports, it
 can never cut Remote Desktop, SMB or SQL Server, and section 3's lockout concern does not arise.
 
 **The commands, PowerShell only.** `wpshield proposals --web --commands powershell` prints:
 
 - **Apply:** one line that creates the rule, switched on, the first time, and after that refills its addresses and
-  restores its TCP 80 and 443 shape, never touching whether it is on. Addresses with no qualifying request in the window
-  leave the rule at the next apply. `netsh` cannot ask whether a rule exists, nor refill one without deleting it, which
+  restores its TCP 80 and 443 shape, never touching whether it is on. **A block lasts about `proposals.web_days`:** a
+  blocked address sends no more requests, so it leaves the list that long after it was blocked, at the next apply; if it
+  comes back, two distinct requests list it again. The line is long, so the output says to save it to a file and run the
+  file; a test parses a 1,000-address line with Windows PowerShell 5.1 and looks up every parameter it names. `netsh` cannot ask whether a rule exists, nor refill one without deleting it, which
   would lose the switch.
 - **The switch:** `Disable-NetFirewallRule -DisplayName 'WPShield web'` and `Enable-NetFirewallRule`, and the removal,
   printed as comments so that pasting the whole output never flips it.
@@ -486,7 +490,9 @@ can never cut Remote Desktop, SMB or SQL Server, and section 3's lockout concern
   canonical addresses.
 
 **Read back.** `wpshield proposals --web` says whether the rule exists, whether it is on, how many addresses it holds,
-whether its shape was changed, and which listed addresses it already holds. The rule's name makes it the operator's
+whether its shape was changed, and which listed addresses it already holds. An enabled rule with no remote address, `*`
+or `Any` blocks every address; that is said first, with the command that switches it off, and it is never read as
+holding the list. The rule's name makes it the operator's
 (section 5), so the desktop marks show it as limited to TCP 80 and 443, and amendment 7 lists it as not judged. **It is
 never the block of an address that tries logons:** a logon proposal covered only by `WPShield web` stays proposed,
 because Remote Desktop is still open to it.
@@ -505,6 +511,6 @@ desktop view yet; no new table and no migration.
 - When reading the firewall drop log is built, which is the honest "after".
 - When the enforcer of ADR 0006 passes its validation.
 - When the Networks tab shows networks that attack through both the logons and the web. On acceptance,
-  the operator asked for both in one view. A network seen in both is a stronger signal than either alone,
-  but proposals are built over logon decisions only (section 2). Weighing the web side needs an amendment,
-  and it still never reaches the engine (ADR 0011).
+  the operator asked for both in one view. A network seen in both is a stronger signal than either alone.
+  Amendment 8 gives the web its own list and its own rule; weighing the two together still needs an
+  amendment, and the web still never reaches the engine (ADR 0011).
