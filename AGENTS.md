@@ -209,8 +209,11 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
   service while an address adds up across both.
 - **The gateway and the sensor run one rule catalog,** `RequestPathRuleCatalog`. A path rule is added
   there, once; both registration tests compare it with the rules the packages contain.
-- **Host facts (ADR 0013) are snapshots the collector takes; readers never trigger a live read.** Only
-  `wpshield host --live` reads the host directly, and it writes nothing. Schema 3 added the `host_*` tables.
+- **Host facts (ADR 0013) are snapshots the collector takes; their readers never trigger a live read.**
+  `wpshield host --live` reads them from the host directly. `wpshield proposals` and the desktop's Web block
+  list read the firewall rules and Remote Desktop sessions live, only when a person asks (the tab on opening
+  and on Refresh, never on the live tick). All of them write nothing. The MCP tools and the analyst never
+  read the host live: they answer from what the store holds. Schema 3 added the `host_*` tables.
   Every fact carries its status, and anything but `ok` names a reason and a remedy: unknown is never shown
   as none. Reads run in the background within a time budget; nothing they read reaches the decision engine.
 - **The inventory never stores a command line's arguments, a password, a description or a full name.**
@@ -225,6 +228,10 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
   from `mcp.detailed_records` on purpose, frozen when the server starts, and never reused for evidence
   detail. The analyst's strict-schema budget is full (24 optional parameters, 20 tools): a new tool or
   parameter must make room, and `McpAnalystToolsTests` says so.
+- **Every feature reaches the analyst in the same PR.** Extend an existing answer, because the tool budget
+  is full; add a guided question when the feature is something to ask about, and name in the provider
+  disclosure anything new that leaves. The analyst answers from the store and never writes a command the
+  operator runs. ADR 0014, amendment 9, is the worked example.
 
 ## Operator scripts
 
