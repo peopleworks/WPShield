@@ -32,7 +32,7 @@ public partial class AttacksWindow
 
     private string? SelectedAddress => showingWeb ? webSelected : selected;
 
-    private enum AttacksTab { Logons, Web, Networks }
+    private enum AttacksTab { Logons, Web, Networks, WebBlock }
 
     internal sealed record WebSiteChoice(long? Id, string Name);
     internal sealed record WebCard(string Title, string Value, string? Note = null, bool Alert = false);
@@ -134,6 +134,7 @@ public partial class AttacksWindow
         if (!IsLoaded || e.Source != Views) return;
         var tab = Views.SelectedItem == WebTab ? AttacksTab.Web
             : Views.SelectedItem == NetworksTab ? AttacksTab.Networks
+            : Views.SelectedItem == WebBlockTab ? AttacksTab.WebBlock
             : AttacksTab.Logons;
         if (tab == activeTab) return;
 
@@ -145,6 +146,8 @@ public partial class AttacksWindow
         WebDetailContent.Visibility = showingWeb ? Visibility.Visible : Visibility.Collapsed;
         NetworkDetailContent.Visibility = showingNetworks ? Visibility.Visible : Visibility.Collapsed;
         SetViewHeading();
+        // The web block list has its own window (proposals.web_days) and is read on open and on Refresh, never live.
+        RangeChips.Visibility = Live.Visibility = showingWebBlock ? Visibility.Collapsed : Visibility.Visible;
 
         RefreshButton.IsEnabled = !showingAttacks || !reading;
         restoringRange = true;
@@ -163,6 +166,7 @@ public partial class AttacksWindow
         if (!showingAttacks) StopLive();
         if (showingWeb) _ = LoadWebAsync();
         else if (showingNetworks) _ = LoadNetworksAsync();
+        else if (showingWebBlock) _ = LoadWebBlockAsync();
         else
         {
             Render();
@@ -172,12 +176,16 @@ public partial class AttacksWindow
 
     private void SetViewHeading()
     {
-        Heading.Text = showingWeb ? "Web" : showingNetworks ? L("Networks", "Redes") : L("Attacks", "Ataques");
+        Heading.Text = showingWeb ? "Web" : showingNetworks ? L("Networks", "Redes")
+            : showingWebBlock ? L("Web block list", "Bloqueo web") : L("Attacks", "Ataques");
         Title = "WPShield | " + Heading.Text;
         (SourceLabel.Text, Subtitle.Text) = activeTab switch
         {
             AttacksTab.Web => (L("IIS logs  /  HTTP and HTTPS", "Logs de IIS  /  HTTP y HTTPS"),
                 L("Requests and findings from the IIS logs.", "Peticiones y hallazgos de los logs de IIS.")),
+            AttacksTab.WebBlock => (L("Evidence store and Windows Firewall  /  read on open", "Almacén de evidencia y Firewall de Windows  /  leído al abrir"),
+                L("Addresses that sent requests no visitor sends, proposed for your own firewall rule. WPShield proposes; you block.",
+                    "Direcciones que enviaron peticiones que ningún visitante envía, propuestas para tu propia regla del firewall. WPShield propone; tú bloqueas.")),
             AttacksTab.Networks => (L("Evidence store  /  Windows", "Almacén de evidencia  /  Windows"),
                 L("Failed logons and web attack signals by source network.", "Inicios de sesión fallidos y señales de ataque web por red de origen.")),
             _ => (L("Security  /  Windows", "Seguridad  /  Windows"),
@@ -188,7 +196,7 @@ public partial class AttacksWindow
 
     private void UpdateEvidenceLive()
     {
-        if (!showingAttacks && Live.IsChecked == true) evidenceLive.Start();
+        if ((showingWeb || showingNetworks) && Live.IsChecked == true) evidenceLive.Start();
         else evidenceLive.Stop();
     }
 
@@ -351,8 +359,8 @@ public partial class AttacksWindow
         if (!data.HasData) WebFooter.Text = EvidenceOnly;
     }
 
-    private string EvidenceOnly => L("Evidence only: nothing is decided or blocked from web evidence.",
-        "Solo evidencia: la evidencia web no genera decisiones ni bloqueos.");
+    private string EvidenceOnly => L("Evidence only: WPShield decides and blocks nothing from web evidence. The Web block list tab proposes addresses for your own firewall rule.",
+        "Solo evidencia: WPShield no decide ni bloquea nada a partir de la evidencia web. La pestaña Bloqueo web propone direcciones para tu propia regla del firewall.");
 
     private void RenderWebUnread(string message)
     {

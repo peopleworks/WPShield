@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using WPShield.Evidence;
 using WPShield.Evidence.Decisions;
+using WPShield.Evidence.Proposals;
 using WPShield.SecurityMonitor;
 
 namespace WPShield.Desktop.Demo;
@@ -52,6 +53,22 @@ internal static class DemoData
 
     /// <summary>The address the demo's first would-block decision names.</summary>
     internal static string FirstDecisionAddress => Addresses[0];
+
+    /// <summary>
+    /// The operator's own block rules, as the snapshot keeps them and as the web block list reads them live: one network
+    /// whole and one address, so the views show both kinds of mark, and the web rule of ADR 0014, amendment 8, switched on
+    /// and holding two of the addresses the list proposes, so the list shows some still to add.
+    /// </summary>
+    internal static IReadOnlyList<FirewallRule> FirewallRules { get; } =
+    [
+        new FirewallRule(true, true, false, 256, null, "198.51.100.0/24", 7, null, "WPShield_RDP_BLOCK"),
+        new FirewallRule(true, true, false, 256, null, "203.0.113.21", 7, null, "WPShield_WEB_BLOCK"),
+        new FirewallRule(true, true, false, 6, "80,443", "203.0.113.22,203.0.113.23", 7, null, WebBlockRule.Name, Group: "WPShield")
+    ];
+
+    /// <summary>The demo host: one address of its own, and nobody connected over Remote Desktop.</summary>
+    internal static AddressProtection Protection() => new(() => [IPAddress.Parse("192.0.2.200")],
+        () => RemoteDesktopSnapshot.Of([]), () => RemoteDesktopLogons.Of([], []));
 
     /// <summary>
     /// The top failed-logon sources in a range, computed from the same synthetic failures the store holds, so the analyst
@@ -208,11 +225,7 @@ internal static class DemoData
         ], true)));
         // The operator's own block rules: one network whole and one address, so the views show both kinds of mark and
         // "Pending only" has something to set aside. The would-block network stays unblocked: it is what is left to do.
-        writer.Write(FirewallBlocks.Read(new FirewallPolicy(1, 0, 0,
-        [
-            new FirewallRule(true, true, false, 256, null, "198.51.100.0/24", 7, null, "WPShield_RDP_BLOCK"),
-            new FirewallRule(true, true, false, 256, null, "203.0.113.21", 7, null, "WPShield_WEB_BLOCK")
-        ]), null, Now.AddMinutes(-4)));
+        writer.Write(FirewallBlocks.Read(new FirewallPolicy(1, 0, 0, FirewallRules), null, Now.AddMinutes(-4)));
         writer.Write(HostFactReading.Of(HostFacts.Sites, null, Now.AddMinutes(-4), new HostSites(
             Sites.Select((name, i) => new HostSite(i + 1, name, "Started", [new("https", 443, name, false)],
                 $"demo-pool-{i % 10 + 1}", i % 10 < 6 ? "SpecificUser" : "ApplicationPoolIdentity", i % 10 < 6)).ToArray())));

@@ -332,8 +332,9 @@ public sealed class ProposalsCommandTests : IDisposable
 
     /// <summary>
     /// ADR 0014, section 4: WPShield prints commands and never runs them. A source scan, like the IIS write boundary:
-    /// a future edit that starts a process or calls the firewall's COM interface from the proposal code fails here, in
-    /// the file a reviewer reads.
+    /// a future edit that starts a process or calls the firewall's COM interface from the proposal code - or from the
+    /// desktop's web block list, whose script is written by <c>ScriptFile</c> and nowhere else - fails here, in the file a
+    /// reviewer reads.
     /// </summary>
     [Fact]
     public void NothingBehindProposalsCanRunACommandOrWriteTheFirewall()
@@ -341,8 +342,10 @@ public sealed class ProposalsCommandTests : IDisposable
         var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
         var files = Directory.EnumerateFiles(Path.Combine(root, "src", "WPShield.Evidence", "Proposals"), "*.cs")
             .Append(Path.Combine(root, "src", "WPShield.Cli", "ProposalsCommand.cs"))
+            // The desktop's web block list (amendment 8): it saves the script and copies the switch, and runs nothing.
+            .Append(Path.Combine(root, "src", "WPShield.Desktop", "AttacksWindow.WebBlock.cs"))
             .ToArray();
-        Assert.True(files.Length >= 3, "The proposal sources were not found from " + root);
+        Assert.True(files.Length >= 4 && files.All(File.Exists), "The proposal sources were not found from " + root);
         string[] forbidden = ["Process", "ProcessStartInfo", "InvokeMember", "ComLateBound", "Activator", "Marshal", "DllImport",
             "LibraryImport", "PowerShell.Create", "RunspaceFactory", "WriteAllText", "File.Open"];
         foreach (var file in files)
