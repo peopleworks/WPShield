@@ -199,6 +199,9 @@ cuándo las cubre y conteos mínimos. Lee solo el almacén, nunca `--live`, y `-
   por no más de 45 minutos, en la que una regla cerraba la dirección. Un hueco, una lectura parcial o que
   la regla desaparezca y vuelva reinician la serie. Las lecturas se guardan 7 días, así que una regla más
   antigua aparece como **>= la lectura más antigua**.
+- Justo después de que arranca el recolector hay una sola lectura, que no abarca tiempo: la sección dice
+  que tus reglas se leyeron una vez y que la comprobación empieza con la siguiente lectura, en menos de
+  15 minutos. `--json` dice `"followed": false`.
 - Solo se juzgan reglas en todo protocolo, puerto y perfil. El almacén no registra a qué puerto local
   llegó un intento, así que una regla limitada a algunos puertos aparece como no juzgada.
 - Quedan fuera las filas web de sitios detrás de un proxy, de tus propias direcciones, de la lista de

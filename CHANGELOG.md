@@ -12,6 +12,13 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`wpshield host blocks` no longer stops with "The range must end after it starts"** right after the
+  collector starts. The first reading of your rules spans no time, and the seen-again section read the
+  evidence over that empty range. It now says your rules were read once and that seen again starts with
+  the next reading, within 15 minutes; `--json` gives `"followed": false`.
+
 ## [0.3.0] - 2026-12-09
 
 The first version cut. It gathers everything from the bootstrap to this date, including the work that
