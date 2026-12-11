@@ -90,15 +90,27 @@ public static class WebBlockRule
     {
         if (rules is null) return null;
         var found = rules.Where(rule => rule.Inbound && Is(rule)).ToArray();
-        if (found.Length == 0) return new(false, false, 0, true, 0);
+        if (found.Length == 0) return new(false, false, 0, true, 0, false);
         var addresses = found.SelectMany(rule => Entries(rule.RemoteAddresses)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
         var shaped = found.All(rule => !rule.Allow && rule.Protocol == 6 && PortsOf(rule.LocalPorts).SetEquals(Ports));
-        return new(true, found.Any(rule => rule.Enabled), addresses, shaped, found.Length);
+        var everyAddress = found.Any(rule => rule.Enabled && !rule.Allow && EveryAddress(rule.RemoteAddresses));
+        return new(true, found.Any(rule => rule.Enabled), addresses, shaped, found.Length, everyAddress);
     }
 
-    /// <summary>Whether the web rule holds <paramref name="address"/>, enabled or not.</summary>
+    /// <summary>
+    /// Whether a rule's remote addresses mean every address: none written, <c>*</c> or <c>Any</c>. On the web rule that is
+    /// the state in which every site on the host is unreachable.
+    /// </summary>
+    public static bool EveryAddress(string? remote) =>
+        string.IsNullOrWhiteSpace(remote) ||
+        Entries(remote).Any(entry => entry == "*" || entry.Equals("Any", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Whether the web rule names <paramref name="address"/>, enabled or not. A rule that means every address - none written,
+    /// <c>*</c> or <c>Any</c> - names none: that state is reported on its own, never as holding the list.
+    /// </summary>
     public static bool Holds(IReadOnlyList<FirewallRule>? rules, IPNetwork address) =>
-        rules is not null && rules.Any(rule => rule.Inbound && Is(rule) && !string.IsNullOrWhiteSpace(rule.RemoteAddresses) &&
+        rules is not null && rules.Any(rule => rule.Inbound && Is(rule) && !EveryAddress(rule.RemoteAddresses) &&
                                                OperatorBlocks.Covers(rule.RemoteAddresses, address));
 
     private static IEnumerable<string> Entries(string? remote) =>
@@ -122,7 +134,11 @@ public static class WebBlockRule
 /// <param name="Addresses">The entries it holds.</param>
 /// <param name="Shaped">Whether every rule of that name is still a TCP 80 and 443 block; applying the list restores the shape.</param>
 /// <param name="Rules">How many rules carry the name. More than one is reported: every one is changed together.</param>
-public sealed record WebBlockRuleState(bool Exists, bool Enabled, int Addresses, bool Shaped, int Rules);
+/// <param name="EveryAddress">
+/// Whether an enabled one blocks every address - no remote address, <c>*</c> or <c>Any</c>: every site on the host is
+/// unreachable on TCP 80 and 443 until the list is applied or the rule is switched off.
+/// </param>
+public sealed record WebBlockRuleState(bool Exists, bool Enabled, int Addresses, bool Shaped, int Rules, bool EveryAddress);
 
 /// <summary>
 /// Builds the web block list (ADR 0014, amendment 8) from the stored web findings: the addresses that sent requests no

@@ -51,8 +51,11 @@ internal static class ProposalsCommand
                       proposals.web_min_requests distinct requests of its, by site and path, within
                       proposals.web_days: it goes into the rule the next time you apply the list
           watching    such requests, but fewer distinct ones
-          refused     never listed: your allow-list, this host, a private range, or a fact needed to
-                      check could not be read
+          refused     never listed: your allow-list, this host, a private range, an address holding a
+                      Remote Desktop session, or everything when the session table cannot be read
+
+        A blocked address sends no more requests, so it leaves the list proposals.web_days after it was
+        blocked, at the next apply; if it comes back, two distinct requests list it again.
 
         Proposals are built over the decision engine's would-block decisions. They are never decisions,
         never reach the engine, and nothing is blocked unless you run a command.
@@ -165,6 +168,9 @@ internal static class ProposalsCommand
     {
         null => $"could not be read ({NetworkMonitorCommand.ConsoleLabel(firewallProblem ?? "unknown")}): whether it is on is not known",
         { Exists: false } => "not created yet: applying the list creates it, switched on",
+        { EveryAddress: true } =>
+            "ON and blocking EVERY address - every site on this host is unreachable on TCP 80 and 443. Switch it off now, " +
+            $"then apply the list: Disable-NetFirewallRule -DisplayName '{WebBlockRule.Name}'",
         _ => Invariant($"{(rule.Enabled ? "ON" : "OFF")}, {rule.Addresses} address(es)") +
              (rule.Rules > 1 ? Invariant($", {rule.Rules} rules carry the name and every one is changed together") : "") +
              (rule.Shaped ? "" : "; it is no longer a TCP 80 and 443 block - applying the list restores that")
@@ -235,8 +241,11 @@ internal static class ProposalsCommand
         {
             var commands = ProposalCommands.ForWebRule(addresses, set.Now, set.Options.ReviewDays, set.Options.Days);
             output.WriteLine(Invariant($"# Apply the list: {commands.Addresses} address(es). It creates the rule, switched on, the first time;"));
-            output.WriteLine("# after that it refills it and keeps it on or off as you left it. Addresses with no such request in the");
-            output.WriteLine(Invariant($"# last {set.Options.Days} days leave the rule the next time you apply the list."));
+            output.WriteLine("# after that it refills it and keeps it on or off as you left it. A blocked address sends no more");
+            output.WriteLine(Invariant($"# requests, so it leaves the rule {set.Options.Days} days after it was blocked, at the next apply."));
+            output.WriteLine("# The line is long. Rather than paste it, save this output and run the file in an elevated PowerShell:");
+            output.WriteLine("#   wpshield proposals --web --commands powershell > web-block.ps1");
+            output.WriteLine("#   .\\web-block.ps1");
             output.WriteLine(commands.Apply);
             output.WriteLine();
         }

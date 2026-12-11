@@ -195,6 +195,22 @@ public sealed class WebBlockListTests : IDisposable
         Assert.False(WebBlockRule.Holds([Rule("WPShield web", remote: null)], IPNetwork.Parse("198.51.100.4/32")));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("*")]
+    [InlineData("203.0.113.7,Any")]
+    public void ARuleThatBlocksEveryAddressIsReportedAsSuchAndNeverAsHoldingTheList(string? remote)
+    {
+        var state = WebBlockRule.Read([Rule("WPShield web", remote: remote)])!;
+
+        Assert.True(state.EveryAddress);
+        Assert.False(WebBlockRule.Holds([Rule("WPShield web", remote: remote)], IPNetwork.Parse("203.0.113.7/32")));
+        // Switched off, it blocks nothing, and is not reported as blocking everything.
+        Assert.False(WebBlockRule.Read([Rule("WPShield web", enabled: false, remote: remote)])!.EveryAddress);
+        Assert.False(WebBlockRule.Read([Rule("WPShield web")])!.EveryAddress);
+    }
+
     [Fact]
     public void TheWebSettingsComeFromTheCatalogWithTheirDefaults()
     {

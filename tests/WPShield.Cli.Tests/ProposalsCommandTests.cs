@@ -212,6 +212,83 @@ public sealed class ProposalsCommandTests : IDisposable
     }
 
     [Fact]
+    public void AWebRuleThatBlocksEveryAddressIsSaidFirst()
+    {
+        SeedWeb();
+
+        var (_, output, _) = Run([new FirewallRule(true, true, false, 6, "80,443", "*", 7, null, "WPShield web", Group: "WPShield")], [], "--web");
+
+        Assert.Contains("ON and blocking EVERY address - every site on this host is unreachable", output, StringComparison.Ordinal);
+        Assert.Contains("Disable-NetFirewallRule -DisplayName 'WPShield web'", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnUnreadableSessionTableRefusesEveryWebAddressAndPrintsNoApplyLine()
+    {
+        SeedWeb();
+
+        var (_, output, _) = Run([], null, "--web", "--commands", "powershell");
+
+        Assert.Contains("Nothing is listed", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("$wpshieldWeb", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The apply line is what the operator runs elevated on a production host, so it is parsed by Windows PowerShell 5.1 -
+    /// the shell a Windows Server has - and every parameter it names is looked up on the cmdlet. Nothing is run: the
+    /// parser reads the text, and Get-Command only describes the cmdlets.
+    /// </summary>
+    [Fact]
+    public void TheApplyLineParsesInWindowsPowerShellAndNamesOnlyRealParameters()
+    {
+        var shell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+        if (!OperatingSystem.IsWindows() || !File.Exists(shell)) return;
+        var addresses = Enumerable.Range(0, 500).Select(i => $"203.0.{i / 256}.{i % 256}")
+            .Concat(Enumerable.Range(0, 500).Select(i => $"2001:db8:ffff:ffff:ffff:ffff:ffff:{i:x}")).ToArray();
+        var line = WPShield.Evidence.Proposals.ProposalCommands.ForWebRule(addresses, Now, 90, 7).Apply;
+        var directory = Path.Combine(Path.GetTempPath(), "wpshield-webblock-parse", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var target = Path.Combine(directory, "apply.ps1");
+            File.WriteAllText(target, line);
+            var checker = Path.Combine(directory, "check.ps1");
+            File.WriteAllText(checker, """
+                param($Path)
+                $tokens = $null; $errors = $null
+                $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$errors)
+                if ($errors.Count -gt 0) { 'PARSE ' + $errors[0].Message; exit 1 }
+                $commands = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)
+                foreach ($c in $commands) {
+                  $info = Get-Command $c.GetCommandName() -ErrorAction Stop
+                  foreach ($p in $c.CommandElements) {
+                    if ($p -is [System.Management.Automation.Language.CommandParameterAst] -and -not $info.Parameters.ContainsKey($p.ParameterName)) {
+                      'MISSING ' + $c.GetCommandName() + ' -' + $p.ParameterName; exit 2
+                    }
+                  }
+                }
+                'OK ' + $commands.Count
+                """);
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(shell,
+                ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", checker, target])
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false
+            })!;
+            var standardOutput = process.StandardOutput.ReadToEnd();
+            var standardError = process.StandardError.ReadToEnd();
+            Assert.True(process.WaitForExit(120_000), "Windows PowerShell did not answer.");
+            Assert.True(process.ExitCode == 0, standardOutput + standardError);
+            Assert.Equal("OK 3", standardOutput.Trim());
+        }
+        finally
+        {
+            try { Directory.Delete(directory, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [Fact]
     public void TheWebJsonCarriesTheRuleAndEveryAddress()
     {
         SeedWeb();
