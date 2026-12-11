@@ -18,7 +18,7 @@ internal static class Screenshots
     private const int Height = 900;
     private const int Dpi = 96;
     private static readonly string[] Languages = ["en", "es"];
-    private static readonly string[] Views = ["command-center", "attacks", "web", "protection", "settings", "audit-references", "analyst"];
+    private static readonly string[] Views = ["command-center", "attacks", "web", "web-block", "protection", "settings", "audit-references", "analyst"];
     private static readonly TimeProvider Clock = new DemoClock();
 
     internal static readonly IReadOnlyList<string> Filenames =
@@ -42,7 +42,8 @@ internal static class Screenshots
             });
 
             AttacksWindow Attacks() => new(spanish, DemoData.RecentLogons, (_, _) => new NoWatch(),
-                new EvidenceAttackStore(store, () => true), settings, new EvidenceWebStore(store, () => true, Clock.GetUtcNow), Clock);
+                new EvidenceAttackStore(store, () => true), settings, new EvidenceWebStore(store, () => true, Clock.GetUtcNow,
+                    () => (DemoData.FirewallRules, null), DemoData.Protection), Clock);
             var attacks = Attacks();
             await Capture(attacks, Output("attacks"), async () =>
             {
@@ -56,6 +57,14 @@ internal static class Screenshots
                 web.OpenWebView();
                 await web.LoadWebAsync();
                 RequireContent(web.WebRows.HasItems, "Web");
+            });
+            var block = Attacks();
+            await Capture(block, Output("web-block"), async () =>
+            {
+                await block.LoadAsync();
+                block.OpenWebBlockView();
+                await block.LoadWebBlockAsync();
+                RequireContent(block.WebBlockRows.HasItems, "Web block list");
             });
 
             var protection = new ProtectionWindow(spanish, new EvidenceProtectionStore(store, () => true),

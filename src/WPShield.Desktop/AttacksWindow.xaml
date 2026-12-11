@@ -59,11 +59,33 @@
       <Setter Property="Foreground" Value="#476170"/>
       <Setter Property="TextWrapping" Value="Wrap"/>
     </Style>
+    <!-- A metric card: the Web tab's and the web block list's. Red when the value is an alert. -->
+    <DataTemplate x:Key="MetricCard">
+      <Border Margin="0,0,5,0">
+        <Border.Style>
+          <Style TargetType="Border" BasedOn="{StaticResource Card}">
+            <Setter Property="Padding" Value="10,8"/>
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding Alert}" Value="True">
+                <Setter Property="Background" Value="#FCE5E5"/>
+                <Setter Property="BorderBrush" Value="#B33A3A"/>
+                <Setter Property="TextElement.Foreground" Value="#8F2727"/>
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </Border.Style>
+        <StackPanel ToolTip="{Binding Note}">
+          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+          <TextBlock Text="{Binding Value}" Style="{StaticResource Kpi}"/>
+        </StackPanel>
+      </Border>
+    </DataTemplate>
   </Window.Resources>
   <Grid>
     <DockPanel Margin="22,16">
       <DockPanel DockPanel.Dock="Top">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <StackPanel x:Name="RangeChips" Orientation="Horizontal">
           <RadioButton x:Name="RangeHour" Style="{StaticResource Range}" GroupName="Range" Content="1 h" Checked="OnRange"/>
           <RadioButton x:Name="RangeSix" Style="{StaticResource Range}" GroupName="Range" Content="6 h" Checked="OnRange"/>
           <RadioButton x:Name="RangeDay" Style="{StaticResource Range}" GroupName="Range" Content="24 h" Checked="OnRange"/>
@@ -71,6 +93,7 @@
                        IsEnabled="False" ToolTipService.ShowOnDisabled="True"/>
           <RadioButton x:Name="RangeMonth" Style="{StaticResource Range}" GroupName="Range" Content="30 d" Checked="OnRange"
                        IsEnabled="False" ToolTipService.ShowOnDisabled="True"/>
+          </StackPanel>
           <CheckBox x:Name="Live" Margin="16,0,0,0" VerticalAlignment="Center" Checked="OnLive" Unchecked="OnLive"/>
           <Button x:Name="RefreshButton" Margin="12,0,0,0" Click="OnRefresh" Background="#145856" Foreground="White"
                   BorderThickness="0" Padding="15,8" FontWeight="SemiBold"/>
@@ -200,30 +223,8 @@
                 </ScrollViewer>
               </DockPanel>
             </Border>
-            <ItemsControl x:Name="WebCards" Grid.Row="2" Margin="0,10,0,10">
+            <ItemsControl x:Name="WebCards" Grid.Row="2" Margin="0,10,0,10" ItemTemplate="{StaticResource MetricCard}">
               <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="6"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <Border Margin="0,0,5,0">
-                    <Border.Style>
-                      <Style TargetType="Border" BasedOn="{StaticResource Card}">
-                        <Setter Property="Padding" Value="10,8"/>
-                        <Style.Triggers>
-                          <DataTrigger Binding="{Binding Alert}" Value="True">
-                            <Setter Property="Background" Value="#FCE5E5"/>
-                            <Setter Property="BorderBrush" Value="#B33A3A"/>
-                            <Setter Property="TextElement.Foreground" Value="#8F2727"/>
-                          </DataTrigger>
-                        </Style.Triggers>
-                      </Style>
-                    </Border.Style>
-                    <StackPanel ToolTip="{Binding Note}">
-                      <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                      <TextBlock Text="{Binding Value}" Style="{StaticResource Kpi}"/>
-                    </StackPanel>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
             </ItemsControl>
             <Border Grid.Row="3" Style="{StaticResource Card}">
               <Grid>
@@ -257,6 +258,44 @@
               </Grid>
             </Border>
             <TextBlock x:Name="WebFooter" Grid.Row="5" Margin="0,8,0,0" Style="{StaticResource Small}"/>
+          </Grid>
+        </TabItem>
+        <!-- The web block list (ADR 0014, amendment 8): read on open and on Refresh, never on the live tick. It proposes
+             addresses for the operator's own rule; its buttons save or copy text, and nothing here runs a command. -->
+        <TabItem x:Name="WebBlockTab">
+          <Grid>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+              <RowDefinition/><RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <Border x:Name="WebBlockRuleBox" Margin="0,8,0,0" Background="White" BorderBrush="#CFDCE2" BorderThickness="1"
+                    CornerRadius="8" Padding="14,9">
+              <DockPanel>
+                <Button x:Name="WebBlockElevate" DockPanel.Dock="Right" Click="OnElevate" Padding="12,6" Margin="12,0,0,0"
+                        VerticalAlignment="Top" Background="#8A5A12" Foreground="White" BorderThickness="0" Visibility="Collapsed"/>
+                <TextBlock x:Name="WebBlockRuleTitle" DockPanel.Dock="Top" FontWeight="SemiBold"/>
+                <TextBlock x:Name="WebBlockRuleText" TextWrapping="Wrap"/>
+              </DockPanel>
+            </Border>
+            <ItemsControl x:Name="WebBlockCards" Grid.Row="1" Margin="0,10,0,10" ItemTemplate="{StaticResource MetricCard}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="4"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            </ItemsControl>
+            <WrapPanel Grid.Row="2" Margin="0,0,0,6">
+              <Button x:Name="WebBlockSave" Click="OnWebBlockSave" Padding="14,7" Margin="0,0,8,6" Background="#145856" Foreground="White"
+                      BorderThickness="0" FontWeight="SemiBold" IsEnabled="False" ToolTipService.ShowOnDisabled="True"/>
+              <Button x:Name="WebBlockCopyOff" Click="OnWebBlockCopy" Padding="12,7" Margin="0,0,8,6" ToolTipService.ShowOnDisabled="True"/>
+              <Button x:Name="WebBlockCopyOn" Click="OnWebBlockCopy" Padding="12,7" Margin="0,0,8,6" ToolTipService.ShowOnDisabled="True"/>
+              <TextBlock x:Name="WebBlockStatus" VerticalAlignment="Center" TextWrapping="Wrap" Margin="6,0,0,6" Foreground="#145856"/>
+            </WrapPanel>
+            <TextBlock x:Name="WebBlockNote" Grid.Row="3" Style="{StaticResource Small}" Margin="0,0,0,8"/>
+            <Border Grid.Row="4" BorderBrush="#CFDCE2" BorderThickness="1" Background="White" CornerRadius="6" ClipToBounds="True">
+              <Grid>
+                <DockPanel><DataGrid x:Name="WebBlockRows"/></DockPanel>
+                <TextBlock x:Name="WebBlockEmpty" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           IsHitTestVisible="False" TextWrapping="Wrap" TextAlignment="Center" Margin="25"/>
+              </Grid>
+            </Border>
+            <TextBlock x:Name="WebBlockFooter" Grid.Row="5" Margin="0,8,0,0" Style="{StaticResource Small}"/>
           </Grid>
         </TabItem>
         <TabItem x:Name="NetworksTab">

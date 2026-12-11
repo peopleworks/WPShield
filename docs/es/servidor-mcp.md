@@ -32,6 +32,7 @@ esta página, es la [ADR 0008](adr/0008-servidor-mcp-de-solo-lectura.md).
 | "¿Quién sondeó los sitios esta semana? ¿Quién martilleó `wp-login.php`?" | `web_top_sources` |
 | "¿Cuáles fueron los hallazgos web más recientes del sitio 4?" "¿Qué pidió 203.0.113.7?" | `web_findings` |
 | "Cuéntame todo sobre 203.0.113.7: inicios de sesión, web, decisiones, lista de permitidos." | `address_report` |
+| "¿Qué direcciones califican para mi lista de bloqueo web? ¿Está encendida `WPShield web`? ¿Cuáles no tiene aún?" | `web_summary` (conteos), `web_top_sources` y `address_report` (cada dirección) |
 | "¿Cómo está el servidor? ¿Cuántos reinicios inesperados este mes, y con qué código de pantallazo? ¿Cuándo fue la última actualización acumulativa?" | `host_health` |
 | "¿Qué sitios corren en un grupo con derechos de administrador? ¿Qué binding responde a cualquier nombre de host?" | `iis_sites` |
 | "¿Cuántos grupos siguen corriendo como administrador? ¿PHP está asignado para todo el servidor?" | `iis_posture` |
@@ -66,6 +67,23 @@ reglas del Firewall de Windows con cada dirección (`firewall`) y con su red (`n
 `firewall_reading` que da la hora de lectura. `not_blocked` solo se dice con una lectura completa de
 los últimos 45 minutos en la que se entendió cada entrada. El nombre de la regla solo vuelve con `mcp.host_details`, y las listas de
 direcciones de las reglas nunca salen ([ADR 0014, enmienda 6](adr/0014-analisis-y-propuestas.md)).
+
+`web_summary`, `web_top_sources` y `address_report` llevan además `web_block_list`: la lista de bloqueo web
+del [ADR 0014, enmiendas 8 y 9](adr/0014-analisis-y-propuestas.md) sobre su propia ventana, los últimos
+`proposals.web_days` días en todos los sitios, sea cual sea el periodo pedido.
+
+- `web_summary` da los conteos: en lista, en lista y aún fuera de la regla, en observación, rechazadas por
+  motivo.
+- Las otras dos dan el estado de cada dirección, `listed`, `watching`, `refused` o `not_listed`, e
+  `in_rule`: si la regla `WPShield web` la tenía en la última lectura del firewall.
+- El estado de la regla es `on`, `off`, `not_created` o `unknown`. `not_created`, e `in_rule` en `no`,
+  solo se dicen con una lectura actual y completa.
+
+Se construye solo desde el almacén. Los rechazos son códigos (`allow_list`, `special_address`,
+`private_range`), y `wpshield proposals --web` y el escritorio, que además rechazan las direcciones propias
+de este servidor y cualquier dirección con una sesión de Escritorio remoto, leídas en vivo, pueden listar
+menos. La lista de direcciones de la regla nunca sale, y ninguna
+respuesta lleva el comando que aplica la lista.
 
 Las herramientas del host (`host_health`, `iis_sites`, `iis_posture`, `listening_ports`,
 `rdp_sessions` y `host_inventory`) responden qué *es* el servidor, a partir de los datos del host del

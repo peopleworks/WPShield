@@ -533,6 +533,54 @@ trabajo del gateway.
 **Dónde:** `wpshield proposals --web`, con `--json` y `--commands powershell`. Ninguna herramienta MCP, como decidió la
 sección 8; aún ninguna vista del escritorio; ninguna tabla nueva y ninguna migración.
 
+## Enmienda 9 - la lista de bloqueo web en el escritorio y en el analista (2026-12-10, solicitada por Pedro Hernández)
+
+El operador pidió la vista web en el escritorio, y que el analista se mantenga al día con todo lo que WPShield añade.
+Esta enmienda reemplaza el "aún ninguna vista del escritorio" de la enmienda 8 y deja pasar la lista a tres respuestas
+del analista. No se añade ninguna herramienta MCP, así que la sección 8 sigue en pie; tampoco hay tabla nueva ni
+migración.
+
+**El escritorio.** La ventana de Ataques gana una pestaña **Bloqueo web**. Como la CLI, ejecuta `WebBlockQueries` a
+través de `ProposalsCommand.ReadWeb`, así que las dos no pueden discrepar.
+
+- **Un lector en vivo nuevo, bajo demanda.** Es la primera lectura en vivo que hace el escritorio del Firewall de
+  Windows y de las sesiones de Escritorio remoto del servidor, las mismas que hace `wpshield proposals --web`. Ocurre al
+  abrir la pestaña y al pulsar **Actualizar**, nunca con el ciclo de **En vivo**. Una prueba falla si la pestaña Web lee
+  alguna vez el firewall. No escribe nada en el almacén ni en el firewall. Las pruebas y las capturas pasan un firewall
+  y una protección sintéticos; solo la ventana real conecta los de verdad.
+- **Mismos estados, mismos rechazos.** El estado de la regla, el aviso en rojo cuando bloquea todas las direcciones, y
+  desconocido cuando no se pueden leer las reglas. La tabla tiene los estados y los motivos de rechazo de la CLI, los
+  motivos en el idioma del operador.
+- **Guardar script…** guarda el script que imprime la CLI, palabra por palabra salvo las líneas de cabecera que dicen cómo se guardó, en ASCII y con
+  marca de orden de bytes. Vuelve a leer la lista al guardar, así que una dirección que abrió una sesión desde que se
+  leyó la pestaña queda rechazada antes de escribir nada. Cuando la lista está vacía está desactivado: una sola
+  función, `WebBlockSet.Commands()`, decide por la CLI y por el escritorio.
+- **Copiar: apagar / encender** pone el interruptor en el portapapeles. Nada se ejecuta: el código de la pestaña entra
+  con las fuentes de propuestas en el escaneo que prohíbe iniciar un proceso, y el archivo lo escribe `ScriptFile`, que
+  no hace otra cosa.
+
+**El analista.** El presupuesto de esquemas estrictos está lleno, así que la lista viaja en respuestas que el analista ya
+tiene:
+
+- `web_summary` lleva la lista en conteos: en lista, en lista y aún fuera de la regla, en observación, rechazadas por
+  motivo.
+- `web_top_sources` lleva el estado de cada dirección y si la regla la tiene.
+- `address_report` lleva la entrada completa de una dirección.
+
+**Solo desde el almacén.** El analista nunca provoca una lectura en vivo, así que:
+
+- **Los rechazos** salen de lo que sabe el almacén (la lista de permitidas, las direcciones especiales, los rangos
+  privados), como códigos. El recolector ya marca las direcciones propias del servidor que conocía al escribir la
+  petición, y esas nunca cuentan.
+- **La regla** sale de la instantánea `firewall_blocks`. "No creada" solo se dice con una lectura actual y completa;
+  `in_rule: no`, solo cuando todas las entradas de la regla se guardaron y se entendieron; todo lo demás es
+  desconocido.
+- **La nota lo dice:** la CLI y el escritorio rechazan además las direcciones propias de este servidor y cualquier
+  dirección con una sesión de Escritorio remoto, leídas en vivo, y pueden listar menos.
+- **Lo que nunca sale:** la lista de direcciones de la regla. Tampoco ningún comando: el analista nombra
+  `wpshield proposals --web` y nunca escribe el comando del firewall. La divulgación y el ADR 0010, enmienda 8, dicen
+  qué sale. Una pregunta guiada, **Lista de bloqueo web**, se la pide al analista.
+
 ## Revisar esta decisión
 
 - Tras el primer mes de propuestas en el servidor real: comparar lo propuesto con lo que el operador

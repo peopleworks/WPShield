@@ -32,6 +32,11 @@ The desktop’s **Web** tab shows which IIS logs were read, groups findings by a
 
 ![The Web tab shows an unreadable IIS site above the timeline and highlights a recorded PHP observation in red.](docs/assets/screenshots/web-en.png)
 
+The **Web block list** tab proposes the addresses that keep sending requests no visitor sends, such as `/.env` or a
+script under `uploads`, for one firewall rule of yours, `WPShield web`. It blocks TCP 80 and 443 only. The tab gives you
+a script to save and run, and a switch to copy; WPShield never runs them. `wpshield proposals --web` prints the same list.
+[Web block list](docs/en/operator-reference.md#desktop-web-block-list)
+
 In the lab, the gateway sits in front of IIS and runs in **Monitor** by default. It records findings for executable uploads, `web.config` and suspicious request paths. [Gateway reference](docs/en/gateway-reference.md)
 
 <picture>

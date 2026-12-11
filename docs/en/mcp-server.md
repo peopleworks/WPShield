@@ -32,6 +32,7 @@ decisions WPShield made. The decision behind it, and everything this page summar
 | "Who probed the sites this week? Who hammered `wp-login.php`?" | `web_top_sources` |
 | "What were the newest web findings on site 4?" "What did 203.0.113.7 request?" | `web_findings` |
 | "Tell me everything about 203.0.113.7: logons, web, decisions, allow-list." | `address_report` |
+| "Which addresses qualify for my web block list? Is `WPShield web` on? Which ones does it not hold yet?" | `web_summary` (counts), `web_top_sources` and `address_report` (each address) |
 | "How is the server? How many unexpected restarts this month, with which bugcheck code? When was the last cumulative update?" | `host_health` |
 | "Which sites run in a pool with administrator rights? Which binding answers every host name?" | `iis_sites` |
 | "How many pools still run as an administrator? Is PHP mapped for the whole server?" | `iis_posture` |
@@ -64,6 +65,20 @@ gives the read time. `not_blocked` is said only on a complete reading from the l
 which every entry was understood. The
 rule's name comes back only with `mcp.host_details`, and the rules' address lists never leave
 ([ADR 0014, amendment 6](adr/0014-analysis-and-proposals.md)).
+
+`web_summary`, `web_top_sources` and `address_report` also carry `web_block_list`: the web block list of
+[ADR 0014, amendments 8 and 9](adr/0014-analysis-and-proposals.md) over its own window, the last
+`proposals.web_days` days on every site, whatever range was asked.
+
+- `web_summary` gives the counts: listed, listed and not yet in the rule, watching, refused by reason.
+- The other two give each address's state, `listed`, `watching`, `refused` or `not_listed`, and `in_rule`:
+  whether the `WPShield web` rule held it at the last firewall reading.
+- The rule's state is `on`, `off`, `not_created` or `unknown`. `not_created`, and `in_rule` `no`, are said
+  only on a current, complete reading.
+
+It is built from the store only. Refusals are codes (`allow_list`, `special_address`, `private_range`), and
+`wpshield proposals --web` and the desktop, which also refuse this host's own addresses and any address
+holding a Remote Desktop session, read live, may list fewer. The rule's address list never leaves, and no answer carries the command that applies the list.
 
 The host tools - `host_health`, `iis_sites`, `iis_posture`, `listening_ports`, `rdp_sessions` and
 `host_inventory` - answer what the server *is*, from the host facts of

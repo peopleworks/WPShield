@@ -75,10 +75,12 @@ internal sealed partial class EvidenceTools
                 ["addresses_never_counted_against"] = summary.ProtectedSources,
                 ["findings_pruned_before"] = summary.FindingsFrom is { } pruned ? Iso(pruned) : null,
                 ["rules_and_observations"] = RulesNode(rules),
-                ["truncated"] = rules.Count > MaxLimit
+                ["truncated"] = rules.Count > MaxLimit,
+                ["web_block_list"] = WebBlockSummary(ReadWebBlock(store, Blocks(store)))
             };
             WebNotes(notes, sites);
             notes.Add(WebObservations);
+            notes.Add(WebBlockNote);
             if (summary.FindingsFrom is not null)
                 notes.Add("Findings before findings_pruned_before were pruned from the store; the hourly counts remain.");
         });
@@ -101,6 +103,7 @@ internal sealed partial class EvidenceTools
                 var labels = Labels(store);
                 var blocks = Blocks(store);
                 AddFirewallReading(body, notes, blocks);
+                var webBlock = ReadWebBlock(store, blocks);
                 body["result"] = new JsonObject
                 {
                     ["site_id"] = siteId,
@@ -123,12 +126,15 @@ internal sealed partial class EvidenceTools
                         ["network"] = Address(s.Network),
                         ["other_sources_in_network"] = s.Neighbors,
                         ["firewall"] = FirewallMark(blocks, s.Address),
-                        ["network_firewall"] = FirewallMark(blocks, s.Network)
+                        ["network_firewall"] = FirewallMark(blocks, s.Network),
+                        ["web_block_list"] = WebBlockMark(webBlock, s.Address, whole: false)
                     }).ToArray()),
-                    ["truncated"] = sources.Count > limit
+                    ["truncated"] = sources.Count > limit,
+                    ["web_block_list"] = WebBlockWindow(webBlock)
                 };
                 WebNotes(notes, sites);
                 notes.Add(KeptAddresses);
+                notes.Add(WebBlockNote);
                 notes.Add("Addresses the evidence never counts against (this host, the allow-list, private ranges, proxied sites) are not listed; addresses_never_counted_against counts them.");
             });
         });
@@ -225,6 +231,9 @@ internal sealed partial class EvidenceTools
             var privateRange = AddressRanges.PrivateRangeOf(single);
             var blocks = Blocks(store);
             AddFirewallReading(body, notes, blocks);
+            var webBlock = ReadWebBlock(store, blocks);
+            var webBlockNode = WebBlockWindow(webBlock);
+            webBlockNode["this_address"] = WebBlockMark(webBlock, canonical, whole: true);
 
             body["result"] = new JsonObject
             {
@@ -251,7 +260,8 @@ internal sealed partial class EvidenceTools
                 ["decisions"] = new JsonArray(decisions.Take(DefaultLimit).Select(d => (JsonNode)DecisionNode(d)).ToArray()),
                 ["decisions_truncated"] = decisions.Count > DefaultLimit,
                 ["failed_logons"] = logons,
-                ["web"] = webNode
+                ["web"] = webNode,
+                ["web_block_list"] = webBlockNode
             };
             body["detail"] = DetailStatement(history.Detailed);
 
@@ -259,6 +269,7 @@ internal sealed partial class EvidenceTools
             notes.Add("decisions is an audit trail about the address and its /24 or /64, not the current state. decision_in_force is what the engine holds now, and is null whenever decisions_in_force_known is false because the collector is not recording.");
             notes.Add("engine_protection is what the decision engine reads from the store (ADR 0009, section 4). Whether the address is one of this host's own is decided by the collector, and web evidence records it under never_counted_against.");
             notes.Add(WebEvidenceOnly);
+            notes.Add(WebBlockNote);
             if (!allowed) notes.Add(WithheldBySetting);
             if (!allowed) notes.Add(SiteDetailWithheld);
             if (!history.Detailed) notes.Add(PrunedFromStore);

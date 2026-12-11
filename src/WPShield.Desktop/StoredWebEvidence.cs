@@ -1,5 +1,6 @@
 using WPShield.Cli;
 using WPShield.Evidence;
+using WPShield.Evidence.Decisions;
 
 namespace WPShield.Desktop;
 
@@ -10,7 +11,13 @@ internal sealed record StoredWebEvidence(EvidenceWindow Window, long? SiteId, IR
 internal sealed record StoredWebDetail(IReadOnlyList<WebRuleCount> Counts, IReadOnlyList<WebFindingRecord> Findings);
 
 /// <summary>Each read opens and closes its own read-only connection like the Attacks store.</summary>
-internal sealed class EvidenceWebStore(string path, Func<bool> elevated, Func<DateTimeOffset> now)
+/// <param name="firewall">
+/// The firewall rules for the web block list, read when the list is read: live in the desktop, as <c>wpshield proposals</c>
+/// reads them; synthetic in tests and screenshots, which must never read the machine they run on.
+/// </param>
+/// <param name="protection">The addresses never listed against, checked the same way.</param>
+internal sealed class EvidenceWebStore(string path, Func<bool> elevated, Func<DateTimeOffset> now,
+    Func<(IReadOnlyList<FirewallRule>? Rules, string? Problem)> firewall, Func<AddressProtection> protection)
 {
     internal const int SourceLimit = 500;
     internal const int DetailLimit = 100;
@@ -53,6 +60,16 @@ internal sealed class EvidenceWebStore(string path, Func<bool> elevated, Func<Da
         return new(window, siteId, sites, coverage, logCoverage, summary,
             queries.TopSources(window.From, window.To, siteId, SourceLimit), timeline, AddressLabels.Read(store), hasData,
             OperatorBlockIndex.ReadFrom(store, now()));
+    }
+
+    /// <summary>
+    /// The web block list (ADR 0014, amendment 8) and the web rule as the firewall holds it now. Reads the store, the firewall
+    /// rules and the Remote Desktop sessions; writes nothing, and runs nothing.
+    /// </summary>
+    internal ProposalsCommand.WebBlockView ReadBlockList()
+    {
+        using var store = EvidenceAccess.OpenReadOnly(path, elevated());
+        return ProposalsCommand.ReadWeb(store, now(), protection(), firewall());
     }
 
     internal StoredWebDetail ReadDetail(StoredWebEvidence snapshot, string address)

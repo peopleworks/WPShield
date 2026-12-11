@@ -105,10 +105,11 @@ public partial class ListenerWindow : Window
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         // "Reopen as administrator" in the attacks, settings and protection views relaunches with
-        // --attacks, --web, --settings or --protection to land there again.
+        // --attacks, --web, --web-block, --settings or --protection to land there again.
         var args = Environment.GetCommandLineArgs();
         if (args.Contains("--protection")) OpenProtection(this, e);
-        if (args.Contains("--web")) ShowAttacks(web: true);
+        if (args.Contains("--web-block")) ShowAttacks(web: true, webBlock: true);
+        else if (args.Contains("--web")) ShowAttacks(web: true);
         else if (args.Contains("--attacks")) OpenAttacks(this, e);
         if (args.Contains("--settings")) OpenSettings(this, e);
     }
@@ -165,7 +166,7 @@ public partial class ListenerWindow : Window
 
     private void OpenAnalyst(object sender, RoutedEventArgs e) => AnalystWindow.Open(this, spanish);
 
-    private void ShowAttacks(bool web)
+    private void ShowAttacks(bool web, bool webBlock = false)
     {
         if (attacksWindow is null)
         {
@@ -178,7 +179,8 @@ public partial class ListenerWindow : Window
             if (attacksWindow.WindowState == WindowState.Minimized) attacksWindow.WindowState = WindowState.Normal;
             attacksWindow.Activate();
         }
-        if (web) attacksWindow.OpenWebView();
+        if (webBlock) attacksWindow.OpenWebBlockView();
+        else if (web) attacksWindow.OpenWebView();
         else attacksWindow.OpenAttacksView();
     }
 

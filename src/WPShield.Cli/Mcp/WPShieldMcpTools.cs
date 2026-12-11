@@ -104,14 +104,14 @@ internal sealed class WPShieldMcpTools(EvidenceTools tools)
     public CallToolResult AddressLabels() => Result("address_labels", tools.AddressLabels);
 
     [McpServerTool(Name = "web_summary", Title = "Web requests: summary", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("What the IIS logs of this server's sites showed in a range (ADR 0011). First which sites' logs were read, which were not and why; then requests, client and server errors, findings of the request-path rules the gateway runs, and observations: WEB-OBS-001 a .php file that answered 2xx and is not a WordPress entry point (how a webshell answers), WEB-OBS-002 and -003 POSTs to wp-login.php and xmlrpc.php. Counts per rule and observation. Evidence only: nothing is decided or blocked from it. Site names only if the operator enabled mcp.detailed_records." + Safety)]
+    [Description("What the IIS logs of this server's sites showed in a range (ADR 0011). First which sites' logs were read, which were not and why; then requests, client and server errors, findings of the request-path rules the gateway runs, and observations: WEB-OBS-001 a .php file that answered 2xx and is not a WordPress entry point (how a webshell answers), WEB-OBS-002 and -003 POSTs to wp-login.php and xmlrpc.php. Counts per rule and observation. Evidence only: nothing is decided or blocked from it. Also the web block list (ADR 0014, amendment 8) in counts: addresses listed for the operator's own 'WPShield web' rule (TCP 80 and 443), how many it does not hold yet, and whether the rule is on. Site names only if the operator enabled mcp.detailed_records." + Safety)]
     public CallToolResult WebSummary(
         [Description(WebRange)] string? range = null,
         [Description(Site)] int? site = null) =>
         Result("web_summary", () => tools.WebSummary(range, site));
 
     [McpServerTool(Name = "web_top_sources", Title = "Web requests: top source addresses", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("The addresses the IIS log evidence kept in a range, most flagged first: requests, client errors, rule findings, observations, POSTs to wp-login.php and xmlrpc.php, how many sites each reached, first and last request, their /24 or /64 network and how many other kept addresses share it, the operator's label, and whether the operator's own firewall rules already block it. An address is kept only when it was flagged or sent more than 50 client errors to one site in an hour." + Safety)]
+    [Description("The addresses the IIS log evidence kept in a range, most flagged first: requests, client errors, rule findings, observations, POSTs to wp-login.php and xmlrpc.php, how many sites each reached, first and last request, their /24 or /64 network and how many other kept addresses share it, the operator's label, whether the operator's own firewall rules already block it, and where it stands on the web block list. An address is kept only when it was flagged or sent more than 50 client errors to one site in an hour." + Safety)]
     public CallToolResult WebTopSources(
         [Description(WebRange)] string? range = null,
         [Description(Site)] int? site = null,
@@ -128,7 +128,7 @@ internal sealed class WPShieldMcpTools(EvidenceTools tools)
         Result("web_findings", () => tools.WebFindings(range, site, address, limit));
 
     [McpServerTool(Name = "address_report", Title = "One address, every source", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Everything the evidence store holds about one address in a range, in one answer: its failed logons, the decisions about it or its /24 or /64 and the one in force now, its web requests, findings and observations, the operator's label, whether the operator's own firewall rules already block it or its network, and whether the allow-list or a private range keeps the decision engine from deciding against it. Account names, site names and paths only if the operator enabled mcp.detailed_records." + Safety)]
+    [Description("Everything the evidence store holds about one address in a range, in one answer: its failed logons, the decisions about it or its /24 or /64 and the one in force now, its web requests, findings and observations, the operator's label, whether the operator's own firewall rules already block it or its network, where it stands on the web block list, and whether the allow-list or a private range keeps the decision engine from deciding against it. Account names, site names and paths only if the operator enabled mcp.detailed_records." + Safety)]
     public CallToolResult AddressReport(
         [Description("One IPv4 or IPv6 address, such as 203.0.113.7.")] string address,
         [Description("One of 1h, 6h, 24h, 7d, 30d (default 7d).")] string? range = null) =>

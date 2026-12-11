@@ -65,7 +65,9 @@ public sealed class WebViewTests
             var decision = Assert.IsType<DataGridTextColumn>(window.WebRows.Columns[^2]);
             Assert.Null(decision.Binding);
             Assert.Contains("does not feed decisions", (string)Assert.IsType<TextBlock>(decision.Header).ToolTip, StringComparison.Ordinal);
-            Assert.Contains("nothing is decided or blocked", window.WebFooter.Text, StringComparison.Ordinal);
+            Assert.Contains("WPShield decides and blocks nothing from web evidence", window.WebFooter.Text, StringComparison.Ordinal);
+            // ADR 0014, amendment 9: the footer points at the list WPShield proposes for the operator's own rule.
+            Assert.Contains("Web block list tab proposes", window.WebFooter.Text, StringComparison.Ordinal);
             return Task.CompletedTask;
         });
 
@@ -294,7 +296,10 @@ public sealed class WebViewTests
         var window = new AttacksWindow(spanish, end => new AuthFailureSnapshot(end.AddDays(-1), end, [],
             [new(AuthFailureFeed.SecurityChannel, "read", null, null, end.AddDays(-3), 0)]),
             (_, _) => new NoWatch(), null, new EvidenceSettingsStore(path, () => true, () => "test"),
-            new EvidenceWebStore(path, () => true, () => Now));
+            // The Web tab and its live tick never read the firewall or the host: only the web block list does, on demand.
+            new EvidenceWebStore(path, () => true, () => Now,
+                () => throw new InvalidOperationException("The Web tab read the firewall."),
+                () => throw new InvalidOperationException("The Web tab read the host's protection.")));
         window.Live.IsChecked = false;
         window.Show();
         window.OpenWebView();

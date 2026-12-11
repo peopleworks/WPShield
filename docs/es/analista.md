@@ -209,6 +209,7 @@ presupuesto de tokens de entrada de pago que la CLI.
 | Concentración por origen | Periodo; qué redes y direcciones concentran más inicios de sesión fallidos y señales de ataque web, cuáles aparecen en ambos grupos y qué huecos afectan la clasificación |
 | Investigar un origen | Dirección IP, red IPv4 `/24` o IPv6 `/64` sin bits de host; historial y decisiones registradas sobre el origen |
 | Ataques a un sitio de IIS | ID numérico del sitio de IIS y periodo; qué se sondeó, qué recibió `2xx` y qué debería revisar el responsable |
+| Lista de bloqueo web | Sin datos de entrada; qué direcciones califican para tu regla `WPShield web`, cuántas no tiene aún, si está encendida y qué revisar antes de aplicarla. El analista nombra `wpshield proposals --web` y nunca escribe el comando del firewall ([ADR 0014, enmienda 9](adr/0014-analisis-y-propuestas.md)) |
 | Salud y exposición del host | Sin datos de entrada; salud del host, qué deja abierto el firewall a cualquier dirección y cambios en cuentas, servicios y tareas |
 | Revisar decisiones en Monitor | Periodo; qué orígenes vuelven al caducar sus decisiones y cuáles de los protegidos merecen revisión |
 | Tu propia pregunta | Texto libre de hasta 2.000 caracteres; no incluya credenciales ni otros secretos |
@@ -216,7 +217,7 @@ presupuesto de tokens de entrada de pago que la CLI.
 Los periodos son `1h`, `6h`, `24h`, `7d` y `30d`. Las preguntas guiadas usan el idioma del escritorio, y las respuestas usan `analyst.language`, que aparece en el encabezado. El escritorio sigue el idioma de Windows, salvo que lo inicies con `--es` o `--en`.
 La plantilla de sitio incluye solo el ID, nunca el nombre; las herramientas siguen aplicando los dos
 ajustes de privacidad a sus resultados. Haga clic derecho en una fila de **Ataques**, **Web**,
-**Redes** (una red o una de sus direcciones) o **Protección** y elija **Analizar con IA…** para
+**Bloqueo web**, **Redes** (una red o una de sus direcciones) o **Protección** y elija **Analizar con IA…** para
 rellenar el origen sin iniciar un análisis. La opción se desactiva si la fila no tiene un objetivo que
 la guía acepte: una dirección, una /24 o una /64. En **Puertos locales**, **Analizar la exposición con
 IA…** elige **Salud y exposición del host**.

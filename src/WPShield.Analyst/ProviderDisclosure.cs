@@ -35,8 +35,8 @@ internal static class ProviderDisclosure
                 ? "  - las instrucciones del analista, su pregunta y cada resultado de herramienta que el modelo pida;"
                 : "  - the analyst's instructions, your question, and every tool result the model asks for;",
             spanish
-                ? "  - en esos resultados: conteos, direcciones de origen y sus redes, si sus propias reglas del firewall ya las bloquean, cobertura, decisiones de bloqueo, ajustes y sus etiquetas de direcciones, que nombran sus propias direcciones;"
-                : "  - in those results: counts, source addresses and their networks, whether your own firewall rules already block them, coverage, block decisions, settings, and your address labels, which name your own addresses;",
+                ? "  - en esos resultados: conteos, direcciones de origen y sus redes, si sus propias reglas del firewall ya las bloquean y si están en la lista de bloqueo web, cobertura, decisiones de bloqueo, ajustes y sus etiquetas de direcciones, que nombran sus propias direcciones;"
+                : "  - in those results: counts, source addresses and their networks, whether your own firewall rules already block them and whether they are on the web block list, coverage, block decisions, settings, and your address labels, which name your own addresses;",
             detailedRecords
                 ? spanish
                     ? "  - los nombres de cuenta probados (entre ellos cuentas reales de este servidor), los intentos y eventos sueltos, quién pidió cada decisión y quién cambió cada ajuste, porque mcp.detailed_records es true."

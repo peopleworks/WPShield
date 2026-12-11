@@ -199,14 +199,15 @@ the day's runs and the same paid input-token budget as the CLI.
 | Concentration by source | Range; which networks and addresses account for most failed logons and web attack signals, which appear in both, and what gaps affect the ranking |
 | Investigate a source | IP address, IPv4 `/24` or IPv6 `/64` network with no host bits; the source's history and recorded decisions |
 | Attacks on an IIS site | Numeric IIS site ID and range; what was probed, what received `2xx`, and what the maintainer should check |
+| Web block list | No inputs; which addresses qualify for your `WPShield web` rule, how many it does not hold yet, whether it is on, and what to look at before applying it. The analyst names `wpshield proposals --web` and never writes the firewall command ([ADR 0014, amendment 9](adr/0014-analysis-and-proposals.md)) |
 | Host health and exposure | No inputs; host health, what the firewall leaves open to any address, and changes to accounts, services and tasks |
 | Review Monitor decisions | Range; which sources return after decisions expire and which protected sources deserve review |
 | Your own question | Free text up to 2,000 characters; do not include credentials or other secrets |
 
 Ranges are `1h`, `6h`, `24h`, `7d` and `30d`. Guided questions use the desktop's language, and answers use `analyst.language`, which the header shows. The desktop follows the Windows display language unless you start it with `--es` or `--en`. The site
 template includes the ID only, never the site name; the tools still apply both privacy settings to
-their results. Right-click a row in **Attacks**, **Web**, **Networks** (a network or one of its
-addresses) or **Protection** and choose **Analyze with AI…** to prefill the source without starting
+their results. Right-click a row in **Attacks**, **Web**, **Web block list**, **Networks** (a network or
+one of its addresses) or **Protection** and choose **Analyze with AI…** to prefill the source without starting
 a run. The item is disabled for a row whose target the guide does not accept: anything but an
 address, a /24 or a /64. In **Local ports**, **Analyze exposure with AI…** chooses **Host health and
 exposure**.

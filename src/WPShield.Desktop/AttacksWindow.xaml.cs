@@ -108,7 +108,8 @@ public partial class AttacksWindow : Window
     public AttacksWindow(bool spanish) : this(spanish, end => LogonFeeds.ReadRecent(end, TimeSpan.FromHours(24)),
         LogonFeeds.Watch, new EvidenceAttackStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated),
         new EvidenceSettingsStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, EvidenceAccess.CurrentUser),
-        new EvidenceWebStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, () => DateTimeOffset.UtcNow))
+        new EvidenceWebStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, () => DateTimeOffset.UtcNow,
+            ProposalsCommand.ReadFirewallRules, WPShield.SecurityMonitor.HostProbes.Protection))
     {
     }
 
@@ -171,6 +172,7 @@ public partial class AttacksWindow : Window
         RangeDay.IsChecked = true;
         flush.Tick += OnFlush;
         InitializeWeb();
+        InitializeWebBlock();
         InitializeNetworks();
         UpdatePendingToggles();
     }
@@ -1242,6 +1244,7 @@ public partial class AttacksWindow : Window
     {
         if (showingWeb) await LoadWebAsync();
         else if (showingNetworks) await LoadNetworksAsync();
+        else if (showingWebBlock) await LoadWebBlockAsync();
         else await RefreshAttacksAsync();
     }
 
@@ -1261,7 +1264,7 @@ public partial class AttacksWindow : Window
             {
                 UseShellExecute = true,
                 Verb = "runas",
-                Arguments = (spanish ? "--es" : "--en") + (showingWeb ? " --web" : " --attacks")
+                Arguments = (spanish ? "--es" : "--en") + (showingWeb ? " --web" : showingWebBlock ? " --web-block" : " --attacks")
             });
             Application.Current.Shutdown();
         }

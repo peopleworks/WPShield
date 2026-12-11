@@ -54,6 +54,17 @@ public sealed record WebBlockSet(DateTimeOffset Now, DateTimeOffset From, WebBlo
     /// <summary>What goes into the rule: the listed addresses, most requests first, at most <see cref="WebBlockRule.MaxAddresses"/>.</summary>
     public IReadOnlyList<string> RuleAddresses() =>
         [.. InState(WebBlockStates.Listed).Take(WebBlockRule.MaxAddresses).Select(entry => entry.Address)];
+
+    /// <summary>
+    /// The commands for the listed addresses, or <see langword="null"/> when nothing is listed. Every surface asks here, so
+    /// the CLI and the desktop cannot disagree about when there is a list to apply: an empty one is never written, because
+    /// a block rule with no remote address blocks every address.
+    /// </summary>
+    public WebRuleCommands? Commands()
+    {
+        var addresses = RuleAddresses();
+        return addresses.Count == 0 ? null : ProposalCommands.ForWebRule(addresses, Now, Options.ReviewDays, Options.Days);
+    }
 }
 
 /// <summary>
@@ -74,6 +85,15 @@ public static class WebBlockRule
     /// a thousand, and the host-fact read-back keeps up to 8,000 entries across every rule.
     /// </summary>
     public const int MaxAddresses = 1_000;
+
+    /// <summary>Switches the rule on, keeping its list. Text for the operator: WPShield never runs it.</summary>
+    public const string SwitchOn = "Enable-NetFirewallRule -DisplayName '" + Name + "'";
+
+    /// <summary>Switches the rule off, keeping its list: the bypass, which every site behind the rule is back to.</summary>
+    public const string SwitchOff = "Disable-NetFirewallRule -DisplayName '" + Name + "'";
+
+    /// <summary>Removes the rule and its list.</summary>
+    public const string RemoveCommand = "Remove-NetFirewallRule -DisplayName '" + Name + "'";
 
     /// <summary>
     /// Whether a rule is the web rule, by name and without regard to case. It is limited to web ports, so it is never
@@ -109,6 +129,19 @@ public static class WebBlockRule
     /// Whether the web rule names <paramref name="address"/>, enabled or not. A rule that means every address - none written,
     /// <c>*</c> or <c>Any</c> - names none: that state is reported on its own, never as holding the list.
     /// </summary>
+    /// <summary>
+    /// The operator's rules as the newest <c>firewall_blocks</c> snapshot keeps them, for a reader that never reads the
+    /// firewall itself (the analyst). The snapshot writes a rule with no remote address as <c>*</c>, so a rule that blocks
+    /// every address still reads as one; a rule whose entries were cut off is <see cref="HostBlockRule.Truncated"/>, and
+    /// an address missing from it is unknown, never "not in the rule".
+    /// </summary>
+    public static IReadOnlyList<FirewallRule> FromSnapshot(HostFirewallBlocks blocks)
+    {
+        ArgumentNullException.ThrowIfNull(blocks);
+        return [.. blocks.Rules.Select(rule => new FirewallRule(rule.Enabled, Inbound: true, Allow: !rule.Block, rule.Protocol, rule.LocalPorts,
+            string.Join(",", rule.RemoteAddresses), rule.Profiles, Application: null, Name: rule.Name, Group: rule.Group))];
+    }
+
     public static bool Holds(IReadOnlyList<FirewallRule>? rules, IPNetwork address) =>
         rules is not null && rules.Any(rule => rule.Inbound && Is(rule) && !EveryAddress(rule.RemoteAddresses) &&
                                                OperatorBlocks.Covers(rule.RemoteAddresses, address));
