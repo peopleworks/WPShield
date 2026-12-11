@@ -341,6 +341,8 @@ wpshield settings history
 | `proposals.max_commands` | `50` | next use | Most commands or list entries one run prints |
 | `proposals.review_days` | `90` | next use | Days to the review date written into every generated rule |
 | `proposals.return_days` | `2` | next use | Days with attempts that make a decided target a returner, proposed whether active or not |
+| `proposals.web_days` | `7` | next use | Days of web requests the web block list looks at; an address with none in them leaves the list (ADR 0014, amendment 8) |
+| `proposals.web_min_requests` | `2` | next use | Distinct requests no visitor makes, by site and path, that put an address on the web block list; never fewer than 2 |
 | `firewall.rule_names` | `[]` | next use | Names of your own firewall block rules besides group `WPShield` and names starting with `WPShield`; each matches a rule named so or starting so. Read by `wpshield proposals`, `firewall_blocks` (within 15 minutes) and `wpshield host --live` |
 
 `list`, `get` and `history` open the store read-only and fail, rather than print the defaults, when

@@ -73,6 +73,8 @@ public static class ProposalSettings
     public const string MaxCommands = "proposals.max_commands";
     public const string ReviewDays = "proposals.review_days";
     public const string ReturnDays = "proposals.return_days";
+    public const string WebDays = "proposals.web_days";
+    public const string WebMinRequests = "proposals.web_min_requests";
 
     internal static IEnumerable<SettingDefinition> Definitions() =>
     [
@@ -89,6 +91,10 @@ public static class ProposalSettings
             "Días desde hoy hasta la fecha de revisión indicada en cada regla generada.", 90, 7, 365, SettingUnit.Days),
         Int(ReturnDays, "Days with attempts within the lookback that make a decided target a returner, proposed whether active or not.",
             "Días con intentos dentro del periodo para proponer un destino reincidente, esté activo o no.", 2, 2, 30, SettingUnit.Days),
+        Int(WebDays, "Days of web requests the web block list looks at; an address with none in them leaves the list.",
+            "Días de peticiones web que consulta la lista de bloqueo web; una dirección sin ninguna en ese plazo sale de la lista.", 7, 1, 30, SettingUnit.Days),
+        Int(WebMinRequests, "Distinct requests no visitor makes, by site and path, that put an address on the web block list.",
+            "Peticiones distintas que ningún visitante hace, por sitio y ruta, para que una dirección entre en la lista de bloqueo web.", 2, 2, 50),
     ];
 
     /// <summary>
@@ -107,6 +113,20 @@ public static class ProposalSettings
         }
         return new(Value(LookbackDays), Value(ObserveDays), Value(StillActiveHours), Value(NetworkRollup), Value(MaxCommands),
             Value(ReviewDays), Value(ReturnDays));
+    }
+
+    /// <summary>The web block list's settings (amendment 8), with the same fallback as <see cref="Read"/>.</summary>
+    public static WebBlockOptions ReadWeb(EvidenceSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var values = settings.List().ToDictionary(v => v.Key, v => v.Value, StringComparer.Ordinal);
+        int Value(string key)
+        {
+            var definition = SettingCatalog.All[key];
+            var value = values.TryGetValue(key, out var stored) && definition.Validate(stored) is null ? stored : definition.Default;
+            return value.GetValue<int>();
+        }
+        return new(Value(WebDays), Value(WebMinRequests), Value(ReviewDays));
     }
 
     private static SettingDefinition Int(string key, string description, string es, int value, int min, int max, SettingUnit unit = SettingUnit.None) =>
