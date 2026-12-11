@@ -16,6 +16,11 @@ public enum CommandShell
 /// <summary>One block the operator may make, written out, with the command that undoes it.</summary>
 public sealed record ProposalCommand(string Target, string RuleName, string Command, string Undo);
 
+/// <summary>The web rule's commands (ADR 0014, amendment 8): fill it, switch it on or off, or remove it.</summary>
+/// <param name="Apply">Creates the rule the first time and refills it after that, keeping whether it is on or off.</param>
+/// <param name="Addresses">How many addresses <paramref name="Apply"/> writes.</param>
+public sealed record WebRuleCommands(string Apply, string On, string Off, string Remove, int Addresses);
+
 /// <summary>
 /// The commands of ADR 0014, section 4: one inbound block rule per target, with its undo and a review date.
 /// WPShield prints them; it never runs them, and nothing in this namespace can.
@@ -68,6 +73,47 @@ public static partial class ProposalCommands
                 $"netsh advfirewall firewall delete rule name=\"{name}\""),
             _ => throw new ArgumentOutOfRangeException(nameof(shell))
         };
+    }
+
+    /// <summary>
+    /// The commands for the one web rule (amendment 8): apply the list - create the rule the first time, refill it after
+    /// that, and restore its TCP 80 and 443 shape either way - and the switch that turns it on and off. PowerShell only:
+    /// <c>netsh</c> can neither ask whether a rule exists nor refill one without deleting it, which would lose the switch.
+    /// </summary>
+    /// <remarks>
+    /// <b>An empty list is never written.</b> A block rule with no remote address blocks every address, which on web ports
+    /// takes every site on the host down; so is anything that is not a single canonical address.
+    /// </remarks>
+    public static WebRuleCommands ForWebRule(IReadOnlyList<string> addresses, DateTimeOffset now, int reviewDays, int days)
+    {
+        ArgumentNullException.ThrowIfNull(addresses);
+        if (addresses.Count == 0)
+            throw new ArgumentException("An empty web list is never written: a block rule with no remote address blocks every address.",
+                nameof(addresses));
+        if (addresses.Count > WebBlockRule.MaxAddresses)
+            throw new ArgumentException($"The web rule holds at most {WebBlockRule.MaxAddresses} addresses.", nameof(addresses));
+        var canonical = new List<string>(addresses.Count);
+        foreach (var address in addresses)
+        {
+            if (!AddressRanges.TryParseCanonical(address, out var network) ||
+                network.PrefixLength != (network.BaseAddress.AddressFamily == AddressFamily.InterNetwork ? 32 : 128))
+                throw new ArgumentException("The web rule only ever holds single canonical addresses.", nameof(addresses));
+            canonical.Add(AddressRanges.Text(network));
+        }
+        var unique = canonical.Distinct(StringComparer.Ordinal).ToArray();
+        var name = WebBlockRule.Name;
+        var shape = $"-Direction Inbound -Action Block -Protocol TCP -LocalPort {Ports(WebBlockRule.Ports)} -Profile Any";
+        var description = string.Create(CultureInfo.InvariantCulture,
+            $"WPShield web block list: {unique.Length} addresses that sent requests no visitor sends, last {days} days; " +
+            $"made {now.UtcDateTime:yyyy-MM-dd}; review by {ReviewDate(now, reviewDays):yyyy-MM-dd}");
+        var list = "@(" + string.Join(",", unique.Select(address => "'" + address + "'")) + ")";
+        var apply =
+            $"$wpshieldWeb = {list}; " +
+            $"if (Get-NetFirewallRule -DisplayName '{name}' -ErrorAction SilentlyContinue) " +
+            $"{{ Set-NetFirewallRule -DisplayName '{name}' {shape} -RemoteAddress $wpshieldWeb -Description '{description}' }} " +
+            $"else {{ New-NetFirewallRule -DisplayName '{name}' -Group '{Group}' {shape} -RemoteAddress $wpshieldWeb -Description '{description}' }}";
+        return new(apply, $"Enable-NetFirewallRule -DisplayName '{name}'", $"Disable-NetFirewallRule -DisplayName '{name}'",
+            $"Remove-NetFirewallRule -DisplayName '{name}'", unique.Length);
     }
 
     /// <summary>The review date written into a rule made today.</summary>

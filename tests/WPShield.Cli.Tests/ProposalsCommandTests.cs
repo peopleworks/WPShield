@@ -140,6 +140,91 @@ public sealed class ProposalsCommandTests : IDisposable
     }
 
     [Fact]
+    public void TheWebRuleIsNeverTheBlockOfAnAddressThatTriesLogons()
+    {
+        Seed();
+
+        // It covers 198.51.100.4, but on TCP 80 and 443 only: Remote Desktop stays open to it, so it is still proposed.
+        var (_, text, _) = Run([new FirewallRule(true, true, false, 6, "80,443", "198.51.100.4", 7, null, "WPShield web", Group: "WPShield")], []);
+
+        Assert.DoesNotContain("BLOCKED BY YOUR RULES", text, StringComparison.Ordinal);
+        Assert.Contains("198.51.100.4", text, StringComparison.Ordinal);
+    }
+
+    private EvidenceTestStore SeedWeb() => store.Write(s => new WebEvidenceWriter(s).Write(new WebBatch(
+    [
+        WebHitFinding("203.0.113.50", "/.env", 4), WebHitFinding("203.0.113.50", "/.env", 5),
+        WebHitFinding("203.0.113.51", "/.env", 4),
+    ], [], [], [])));
+
+    private static WebFinding WebHitFinding(string address, string path, long site) =>
+        new(Now.AddHours(-1), site, address, "GET", path, 404, [new WebHit("EXPOSE-PATH-001", 100)], "agent", true, false, null);
+
+    [Fact]
+    public void TheWebListShowsWhoGoesIntoTheRuleAndWhetherTheRuleIsOn()
+    {
+        SeedWeb();
+
+        var (exit, output, _) = Run([new FirewallRule(false, true, false, 6, "80,443", "203.0.113.50", 7, null, "WPShield web", Group: "WPShield")], [],
+            "--web");
+
+        Assert.Equal(0, exit);
+        Assert.Contains("never runs a command", output, StringComparison.Ordinal);
+        Assert.Contains("'WPShield web', TCP 80, 443 only: OFF, 1 address(es)", output, StringComparison.Ordinal);
+        Assert.Contains("listed 1 (new 0, already in your rule 1) · watching 1 · refused 0", output, StringComparison.Ordinal);
+        Assert.Contains("LISTED (goes into your rule)", output, StringComparison.Ordinal);
+        Assert.Contains("203.0.113.50                   *", output, StringComparison.Ordinal);
+        Assert.Contains("WATCHING", output, StringComparison.Ordinal);
+        Assert.Contains("wpshield proposals --web --commands powershell", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheWebCommandsFillOneRuleAndPrintItsSwitchAsComments()
+    {
+        SeedWeb();
+
+        var (exit, output, _) = Run([], [], "--web", "--commands", "powershell");
+
+        Assert.Equal(0, exit);
+        Assert.Contains("it can never cut Remote Desktop, SMB or SQL Server", output, StringComparison.Ordinal);
+        Assert.Contains("not created yet", output, StringComparison.Ordinal);
+        Assert.Contains("$wpshieldWeb = @('203.0.113.50'); ", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("203.0.113.51", output, StringComparison.Ordinal);
+        // The switch is printed commented: pasting the whole output never turns the rule off and on again.
+        Assert.Contains("#   Disable-NetFirewallRule -DisplayName 'WPShield web'", output, StringComparison.Ordinal);
+        Assert.Contains("#   Enable-NetFirewallRule -DisplayName 'WPShield web'", output, StringComparison.Ordinal);
+        Assert.DoesNotContain(output.Split('\n'), line => line.StartsWith("Disable-", StringComparison.Ordinal) ||
+                                                          line.StartsWith("Enable-", StringComparison.Ordinal) ||
+                                                          line.StartsWith("Remove-", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AnEmptyWebListPrintsNoApplyLine()
+    {
+        store.Write(s => new WebEvidenceWriter(s).Write(new WebBatch([WebHitFinding("203.0.113.51", "/.env", 4)], [], [], [])));
+
+        var (exit, output, _) = Run([], [], "--web", "--commands", "powershell");
+
+        Assert.Equal(0, exit);
+        Assert.Contains("Nothing is listed, so there is nothing to apply", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("New-NetFirewallRule", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Set-NetFirewallRule", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheWebJsonCarriesTheRuleAndEveryAddress()
+    {
+        SeedWeb();
+
+        var (_, output, _) = Run(null, [], "--web", "--json");
+
+        using var document = JsonDocument.Parse(output);
+        Assert.Equal("WPShield web", document.RootElement.GetProperty("Rule").GetString());
+        Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("RuleState").ValueKind);
+        Assert.Equal(2, document.RootElement.GetProperty("List").GetProperty("Entries").GetArrayLength());
+    }
+
+    [Fact]
     public void JsonCarriesEveryTargetAndItsState()
     {
         Seed();
@@ -159,6 +244,10 @@ public sealed class ProposalsCommandTests : IDisposable
     [InlineData("--commands", "powershell", "--ports", "0")]
     [InlineData("--commands", "powershell", "--export", "cidr")]
     [InlineData("--commands", "powershell", "--json")]
+    [InlineData("--web", "--commands", "netsh")]
+    [InlineData("--web", "--ports", "80")]
+    [InlineData("--web", "--export", "cidr")]
+    [InlineData("--web", "yes")]
     public void WrongArgumentsAreRefused(params string[] args)
     {
         Assert.Throws<CliArgumentException>(() => Run([], [], args));
