@@ -500,6 +500,33 @@ desktop reads (ADR 0014, amendment 6). No tool and no parameter is added, so the
 - **The disclosure says so:** the list of what leaves names the firewall state, and, with `mcp.host_details`, the rules'
   names. The operator confirms that list before a conversation's first send, as before.
 
+## Amendment 8 - the analyst knows the web block list (2026-12-10, requested by Pedro Hernández)
+
+The operator asked that the analyst be kept up to date with everything WPShield adds. The web block list of ADR 0014,
+amendment 8, rides on three answers the analyst already has (ADR 0014, amendment 9). No tool and no parameter is
+added, so the strict-schema budget is unchanged.
+
+- **What leaves:**
+  - `web_summary`: the list's counts;
+  - `web_top_sources`: each returned address's state;
+  - `address_report`: the address's entry, with its distinct requests, sites and the rules that scored 100;
+  - the rule's state, from the `firewall_blocks` snapshot;
+  - refusals as codes (`allow_list`, `special_address`, `private_range`), never as free text.
+
+  The rule's address list never leaves, and its name is WPShield's own constant.
+- **From the store only.** The analyst triggers no live read, so the note says the CLI and the desktop also refuse this
+  host's own addresses and any address holding a Remote Desktop session, and may list fewer. `in_rule` and the rule's absence are `unknown` unless the
+  reading is current and complete.
+- **The instructions say what it means.** A new paragraph outside the numbered rules, which stay as they were, says
+  that:
+  - when the operator should look at or apply the list, the analyst names `wpshield proposals --web` or the desktop's
+    **Web block list**;
+  - it never writes the firewall command itself;
+  - an address whose `in_rule` is yes is never recommended for a web block again.
+- **A guided question,** **Web block list**, asks which addresses qualify, how many the rule does not hold yet, whether
+  it is on, and what to look at before applying it.
+- **The disclosure says so:** the list of what leaves now names whether an address is on the web block list.
+
 ## Revisiting this decision
 
 - After phase 1 has run for two weeks on the incident host: compare the digests with what the

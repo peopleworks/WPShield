@@ -504,6 +504,46 @@ driven by requests that look ordinary (ADR 0011, amendment 1). Stopping one requ
 **Where:** `wpshield proposals --web`, with `--json` and `--commands powershell`. No MCP tool, as section 8 decided; no
 desktop view yet; no new table and no migration.
 
+## Amendment 9 - the web block list in the desktop and the analyst (2026-12-10, requested by Pedro Hernández)
+
+The operator asked for the web view in the desktop, and for the analyst to keep up with everything WPShield gains.
+This amendment replaces amendment 8's "no desktop view yet" and lets the list into three analyst answers. No new MCP
+tool is added, so section 8 still holds; no table and no migration either.
+
+**The desktop.** The Attacks window gains a **Web block list** tab. Like the CLI it runs `WebBlockQueries` through
+`ProposalsCommand.ReadWeb`, so the two cannot disagree.
+
+- **A new live reader, on demand.** It is the desktop's first live read of the Windows Firewall and of the host's Remote
+  Desktop sessions, the same reads `wpshield proposals --web` makes. It happens when the tab opens and on **Refresh**,
+  never on the **Live** tick. A test fails if the Web tab ever reads the firewall. It writes nothing to the store or the
+  firewall. Tests and screenshots pass a synthetic firewall and protection; only the real window wires the live ones.
+- **Same states, same refusals.** The rule state, the every-address warning in red, and unknown when the rules cannot be
+  read. The table has the CLI's states and refusal reasons, the latter in the operator's language.
+- **Save script…** saves the script the CLI prints, word for word except for the header lines that say how it was saved, ASCII and with a byte
+  order mark. It reads the list again at the moment of saving, so an address that opened a session since the tab was
+  read is refused before anything is written. When nothing is listed it is disabled: one function,
+  `WebBlockSet.Commands()`, decides for the CLI and the desktop.
+- **Copy: switch off / on** puts the switch on the clipboard. Nothing runs: the tab's code joins the proposal sources in
+  the scan that forbids starting a process, and the file is written by `ScriptFile`, which does nothing else.
+
+**The analyst.** The strict-schema budget is full, so the list rides on answers the analyst already has:
+
+- `web_summary` carries the list in counts: listed, listed and not yet in the rule, watching, refused by reason.
+- `web_top_sources` carries each address's state and whether the rule holds it.
+- `address_report` carries the whole entry for one address.
+
+**From the store only.** The analyst never triggers a live read, so:
+
+- **Refusals** come from what the store knows (the allow-list, special addresses, private ranges), as codes. The
+  collector already marks the host's own addresses it knew when it wrote the request, and those never count.
+- **The rule** comes from the `firewall_blocks` snapshot. "Not created" is said only on a current, complete reading;
+  `in_rule: no` only when the rule's entries were all kept and understood; anything else is unknown.
+- **The note says it:** the CLI and the desktop also refuse this host's own addresses and any address that holds a
+  Remote Desktop session, read live, and may list fewer.
+- **What never leaves:** the rule's address list. No command either: the analyst names `wpshield proposals --web` and
+  never writes the firewall command. The disclosure and ADR 0010, amendment 8, say what leaves. A guided question,
+  **Web block list**, asks the analyst for it.
+
 ## Revisiting this decision
 
 - After the first month of proposals on the real host: compare what was proposed with what the
