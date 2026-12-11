@@ -520,6 +520,25 @@ public sealed class AnalystRunnerTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// ADR 0014, amendment 8: the analyst knows the web block list, points at the command that prints it, and never writes
+    /// the firewall command or re-blocks what the web rule already holds.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThePromptKnowsTheWebBlockListAndNeverWritesItsCommand(bool spanish)
+    {
+        foreach (var role in Enum.GetValues<AnalystRole>())
+        {
+            var prompt = AnalystPrompts.System(role, spanish, AnalystSettings.DefaultMaxToolCalls);
+            Assert.Contains("web_block_list", prompt, StringComparison.Ordinal);
+            Assert.Contains("`wpshield proposals --web`", prompt, StringComparison.Ordinal);
+            Assert.Contains("never write that firewall command yourself", prompt, StringComparison.Ordinal);
+            Assert.Contains("in_rule is yes is already blocked on TCP 80 and 443", prompt, StringComparison.Ordinal);
+        }
+    }
+
     /// <summary>A fixed clock whose timer fires only when <see cref="Elapse"/> is called.</summary>
     private sealed class ManualTimeout : TimeProvider
     {

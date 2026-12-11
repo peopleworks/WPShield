@@ -154,6 +154,10 @@ public sealed class ReportRendererTests
         Assert.Equal(namesLeave, text.Contains(names, StringComparison.Ordinal));
         Assert.Contains("si sus propias reglas del firewall ya las bloquean",
             string.Join("\n", ProviderDisclosure.Lines("anthropic", null, false, spanish: true, hostDetails: hostDetails)), StringComparison.Ordinal);
+        // ADR 0014, amendment 9: where an address stands on the web block list leaves too, and the disclosure says so.
+        Assert.Contains("whether they are on the web block list", text, StringComparison.Ordinal);
+        Assert.Contains("si están en la lista de bloqueo web",
+            string.Join("\n", ProviderDisclosure.Lines("anthropic", null, false, spanish: true, hostDetails: hostDetails)), StringComparison.Ordinal);
     }
 
     [Fact]
