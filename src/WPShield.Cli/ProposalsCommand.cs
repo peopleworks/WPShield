@@ -121,7 +121,7 @@ internal static class ProposalsCommand
                 var at = now();
                 string? Refuse(IPNetwork network) =>
                     pass.Check(network) is { Verdict: not ProtectionVerdict.Decide } refused ? refused.Reason ?? "protected" : null;
-                if (web) return Web(output, arguments, path, store, settings, at, shell, rules, firewallProblem, Refuse);
+                if (web) return Web(output, arguments, path, ReadWeb(store, at, protection(), (rules, firewallProblem)), shell);
                 // The web rule covers TCP 80 and 443 only: it is never the block of an address that tries logons.
                 var logonRules = rules?.Where(rule => !WebBlockRule.Is(rule)).ToArray();
                 var set = new ProposalQueries(store).Build(at, options, Refuse,
@@ -149,19 +149,44 @@ internal static class ProposalsCommand
     private sealed record WebDocument(string Store, string Rule, IReadOnlyList<int> Ports, WebBlockRuleState? RuleState, WebBlockSet List,
         string? FirewallProblem);
 
-    private static int Web(TextWriter output, CliOptions arguments, string path, EvidenceStore store, EvidenceSettings settings, DateTimeOffset at,
-        CommandShell? shell, IReadOnlyList<FirewallRule>? rules, string? firewallProblem, Func<IPNetwork, string?> refuse)
+    /// <summary>The web block list, the web rule as the firewall holds it, and why the rules could not be read, if they could not.</summary>
+    internal sealed record WebBlockView(WebBlockSet List, WebBlockRuleState? Rule, string? FirewallProblem);
+
+    /// <summary>
+    /// The web block list (ADR 0014, amendment 8) as <c>wpshield proposals --web</c> and the desktop's Web view read it: from
+    /// the store, refused with the same protection as every proposal, and marked with what the operator's web rule holds.
+    /// </summary>
+    internal static WebBlockView ReadWeb(EvidenceStore store, DateTimeOffset now, AddressProtection protection,
+        (IReadOnlyList<FirewallRule>? Rules, string? Problem) firewall)
     {
-        var options = ProposalSettings.ReadWeb(settings);
-        var set = new WebBlockQueries(store).Build(at, options, refuse, address => WebBlockRule.Holds(rules, address));
-        var rule = WebBlockRule.Read(rules);
-        if (shell is not null) return WebCommands(output, set, rule, firewallProblem);
-        if (arguments.Has("--json"))
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(protection);
+        var settings = new EvidenceSettings(store);
+        var pass = protection.Begin(DefenseOptions.Read(settings));
+        var rules = firewall.Rules;
+        var set = new WebBlockQueries(store).Build(now, ProposalSettings.ReadWeb(settings),
+            network => pass.Check(network) is { Verdict: not ProtectionVerdict.Decide } refused ? refused.Reason ?? "protected" : null,
+            address => WebBlockRule.Holds(rules, address));
+        return new(set, WebBlockRule.Read(rules), rules is null ? firewall.Problem ?? "firewall-unreadable" : null);
+    }
+
+    /// <summary>The live firewall read <c>wpshield proposals</c> uses: every rule, or the reason none could be read.</summary>
+    internal static (IReadOnlyList<FirewallRule>? Rules, string? Problem) ReadFirewallRules() => ReadFirewall();
+
+    private static int Web(TextWriter output, CliOptions arguments, string path, WebBlockView view, CommandShell? shell)
+    {
+        if (shell is not null)
         {
-            output.WriteLine(JsonSerializer.Serialize(new WebDocument(path, WebBlockRule.Name, WebBlockRule.Ports, rule, set, firewallProblem)));
+            WriteWebScript(output, view, saved: false);
             return 0;
         }
-        return WebText(output, path, set, rule, firewallProblem);
+        if (arguments.Has("--json"))
+        {
+            output.WriteLine(JsonSerializer.Serialize(new WebDocument(path, WebBlockRule.Name, WebBlockRule.Ports, view.Rule, view.List,
+                view.FirewallProblem)));
+            return 0;
+        }
+        return WebText(output, path, view.List, view.Rule, view.FirewallProblem);
     }
 
     private static string RuleLine(WebBlockRuleState? rule, string? firewallProblem) => rule switch
@@ -224,38 +249,53 @@ internal static class ProposalsCommand
         if (entries.Any(entry => entry.InRule)) output.WriteLine("  * already in your rule");
     }
 
-    private static int WebCommands(TextWriter output, WebBlockSet set, WebBlockRuleState? rule, string? firewallProblem)
+    /// <summary>
+    /// The web rule's commands as a PowerShell script, in ASCII so Windows PowerShell 5.1 reads it whatever the file's
+    /// encoding: what <c>--web --commands powershell</c> prints, and what the desktop saves when the operator asks it to
+    /// (<paramref name="saved"/>). Every line but the apply line is a comment, so running the script applies the list and
+    /// nothing else; the switch and the removal are there to copy.
+    /// </summary>
+    internal static void WriteWebScript(TextWriter output, WebBlockView view, bool saved)
     {
-        var addresses = set.RuleAddresses();
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(view);
+        var (set, rule, firewallProblem) = (view.List, view.Rule, view.FirewallProblem);
+        var commands = set.Commands();
         output.WriteLine("# WPShield web block list (ADR 0014, amendment 8). Run these yourself, in an elevated PowerShell.");
         output.WriteLine($"# WPShield never runs them. One rule, '{WebBlockRule.Name}', blocks TCP {string.Join(" and ", WebBlockRule.Ports)} only:");
         output.WriteLine("# it can never cut Remote Desktop, SMB or SQL Server.");
         output.WriteLine($"# Your rule now: {RuleLine(rule, firewallProblem)}.");
         output.WriteLine();
-        if (addresses.Count == 0)
+        if (commands is null)
         {
             // Never an empty list: a block rule with no remote address blocks every address.
             output.WriteLine("# Nothing is listed, so there is nothing to apply: your rule, if you have one, keeps what it holds.");
         }
         else
         {
-            var commands = ProposalCommands.ForWebRule(addresses, set.Now, set.Options.ReviewDays, set.Options.Days);
             output.WriteLine(Invariant($"# Apply the list: {commands.Addresses} address(es). It creates the rule, switched on, the first time;"));
             output.WriteLine("# after that it refills it and keeps it on or off as you left it. A blocked address sends no more");
             output.WriteLine(Invariant($"# requests, so it leaves the rule {set.Options.Days} days after it was blocked, at the next apply."));
-            output.WriteLine("# The line is long. Rather than paste it, save this output and run the file in an elevated PowerShell:");
-            output.WriteLine("#   wpshield proposals --web --commands powershell > web-block.ps1");
-            output.WriteLine("#   .\\web-block.ps1");
+            if (saved)
+            {
+                output.WriteLine(Invariant($"# Saved by the WPShield desktop at {Minute(set.Now)} UTC. Run this file in an elevated PowerShell,"));
+                output.WriteLine("# from its folder: .\\web-block.ps1");
+            }
+            else
+            {
+                output.WriteLine("# The line is long. Rather than paste it, save this output and run the file in an elevated PowerShell:");
+                output.WriteLine("#   wpshield proposals --web --commands powershell > web-block.ps1");
+                output.WriteLine("#   .\\web-block.ps1");
+            }
             output.WriteLine(commands.Apply);
             output.WriteLine();
         }
         output.WriteLine("# Switch it off (keeps the list):");
-        output.WriteLine($"#   Disable-NetFirewallRule -DisplayName '{WebBlockRule.Name}'");
+        output.WriteLine("#   " + WebBlockRule.SwitchOff);
         output.WriteLine("# Switch it on:");
-        output.WriteLine($"#   Enable-NetFirewallRule -DisplayName '{WebBlockRule.Name}'");
+        output.WriteLine("#   " + WebBlockRule.SwitchOn);
         output.WriteLine("# Remove it:");
-        output.WriteLine($"#   Remove-NetFirewallRule -DisplayName '{WebBlockRule.Name}'");
-        return 0;
+        output.WriteLine("#   " + WebBlockRule.RemoveCommand);
     }
 
     private static (IReadOnlyList<FirewallRule>? Rules, string? Problem) ReadFirewall()

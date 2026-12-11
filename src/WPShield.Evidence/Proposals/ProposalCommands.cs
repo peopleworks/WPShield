@@ -112,8 +112,7 @@ public static partial class ProposalCommands
             $"if (Get-NetFirewallRule -DisplayName '{name}' -ErrorAction SilentlyContinue) " +
             $"{{ Set-NetFirewallRule -DisplayName '{name}' {shape} -RemoteAddress $wpshieldWeb -Description '{description}' }} " +
             $"else {{ New-NetFirewallRule -DisplayName '{name}' -Group '{Group}' {shape} -RemoteAddress $wpshieldWeb -Description '{description}' }}";
-        return new(apply, $"Enable-NetFirewallRule -DisplayName '{name}'", $"Disable-NetFirewallRule -DisplayName '{name}'",
-            $"Remove-NetFirewallRule -DisplayName '{name}'", unique.Length);
+        return new(apply, WebBlockRule.SwitchOn, WebBlockRule.SwitchOff, WebBlockRule.RemoveCommand, unique.Length);
     }
 
     /// <summary>The review date written into a rule made today.</summary>
