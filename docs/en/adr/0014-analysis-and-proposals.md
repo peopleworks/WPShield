@@ -443,6 +443,61 @@ that part: an address a rule closes today that the evidence saw again after the 
   view yet, no new table and no migration. Nothing reaches the decision engine, and WPShield still never changes the
   firewall.
 
+## Amendment 8 - the web block list, one rule with a switch (2026-12-10, accepted by Pedro Hernández)
+
+The operator asked to block web attackers now, with a switch he can turn on and off easily. Automatic blocking waits
+for the enforcer of ADR 0006 and its trials, and those trials exist because the enforcer adds WPShield's own WFP
+filters. A Windows Firewall rule is what the operator already makes by hand on the same host, so the web list uses one.
+He chose the manual form: WPShield still never runs a command.
+
+**Who goes on the list.** An address that sent, within `proposals.web_days` (7), at least `proposals.web_min_requests`
+(2, never fewer) distinct requests, counted by site and normalized path, that a rule scoring 100 on its own matched.
+These are the rules that refuse a request alone in the gateway's Block mode, the ones narrow enough that the score
+cannot be wrong (AGENTS.md): a `.env` or `.git` request, IIS configuration, credential stores, backup copies, PHPUnit's
+runner, a script under `uploads` or in an asset folder. The qualifying score is read from each stored rule hit, so a
+rule added to the catalog at 100 counts without a second list.
+
+- **Never counted:** the rules that observe at 30, the `WEB-OBS-*` observations (ADR 0011, amendment 1 - an
+  observation decides nothing, which also keeps `wp-login.php` and `xmlrpc.php` brute force out of this list until it
+  is measured), findings of a site in `http.proxied_sites`, and findings of a protected address.
+- **Distinct requests, not requests.** A crawler that follows one stale link twice sends one distinct request; a
+  scanner that asks every site for `/.env` sends one per site. One address blocked on web ports is blocked for every
+  site on the host, so one request is never enough.
+- **Refused** as in section 3: the allow-list, the host's own addresses, private ranges, and everything when a fact
+  needed to check cannot be read.
+- **Addresses only, never a network.** On web ports a /24 blocks visitors; the roll-up of section 2 does not apply.
+- **Not a decision.** Built from history, like every proposal; nothing reaches the decision engine (ADR 0011).
+
+**One rule.** `WPShield web`, group `WPShield`, inbound, block, TCP 80 and 443 only, every profile, at most 1,000
+addresses, most distinct requests first. The firewall documents no limit; tools that keep block lists in rules split
+them at a thousand, and the `firewall_blocks` read-back keeps 8,000 entries across all rules. Limited to web ports, it
+can never cut Remote Desktop, SMB or SQL Server, and section 3's lockout concern does not arise.
+
+**The commands, PowerShell only.** `wpshield proposals --web --commands powershell` prints:
+
+- **Apply:** one line that creates the rule, switched on, the first time, and after that refills its addresses and
+  restores its TCP 80 and 443 shape, never touching whether it is on. Addresses with no qualifying request in the window
+  leave the rule at the next apply. `netsh` cannot ask whether a rule exists, nor refill one without deleting it, which
+  would lose the switch.
+- **The switch:** `Disable-NetFirewallRule -DisplayName 'WPShield web'` and `Enable-NetFirewallRule`, and the removal,
+  printed as comments so that pasting the whole output never flips it.
+- **Never an empty list.** A block rule with no remote address blocks every address; on web ports that takes every site
+  down. With nothing listed, no apply line is printed, and the code refuses an empty list or anything but single
+  canonical addresses.
+
+**Read back.** `wpshield proposals --web` says whether the rule exists, whether it is on, how many addresses it holds,
+whether its shape was changed, and which listed addresses it already holds. The rule's name makes it the operator's
+(section 5), so the desktop marks show it as limited to TCP 80 and 443, and amendment 7 lists it as not judged. **It is
+never the block of an address that tries logons:** a logon proposal covered only by `WPShield web` stays proposed,
+because Remote Desktop is still open to it.
+
+**What it does not do.** It cuts the scanners that come back. It cannot stop the first visit of a new address: the IIS
+log arrives up to a minute late, and the list is only as fresh as the operator's last apply. It does not see a shell
+driven by requests that look ordinary (ADR 0011, amendment 1). Stopping one request as it arrives is the gateway's job.
+
+**Where:** `wpshield proposals --web`, with `--json` and `--commands powershell`. No MCP tool, as section 8 decided; no
+desktop view yet; no new table and no migration.
+
 ## Revisiting this decision
 
 - After the first month of proposals on the real host: compare what was proposed with what the
