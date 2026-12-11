@@ -465,6 +465,66 @@ parte: una dirección que una regla cierra hoy y que la evidencia volvió a ver 
   analista, aún ninguna vista del escritorio, ninguna tabla nueva y ninguna migración. Nada llega al motor de
   decisiones, y WPShield sigue sin cambiar nunca el firewall.
 
+## Enmienda 8 - la lista de bloqueo web, una regla con interruptor (2026-12-10, aceptada por Pedro Hernández)
+
+El operador pidió bloquear ya a los atacantes web, con un interruptor fácil de encender y apagar. El bloqueo automático
+espera al aplicador de la ADR 0006 y a sus ensayos, y esos ensayos existen porque el aplicador añade filtros WFP propios
+de WPShield. Una regla del Firewall de Windows es lo que el operador ya hace a mano en el mismo servidor, así que la
+lista web usa una. Él eligió la forma manual: WPShield sigue sin ejecutar nunca un comando.
+
+**Quién entra en la lista.** Una dirección que envió, dentro de `proposals.web_days` (7), al menos
+`proposals.web_min_requests` (2, nunca menos) peticiones distintas, contadas por sitio y ruta normalizada, en las que
+coincidió una regla que puntúa 100 por sí sola. Son las reglas que rechazan una petición sin ayuda en el modo Block del
+gateway, las lo bastante estrechas para que la puntuación no pueda equivocarse (AGENTS.md): una petición de `.env` o
+`.git`, la configuración de IIS, almacenes de credenciales, copias de respaldo, el ejecutor de PHPUnit, un script dentro
+de `uploads` o de una carpeta de recursos. La puntuación se lee de cada coincidencia guardada, así que una regla que
+entre al catálogo con 100 cuenta sin una segunda lista.
+
+- **Nunca cuentan:** las reglas que observan con 30, las observaciones `WEB-OBS-*` (ADR 0011, enmienda 1: una
+  observación no decide nada, lo que también deja fuera de esta lista la fuerza bruta contra `wp-login.php` y
+  `xmlrpc.php` hasta medirla), los hallazgos de un sitio en `http.proxied_sites` y los de una dirección protegida.
+- **Peticiones distintas, no peticiones.** Un rastreador que sigue dos veces un enlace viejo envía una petición
+  distinta; un escáner que pide `/.env` a cada sitio envía una por sitio. Una dirección bloqueada en los puertos web
+  queda bloqueada para todos los sitios del servidor, así que una sola petición nunca basta.
+- **Rechazadas** como en la sección 3: la lista de permitidos, las direcciones del propio servidor, los rangos privados,
+  y todo cuando no se puede leer un dato necesario para comprobarlo.
+- **Solo direcciones, nunca una red.** En los puertos web una /24 bloquea visitantes; la agrupación de la sección 2 no
+  se aplica.
+- **No es una decisión.** Se construye desde el historial, como toda propuesta; nada llega al motor de decisiones
+  (ADR 0011).
+
+**Una regla.** `WPShield web`, grupo `WPShield`, de entrada, bloqueo, solo TCP 80 y 443, todos los perfiles, como mucho
+1.000 direcciones, primero las de más peticiones distintas. El firewall no documenta un límite; las herramientas que
+guardan listas de bloqueo en reglas las parten en mil, y la lectura de `firewall_blocks` guarda 8.000 entradas entre
+todas las reglas. Limitada a los puertos web, nunca puede cortar el Escritorio remoto, SMB ni SQL Server, y la
+preocupación de bloqueo propio de la sección 3 no aparece.
+
+**Los comandos, solo PowerShell.** `wpshield proposals --web --commands powershell` imprime:
+
+- **Aplicar:** una línea que crea la regla, encendida, la primera vez, y después rellena sus direcciones y le devuelve
+  la forma TCP 80 y 443, sin tocar nunca si está encendida. Las direcciones sin peticiones que cuenten en el plazo salen
+  de la regla en la siguiente aplicación. `netsh` no puede preguntar si una regla existe ni rellenarla sin borrarla, y
+  borrarla perdería el interruptor.
+- **El interruptor:** `Disable-NetFirewallRule -DisplayName 'WPShield web'` y `Enable-NetFirewallRule`, y la
+  eliminación, impresos como comentarios para que pegar toda la salida nunca lo mueva.
+- **Nunca una lista vacía.** Una regla de bloqueo sin dirección remota bloquea todas las direcciones; en los puertos web
+  eso tumba todos los sitios. Sin nada en la lista no se imprime la línea de aplicar, y el código rechaza una lista vacía
+  o cualquier cosa que no sea una dirección única canónica.
+
+**Lectura de vuelta.** `wpshield proposals --web` dice si la regla existe, si está encendida, cuántas direcciones tiene,
+si se cambió su forma y qué direcciones de la lista ya contiene. Su nombre la hace del operador (sección 5), así que las
+marcas del escritorio la muestran limitada a TCP 80 y 443, y la enmienda 7 la lista como no juzgada. **Nunca es el
+bloqueo de una dirección que intenta inicios de sesión:** una propuesta de inicios de sesión cubierta solo por
+`WPShield web` sigue propuesta, porque el Escritorio remoto sigue abierto para ella.
+
+**Lo que no hace.** Corta los escáneres que vuelven. No puede parar la primera visita de una dirección nueva: el log de
+IIS llega con hasta un minuto de retraso, y la lista es tan reciente como la última vez que el operador la aplicó. No ve
+una webshell manejada con peticiones que parecen normales (ADR 0011, enmienda 1). Parar una petición al llegar es
+trabajo del gateway.
+
+**Dónde:** `wpshield proposals --web`, con `--json` y `--commands powershell`. Ninguna herramienta MCP, como decidió la
+sección 8; aún ninguna vista del escritorio; ninguna tabla nueva y ninguna migración.
+
 ## Revisar esta decisión
 
 - Tras el primer mes de propuestas en el servidor real: comparar lo propuesto con lo que el operador

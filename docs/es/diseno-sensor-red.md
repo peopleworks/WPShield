@@ -364,6 +364,8 @@ wpshield settings history
 | `proposals.max_commands` | `50` | próximo uso | Máximo de comandos o entradas de lista que imprime una ejecución |
 | `proposals.review_days` | `90` | próximo uso | Días hasta la fecha de revisión escrita en cada regla generada |
 | `proposals.return_days` | `2` | próximo uso | Días con intentos que convierten a un objetivo decidido en reincidente, propuesto esté activo o no |
+| `proposals.web_days` | `7` | próximo uso | Días de peticiones web que consulta la lista de bloqueo web; una dirección sin ninguna en ese plazo sale de la lista (ADR 0014, enmienda 8) |
+| `proposals.web_min_requests` | `2` | próximo uso | Peticiones distintas que ningún visitante hace, por sitio y ruta, para entrar en la lista de bloqueo web; nunca menos de 2 |
 | `firewall.rule_names` | `[]` | próximo uso | Nombres de tus propias reglas de bloqueo del firewall, además del grupo `WPShield` y los nombres que empiezan por `WPShield`; cada uno coincide con una regla que se llama así o empieza así. Lo leen `wpshield proposals`, `firewall_blocks` (en un máximo de 15 minutos) y `wpshield host --live` |
 
 `list`, `get` y `history` abren el almacén en solo lectura y, si no pueden abrirlo, fallan en lugar
