@@ -26,6 +26,9 @@ public sealed class DemoStoreTests
             Assert.Contains(source.Network, new[] { "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24" });
             Assert.True(source.Neighbors > 0);
         });
+        // SQL Server logins are part of the fixture, with a coverage of their own, so the captures show their chip earned.
+        Assert.Contains(logons.Coverage(week, now), c => c.Source == EvidenceWriter.SqlServerSource && c.Status == "collected" && c.To == now);
+        Assert.Contains(logons.SourceHistory("198.51.100.42", now.AddHours(-24), now, 100).Recent, f => f.Channel == AttemptPairing.SqlServerChannel);
         Assert.Contains(logons.ActiveDecisions(now).Decisions,
             decision => decision.Action == DecisionActions.WouldBlock && decision.Mode == DecisionActions.MonitorMode);
         Assert.Equal("Demo edge network", new EvidenceSettings(store).Get(AddressLabels.SettingKey)["192.0.2.0/24"]?.ToString());

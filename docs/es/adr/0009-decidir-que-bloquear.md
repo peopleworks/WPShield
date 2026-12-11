@@ -240,3 +240,70 @@ quedarse fuera sigue contando cualquier conexión, y necesita su propia enmienda
 
 **Revisar** cuando el servidor real lleve una semana con esto: comparar los registros `would-block` y
 `protected` con los números de arriba, por motivo.
+
+## Enmienda 3 - inicios de sesión de SQL Server (2026-12-09, aceptada por Pedro Hernández)
+
+**Esta enmienda amplía aquello contra lo que el motor puede decidir.** Los inicios de sesión fallidos
+de SQL Server son evidencia en vivo, como los de Windows, y los nombres de login de SQL Server se
+guardan como se guardan los nombres de cuenta. Pedro Hernández decidió ambas cosas el 2026-12-09.
+
+**Qué se lee.** El evento 18456 del registro de aplicación, escrito por una instancia del motor de
+base de datos: el proveedor es `MSSQLSERVER` o `MSSQL$<instancia>`, y se comprueba en el código
+porque el lenguaje de consulta del registro de eventos no admite prefijos. De cada registro, el
+recolector guarda el login, un código de motivo y la dirección del cliente.
+
+| Motivo de SQL Server | Código | Dice que el login existe |
+| --- | --- | --- |
+| Password did not match that for the login provided. | `bad-password` | sí |
+| Could not find a login matching the name provided. | `unknown-account` | no |
+| An error occurred while evaluating the password. | `disabled` | sí: un login deshabilitado y una contraseña incorrecta |
+| An attempt to login using SQL authentication failed. Server is configured for Windows (or Integrated) authentication only. | `sql-auth-off` | no se sabe |
+| cualquier otro | `other` | no se sabe |
+
+- **El texto del motivo nunca se guarda.** SQL Server escribe en él la base de datos que pidió el
+  cliente, que es texto elegido por el cliente. Solo una frase exacta en inglés se convierte en código.
+- **Solo los que llegan por la red.** No se leen `<local machine>`, una canalización con nombre ni una
+  dirección de bucle local. En el PC donde se construyó, cada 18456 venía de una aplicación local con
+  una cadena de conexión vieja. Guardados, habrían encabezado la vista Ataques, convertido un login
+  real del servidor en su "cuenta más probada" y no le habrían dado al motor nada sobre lo que actuar.
+
+**Cómo los cuentan las reglas.**
+
+- Los fallos de una dirección se suman entre servicios: diez contraseñas incorrectas de SQL Server y
+  diez inicios fallidos de Escritorio remoto son veinte fallos para `HOST-AUTH-001` y `HOST-AUTH-003`,
+  con los mismos umbrales.
+- Una cuenta pertenece a su servicio: el login `sa` de SQL Server y una cuenta `sa` de Windows son dos
+  cuentas para `HOST-AUTH-002` y `HOST-AUTH-004`.
+- Un inicio de sesión de SQL Server nunca se empareja con un registro de Windows. La autenticación de
+  SQL no escribe un 4625 junto a su 18456.
+- `sql-auth-off` es un fallo para `HOST-AUTH-001` y nunca prueba que un nombre exista o no.
+- Una decisión que pidió SQL Server lo dice: su `requested_by` es `mssql-18456`.
+
+**Cobertura propia.** El sensor de SQL Server registra sus intervalos con el origen `sql-logons`,
+aparte del `auth-failures` del recolector de inicios de sesión de Windows, así que ninguno responde
+por el otro. Un registro que no puede leer es su propio hueco, con su motivo: los inicios de sesión de
+Windows se siguen registrando y el sensor lo vuelve a intentar cada minuto. El primer arranque
+recupera hasta donde llega la retención de registros detallados, como mucho 20.000 registros; los
+siguientes retoman donde terminó su cobertura. La recuperación se guarda y nunca se decide sobre ella,
+igual que la de Windows.
+
+**Medido.**
+
+- En el PC donde se construyó (SQL Server 17.0, en inglés): un login inexistente y un `sa`
+  deshabilitado, probados por la red, escribieron el segundo y el tercer motivo de la tabla, cada uno
+  con `[CLIENT: <dirección>]`.
+
+**Límites conocidos.**
+
+- Una instancia cuya auditoría de inicios de sesión no registra los fallidos no escribe ningún 18456,
+  y el sensor no puede distinguir eso de una instancia tranquila. Un dato del host que lea ese ajuste
+  queda pendiente.
+- Una instancia traducida escribe los motivos en su idioma: cada intento es `other`, que cuenta para
+  `HOST-AUTH-001` y `HOST-AUTH-003` y nunca para `HOST-AUTH-002` ni `HOST-AUTH-004`.
+- Los intentos mientras un login está bloqueado (18486) y los logins caducados o que deben cambiar la
+  contraseña (18487, 18488) son otros eventos y todavía no se leen.
+- Los agregados por hora suman los dos servicios. Pasada la retención de registros detallados, ya no
+  se sabe de qué servicio vino un intento; los conteos siguen siendo exactos.
+
+**Revisar** cuando el servidor lleve una semana con esto: comparar las decisiones que pidió
+`mssql-18456` con lo que el operador esperaba.

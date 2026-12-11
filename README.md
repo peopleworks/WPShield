@@ -19,7 +19,7 @@ store. [Desktop guide](docs/en/operator-reference.md#desktop-command-center) · 
 
 ## Attacks on the host
 
-The desktop’s **Attacks** view shows failed RDP, SMB and other network logons from the last 24 hours and updates live. The **7 d** and **30 d** views use the evidence store. Address labels help identify known sources in the desktop and in `wpshield attacks`. [Attacks guide](docs/en/network-sensor-design.md#attacks)
+The desktop’s **Attacks** view shows failed RDP, SMB and other network logons, and failed SQL Server logins, from the last 24 hours and updates live. The **7 d** and **30 d** views use the evidence store. Address labels help identify known sources in the desktop and in `wpshield attacks`. [Attacks guide](docs/en/network-sensor-design.md#attacks)
 
 A **Firewall** column in Attacks, Web, Networks and Protection says which rows your own Windows Firewall rules already block, and **Pending only** sets them aside, so the Networks 80/20 shows what to block next. `wpshield host blocks` reads your rules back and lists the covered addresses that were seen again afterwards. WPShield reads your rules; it never changes them. [What you already blocked](docs/en/operator-reference.md#what-you-already-blocked)
 

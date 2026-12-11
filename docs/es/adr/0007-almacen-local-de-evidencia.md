@@ -171,6 +171,24 @@ Reglas que añade:
 - **Los ajustes que solo se aplican al arrancar lo dicen** cuando se cambian, la misma regla de
   configuración que `AGENTS.md` ya fija para los archivos.
 
+## Enmienda 2 (2026-12-09): los inicios de sesión de SQL Server son inicios de sesión fallidos
+
+La enmienda anterior ponía un inicio de sesión de SQL Server como ejemplo de `events`. Los inicios de
+sesión fallidos de SQL Server ([ADR 0009, enmienda 3](0009-decidir-que-bloquear.md)) fueron a
+`auth_failures`, con el canal `mssql-18456`, porque cada lector de inicios de sesión fallidos (la
+vista Ataques, `wpshield attacks`, las herramientas MCP y el motor de decisiones) los necesita junto
+a los de Windows. La tabla ya tenía un canal, así que el esquema no cambió.
+
+- **Su cobertura es un origen propio, `sql-logons`.** Los lectores que juzgan la cobertura de los
+  inicios de sesión fallidos leen solo `auth-failures`, como antes. Un periodo que el sensor de SQL
+  Server no registró lo dice en su propia línea, en lugar de tomar prestada la cobertura del
+  recolector de Windows.
+- **Los nombres de login son texto elegido por el atacante,** y se limpian y acotan exactamente como
+  los nombres de cuenta. El texto del motivo de un 18456 nunca se guarda: puede llevar un nombre de
+  base de datos que eligió el cliente.
+- **`hourly_sources` no tiene canal.** Sus conteos suman los dos servicios; de qué servicio vino un
+  intento solo se sabe mientras se conservan las filas detalladas.
+
 ## Cuándo revisar esta decisión
 
 - Si un lector necesita acceso sin elevación, crear un grupo local dedicado en lugar de ampliar los

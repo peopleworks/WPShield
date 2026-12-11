@@ -298,6 +298,9 @@ pending under M2.7. [Security monitor design](docs/en/security-monitor-design.md
       and show the matching record IDs. Missing or ambiguous evidence leaves the outcome unknown.
 - [x] Read existing SQL Server login outcomes for a single local instance from the Windows
       Application log. Preserve its record IDs and keep TCP flow attribution unknown.
+- [x] Record failed SQL Server logins from the network, from every instance, into the evidence store
+      with a coverage of their own, and let the decision engine count them in Monitor.
+      [ADR 0009, amendment 3](docs/en/adr/0009-deciding-what-to-block.md)
 - [x] Inspect site-scoped W3C records for IIS login evidence, including unknown attribution and
       corroborated Windows logon failures. [Offline reader](docs/en/iis-login-evidence.md)
 - [ ] Corroborate service activity and authentication outcomes with Windows Security and richer SQL Server audit

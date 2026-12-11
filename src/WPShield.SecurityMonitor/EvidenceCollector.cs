@@ -49,6 +49,12 @@ public enum EvidenceCollectorExit
 /// attacker-chosen text and stay in the store, where they are cleaned and bounded.
 /// </para>
 /// <para>
+/// <b>It also records failed SQL Server logins</b> (ADR 0009, amendment 3): event 18456 of every instance, from the
+/// Application log. They are failed logons like the others - stored in the same table, paired never, and handed to the
+/// same engine once live - but whether they were read is their own coverage (<see cref="EvidenceWriter.SqlServerSource"/>),
+/// and a SQL Server read that fails is recorded and retried without ever stopping the Windows logon collection.
+/// </para>
+/// <para>
 /// <b>It can also read the IIS logs</b> (ADR 0011), when it is given a reader of the IIS configuration:
 /// the sensor runs on this loop and this store, writes evidence only, and nothing it reads reaches the
 /// engine. A failure in it is logged and retried, and never stops the failed-logon collection.
@@ -101,14 +107,17 @@ public sealed class EvidenceCollector
     public EvidenceCollector(string storePath, ILogger logger, Func<IisLogConfiguration>? webSites, IHostFactSource? hostFacts)
         : this(storePath, logger, TimeProvider.System, (end, window) => AuthFailureFeed.ReadRecent(end, window), AuthFailureFeed.Watch,
             HostProbes.Protection(), web: webSites is null ? null : new WebLogSensor(webSites, HostProbes.OwnAddresses, logger),
-            hostFacts: hostFacts is null ? null : new HostFactsSensor(hostFacts, logger))
+            hostFacts: hostFacts is null ? null : new HostFactsSensor(hostFacts, logger),
+            readSqlRecent: (end, window) => SqlLogonFeed.ReadRecent(end, window), watchSql: SqlLogonFeed.Watch)
     {
     }
 
     internal EvidenceCollector(string storePath, ILogger logger, TimeProvider time,
         Func<DateTimeOffset, TimeSpan, AuthFailureSnapshot> readRecent,
         Func<Action<AuthFailure>, Action<string, string>, IDisposable> watch, AddressProtection protection,
-        DecisionEngineLimits? limits = null, WebLogSensor? web = null, HostFactsSensor? hostFacts = null)
+        DecisionEngineLimits? limits = null, WebLogSensor? web = null, HostFactsSensor? hostFacts = null,
+        Func<DateTimeOffset, TimeSpan, AuthFailureSnapshot>? readSqlRecent = null,
+        Func<Action<AuthFailure>, Action<string, string>, IDisposable>? watchSql = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(storePath);
         StorePath = storePath;
@@ -121,7 +130,24 @@ public sealed class EvidenceCollector
         Engine = new DecisionEngine(protection ?? throw new ArgumentNullException(nameof(protection)), limits);
         Web = web;
         HostFacts = hostFacts;
+        ReadSqlRecent = readSqlRecent;
+        WatchSql = watchSql;
     }
+
+    /// <summary>
+    /// Reads failed SQL Server logins (ADR 0009, amendment 3), or <see langword="null"/> with <see cref="WatchSql"/>
+    /// when this collector does not record them.
+    /// </summary>
+    internal Func<DateTimeOffset, TimeSpan, AuthFailureSnapshot>? ReadSqlRecent { get; }
+
+    /// <summary>Follows failed SQL Server logins; <see langword="null"/> with <see cref="ReadSqlRecent"/>.</summary>
+    internal Func<Action<AuthFailure>, Action<string, string>, IDisposable>? WatchSql { get; }
+
+    /// <summary>The open "SQL Server logins unavailable" interval, carried across retries and sessions with the same reason.</summary>
+    internal (long Id, string Reason)? SqlUnavailableInterval { get; set; }
+
+    /// <summary>The last reason SQL Server logins could not be read, so it is logged once rather than every minute.</summary>
+    internal string? LastSqlProblem { get; set; }
 
     /// <summary>
     /// The IIS log sensor, or <see langword="null"/>. It writes evidence only: nothing it reads reaches
@@ -318,6 +344,17 @@ internal sealed class CollectorSession
     private DateTimeOffset webRetryAt;
     private HostFactsSession? host;
     private DateTimeOffset hostRetryAt;
+    private IDisposable? sqlSubscription;
+    private readonly List<long> sqlIntervals = [];
+    private bool sqlRunning;
+    private bool sqlWatching;
+    private string? sqlSetupError;
+    private string? sqlFailure;
+    private DateTimeOffset sqlFailedAt;
+    private DateTimeOffset sqlRetryAt;
+
+    /// <summary>How long SQL Server logins wait after a failed read before they are read again. Windows logons never wait.</summary>
+    internal static readonly TimeSpan SqlRetryInterval = TimeSpan.FromMinutes(1);
 
     /// <summary>How long a failed web sensor waits before it starts again. Failed-logon collection never waits for it.</summary>
     internal static readonly TimeSpan WebRetryInterval = TimeSpan.FromMinutes(1);
@@ -390,6 +427,7 @@ internal sealed class CollectorSession
         AnnounceEngine(now);
         StartWeb(now);
         StartHost(now);
+        StartSql(now);
 
         owner.Logger.LogInformation(
             "Evidence collection started. Store={Store} CatchUpFrom={CatchUpFrom:O} CatchUpRead={CatchUpRead} Inserted={Inserted} " +
@@ -423,6 +461,9 @@ internal sealed class CollectorSession
                 restart);
             return false;
         }
+
+        // Before the minute's extension: a SQL Server read that failed closes its interval where it failed, not later.
+        RunSql(now);
 
         if (now - lastCoverage >= EvidenceCollector.CoverageInterval) Extend(now);
 
@@ -459,10 +500,12 @@ internal sealed class CollectorSession
     {
         subscription?.Dispose();
         subscription = null;
+        DisposeSql();
         Flush(now, flushAll: true);
         ReportDropped(now);
         if (final) Decide("end", () => owner.Engine.EndAll(now));
         Extend(now);
+        sqlIntervals.Clear();
         host?.Stop();
         host = null;
         if (web is not null)
@@ -485,6 +528,7 @@ internal sealed class CollectorSession
         try { subscription?.Dispose(); }
         catch (Exception exception) when (exception is not OutOfMemoryException) { owner.Logger.LogDebug(exception, "Disposing the subscription failed."); }
         subscription = null;
+        DisposeSql();
         try { store.Dispose(); }
         catch (Exception exception) when (exception is not OutOfMemoryException) { owner.Logger.LogDebug(exception, "Closing the store failed."); }
     }
@@ -718,6 +762,200 @@ internal sealed class CollectorSession
     }
 
     /// <summary>
+    /// Starts reading failed SQL Server logins (ADR 0009, amendment 3): subscribe first, then catch up from where they
+    /// were last vouched for - or the raw retention, the first time - so what the Application log still holds is not lost
+    /// and an attempt written in between is read once. The catch-up is stored and never decided on, exactly like the
+    /// Windows one. A failure is recorded as its own coverage and retried; Windows logons never wait for it.
+    /// </summary>
+    private void StartSql(DateTimeOffset now)
+    {
+        if (owner.ReadSqlRecent is null || owner.WatchSql is null) return;
+        // What was open - an unavailable interval waiting for this retry - ends now.
+        CloseSql(now);
+        try
+        {
+            var limits = settings.Limits();
+            // Anchored on the coverage, less a minute for what a crash may have left in the buffer. A host without SQL
+            // Server never stores a record, so an anchor on records would re-read two weeks and vouch for them at every
+            // start, and the coverage table would fill with intervals two weeks wide. The last record is the fallback
+            // for coverage pruned away; the raw retention, for the first time.
+            var since = writer.CollectedUntil(EvidenceWriter.SqlServerSource) is { } vouched
+                ? vouched - EvidenceCollector.CoverageInterval
+                : writer.LastRecord(AttemptPairing.SqlServerChannel)?.Timestamp ?? now - limits.RawRetention;
+            var window = now - since;
+            if (window < EvidenceCollector.CoverageInterval) window = EvidenceCollector.CoverageInterval;
+            if (window > limits.RawRetention) window = limits.RawRetention;
+
+            lock (gate)
+            {
+                sqlWatching = false;
+                sqlSetupError = null;
+                sqlFailure = null;
+            }
+            sqlSubscription = owner.WatchSql(OnFailure, OnSqlError);
+            lock (gate) sqlWatching = true;
+
+            var snapshot = owner.ReadSqlRecent(now, window);
+            var cut = now - 2 * AttemptPairing.Window;
+            var inserted = writer.Append(snapshot.Failures.Where(f => f.Timestamp < cut));
+            Inserted += inserted;
+            foreach (var failure in snapshot.Failures.Where(f => f.Timestamp >= cut))
+            {
+                history.Add((failure.Channel, failure.RecordId));
+                OnFailure(failure);
+            }
+
+            if (!RecordSqlCoverage(snapshot, now)) return;
+            var channel = snapshot.Coverage.First(c => c.Channel == AttemptPairing.SqlServerChannel);
+            owner.Logger.LogInformation(
+                "SQL Server failed logins are being recorded. CatchUpFrom={CatchUpFrom:O} CatchUpRead={CatchUpRead} Inserted={Inserted} " +
+                "Status={Status}",
+                snapshot.WindowStart, snapshot.Failures.Count, inserted,
+                channel.Reason is null ? channel.Status : $"{channel.Status}:{channel.Reason}");
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            DisposeSql();
+            sqlRetryAt = now + SqlRetryInterval;
+            owner.Logger.LogError(
+                "SQL Server failed logins could not start ({ErrorType}). Windows logons are still recorded; they start again in {RetrySeconds} s.",
+                exception.GetType().Name, (int)SqlRetryInterval.TotalSeconds);
+        }
+    }
+
+    /// <summary>
+    /// Records what the catch-up vouches for, from the point it reached to now, and starts the interval the minute's
+    /// extension carries. Returns <see langword="false"/> when the Application log could not be read.
+    /// </summary>
+    private bool RecordSqlCoverage(AuthFailureSnapshot snapshot, DateTimeOffset now)
+    {
+        var channel = snapshot.Coverage.FirstOrDefault(c => c.Channel == AttemptPairing.SqlServerChannel);
+        string? problem;
+        lock (gate) problem = sqlSetupError;
+        if (channel is null) problem ??= "not-read";
+        else if (channel.Status == "unavailable" && (problem is null || Specificity(channel.Reason ?? "") > Specificity(problem)))
+            problem = channel.Reason ?? "unavailable";
+        if (problem is not null || channel is null)
+        {
+            SqlUnavailable(problem ?? "not-read", now, channel?.Detail);
+            return false;
+        }
+
+        if (owner.LastSqlProblem is not null)
+            owner.Logger.LogInformation("SQL Server failed logins can be read again ({Reason} before).", owner.LastSqlProblem);
+        owner.SqlUnavailableInterval = null;
+        owner.LastSqlProblem = null;
+        var limited = channel.Status == "limited";
+        var reached = limited
+            ? channel.OldestRead ?? now
+            : channel.LogStartsAt is { } logStart && logStart > snapshot.WindowStart ? logStart : snapshot.WindowStart;
+        if (reached > now) reached = now;
+        if (reached > snapshot.WindowStart)
+            writer.BeginCoverage(EvidenceWriter.SqlServerSource, snapshot.WindowStart, reached, limited ? "limited" : "unavailable",
+                $"{AttemptPairing.SqlServerChannel}: {(limited ? channel.Reason ?? "read-bound" : "log-starts-later")}");
+        sqlIntervals.Add(writer.BeginCoverage(EvidenceWriter.SqlServerSource, reached, now, "collected"));
+        sqlRunning = true;
+        return true;
+    }
+
+    /// <summary>
+    /// SQL Server logins stopped being read at <paramref name="at"/>: the collected interval ends there, an unavailable one
+    /// starts - or the open one with the same reason goes on - and a retry is due in <see cref="SqlRetryInterval"/>.
+    /// </summary>
+    private void SqlUnavailable(string problem, DateTimeOffset at, string? detail)
+    {
+        DisposeSql();
+        CloseSql(at);
+        var reason = $"{AttemptPairing.SqlServerChannel}: {problem}";
+        if (owner.SqlUnavailableInterval is { } prior && prior.Reason == reason)
+        {
+            writer.ExtendCoverage(prior.Id, at);
+            sqlIntervals.Add(prior.Id);
+        }
+        else
+        {
+            var id = writer.BeginCoverage(EvidenceWriter.SqlServerSource, at, at, "unavailable", reason);
+            sqlIntervals.Add(id);
+            owner.SqlUnavailableInterval = (id, reason);
+        }
+        sqlRetryAt = at + SqlRetryInterval;
+
+        if (owner.LastSqlProblem == problem)
+        {
+            owner.Logger.LogDebug("SQL Server failed logins are still unavailable ({Reason}).", problem);
+            return;
+        }
+        owner.LastSqlProblem = problem;
+        if (problem == "access-denied")
+            owner.Logger.LogWarning(
+                "SQL Server failed logins could not be read (access-denied): the Application log refused the service account, so " +
+                "they are not recorded and the period is stored as unavailable. Windows logons are still recorded. Event Log " +
+                "Readers ({Sid}) can read it; add the service account and restart the service: {Remedy}",
+                EvidenceCollector.EventLogReadersSid, EvidenceCollector.EventLogReadersRemedy);
+        else
+            owner.Logger.LogWarning(
+                "SQL Server failed logins could not be read ({Reason}; {Detail}), so they are not recorded and the period is stored as " +
+                "unavailable. Windows logons are still recorded. Retrying every {RetrySeconds} s.",
+                problem, detail ?? "no detail", (int)SqlRetryInterval.TotalSeconds);
+    }
+
+    /// <summary>Notices a failed SQL Server subscription, or starts the read again once its retry is due.</summary>
+    private void RunSql(DateTimeOffset now)
+    {
+        if (owner.ReadSqlRecent is null || owner.WatchSql is null) return;
+        string? failed;
+        DateTimeOffset at;
+        lock (gate)
+        {
+            failed = sqlFailure;
+            at = sqlFailedAt;
+            sqlFailure = null;
+        }
+        if (failed is not null && sqlRunning)
+        {
+            SqlUnavailable(failed, at, null);
+            return;
+        }
+        if (!sqlRunning && now >= sqlRetryAt) StartSql(now);
+    }
+
+    /// <summary>The SQL Server subscription's errors. One that arrives while it is being set up is a setup error.</summary>
+    private void OnSqlError(string channel, string reason)
+    {
+        lock (gate)
+        {
+            if (!sqlWatching)
+            {
+                if (sqlSetupError is null || Specificity(reason) > Specificity(sqlSetupError)) sqlSetupError = reason;
+                return;
+            }
+            if (sqlFailure is not null) return;
+            sqlFailure = reason;
+            sqlFailedAt = owner.Time.GetUtcNow();
+        }
+    }
+
+    /// <summary>Ends every open SQL Server interval at <paramref name="at"/>.</summary>
+    private void CloseSql(DateTimeOffset at)
+    {
+        foreach (var id in sqlIntervals) writer.ExtendCoverage(id, at);
+        sqlIntervals.Clear();
+    }
+
+    /// <summary>Stops the SQL Server subscription and writes nothing: the failure path uses it too.</summary>
+    private void DisposeSql()
+    {
+        lock (gate) sqlWatching = false;
+        try { sqlSubscription?.Dispose(); }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            owner.Logger.LogDebug(exception, "Disposing the SQL Server subscription failed.");
+        }
+        sqlSubscription = null;
+        sqlRunning = false;
+    }
+
+    /// <summary>
     /// Runs one engine step and records what it decided. Nothing in it may stop collection: a failure is
     /// logged with its type and collection continues; the attempts are already stored.
     /// </summary>
@@ -766,6 +1004,7 @@ internal sealed class CollectorSession
     private void Extend(DateTimeOffset to)
     {
         foreach (var id in intervals) writer.ExtendCoverage(id, to);
+        foreach (var id in sqlIntervals) writer.ExtendCoverage(id, to);
         lastCoverage = to;
     }
 

@@ -76,6 +76,12 @@ internal sealed record AttackDetail(AttackSource Source, IReadOnlyList<(string A
 internal sealed class AttackBoard
 {
     internal const int Capacity = 100_000;
+
+    /// <summary>
+    /// The token a source's logon types carry when any of its attempts was a SQL Server login, which has no logon type. The
+    /// table shows the tokens as they are, beside the logon type numbers, so it reads as a word.
+    /// </summary>
+    internal const string SqlServerType = "SQL";
     internal static readonly TimeSpan SameAttempt = AttemptPairing.Window;
     private readonly List<AuthFailure> failures = [];
     private DateTimeOffset? coveredFrom;
@@ -210,7 +216,8 @@ internal sealed class AttackBoard
         var accounts = events.Where(f => f.Account.Length > 0).GroupBy(f => f.Account, StringComparer.OrdinalIgnoreCase)
             .OrderByDescending(g => g.Count()).Select(g => g.Key).ToArray();
         var types = events.Where(f => f.LogonType is not null).Select(f => f.LogonType!.Value).Distinct().Order()
-            .Select(t => t.ToString(CultureInfo.InvariantCulture));
+            .Select(t => t.ToString(CultureInfo.InvariantCulture))
+            .Concat(events.Any(f => f.Channel == AttemptPairing.SqlServerChannel) ? [SqlServerType] : []);
         var network = Network(events[0].Address!);
         var unknown = events.Count(f => f.Reason == "unknown-account");
         return new(address, events.Count, events.Min(f => f.Timestamp), events.Max(f => f.Timestamp), accounts.Length,

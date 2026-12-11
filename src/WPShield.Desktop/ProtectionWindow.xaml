@@ -137,14 +137,14 @@
               <TextBlock x:Name="LogonStatus" VerticalAlignment="Center" FontSize="12" Foreground="#476170" Margin="8,0,0,0"/>
             </StackPanel>
           </Border>
-          <Grid x:Name="SqlChip" Margin="0,3,8,3" IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTipService.ShowDuration="60000">
-            <Rectangle Stroke="#A9B8C0" StrokeDashArray="3 2" RadiusX="6" RadiusY="6"/>
-            <StackPanel Orientation="Horizontal" Margin="10,5">
-              <Ellipse Style="{StaticResource Dot}" Fill="Transparent" Stroke="#A9B8C0" StrokeDashArray="2 2"/>
-              <TextBlock x:Name="SqlText" VerticalAlignment="Center" Foreground="#6B7F8A"/>
-              <TextBlock x:Name="SqlStatus" VerticalAlignment="Center" FontSize="12" Foreground="#6B7F8A" Margin="8,0,0,0" FontStyle="Italic"/>
+          <Border x:Name="SqlChip" CornerRadius="6" BorderBrush="#CFDCE2" BorderThickness="1" Background="#F6F9FA" Padding="10,5"
+                  Margin="0,3,8,3" ToolTipService.ShowDuration="60000">
+            <StackPanel Orientation="Horizontal">
+              <Ellipse x:Name="SqlDot" Style="{StaticResource Dot}"/>
+              <TextBlock x:Name="SqlText" VerticalAlignment="Center"/>
+              <TextBlock x:Name="SqlStatus" VerticalAlignment="Center" FontSize="12" Foreground="#476170" Margin="8,0,0,0"/>
             </StackPanel>
-          </Grid>
+          </Border>
           <Grid x:Name="GatewayChip" Margin="0,3,8,3" IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTipService.ShowDuration="60000">
             <Rectangle Stroke="#A9B8C0" StrokeDashArray="3 2" RadiusX="6" RadiusY="6"/>
             <StackPanel Orientation="Horizontal" Margin="10,5">

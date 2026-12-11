@@ -40,7 +40,7 @@ internal static class ProviderDisclosure
             detailedRecords
                 ? spanish
                     ? "  - los nombres de cuenta probados (entre ellos cuentas reales de este servidor), los intentos y eventos sueltos, quién pidió cada decisión y quién cambió cada ajuste, porque mcp.detailed_records es true."
-                    : "  - the account names tried (real accounts on this server among them), individual attempts and events, who requested each decision and who changed each setting, because mcp.detailed_records is true."
+                    : "  - the account names tried, SQL Server logins included (real ones on this server among them), individual attempts and events, who requested each decision and who changed each setting, because mcp.detailed_records is true."
                 : spanish
                     ? "  - ni nombres de cuenta ni registros sueltos: mcp.detailed_records es false."
                     : "  - no account names and no single records: mcp.detailed_records is false.",

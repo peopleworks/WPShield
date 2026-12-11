@@ -105,8 +105,8 @@ public partial class AttacksWindow : Window
     /// <summary>One source's decisions from the store: read, being read, or failed.</summary>
     private sealed record DecisionDetail(string Address, IReadOnlyList<DecisionRecord>? Rows, bool Loading, string? Error);
 
-    public AttacksWindow(bool spanish) : this(spanish, end => AuthFailureFeed.ReadRecent(end, TimeSpan.FromHours(24)),
-        AuthFailureFeed.Watch, new EvidenceAttackStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated),
+    public AttacksWindow(bool spanish) : this(spanish, end => LogonFeeds.ReadRecent(end, TimeSpan.FromHours(24)),
+        LogonFeeds.Watch, new EvidenceAttackStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated),
         new EvidenceSettingsStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, EvidenceAccess.CurrentUser),
         new EvidenceWebStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, () => DateTimeOffset.UtcNow))
     {
@@ -410,9 +410,32 @@ public partial class AttacksWindow : Window
             messages.Add(L("Remote Desktop's own log was not available", "El registro propio de Escritorio remoto no estaba disponible") +
                 $" ({Reason(rdp.Reason)}). " + L("Attempts recorded without an address stay unattributed.",
                     "Los intentos registrados sin dirección quedan sin atribuir."));
+        if (SqlServerCoverage(snapshot, spanish) is { } sqlServer) messages.Add(sqlServer);
         Banner.Visibility = messages.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         BannerText.Text = string.Join("  ", messages);
         ElevateButton.Visibility = elevate ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// What the live view could not see of SQL Server's failed logins, in words; <see langword="null"/> when it saw all of
+    /// the window. A host without SQL Server reads an Application log with no 18456 in it, which is all of the window.
+    /// </summary>
+    internal static string? SqlServerCoverage(AuthFailureSnapshot snapshot, bool spanish)
+    {
+        static string L(bool spanish, string english, string es) => spanish ? es : english;
+        var sql = snapshot.Coverage.FirstOrDefault(c => c.Channel == SqlLogonFeed.Channel);
+        if (sql is null) return null;
+        if (sql.Status == "unavailable")
+            return L(spanish, "SQL Server's failed logins could not be read from the Application log", "No se pudieron leer del registro de aplicación los inicios de sesión fallidos de SQL Server") +
+                $" ({Reason(sql.Reason, spanish)}). " + L(spanish, "The table counts Windows logons only.", "La tabla solo cuenta inicios de sesión de Windows.");
+        var from = snapshot.WindowStart;
+        if (sql.LogStartsAt > from) from = sql.LogStartsAt.Value;
+        if (sql.Status == "limited" && sql.OldestRead > from) from = sql.OldestRead.Value;
+        if (from <= snapshot.WindowStart) return null;
+        return L(spanish, $"SQL Server's failed logins start at {from:yyyy-MM-dd HH:mm} UTC: ", $"Los inicios de sesión fallidos de SQL Server empiezan el {from:yyyy-MM-dd HH:mm} UTC: ") +
+            (sql.Status == "limited"
+                ? L(spanish, $"the {sql.Count:N0} newest were read and the reading stopped there.", $"se leyeron los {sql.Count:N0} más recientes y la lectura se detuvo ahí.")
+                : L(spanish, "the Application log does not reach back further.", "el registro de aplicación no llega más atrás."));
     }
 
     private void StartLive()
@@ -424,7 +447,9 @@ public partial class AttacksWindow : Window
                 if (closed) return;
                 Footer.Text = (channel == AuthFailureFeed.SecurityChannel
                         ? L("Live updates stopped for the Security log", "Se detuvo la actualización en vivo del registro de seguridad")
-                        : L("Live updates stopped for Remote Desktop's log", "Se detuvo la actualización en vivo del registro de Escritorio remoto")) +
+                        : channel == SqlLogonFeed.Channel
+                            ? L("Live updates stopped for SQL Server's failed logins", "Se detuvo la actualización en vivo de los inicios de sesión fallidos de SQL Server")
+                            : L("Live updates stopped for Remote Desktop's log", "Se detuvo la actualización en vivo del registro de Escritorio remoto")) +
                     $" ({Reason(reason)}).";
             }));
         flush.Start();
@@ -713,7 +738,8 @@ public partial class AttacksWindow : Window
             ? new[] { L("Single attempts are not kept for this period.", "Los intentos individuales no se guardan para este periodo.") }
             : detail.Recent.Select(f =>
                 $"{f.Timestamp.ToString(time, CultureInfo.InvariantCulture)}   {(f.Account.Length > 0 ? DisplayText.Clean(f.Account, 32) : "—")}   ·   {AuthReason(f.Reason)}" +
-                (f.LogonType is int t ? $"   ·   {LogonTypes(t.ToString(CultureInfo.InvariantCulture))}" : "")).ToArray();
+                (f.Channel == AttemptPairing.SqlServerChannel ? $"   ·   {LogonTypes(AttackBoard.SqlServerType)}"
+                    : f.LogonType is int t ? $"   ·   {LogonTypes(t.ToString(CultureInfo.InvariantCulture))}" : "")).ToArray();
         RenderDecisions(address);
     }
 
@@ -1087,6 +1113,7 @@ public partial class AttacksWindow : Window
         "3" => L("network (NLA or SMB)", "red (NLA o SMB)"),
         "8" => L("network, clear text (IIS basic)", "red en texto claro (IIS básica)"),
         "10" => L("remote desktop", "escritorio remoto"),
+        AttackBoard.SqlServerType => "SQL Server",
         _ => L("type ", "tipo ") + t
     })) is { Length: > 0 } text ? text : "—";
 
@@ -1104,16 +1131,19 @@ public partial class AttacksWindow : Window
         "workstation-restricted" => spanish ? "equipo no permitido" : "workstation not allowed",
         "logon-type-denied" => spanish ? "tipo de inicio no permitido" : "logon type not granted",
         "clock-skew" => spanish ? "reloj desfasado" : "clock skew",
+        "sql-auth-off" => spanish ? "SQL Server solo admite inicios de Windows" : "SQL Server accepts Windows logins only",
         _ => spanish ? "otro motivo" : "other reason"
     };
 
     private string AuthReason(string code) => AuthReason(code, spanish);
 
-    private string Reason(string? code) => code switch
+    private string Reason(string? code) => Reason(code, spanish);
+
+    private static string Reason(string? code, bool spanish) => code switch
     {
-        "access-denied" => L("access denied", "acceso denegado"),
-        "channel-missing" => L("log not present on this system", "registro no presente en este sistema"),
-        "query-failed" => L("query failed", "la consulta falló"),
+        "access-denied" => spanish ? "acceso denegado" : "access denied",
+        "channel-missing" => spanish ? "registro no presente en este sistema" : "log not present on this system",
+        "query-failed" => spanish ? "la consulta falló" : "query failed",
         null => "—",
         _ => DisplayText.Clean(code, 40)
     };

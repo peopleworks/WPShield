@@ -292,9 +292,70 @@ public sealed class DecisionEngineTests
     [InlineData("unknown-account")]
     [InlineData("bad-credentials")]
     [InlineData("other")]
+    [InlineData("sql-auth-off")]
     public void SharedAccount_CountsOnlyReasonsThatProveTheAccountExists(string reason)
     {
         Assert.DoesNotContain(Observe(Engine(), OneAccountFrom(12, reason: reason)), d => d.RuleId == DecisionRules.SharedAccount);
+    }
+
+    // =============================================================================================
+    //  SQL Server logins (amendment 3): an address adds up across services, an account does not.
+    // =============================================================================================
+
+    [Fact]
+    public void SqlServer_AnAddressFailuresAddUpWithItsWindowsFailures()
+    {
+        var failures = Enumerable.Range(0, 10).Select(i => Failure(i * 10.0, "203.0.113.7", "sa",
+            channel: i % 2 == 0 ? AttemptPairing.SecurityChannel : AttemptPairing.SqlServerChannel)).ToArray();
+
+        var decision = Assert.Single(Observe(Engine(), failures));
+
+        Assert.Equal(DecisionRules.RepeatedFailures, decision.RuleId);
+        Assert.Equal("203.0.113.7", decision.Target);
+        // The record that completed the rule asked for it.
+        Assert.Equal(AttemptPairing.SqlServerChannel, decision.RequestedBy);
+    }
+
+    [Fact]
+    public void SqlServer_ALoginAndAWindowsAccountOfTheSameNameAreTwoAccounts()
+    {
+        var windows = Enumerable.Range(1, 5).Select(i => Failure(i * 10.0, $"2001:db8:0:{i:x}::1", "sa"));
+        var sql = Enumerable.Range(6, 5).Select(i => Failure(i * 10.0, $"2001:db8:0:{i:x}::1", "sa", channel: AttemptPairing.SqlServerChannel));
+        Assert.DoesNotContain(Observe(Engine(), windows.Concat(sql)), d => d.RuleId == DecisionRules.SharedAccount);
+
+        var onlySql = Enumerable.Range(1, 10).Select(i => Failure(i * 10.0, $"2001:db8:0:{i:x}::1", "SA", channel: AttemptPairing.SqlServerChannel));
+        var report = Assert.Single(Observe(Engine(), onlySql), d => d.RuleId == DecisionRules.SharedAccount);
+        Assert.Equal(AttemptPairing.SqlServerChannel, report.RequestedBy);
+        Assert.DoesNotContain("sa", report.Reason.Split(' '), StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void SqlServer_TheSameMissingNameInBothRealmsIsTwoGuesses()
+    {
+        var failures = new[]
+        {
+            Failure(0, "203.0.113.7", "admin", "unknown-account"),
+            Failure(10, "203.0.113.7", "admin", "unknown-account", AttemptPairing.SqlServerChannel),
+            Failure(20, "203.0.113.7", "backup", "unknown-account", AttemptPairing.SqlServerChannel),
+            Failure(30, "203.0.113.7", "ADMIN", "unknown-account", AttemptPairing.SqlServerChannel)
+        };
+        Assert.Empty(Observe(Engine(), failures));
+
+        var decision = Assert.Single(Observe(Engine(), failures.Append(Failure(40, "203.0.113.7", "test", "unknown-account",
+            AttemptPairing.SqlServerChannel))));
+        Assert.Equal(DecisionRules.NonexistentAccounts, decision.RuleId);
+        Assert.StartsWith("4 nonexistent account names", decision.Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SqlServer_AuthenticationOffIsAFailureButNeverANameThatExistsOrNot()
+    {
+        var failures = Enumerable.Range(0, 10).Select(i => Failure(i * 10.0, "203.0.113.7", $"login{i}", "sql-auth-off",
+            AttemptPairing.SqlServerChannel)).ToArray();
+
+        var decision = Assert.Single(Observe(Engine(), failures));
+
+        Assert.Equal(DecisionRules.RepeatedFailures, decision.RuleId);
     }
 
     // =============================================================================================

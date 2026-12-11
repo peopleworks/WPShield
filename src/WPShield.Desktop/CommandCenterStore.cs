@@ -3,8 +3,12 @@ using WPShield.Evidence;
 
 namespace WPShield.Desktop;
 
+/// <summary>
+/// The last hour of failed logons. The counts hold Windows and SQL Server logons alike, so each keeps its own coverage:
+/// <see cref="HourCoverage"/> is the Windows collector's, <see cref="SqlHourCoverage"/> the SQL Server sensor's.
+/// </summary>
 internal sealed record CommandLogons(EvidenceSummary LastHour, CoverageReport HourCoverage,
-    IReadOnlyList<EvidenceBucket> Week, string? TopNetwork, ActiveDecisions Active);
+    IReadOnlyList<EvidenceBucket> Week, string? TopNetwork, ActiveDecisions Active, CoverageReport? SqlHourCoverage = null);
 
 internal sealed record CommandWeb(WebSummary Summary, IReadOnlyList<WebSiteCoverage> Sites, int ReadSites,
     bool Complete, bool HasData);
@@ -40,9 +44,11 @@ internal sealed class CommandCenterStore(string path, Func<bool> elevated)
         var topNetwork = sources.GroupBy(s => s.Network, StringComparer.Ordinal)
             .OrderByDescending(group => group.Sum(s => s.Attempts)).ThenBy(group => group.Key, StringComparer.Ordinal)
             .FirstOrDefault()?.Key;
+        var hourCoverage = evidence.Coverage(hourAgo, end);
         var logons = new CommandLogons(evidence.Summary(hourAgo, end),
-            CoverageReport.Analyse(evidence.Coverage(hourAgo, end), hourAgo, end),
-            evidence.Timeline(hourStart.AddDays(-7), hourStart, hour), topNetwork, active);
+            CoverageReport.Analyse(hourCoverage, hourAgo, end),
+            evidence.Timeline(hourStart.AddDays(-7), hourStart, hour), topNetwork, active,
+            CoverageReport.Analyse(hourCoverage, hourAgo, end, EvidenceWriter.SqlServerSource));
 
         // Start on the last whole hour so the summed request counts have a matching denominator.
         var webFrom = hourStart - hour;

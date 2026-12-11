@@ -8,7 +8,7 @@ using WPShield.Evidence;
 namespace WPShield.Cli;
 
 /// <summary>
-/// <c>wpshield attacks</c> - failed Windows logons from the evidence store (ADR 0007), read-only.
+/// <c>wpshield attacks</c> - failed Windows logons and SQL Server logins from the evidence store (ADR 0007), read-only.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -24,7 +24,8 @@ namespace WPShield.Cli;
 internal static class AttacksCommand
 {
     public const string Help = """
-        wpshield attacks - failed Windows logons from the WPShield evidence store. Reads only.
+        wpshield attacks - failed Windows logons and SQL Server logins from the WPShield evidence store.
+        Reads only.
 
         Usage: wpshield attacks [--range 1h|6h|24h|7d|30d] [--top N] [--source IP] [--store PATH] [--json]
 
@@ -44,6 +45,8 @@ internal static class AttacksCommand
           - Periods older than the detailed records are answered from hourly aggregates. The counts
             are exact; account names, logon types and single attempts are no longer kept.
           - Time the collector did not record is listed as "no data", never counted as zero.
+          - SQL Server logins have a coverage line of their own: time their sensor did not record
+            holds none of them, which is not the same as nobody trying.
           - Account names were chosen by the attacker. Control and format characters are replaced.
           - Labels (the labels.addresses setting) name an address. They never allow or block it.
 
@@ -111,7 +114,9 @@ internal static class AttacksCommand
                 var settings = new EvidenceSettings(store);
                 var window = EvidenceRanges.Window(range ?? DefaultRange(settings), now());
                 var context = new Context(path, window, new EvidenceQueries(store), AddressLabels.Read(store), RawDays(settings), json);
-                var coverage = CoverageReport.Analyse(context.Queries.Coverage(window.From, window.To), window.From, window.To);
+                var rows = context.Queries.Coverage(window.From, window.To);
+                var coverage = CoverageReport.Analyse(rows, window.From, window.To);
+                context = context with { SqlServer = CoverageReport.Analyse(rows, window.From, window.To, EvidenceWriter.SqlServerSource) };
                 return source is null
                     ? Sources(output, context, coverage, top)
                     : History(output, context, coverage, source);
@@ -143,7 +148,9 @@ internal static class AttacksCommand
     private static int? RawDays(EvidenceSettings settings) =>
         settings.Get("retention.raw_days") is JsonValue value && value.TryGetValue<int>(out var days) ? days : null;
 
-    private sealed record Context(string Path, EvidenceWindow Window, EvidenceQueries Queries, AddressLabels Labels, int? RawDays, bool Json);
+    /// <param name="SqlServer">The SQL Server sensor's own coverage of the range (ADR 0009, amendment 3).</param>
+    private sealed record Context(string Path, EvidenceWindow Window, EvidenceQueries Queries, AddressLabels Labels, int? RawDays, bool Json,
+        CoverageReport? SqlServer = null);
 
     private static int Sources(TextWriter output, Context context, CoverageReport coverage, int top)
     {
@@ -162,7 +169,8 @@ internal static class AttacksCommand
                     : new SummaryDto(summary.Attempts, summary.Sources, summary.WithoutAddress, summary.UnknownAccount,
                         Share(summary.UnknownAccount, summary.Attempts), summary.Detailed ? summary.TopAccount : null),
                 noData ? null : rows.Select(r => new SourceDto(r.Address, context.Labels.For(r.Address), r.Attempts, r.UnknownAccount,
-                    Share(r.UnknownAccount, r.Attempts) ?? 0, r.Accounts, r.Network, r.Neighbors, r.First, r.Last)).ToArray()), JsonOptions));
+                    Share(r.UnknownAccount, r.Attempts) ?? 0, r.Accounts, r.Network, r.Neighbors, r.First, r.Last)).ToArray(),
+                SqlServerCoverage(context)), JsonOptions));
             return noData ? 2 : 0;
         }
 
@@ -230,7 +238,8 @@ internal static class AttacksCommand
                     noData ? null : attempts, noData ? null : unknown,
                     history.Detailed ? history.Accounts.Select(a => new AccountDto(a.Account, a.Count)).ToArray() : null,
                     history.Detailed ? history.Recent.Select(f => new AttemptDto(f.Timestamp, f.Account, f.Reason, f.LogonType, f.Port, f.Channel)).ToArray() : null,
-                    history.Timeline.Select(b => new BucketDto(b.Start, b.End, b.Attempts, b.UnknownAccount, b.Covered)).ToArray())), JsonOptions));
+                    history.Timeline.Select(b => new BucketDto(b.Start, b.End, b.Attempts, b.UnknownAccount, b.Covered)).ToArray()),
+                SqlServerCoverage(context)), JsonOptions));
             return noData ? 2 : 0;
         }
 
@@ -266,7 +275,8 @@ internal static class AttacksCommand
                 output.WriteLine($"  {attempt.Timestamp.ToUniversalTime():yyyy-MM-dd HH:mm:ss}  " +
                     $"{(attempt.Account.Length > 0 ? NetworkMonitorCommand.ConsoleLabel(attempt.Account) : "-")}  " +
                     $"{NetworkMonitorCommand.ConsoleLabel(attempt.Reason)}" +
-                    (attempt.LogonType is int type ? $"  logon type {type.ToString(CultureInfo.InvariantCulture)}" : ""));
+                    (attempt.Channel == AttemptPairing.SqlServerChannel ? "  SQL Server"
+                        : attempt.LogonType is int type ? $"  logon type {type.ToString(CultureInfo.InvariantCulture)}" : ""));
         }
         else if (!history.Detailed)
         {
@@ -302,6 +312,13 @@ internal static class AttacksCommand
                 if (coverage.Omitted > 0) output.WriteLine($"                   and {Number(coverage.Omitted)} more gap(s)");
                 break;
         }
+        if (context.SqlServer is { } sql)
+            output.WriteLine(sql.State switch
+            {
+                CoverageReport.Full => "SQL Server       logins recorded for the whole range",
+                CoverageReport.None => "SQL Server       logins not recorded in this range: none are counted, which is not the same as none tried",
+                _ => "SQL Server       logins recorded for part of the range: the rest holds none, which is not the same as none tried"
+            });
         output.WriteLine();
     }
 
@@ -359,6 +376,8 @@ internal static class AttacksCommand
     private static CoverageDto Coverage(CoverageReport report) =>
         new(report.State, report.Gaps.Select(g => new GapDto(g.From, g.To, g.Status, g.Reason)).ToArray(), report.Omitted);
 
+    private static CoverageDto? SqlServerCoverage(Context context) => context.SqlServer is { } sql ? Coverage(sql) : null;
+
     // The JSON shapes. Projected rather than serialising the query records: those carry value-tuple
     // lists and IPAddress values, which System.Text.Json writes as {} or worse.
     private sealed record CoverageDto(string State, IReadOnlyList<GapDto> Gaps, int GapsOmitted);
@@ -371,7 +390,7 @@ internal static class AttacksCommand
         string Network, long Neighbors, DateTimeOffset First, DateTimeOffset Last);
 
     private sealed record SourcesDocument(string Store, string Range, DateTimeOffset From, DateTimeOffset To, bool Detailed,
-        CoverageDto Coverage, SummaryDto Summary, IReadOnlyList<SourceDto>? Sources);
+        CoverageDto Coverage, SummaryDto Summary, IReadOnlyList<SourceDto>? Sources, CoverageDto? SqlServerCoverage);
 
     private sealed record AccountDto(string Account, long Count);
 
@@ -384,5 +403,5 @@ internal static class AttacksCommand
         IReadOnlyList<BucketDto> Timeline);
 
     private sealed record HistoryDocument(string Store, string Range, DateTimeOffset From, DateTimeOffset To, bool Detailed,
-        CoverageDto Coverage, HistoryDto Source);
+        CoverageDto Coverage, HistoryDto Source, CoverageDto? SqlServerCoverage);
 }

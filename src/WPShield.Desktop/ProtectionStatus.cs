@@ -20,10 +20,11 @@ namespace WPShield.Desktop;
 /// <param name="DayCounts">Decision records per action in the last 24 hours, counted exactly.</param>
 /// <param name="Day">The newest decision records of the last 24 hours, at most <see cref="EvidenceProtectionStore.Shown"/> plus one.</param>
 /// <param name="DayCoverage">The collector's coverage of the last 24 hours (<see cref="CoverageReport"/> state).</param>
+/// <param name="SqlCoverage">The SQL Server sensor's coverage rows of every status that overlap the last minutes; its own, never the logon collector's.</param>
 internal sealed record ProtectionRead(DateTimeOffset At, IReadOnlyList<EvidenceCoverage> RecentCoverage, ActiveDecisions Active,
     IReadOnlyDictionary<string, long> DayCounts, IReadOnlyDictionary<string, long> MonthCounts,
     IReadOnlyList<DecisionRecord> Day, IReadOnlyList<DecisionRecord> Month, string DayCoverage, string MonthCoverage,
-    JsonNode? Mode, JsonNode? Labels, OperatorBlockIndex? Blocks = null);
+    JsonNode? Mode, JsonNode? Labels, OperatorBlockIndex? Blocks = null, IReadOnlyList<EvidenceCoverage>? SqlCoverage = null);
 
 /// <summary>The evidence store as the Protection window asks it: one read-only open per refresh, closed again at once.</summary>
 internal interface IProtectionStore
@@ -45,14 +46,16 @@ internal sealed class EvidenceProtectionStore(string path, Func<bool> elevated) 
         var month = now.AddDays(-30);
         // A record written in the same millisecond as 'now' still belongs to the range.
         var end = now.AddSeconds(1);
+        var recent = queries.Coverage(now - ProtectionStatus.RecentSpan, now);
         return new(now,
-            queries.Coverage(now - ProtectionStatus.RecentSpan, now).Where(c => c.Source == EvidenceWriter.RawSource).ToArray(),
+            recent.Where(c => c.Source == EvidenceWriter.RawSource).ToArray(),
             queries.ActiveDecisions(now),
             queries.DecisionCounts(day, end), queries.DecisionCounts(month, end),
             queries.Decisions(day, end, Shown + 1), queries.Decisions(month, end, Shown + 1),
             CoverageReport.Analyse(queries.Coverage(day, now), day, now).State,
             CoverageReport.Analyse(queries.Coverage(month, now), month, now).State,
-            settings.Get(DefenseSettings.Mode), settings.Get(AddressLabels.SettingKey), OperatorBlockIndex.ReadFrom(store, now));
+            settings.Get(DefenseSettings.Mode), settings.Get(AddressLabels.SettingKey), OperatorBlockIndex.ReadFrom(store, now),
+            recent.Where(c => c.Source == EvidenceWriter.SqlServerSource).ToArray());
     }
 }
 
@@ -314,6 +317,49 @@ internal static class ProtectionStatus
         };
     }
 
+    /// <summary>
+    /// The SQL Server sensor's chip (ADR 0009, amendment 3), earned from its own coverage exactly like the logon chip and
+    /// never from the logon collector's. A host without SQL Server reads an Application log with nothing to record, and
+    /// says so: a quiet log, not a blind sensor.
+    /// </summary>
+    internal static SensorChip SqlLogins(ProtectionRead? read, CollectorReading collector, ServiceReading service, bool spanish)
+    {
+        var name = L(spanish, "SQL Server logins", "Inicios de sesión de SQL Server");
+        if (read is null)
+            return new(name, Tone.Grey, L(spanish, "not read", "sin lectura"),
+                L(spanish, "The evidence store could not be read, so nobody could look.", "No se pudo leer el almacén de evidencia, así que nadie pudo mirar."));
+        var rows = read.SqlCoverage ?? [];
+        var since = read.At - EvidenceQueries.CurrentAllowance;
+        var until = rows.Where(c => c.Status == "collected").Select(c => (DateTimeOffset?)c.To).Max();
+        var sql = new CollectorReading(until >= since ? CollectorState.Recording : CollectorState.Stopped, until,
+            rows.Where(c => c.Status != "collected" && c.To >= since && c.From <= read.At)
+                .OrderBy(c => c.Status == "unavailable" ? 0 : 1).ThenByDescending(c => c.To)
+                .Select(c => c.Reason ?? c.Status).Distinct(StringComparer.Ordinal).Take(3).ToArray());
+        return sql switch
+        {
+            { State: CollectorState.Recording, Problems.Count: 0 } => new(name, Tone.Green, L(spanish, "recording", "registrando"),
+                L(spanish, $"Application log event 18456 recorded within the last two minutes: coverage reaches {Time(until)} UTC. Only logins " +
+                        "from the network are recorded. A host without SQL Server has nothing to record, and nothing appearing is a quiet log, not a blind sensor.",
+                    $"Evento 18456 del registro de aplicación registrado en los dos últimos minutos: la cobertura llega hasta {Time(until)} UTC. Solo se " +
+                        "registran los que llegan por la red. Un servidor sin SQL Server no tiene nada que registrar, y que no aparezca nada es un registro " +
+                        "tranquilo, no un sensor a ciegas.")),
+            { State: CollectorState.Recording } => new(name, Tone.Amber, L(spanish, "recording, with a problem", "registrando, con un problema"),
+                L(spanish, "Recording, but coverage reports a problem: ", "Registrando, pero la cobertura indica un problema: ") + Problems(sql, service, spanish)),
+            { Problems.Count: > 0 } => new(name, Tone.Amber, L(spanish, "configured but blind", "configurado pero a ciegas"),
+                L(spanish, "Configured but blind: ", "Configurado pero a ciegas: ") + Problems(sql, service, spanish)),
+            // The logon collector records and this sensor wrote nothing: that collector predates it.
+            _ when collector.State is CollectorState.Recording or CollectorState.Blind => new(name, Tone.Grey,
+                L(spanish, "not read by this service", "no lo lee este servicio"),
+                L(spanish, "The collector running now does not read SQL Server logins: it is older than this desktop. Install the service that came with it.",
+                    "El recolector en marcha no lee los inicios de sesión de SQL Server: es anterior a este monitor. Instale el servicio que vino con él.")),
+            _ => new(name, Tone.Grey, L(spanish, "not recording", "sin registrar"),
+                until is { } last
+                    ? L(spanish, $"Nothing is recording; the last recorded moment is {Time(last)} UTC.", $"No se registra nada; el último momento registrado es {Time(last)} UTC.")
+                    : L(spanish, "Nothing is recording, and SQL Server logins were never recorded in this store.",
+                        "No se registra nada, y nunca se registraron inicios de sesión de SQL Server en este almacén."))
+        };
+    }
+
     private static string Problems(CollectorReading collector, ServiceReading service, bool spanish) =>
         string.Join(" ", collector.Problems.Select(p => Describe(p, spanish) + "." + (Remedy(p, service, spanish) is { } fix ? " " + fix : "")));
 
@@ -325,6 +371,7 @@ internal static class ProtectionStatus
         {
             AttemptPairing.SecurityChannel => L(spanish, "the Security log", "el registro de seguridad"),
             AttemptPairing.RdpChannel => L(spanish, "Remote Desktop's log (RdpCoreTS)", "el registro de Escritorio remoto (RdpCoreTS)"),
+            AttemptPairing.SqlServerChannel => L(spanish, "the Application log (SQL Server logins)", "el registro de aplicación (inicios de sesión de SQL Server)"),
             _ => null
         };
         if (channel == "buffer-full")
@@ -362,6 +409,9 @@ internal static class ProtectionStatus
             "channel-missing" => L(spanish,
                 "Nothing to fix: attempts are still counted from the Security log, but those only this log names lose their address.",
                 "No hay nada que corregir: los intentos se siguen contando desde el registro de seguridad, pero los que solo nombra este registro pierden su dirección."),
+            "query-failed" when channel == AttemptPairing.SqlServerChannel => L(spanish,
+                "The collector tries again every minute, without stopping Windows logons; the service log has the details.",
+                "El recolector lo vuelve a intentar cada minuto, sin detener los inicios de sesión de Windows; el registro del servicio tiene los detalles."),
             "query-failed" => L(spanish, "The collector tries again every 15 minutes; the service log has the details.",
                 "El recolector lo vuelve a intentar cada 15 minutos; el registro del servicio tiene los detalles."),
             _ => null
@@ -371,13 +421,6 @@ internal static class ProtectionStatus
     /// <summary>Sensors on the roadmap. Dotted and disabled: they record nothing, and the chip never pretends they do.</summary>
     internal static IReadOnlyList<SensorChip> Planned(bool spanish) =>
     [
-        new(L(spanish, "SQL Server logins", "Inicios de sesión de SQL Server"), Tone.Grey, L(spanish, "planned", "planificado"),
-            L(spanish, "Planned, not recording. 'wpshield network-monitor --sql-instance' reads one instance's login outcomes on demand; nothing records " +
-                    "them into this store, so the decision engine does not see them. On the roadmap (M4, the Windows service protection benchmark); " +
-                    "ADR 0007 names SQL Server as a later source of the evidence store.",
-                "Planificado, sin registrar. 'wpshield network-monitor --sql-instance' lee bajo demanda los resultados de inicio de sesión de una " +
-                    "instancia; nada los registra en este almacén, así que el motor de decisiones no los ve. En la hoja de ruta (M4, la evaluación " +
-                    "de protección de servicios de Windows); la ADR 0007 nombra SQL Server como fuente futura del almacén de evidencia."), Planned: true),
         new(L(spanish, "Requests to the sites (gateway)", "Solicitudes a los sitios (gateway)"), Tone.Grey, L(spanish, "planned", "planificado"),
             L(spanish, "Planned, not recording. The gateway inspects requests and writes its own request evidence, but nothing records it into this " +
                     "store, so the decision engine does not see it. ADR 0007 names the gateway's HTTP evidence as a later source of the evidence store.",

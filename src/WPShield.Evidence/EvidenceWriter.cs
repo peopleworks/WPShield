@@ -30,6 +30,13 @@ public sealed record PruneResult(long RawRowsDeleted, long AggregateRowsDeleted,
 public sealed class EvidenceWriter
 {
     public const string RawSource = "auth-failures";
+
+    /// <summary>
+    /// The coverage of failed SQL Server logins (ADR 0009, amendment 3). Their rows are <c>auth_failures</c> on
+    /// <see cref="AttemptPairing.SqlServerChannel"/>, but whether they were read is a fact of its own: the
+    /// Application log can be unreadable while the Security log is read, and the other way round.
+    /// </summary>
+    public const string SqlServerSource = "sql-logons";
     private const string RawPrunedBeforeKey = "raw_pruned_before";
     private readonly EvidenceStore store;
 
@@ -104,6 +111,13 @@ public sealed class EvidenceWriter
         using var command = store.Command("SELECT last_record_id, last_ts FROM collector_state WHERE channel = $c;", null, ("$c", channel));
         using var reader = command.ExecuteReader();
         return reader.Read() ? (reader.GetInt64(0), EvidenceStore.FromMs(reader.GetInt64(1))) : null;
+    }
+
+    /// <summary>How far the collected coverage of <paramref name="source"/> reaches; <see langword="null"/> if it never did.</summary>
+    public DateTimeOffset? CollectedUntil(string source)
+    {
+        var until = store.Scalar<long?>("SELECT MAX(to_ts) FROM coverage WHERE source = $s AND status = 'collected';", null, ("$s", source));
+        return until is null ? null : EvidenceStore.FromMs(until.Value);
     }
 
     /// <summary>

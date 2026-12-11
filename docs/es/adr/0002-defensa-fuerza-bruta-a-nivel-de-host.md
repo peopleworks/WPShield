@@ -176,3 +176,12 @@ Meta la capacidad dentro de WPShield solo si el invariante del cortafuegos se el
 deliberadamente, en su propio cambio, y con la historia de despliegue en servidores compartidos
 reescrita para que encaje. Esa es una decisión grande y nunca debería ocurrir como efecto secundario
 de añadir una funcionalidad.
+
+## Nota (2026-12-09)
+
+WPShield ya registra los inicios de sesión fallidos de Windows ([ADR 0007](0007-almacen-local-de-evidencia.md))
+y los de SQL Server ([ADR 0009, enmienda 3](0009-decidir-que-bloquear.md)), y su motor de decisiones
+decide sobre ellos en Monitor: cada decisión queda registrada como "bloquearía" y nada toca el
+firewall. Eso es evidencia y decisiones, no la aplicación de bloqueos en el firewall que esta ADR deja
+fuera de WPShield. Aplicar bloqueos llega solo con el aplicador de la ADR 0006, después de su
+validación y en su propio cambio.

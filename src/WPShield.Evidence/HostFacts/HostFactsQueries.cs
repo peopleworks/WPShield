@@ -182,7 +182,8 @@ public sealed class HostFactsQueries
     }
 
     /// <summary>
-    /// The distinct account names attempted since a time, from the detailed failed logons. They are
+    /// The distinct account names attempted since a time, from the detailed failed logons - Windows logons and SQL
+    /// Server logins alike, since a local full name tried as either says the same about who is trying. They are
     /// attacker-chosen text, already cleaned when stored; the collector compares them with local full names in
     /// memory for the full-name indicator and keeps only the count.
     /// </summary>

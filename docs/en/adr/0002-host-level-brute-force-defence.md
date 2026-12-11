@@ -167,3 +167,12 @@ own scope.
 Fold the capability into WPShield only if the firewall invariant is removed deliberately, in its own
 change, with the shared-host deployment story rewritten to match. That is a large decision and it
 should never happen as a side effect of adding a feature.
+
+## Note (2026-12-09)
+
+WPShield now records failed Windows logons ([ADR 0007](0007-local-evidence-store.md)) and failed SQL
+Server logins ([ADR 0009, amendment 3](0009-deciding-what-to-block.md)), and its decision engine
+decides on them in Monitor: every decision is recorded as "would block" and nothing touches the
+firewall. That is evidence and decisions, not the firewall-level enforcement this ADR places outside
+WPShield. Enforcement comes only with the enforcer of ADR 0006, after its validation, in its own
+change.

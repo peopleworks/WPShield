@@ -200,6 +200,13 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
   the normalized path is stored, never the logged stem. Its observations (`WEB-OBS-*`) are evidence
   only: no score, never a rule, and nothing from web evidence reaches the decision engine until an
   amendment to ADR 0009 says so.
+- **The SQL Server sensor (ADR 0009, amendment 3) never stores the reason text of an 18456.** SQL
+  Server writes the database the client asked for into it; only an exact English phrase becomes a
+  code. It reads logins from the network only, never one from the host itself, and records its own
+  coverage (`sql-logons`): a failure to read the Application log is SQL Server's gap and never stops
+  Windows logon collection, and no reader may let the Windows collector's coverage vouch for it. A
+  SQL Server login is never paired with a Windows record, and in the engine an account belongs to its
+  service while an address adds up across both.
 - **The gateway and the sensor run one rule catalog,** `RequestPathRuleCatalog`. A path rule is added
   there, once; both registration tests compare it with the rules the packages contain.
 - **Host facts (ADR 0013) are snapshots the collector takes; readers never trigger a live read.** Only

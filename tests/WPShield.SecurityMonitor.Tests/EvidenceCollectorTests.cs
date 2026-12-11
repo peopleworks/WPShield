@@ -17,6 +17,7 @@ public sealed class EvidenceCollectorTests : IDisposable
     private readonly string directory = Path.Combine(Path.GetTempPath(), "wpshield-collector-tests", Guid.NewGuid().ToString("N"));
     private readonly Clock clock = new() { Now = Now };
     private readonly Feed feed = new();
+    private readonly Feed sql = new() { Snapshot = (end, window) => SqlSnapshot(end, window, []) };
     private readonly RecordingLogger logger = new();
     private long record = 1000;
 
@@ -758,6 +759,180 @@ public sealed class EvidenceCollectorTests : IDisposable
     }
 
     // =============================================================================================
+    //  SQL Server failed logins (ADR 0009, amendment 3).
+    // =============================================================================================
+
+    [Fact]
+    public void SqlServerLoginsAreStoredBesideWindowsLogonsWithACoverageOfTheirOwn()
+    {
+        sql.Snapshot = (end, window) => SqlSnapshot(end, window, [SqlFailure(-60, "203.0.113.40"), SqlFailure(-30, "198.51.100.9", "sqlmarker", "other")]);
+        feed.Snapshot = (end, window) => Snapshot(end, window, [Failure(-45, "198.51.100.7")]);
+
+        CollectorSession.Start(SqlCollector(), Now).Stop(Now);
+
+        // The first run reaches back as far as the raw retention: what the Application log still holds is not lost.
+        Assert.Equal(TimeSpan.FromDays(14), Assert.Single(sql.Windows));
+        using var store = EvidenceStore.OpenReadOnly(StorePath);
+        var queries = new EvidenceQueries(store);
+        var summary = queries.Summary(Now.AddHours(-1), Now);
+        Assert.Equal(3, summary.Attempts);
+        Assert.Equal(0, summary.WithoutAddress);
+        var coverage = queries.Coverage(Now.AddDays(-15), Now);
+        Assert.Single(coverage, c => c.Source == EvidenceWriter.RawSource && c.Status == "collected");
+        var collected = Assert.Single(coverage, c => c.Source == EvidenceWriter.SqlServerSource && c.Status == "collected");
+        Assert.Equal(Now.AddDays(-14), collected.From);
+        Assert.Equal(Now, collected.To);
+        Assert.Contains(logger.Entries, e => e.Message.StartsWith("SQL Server failed logins are being recorded", StringComparison.Ordinal));
+        // Counts and codes only: neither the login nor the address reaches a log line.
+        Assert.DoesNotContain(logger.Entries, e => e.Message.Contains("203.0.113.40", StringComparison.Ordinal) ||
+            e.Message.Contains("198.51.100.9", StringComparison.Ordinal) || e.Message.Contains("sqlmarker", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void SqlServerLoginsCatchUpFromWhereTheyWereLastVouchedFor()
+    {
+        // The same records on every read, as the event log gives them: stored once.
+        AuthFailure[] sqlRecords = [SqlFailure(-600, "203.0.113.40")];
+        AuthFailure[] windowsRecords = [Failure(-60, "198.51.100.7")];
+        sql.Snapshot = (end, window) => SqlSnapshot(end, window, sqlRecords);
+        feed.Snapshot = (end, window) => Snapshot(end, window, windowsRecords);
+        CollectorSession.Start(SqlCollector(), Now).Stop(Now);
+
+        clock.Now = Now.AddMinutes(30);
+        CollectorSession.Start(SqlCollector(), clock.Now).Stop(clock.Now);
+
+        // Vouched for until the first session stopped, less a minute; the Windows logons keep their own anchor.
+        Assert.Equal(TimeSpan.FromMinutes(31), sql.Windows[1]);
+        Assert.Equal(TimeSpan.FromMinutes(31), feed.Windows[1]);
+        Assert.Equal(2, Attempts(clock.Now, Now.AddHours(-1)));
+    }
+
+    /// <summary>
+    /// A host without SQL Server stores no SQL Server record, ever. Its restarts must not each re-read and vouch for two
+    /// weeks: one wide interval the first time, then intervals that start where the last one ended.
+    /// </summary>
+    [Fact]
+    public void RestartsWithoutAnySqlServerRecordNeverVouchForTwoWeeksAgain()
+    {
+        for (var i = 0; i < 5; i++)
+        {
+            clock.Now = Now.AddMinutes(10.0 * i);
+            CollectorSession.Start(SqlCollector(), clock.Now).Stop(clock.Now.AddMinutes(5));
+        }
+
+        Assert.Equal(TimeSpan.FromDays(14), sql.Windows[0]);
+        Assert.All(sql.Windows.Skip(1), window => Assert.Equal(TimeSpan.FromMinutes(6), window));
+        var rows = Coverage().Where(c => c.Source == EvidenceWriter.SqlServerSource).ToArray();
+        Assert.Equal(5, rows.Length);
+        Assert.All(rows, row => Assert.Equal("collected", row.Status));
+        Assert.Single(rows, row => row.To - row.From > TimeSpan.FromHours(1));
+    }
+
+    /// <summary>
+    /// An Application log the service cannot read is SQL Server's gap, with the remedy, and changes nothing about Windows
+    /// logons: their interval is collected and their records are stored. Once readable, the retry resumes on its own.
+    /// </summary>
+    [Fact]
+    public void AnUnreadableApplicationLogIsSqlServersGapOnlyAndIsRetried()
+    {
+        sql.SetupErrors.Add((SqlLogonFeed.Channel, "access-denied"));
+        sql.Snapshot = (end, window) => SqlSnapshot(end, window, [], "unavailable", "access-denied");
+        var session = CollectorSession.Start(SqlCollector(), Now);
+        feed.Deliver(Failure(1, "203.0.113.9"));
+
+        clock.Now = Now.AddSeconds(10);
+        Assert.True(session.Tick(clock.Now));
+        Assert.True(sql.Disposed);
+
+        sql.SetupErrors.Clear();
+        sql.Snapshot = (end, window) => SqlSnapshot(end, window, []);
+        var retry = Now.Add(CollectorSession.SqlRetryInterval);
+        clock.Now = retry;
+        Assert.True(session.Tick(clock.Now));
+        Assert.False(sql.Disposed);
+        session.Stop(retry.AddMinutes(1));
+
+        Assert.Equal(1, Attempts(retry, Now.AddHours(-1)));
+        var coverage = Coverage();
+        Assert.Single(coverage, c => c.Source == EvidenceWriter.RawSource && c.Status == "collected");
+        var gap = Assert.Single(coverage, c => c.Source == EvidenceWriter.SqlServerSource && c.Status == "unavailable");
+        Assert.Equal("mssql-18456: access-denied", gap.Reason);
+        Assert.Equal(Now, gap.From);
+        Assert.Equal(retry, gap.To);
+        var resumed = Assert.Single(coverage, c => c.Source == EvidenceWriter.SqlServerSource && c.Status == "collected");
+        Assert.Equal(retry.AddMinutes(1), resumed.To);
+        Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("SQL Server", StringComparison.Ordinal) &&
+            e.Message.Contains(EvidenceCollector.EventLogReadersRemedy, StringComparison.Ordinal));
+        Assert.Contains(logger.Entries, e => e.Message.StartsWith("SQL Server failed logins can be read again", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A SQL Server subscription that fails mid-session ends SQL Server's interval where it failed and is retried; the
+    /// session is not restarted and Windows logons keep being recorded meanwhile.
+    /// </summary>
+    [Fact]
+    public void AFailedSqlServerSubscriptionEndsOnlyItsOwnIntervalAndIsRetried()
+    {
+        var session = CollectorSession.Start(SqlCollector(), Now);
+        clock.Now = Now.AddSeconds(30);
+        sql.Fail(SqlLogonFeed.Channel, "query-failed");
+        clock.Now = Now.AddSeconds(32);
+        Assert.True(session.Tick(clock.Now));
+        Assert.True(sql.Disposed);
+
+        feed.Deliver(Failure(40, "203.0.113.9"));
+        clock.Now = Now.AddSeconds(50);
+        Assert.True(session.Tick(clock.Now));
+        var retry = Now.AddSeconds(32).Add(CollectorSession.SqlRetryInterval);
+        clock.Now = retry;
+        Assert.True(session.Tick(clock.Now));
+        Assert.False(sql.Disposed);
+        session.Stop(retry);
+
+        Assert.Equal(1, Attempts(retry, Now.AddHours(-1)));
+        var rows = Coverage().Where(c => c.Source == EvidenceWriter.SqlServerSource).ToArray();
+        Assert.Equal(3, rows.Length);
+        Assert.Single(rows, c => c.Status == "collected" && c.To == Now.AddSeconds(30));
+        var gap = Assert.Single(rows, c => c.Status == "unavailable");
+        Assert.Equal(("mssql-18456: query-failed", Now.AddSeconds(30), retry), (gap.Reason, gap.From, gap.To));
+        Assert.Single(rows, c => c.Status == "collected" && c.To == retry);
+        Assert.Single(Coverage(), c => c.Source == EvidenceWriter.RawSource && c.Status == "collected");
+    }
+
+    /// <summary>
+    /// SQL Server logins reach the engine once live, like Windows logons, and complete its rules: ten from one address
+    /// are a would-block decision asked for by the SQL Server channel. The catch-up never reaches it, not even its newest
+    /// records, which go through the pairing buffer with the live ones.
+    /// </summary>
+    [Fact]
+    public void LiveSqlServerLoginsReachTheEngineAndTheCatchUpNever()
+    {
+        sql.Snapshot = (end, window) => SqlSnapshot(end, window,
+            [.. Enumerable.Range(0, 10).Select(i => SqlFailure(-3 + i * 0.2, "203.0.113.70"))]);
+        var session = CollectorSession.Start(SqlCollector(), Now);
+        for (var i = 1; i <= 10; i++) sql.Deliver(SqlFailure(i, "203.0.113.71"));
+
+        clock.Now = Now.AddSeconds(20);
+        session.Tick(clock.Now);
+        session.Stop(clock.Now);
+
+        var decision = Assert.Single(Decisions(), d => d.Action == DecisionActions.WouldBlock);
+        Assert.Equal("203.0.113.71", decision.Target);
+        Assert.Equal(DecisionRules.RepeatedFailures, decision.RuleId);
+        Assert.Equal(AttemptPairing.SqlServerChannel, decision.RequestedBy);
+        Assert.Equal(20, Attempts(clock.Now, Now.AddHours(-1)));
+    }
+
+    /// <summary>Without the SQL Server feeds - every collector before this one - nothing about SQL Server is written.</summary>
+    [Fact]
+    public void ACollectorWithoutTheSqlServerFeedsWritesNoSqlServerCoverage()
+    {
+        Session().Stop(Now);
+
+        Assert.DoesNotContain(Coverage(), c => c.Source == EvidenceWriter.SqlServerSource);
+    }
+
+    // =============================================================================================
     //  Helpers.
     // =============================================================================================
 
@@ -794,6 +969,17 @@ public sealed class EvidenceCollectorTests : IDisposable
         () => RemoteDesktopLogons.Of([], []));
 
     private EvidenceCollector Collector() => new(StorePath, logger, clock, feed.Read, feed.Watch, Protection);
+
+    private EvidenceCollector SqlCollector() =>
+        new(StorePath, logger, clock, feed.Read, feed.Watch, Protection, readSqlRecent: sql.Read, watchSql: sql.Watch);
+
+    private AuthFailure SqlFailure(double secondsFromNow, string? ip, string login = "sa", string reason = "bad-password") =>
+        new(Now.AddSeconds(secondsFromNow), AttemptPairing.SqlServerChannel, ip is null ? null : IPAddress.Parse(ip), null, login,
+            reason, null, ++record);
+
+    private static AuthFailureSnapshot SqlSnapshot(DateTimeOffset end, TimeSpan window, IReadOnlyList<AuthFailure> failures,
+        string status = "read", string? reason = null) =>
+        new(end - window, end, failures, [new ChannelCoverage(SqlLogonFeed.Channel, status, reason, null, null, failures.Count)]);
 
     private CollectorSession Session(DateTimeOffset? at = null) => CollectorSession.Start(Collector(), at ?? Now);
 

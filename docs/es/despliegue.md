@@ -139,8 +139,8 @@ el mismo directorio, y ejercita la edición contra una copia real del archivo pu
 
 ### El recolector de evidencia y Event Log Readers
 
-El servicio registra continuamente los **inicios de sesión fallidos de Windows**, la **evidencia W3C
-de IIS** y los **datos del host**
+El servicio registra continuamente los **inicios de sesión fallidos de Windows** y **de SQL
+Server**, la **evidencia W3C de IIS** y los **datos del host**
 en el almacén local de evidencia de la [ADR 0007](adr/0007-almacen-local-de-evidencia.md),
 `C:\ProgramData\WPShield\evidence\wpshield-evidence.db`. Corre dentro del proceso del gateway,
 porque hay un solo servicio de WPShield. Al arrancar se pone al día desde los registros de Windows a
@@ -152,6 +152,15 @@ iguales.
 
 El historial guardado nunca restaura un bloqueo. El motor de decisiones de accesos en vivo permanece
 en Monitor. Los lectores de IIS y de datos del host solo registran evidencia.
+
+Los inicios fallidos de SQL Server (evento 18456, de cada instancia del motor de base de datos del
+host) salen del **registro de aplicación**, que la cuenta del servicio lee sin pertenecer a ningún
+grupo, y solo los que llegan por la red: uno desde el propio host no se lee. Tienen su propia
+cobertura (`sql-logons`), así que un registro de aplicación ilegible es un hueco solo de SQL Server,
+que se reintenta cada minuto y nunca detiene la recolección de inicios de Windows. Una instancia solo
+escribe el 18456 mientras su auditoría de inicios de sesión registra los fallidos, que es lo
+predeterminado en SQL Server; WPShield nunca cambia ese ajuste.
+[ADR 0009, enmienda 3](adr/0009-decidir-que-bloquear.md)
 
 Para leer el evento 4625 de Seguridad, añade la cuenta del servicio a **Lectores del registro de
 eventos** desde PowerShell elevado. El SID funciona en cualquier idioma de Windows. **No ejecutes el

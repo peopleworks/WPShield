@@ -224,3 +224,66 @@ any connection, and needs its own amendment and change.
 
 **Revisit** when the real host has run this for a week: compare the `would-block` and `protected`
 records with the numbers above, by reason.
+
+## Amendment 3 - SQL Server logins (2026-12-09, accepted by Pedro Hernández)
+
+**This amendment widens what the engine may decide against.** Failed SQL Server logins are live
+evidence like failed Windows logons, and SQL Server login names are stored like account names. Pedro
+Hernández decided both on 2026-12-09.
+
+**What is read.** Event 18456 in the Application log, written by a Database Engine instance: the
+provider is `MSSQLSERVER` or `MSSQL$<instance>`, checked in code because the event log's query
+language has no prefix match. From each record the collector keeps the login, a reason code and the
+client's address.
+
+| SQL Server's reason | Code | Says the login exists |
+| --- | --- | --- |
+| Password did not match that for the login provided. | `bad-password` | yes |
+| Could not find a login matching the name provided. | `unknown-account` | no |
+| An error occurred while evaluating the password. | `disabled` | yes: a disabled login and a wrong password |
+| An attempt to login using SQL authentication failed. Server is configured for Windows (or Integrated) authentication only. | `sql-auth-off` | not known |
+| anything else | `other` | not known |
+
+- **The reason text is never stored.** SQL Server writes into it the database the client asked for,
+  which is text the client chose. Only an exact English phrase becomes a code.
+- **Logins from the network only.** `<local machine>`, a named pipe and a loopback address are not
+  read. On the PC where this was built, every 18456 came from a local application with a stale
+  connection string. Kept, it would have headed the Attacks view, made a real login of the host its
+  "most tried account", and given the engine nothing to act on.
+
+**How the rules count them.**
+
+- An address's failures add up across services: ten wrong SQL Server passwords and ten failed Remote
+  Desktop logons are twenty failures for `HOST-AUTH-001` and `HOST-AUTH-003`, with the same thresholds.
+- An account belongs to its service: the SQL Server login `sa` and a Windows account `sa` are two
+  accounts for `HOST-AUTH-002` and `HOST-AUTH-004`.
+- A SQL Server login is never paired with a Windows record. SQL authentication writes no 4625 beside
+  its 18456.
+- `sql-auth-off` is a failure for `HOST-AUTH-001` and never evidence that a name exists or does not.
+- A decision SQL Server asked for says so: its `requested_by` is `mssql-18456`.
+
+**Coverage of its own.** The SQL Server sensor records its intervals under the source `sql-logons`,
+apart from the Windows logon collector's `auth-failures`, so neither vouches for the other. A log it
+cannot read is its own gap, with its reason: Windows logons keep being recorded, and the sensor tries
+again every minute. The first start catches up as far back as the raw retention, at most 20,000
+records; later starts resume where its coverage ended. The catch-up is stored and never decided on,
+like the Windows one.
+
+**Measured.**
+
+- On the PC where this was built (SQL Server 17.0, in English): an unknown login and a disabled `sa`,
+  tried over the network, wrote the second and third reasons above, each with `[CLIENT: <address>]`.
+
+**Known limits.**
+
+- An instance whose login auditing records no failed logins writes no 18456, and the sensor cannot
+  tell that from a quiet instance. A host fact that reads the setting is a follow-up.
+- A translated instance writes its reasons in its own language: every attempt is `other`, which
+  counts for `HOST-AUTH-001` and `HOST-AUTH-003` and never for `HOST-AUTH-002` or `HOST-AUTH-004`.
+- Attempts while a login is locked out (18486), and logins that expired or must change their password
+  (18487, 18488), are other events and are not read yet.
+- The hourly aggregates add both services together. Past the detailed retention, which service an
+  attempt came from is no longer known; the counts stay exact.
+
+**Revisit** when the host has run it for a week: compare the decisions `mssql-18456` asked for with
+what the operator expected.

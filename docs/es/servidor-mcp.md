@@ -24,7 +24,8 @@ esta página, es la [ADR 0008](adr/0008-servidor-mcp-de-solo-lectura.md).
 | "¿Cuándo hubo más intentos?" | `attack_timeline` |
 | "¿El recolector funcionó todo el día de ayer? ¿Esa hora tranquila es real?" | `coverage` |
 | "¿Por qué se bloqueó esta dirección? ¿Qué decidió WPShield hoy?" | `decisions` |
-| "¿Qué otra evidencia hay: solicitudes HTTP rechazadas, inicios de sesión de SQL Server?" | `evidence_kinds`, `evidence_events` |
+| "¿Están atacando SQL Server?" | `attacks_summary`, `top_sources`, `source_history`; su cobertura nombra `sql-logons` junto a `auth-failures` |
+| "¿Qué otra evidencia hay: solicitudes HTTP rechazadas, inicios de sesión de FTP?" | `evidence_kinds`, `evidence_events` |
 | "¿Cuál es la retención? ¿Puedes mostrar nombres de cuenta?" | `list_settings` |
 | "¿Qué direcciones están etiquetadas como nuestras?" | `address_labels` |
 | "¿Qué mostraron hoy los logs de IIS? ¿Respondió un PHP que no debía? ¿Qué logs de sitios no se leyeron?" | `web_summary` |

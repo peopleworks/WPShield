@@ -18,6 +18,26 @@ public sealed class AttackBoardTests
         new(Now.AddMinutes(-minutesAgo).AddSeconds(seconds), "rdpcorets-140", IPAddress.Parse(ip), null, "",
             "bad-credentials", 10, 0);
 
+    private static AuthFailure Sql(double minutesAgo, string ip, double seconds = 0) =>
+        new(Now.AddMinutes(-minutesAgo).AddSeconds(seconds), AttemptPairing.SqlServerChannel, IPAddress.Parse(ip), null, "sa",
+            "bad-password", null, 0);
+
+    /// <summary>A SQL Server login is its own attempt - never paired with a 4625 of the same second - and its source says SQL Server.</summary>
+    [Fact]
+    public void ASqlServerLoginIsItsOwnAttemptAndItsSourceIsTypedSqlServer()
+    {
+        var board = new AttackBoard();
+        board.Reset([Security(10, null, type: 3), Sql(10, "203.0.113.5", seconds: 1), Security(9, "203.0.113.5")], Now.AddHours(-24));
+
+        var view = board.View(Now, AttackRange.Day, "");
+
+        Assert.Equal(3, view.Attempts);
+        Assert.Equal(1, view.WithoutAddress);
+        var row = Assert.Single(view.Rows);
+        Assert.Equal(2, row.Attempts);
+        Assert.Equal("10, " + AttackBoard.SqlServerType, row.LogonTypes);
+    }
+
     [Fact]
     public void GroupsBySourceAndSortsByAttempts()
     {

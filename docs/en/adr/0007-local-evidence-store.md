@@ -163,6 +163,22 @@ Rules this adds:
 - **Settings that only apply at start say so** when they are changed, the configuration rule
   `AGENTS.md` already states for files.
 
+## Amendment 2 (2026-12-09): SQL Server logins are failed logons
+
+The amendment above gave a SQL Server logon as an example for `events`. Failed SQL Server logins
+([ADR 0009, amendment 3](0009-deciding-what-to-block.md)) went to `auth_failures` instead, under the
+channel `mssql-18456`, because every reader of failed logons - the Attacks view, `wpshield attacks`,
+the MCP tools and the decision engine - needs them beside Windows logons. The table already had a
+channel, so the schema did not change.
+
+- **Their coverage is a source of its own, `sql-logons`.** Readers that judge failed-logon coverage
+  read `auth-failures` only, as before. A range the SQL Server sensor did not record says so on its
+  own line instead of borrowing the Windows collector's coverage.
+- **Login names are attacker-chosen text,** cleaned and bounded exactly like account names. The reason
+  text of an 18456 is never stored: it can carry a database name the client chose.
+- **`hourly_sources` has no channel.** Its counts add both services; which service an attempt came
+  from is known only while the detailed rows are kept.
+
 ## Revisiting this decision
 
 - If a reader needs access without elevation, add a dedicated local group rather than widening the

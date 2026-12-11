@@ -71,7 +71,7 @@ internal sealed class CommandCenterTiles(bool spanish)
 
     private CommandTile Attacks(CommandCenterRead? read)
     {
-        var title = L("RDP / SMB attacks", "Ataques RDP / SMB");
+        var title = L("Logon attacks", "Ataques a inicios de sesión");
         if (read is null) return new(CommandSection.Attacks, title, NoData, CommandTone.Grey, []);
         var logons = read.Logons;
         var coverage = logons.HourCoverage.State;
@@ -88,9 +88,15 @@ internal sealed class CommandCenterTiles(bool spanish)
             _ => Unknown
         };
         var exactHour = logons.LastHour.Detailed && (coverage != CoverageReport.None || logons.LastHour.Attempts > 0);
-        return new(CommandSection.Attacks, title, coverage == CoverageReport.Full ? L("Last hour · Windows logons", "Última hora · inicios de Windows")
-            : L("Last hour · coverage incomplete", "Última hora · cobertura incompleta"),
-            coverage == CoverageReport.Full ? CommandTone.Neutral : CommandTone.Grey,
+        // The counts add SQL Server logins to Windows logons, so the status names which of them were recorded: an hour
+        // whose SQL Server logins went unread must never read as one in which nobody tried them.
+        var sql = logons.SqlHourCoverage?.State ?? CoverageReport.None;
+        var status = coverage != CoverageReport.Full ? L("Last hour · coverage incomplete", "Última hora · cobertura incompleta")
+            : sql == CoverageReport.Full ? L("Last hour · Windows and SQL Server", "Última hora · Windows y SQL Server")
+            : sql == CoverageReport.None ? L("Last hour · Windows logons only", "Última hora · solo inicios de Windows")
+            : L("Last hour · SQL Server coverage incomplete", "Última hora · cobertura de SQL Server incompleta");
+        return new(CommandSection.Attacks, title, status,
+            coverage == CoverageReport.Full && sql != CoverageReport.Partial ? CommandTone.Neutral : CommandTone.Grey,
         [
             new(L("Failed attempts", "Intentos fallidos"), exactHour ? Number(logons.LastHour.Attempts) : NoData),
             new(L("7-day hourly average", "Media por hora de 7 días"), baseline, Tooltip:

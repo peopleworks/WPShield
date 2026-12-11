@@ -425,9 +425,10 @@ says why somewhere an operator will find it.
 
 ## Evidence store
 
-The `Evidence` section controls the collector that records failed Windows logons, IIS W3C evidence and host facts into the local
+The `Evidence` section controls the collector that records failed Windows logons, failed SQL Server logins, IIS W3C evidence and host facts into the local
 evidence store ([ADR 0007](adr/0007-local-evidence-store.md); what it records and how it reports
-gaps is in [deployment](deployment.md#the-evidence-collector-and-event-log-readers)).
+gaps is in [deployment](deployment.md#the-evidence-collector-and-event-log-readers)). SQL Server
+logins have no switch of their own: they are read whenever the collector runs.
 
 ```json
 "Evidence": {
