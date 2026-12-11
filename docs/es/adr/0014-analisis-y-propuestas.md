@@ -487,7 +487,9 @@ entre al catálogo con 100 cuenta sin una segunda lista.
   distinta; un escáner que pide `/.env` a cada sitio envía una por sitio. Una dirección bloqueada en los puertos web
   queda bloqueada para todos los sitios del servidor, así que una sola petición nunca basta.
 - **Rechazadas** como en la sección 3: la lista de permitidos, las direcciones del propio servidor, los rangos privados,
-  y todo cuando no se puede leer un dato necesario para comprobarlo.
+  una dirección con una sesión de Escritorio remoto, y todo cuando no se puede leer la tabla de sesiones. En los puertos
+  web la comprobación de sesiones no evita ningún bloqueo propio; se queda porque un rechazo que dependa de qué regla se
+  pide es una cosa más que puede salir mal.
 - **Solo direcciones, nunca una red.** En los puertos web una /24 bloquea visitantes; la agrupación de la sección 2 no
   se aplica.
 - **No es una decisión.** Se construye desde el historial, como toda propuesta; nada llega al motor de decisiones
@@ -495,15 +497,19 @@ entre al catálogo con 100 cuenta sin una segunda lista.
 
 **Una regla.** `WPShield web`, grupo `WPShield`, de entrada, bloqueo, solo TCP 80 y 443, todos los perfiles, como mucho
 1.000 direcciones, primero las de más peticiones distintas. El firewall no documenta un límite; las herramientas que
-guardan listas de bloqueo en reglas las parten en mil, y la lectura de `firewall_blocks` guarda 8.000 entradas entre
-todas las reglas. Limitada a los puertos web, nunca puede cortar el Escritorio remoto, SMB ni SQL Server, y la
+guardan listas de bloqueo en reglas las parten en mil. La lectura de `firewall_blocks` guarda 8.000 entradas y 160.000
+caracteres entre todas las reglas; una regla web llena ocupa 1.000 entradas y como mucho 40.000 caracteres, IPv6
+incluido. Limitada a los puertos web, nunca puede cortar el Escritorio remoto, SMB ni SQL Server, y la
 preocupación de bloqueo propio de la sección 3 no aparece.
 
 **Los comandos, solo PowerShell.** `wpshield proposals --web --commands powershell` imprime:
 
 - **Aplicar:** una línea que crea la regla, encendida, la primera vez, y después rellena sus direcciones y le devuelve
-  la forma TCP 80 y 443, sin tocar nunca si está encendida. Las direcciones sin peticiones que cuenten en el plazo salen
-  de la regla en la siguiente aplicación. `netsh` no puede preguntar si una regla existe ni rellenarla sin borrarla, y
+  la forma TCP 80 y 443, sin tocar nunca si está encendida. **Un bloqueo dura unos `proposals.web_days`:** una dirección
+  bloqueada ya no envía peticiones, así que sale de la lista ese tiempo después de bloquearse, en la siguiente
+  aplicación; si vuelve, dos peticiones distintas la ponen otra vez. La línea es larga, así que la salida dice que se
+  guarde en un archivo y se ejecute el archivo; una prueba analiza una línea de 1.000 direcciones con Windows
+  PowerShell 5.1 y busca cada parámetro que nombra. `netsh` no puede preguntar si una regla existe ni rellenarla sin borrarla, y
   borrarla perdería el interruptor.
 - **El interruptor:** `Disable-NetFirewallRule -DisplayName 'WPShield web'` y `Enable-NetFirewallRule`, y la
   eliminación, impresos como comentarios para que pegar toda la salida nunca lo mueva.
@@ -512,7 +518,9 @@ preocupación de bloqueo propio de la sección 3 no aparece.
   o cualquier cosa que no sea una dirección única canónica.
 
 **Lectura de vuelta.** `wpshield proposals --web` dice si la regla existe, si está encendida, cuántas direcciones tiene,
-si se cambió su forma y qué direcciones de la lista ya contiene. Su nombre la hace del operador (sección 5), así que las
+si se cambió su forma y qué direcciones de la lista ya contiene. Una regla encendida sin dirección remota, con `*` o con
+`Any` bloquea todas las direcciones; eso se dice primero, con el comando que la apaga, y nunca se lee como que contiene
+la lista. Su nombre la hace del operador (sección 5), así que las
 marcas del escritorio la muestran limitada a TCP 80 y 443, y la enmienda 7 la lista como no juzgada. **Nunca es el
 bloqueo de una dirección que intenta inicios de sesión:** una propuesta de inicios de sesión cubierta solo por
 `WPShield web` sigue propuesta, porque el Escritorio remoto sigue abierto para ella.
@@ -533,5 +541,5 @@ sección 8; aún ninguna vista del escritorio; ninguna tabla nueva y ninguna mig
 - Cuando el aplicador del ADR 0006 pase su validación.
 - Cuando la pestaña Redes muestre las redes que atacan tanto por inicios de sesión como por la web. Al
   aceptarlo, el operador pidió ver ambas cosas en una sola vista. Una red vista en las dos es una señal más
-  fuerte que cada una por separado, pero las propuestas se construyen solo sobre decisiones de inicios de
-  sesión (sección 2). Darle peso al lado web requiere una enmienda, y aun así nunca llega al motor (ADR 0011).
+  fuerte que cada una por separado. La enmienda 8 le da a la web su propia lista y su propia regla; pesar las
+  dos juntas sigue requiriendo una enmienda, y la web sigue sin llegar nunca al motor (ADR 0011).
