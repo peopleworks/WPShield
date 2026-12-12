@@ -1,6 +1,7 @@
 # ADR 0015 — Bloquear desde el escritorio: el operador hace clic, WPShield escribe una regla
 
 - **Estado:** Aceptado (2026-12-12). Solicitado por Pedro Hernández. Enmienda 1 (2026-12-12): aplicar la lista de bloqueo web.
+  Enmienda 2 (2026-12-12): la cantidad de reglas nunca rechaza un bloqueo.
 - **Decisores:** Pedro Hernández (mantenedor)
 - **Afecta a:**
   - las tablas de ataques del escritorio, que ganan **Bloquear en el firewall…** y **Quitar mi bloqueo…**;
@@ -95,7 +96,8 @@ un nombre que comparten dos reglas se deja para el operador. Nunca se quita una 
 direcciones.
 
 El índice de bloqueos lee como máximo 200 reglas del operador (ADR 0014, enmienda 3). Un bloqueo por encima de esa cifra
-no se podría mostrar, así que se rechaza, con el consejo de bloquear redes completas.
+no se podría mostrar, así que se rechaza, con el consejo de bloquear redes completas. *(La enmienda 2 termina con esto: el
+bloqueo se hace, y el índice lee 5.000.)*
 
 ### 5. Quién puede llegar al código que escribe
 
@@ -187,7 +189,53 @@ analista solo nombra el botón.
 de Windows real: crea la regla con el script, la apaga, aplica una lista, la enciende, aplica 1.000 direcciones y vuelve a
 ejecutar el script. Ningún servidor lo ha ejecutado todavía.
 
+## Enmienda 2 - la cantidad de reglas nunca rechaza un bloqueo (2026-12-12, a petición de Pedro Hernández)
+
+El operador de un servidor bajo ataque necesita más de 200 reglas, y con 200 el escritorio rechazaba al siguiente
+atacante. Las 200 nunca fueron un límite de Windows. Eran las reglas que WPShield podía guardar en una lectura, para marcar
+las tablas. Un límite de lo que WPShield puede mostrar se había convertido en un límite de lo que el operador podía
+bloquear, y eso está al revés.
+
+**La norma desde ahora: lo que WPShield puede releer o guardar nunca rechaza un bloqueo.** La comprobación que importa es
+la de la sección 4, y esa le pregunta al propio firewall.
+
+- **Bloquear en el firewall… y Aplicar ahora… ya no cuentan reglas.** Todos los demás rechazos se quedan.
+- **Se marcan 5.000 reglas**, con 20.000 entradas. Por encima, el bloqueo se hace, se comprueba y se deshace igual, y la
+  confirmación avisa de que una tabla puede no mostrarlo. La lectura queda `partial`, así que nada dice «no bloqueada»
+  sobre lo que quedó fuera.
+- **Una lista propia del operador no pierde direcciones en silencio.** El almacén guardaba las primeras 2.000 entradas de
+  una regla y daba la lectura por completa. Ahora las guarda todas, hasta el límite, y por encima lo dice.
+
+**Medido** en Windows Server 2022 y 2025 desechables, con una dirección por regla:
+
+| Reglas | Una lectura del firewall | Una regla más | Una lectura guardada |
+|---|---|---|---|
+| 200 | 35 ms | 4 ms | 48 KB |
+| 1.000 | 55 ms | 5 ms | 246 KB |
+| 5.000 | 230 ms | 9 ms | 1,2 MB |
+
+**Lo que le cuesta al almacén.** Hay una lectura cada 15 minutos, así que una semana de copias completas serían unos
+800 MB:
+
+- **Una lectura que no cambió nada se guarda una sola vez.** Cuando la siguiente es igual, la anterior pasa a ser una marca
+  corta que dice «lo mismo que la siguiente». El historial sigue diciendo desde cuándo estaba una regla.
+- **Las lecturas que sí cambiaron tienen un límite conjunto de 64 MB**, quitando primero las más viejas, dentro de los siete
+  días. La más nueva siempre se conserva. Perder una vieja solo acorta el tiempo que WPShield puede decir que una regla
+  lleva puesta.
+- No hay migración. Una versión anterior lee la marca como una lectura sin reglas, lo que acorta ese mismo tiempo y no
+  afirma nada.
+
+**Sigue valiendo la pena** bloquear la /24 o la /64 cuando atacan varias de sus direcciones. Es una regla en lugar de
+muchas, y detiene a las vecinas que todavía no han atacado.
+
+**No medido:** la velocidad de un servidor con mucho tráfico y miles de reglas de firewall. Una sola regla con muchas
+direcciones (sección 2) queda como salida si algún día importa.
+
+**Cómo se prueba.** En memoria, por encima del límite. La máquina de CI bloquea y desbloquea una dirección en un Firewall
+de Windows real que tiene otras 300 reglas del operador.
+
 ## Revisar esta decisión
 
-- Cuando el operador lleve un mes bloqueando desde el escritorio: cuántas reglas, cuántas quitadas y si 200 queda cerca.
+- Cuando el operador lleve un mes bloqueando desde el escritorio: cuántas reglas, cuántas quitadas y cómo se ven en el
+  Firewall de Windows.
 - Cuando el aplicador del ADR 0006 pase su validación. El bloqueo automático es una decisión distinta de esta.

@@ -9,13 +9,21 @@ namespace WPShield.Evidence;
 /// </summary>
 /// <remarks>
 /// Everything is bounded here as well as in the readers: a payload is cleaned and kept under
-/// <see cref="HostFacts.MaxPayloadBytes"/>, a status other than <c>ok</c> must say why and what to do, and
-/// change events stop at <see cref="HostFacts.MaxChangeEventsPerDay"/> a day per kind, with the overflow counted.
+/// <see cref="HostFacts.MaxPayloadBytes"/> (<see cref="HostFacts.MaxBlocksPayloadBytes"/> for the operator's rules), a status
+/// other than <c>ok</c> must say why and what to do, and change events stop at <see cref="HostFacts.MaxChangeEventsPerDay"/> a day per kind, with the overflow counted.
 /// </remarks>
 public sealed class HostFactsWriter
 {
     /// <summary>The <c>collector_state</c> channel that records how far the restart reader has read.</summary>
     internal const string RestartChannel = "host-restarts";
+
+    /// <summary>
+    /// What an older <c>firewall_blocks</c> snapshot becomes when the next reading found the same: its payload is the one of
+    /// the snapshot after it. A build that does not know it reads a snapshot with no rules, which only shortens how long
+    /// it says a rule has been there.
+    /// </summary>
+    internal const string SameAsNext = "{\"rules\":[],\"entries\":0,\"sameAsNext\":true}";
+
     private readonly EvidenceStore store;
 
     public HostFactsWriter(EvidenceStore store)
@@ -38,8 +46,10 @@ public sealed class HostFactsWriter
 
         var status = reading.Status;
         var reason = reading.Reason;
-        var payload = reading.Payload is null ? null : (JsonObject)CleanNode(reading.Payload, 0)!;
-        if (payload is not null && Trim(payload))
+        var blocks = reading.Fact == HostFacts.Blocks;
+        var payload = reading.Payload is null ? null
+            : (JsonObject)CleanNode(reading.Payload, 0, blocks ? HostFacts.MaxBlockEntries : HostFacts.MaxInventoryItems)!;
+        if (payload is not null && Trim(payload, blocks ? HostFacts.MaxBlocksPayloadBytes : HostFacts.MaxPayloadBytes))
         {
             if (status == HostFactStatus.Ok) status = HostFactStatus.Partial;
             reason = reason is null ? "payload-bound" : reason + "; payload-bound";
@@ -52,11 +62,20 @@ public sealed class HostFactsWriter
             Remedy = remedy is null ? null : EvidenceText.Clean(remedy, 1024),
             Payload = payload
         };
+        var text = payload?.ToJsonString();
+        using var transaction = store.Connection.BeginTransaction();
+        if (blocks && text is not null)
+            store.Execute("""
+                UPDATE host_snapshots SET payload = $same WHERE status = $s AND payload = $p AND ts <= $ts AND id =
+                (SELECT id FROM host_snapshots WHERE fact = $f AND kind = '' ORDER BY ts DESC, id DESC LIMIT 1);
+                """, transaction, ("$same", SameAsNext), ("$s", stored.Status), ("$p", text), ("$ts", EvidenceStore.ToMs(stored.TakenAt)),
+                ("$f", HostFacts.Blocks));
         store.Execute("""
             INSERT INTO host_snapshots(fact, kind, ts, status, reason, remedy, payload)
             VALUES ($f, $k, $ts, $s, $r, $m, $p);
-            """, null, ("$f", stored.Fact), ("$k", stored.Kind ?? ""), ("$ts", EvidenceStore.ToMs(stored.TakenAt)), ("$s", stored.Status),
-            ("$r", stored.Reason), ("$m", stored.Remedy), ("$p", payload?.ToJsonString()));
+            """, transaction, ("$f", stored.Fact), ("$k", stored.Kind ?? ""), ("$ts", EvidenceStore.ToMs(stored.TakenAt)), ("$s", stored.Status),
+            ("$r", stored.Reason), ("$m", stored.Remedy), ("$p", text));
+        transaction.Commit();
         return stored;
     }
 
@@ -208,13 +227,20 @@ public sealed class HostFactsWriter
     /// Applies the host-fact retention: the latest snapshot of every fact is always kept, posture snapshots for
     /// 400 days, other snapshots for 7, hourly health for 90. Events follow the store's event retention.
     /// </summary>
-    internal static long Prune(EvidenceStore store, DateTimeOffset now)
+    /// <param name="blocksHistory">What the <c>firewall_blocks</c> snapshots may take together, newest first.</param>
+    internal static long Prune(EvidenceStore store, DateTimeOffset now, long blocksHistory = HostFacts.MaxBlocksHistoryBytes)
     {
         long deleted = 0;
         deleted += Delete(store, """
             DELETE FROM host_snapshots WHERE fact <> 'iis_posture' AND ts < $c
             AND id NOT IN (SELECT MAX(id) FROM host_snapshots GROUP BY fact, kind);
             """, EvidenceStore.ToMs(now - HostFacts.SnapshotRetention));
+        deleted += Delete(store, """
+            DELETE FROM host_snapshots WHERE id IN (SELECT id FROM
+                (SELECT id, SUM(OCTET_LENGTH(payload)) OVER (ORDER BY ts DESC, id DESC) AS total, ROW_NUMBER() OVER (ORDER BY ts DESC, id DESC) AS position
+                 FROM host_snapshots WHERE fact = 'firewall_blocks')
+                WHERE total > $c AND position > 1);
+            """, blocksHistory);
         deleted += Delete(store, """
             DELETE FROM host_snapshots WHERE fact = 'iis_posture' AND ts < $c
             AND id NOT IN (SELECT MAX(id) FROM host_snapshots GROUP BY fact, kind);
@@ -231,21 +257,24 @@ public sealed class HostFactsWriter
     }
 
     /// <summary>Every string in a payload cleaned and bounded, whatever its reader did; depth and arrays bounded too.</summary>
-    private static JsonNode? CleanNode(JsonNode? node, int depth) => node switch
+    /// <param name="items">
+    /// The most items of one array. A reader that bounds its own lists, and says so, must give a bound its lists never reach.
+    /// </param>
+    private static JsonNode? CleanNode(JsonNode? node, int depth, int items) => node switch
     {
         null => null,
         _ when depth > 6 => null,
-        JsonObject o => new JsonObject(o.Take(200).Select(p => KeyValuePair.Create(EvidenceText.Clean(p.Key, 64), CleanNode(p.Value, depth + 1)))),
-        JsonArray a => new JsonArray([.. a.Take(HostFacts.MaxInventoryItems).Select(v => CleanNode(v, depth + 1))]),
+        JsonObject o => new JsonObject(o.Take(200).Select(p => KeyValuePair.Create(EvidenceText.Clean(p.Key, 64), CleanNode(p.Value, depth + 1, items)))),
+        JsonArray a => new JsonArray([.. a.Take(items).Select(v => CleanNode(v, depth + 1, items))]),
         JsonValue v when v.TryGetValue<string>(out var s) => JsonValue.Create(HostFacts.Clean(s)),
         _ => node.DeepClone()
     };
 
     /// <summary>Halves the largest arrays until the payload fits. Returns whether anything was cut.</summary>
-    private static bool Trim(JsonObject payload)
+    private static bool Trim(JsonObject payload, int bound)
     {
         var trimmed = false;
-        for (var round = 0; round < 32 && System.Text.Encoding.UTF8.GetByteCount(payload.ToJsonString()) > HostFacts.MaxPayloadBytes; round++)
+        for (var round = 0; round < 32 && System.Text.Encoding.UTF8.GetByteCount(payload.ToJsonString()) > bound; round++)
         {
             var largest = Arrays(payload).OrderByDescending(a => a.Count).FirstOrDefault();
             if (largest is null || largest.Count == 0)

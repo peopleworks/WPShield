@@ -93,17 +93,26 @@ public static class HostFacts
     /// <summary>SQL Server supports 50 instances on one computer.</summary>
     public const int MaxSqlInstances = 50;
 
-    /// <summary>The operator's rules kept in one <see cref="Blocks"/> snapshot.</summary>
-    public const int MaxBlockRules = 200;
+    /// <summary>
+    /// The operator's rules kept in one <see cref="Blocks"/> snapshot. Windows reads 5,000 in about 0.2 seconds. It bounds
+    /// what WPShield can show, and never whether a block can be made (ADR 0015, amendment 2).
+    /// </summary>
+    public const int MaxBlockRules = 5_000;
 
-    /// <summary>Remote-address entries kept across those rules: about 20 bytes each, well inside the payload bound.</summary>
-    public const int MaxBlockEntries = 8000;
+    /// <summary>Remote-address entries kept across those rules.</summary>
+    public const int MaxBlockEntries = 20_000;
 
     /// <summary>The longest remote-address entry kept, such as a range of two IPv6 addresses.</summary>
     public const int MaxBlockEntryLength = 96;
 
-    /// <summary>The characters of all those entries together, so the snapshot stays well inside <see cref="MaxPayloadBytes"/>.</summary>
-    public const int MaxBlockEntryChars = 160_000;
+    /// <summary>The characters of all those entries together, so the snapshot stays inside <see cref="MaxBlocksPayloadBytes"/>.</summary>
+    public const int MaxBlockEntryChars = 600_000;
+
+    /// <summary>The bound of a <see cref="Blocks"/> payload, whose rules take about 250 bytes each.</summary>
+    public const int MaxBlocksPayloadBytes = 2 * 1024 * 1024;
+
+    /// <summary>What every <see cref="Blocks"/> snapshot but the newest may take together, so they never push evidence out.</summary>
+    public const long MaxBlocksHistoryBytes = 64L * 1024 * 1024;
 
     /// <summary>The time one snapshot may take before it is stored as <c>partial</c>.</summary>
     public static readonly TimeSpan ReadBudget = TimeSpan.FromSeconds(90);

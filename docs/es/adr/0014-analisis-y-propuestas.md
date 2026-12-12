@@ -348,7 +348,7 @@ para después.
 - **Lo desconocido nunca es «no bloqueado».** Una entrada que WPShield no puede comprobar, como `LocalSubnet`, se guarda y
   se cuenta. Un firewall ilegible no guarda reglas, solo un motivo. Por encima de 200 reglas, 8.000 entradas o 160.000
   caracteres de entradas, la foto queda `partial` y las reglas afectadas se marcan como truncadas: lo que dejan fuera es
-  desconocido.
+  desconocido. *(Subido a 5.000 reglas y 20.000 entradas por la enmienda 2 del ADR 0015.)*
 - **`wpshield host blocks`** lista las reglas, con `--all` para todas las entradas y `--live` para una lectura que no
   escribe nada. Una regla limitada a algunos puertos lo dice: una dirección que cubre aún puede llegar a los demás.
 - **Sigue sin pasar por MCP (sección 8):** el analista no tiene herramienta para esto, y las reglas y sus direcciones no

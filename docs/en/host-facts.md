@@ -27,7 +27,7 @@ stored snapshots only.
 | `iis_posture` | The audit's finding IDs, severities and counts, and "pools as an administrator: N of M" | The audit's own checks, read-only | At start and every 6 hours, and after every manual `wpshield audit` | Yes |
 | `listening_ports` | Protocol, port, binding, owning executable, exposure verdict, and for a port open to any address the rules that open it | The TCP and UDP listener tables and the firewall policy (COM, read-only) | 15 minutes | For process names and some rules |
 | `rdp_sessions` | Current sessions; RDP logons and reconnections of 7 days with their source address | `WTSEnumerateSessions`; LocalSessionManager 21 and 25 | 15 minutes | No |
-| `firewall_blocks` | Your own inbound rules (group `WPShield`, a name that starts with `WPShield`, or a name listed in `firewall.rule_names`): name, state, action, ports and remote addresses as written, with the entries WPShield cannot check counted. At most 200 rules and 8,000 entries; more is `partial` | The same firewall read as `listening_ports` (COM, read-only) | 15 minutes | For some rules |
+| `firewall_blocks` | Your own inbound rules (group `WPShield`, a name that starts with `WPShield`, or a name listed in `firewall.rule_names`): name, state, action, ports and remote addresses as written, with the entries WPShield cannot check counted. At most 5,000 rules and 20,000 entries; more is `partial` | The same firewall read as `listening_ports` (COM, read-only) | 15 minutes | For some rules |
 | `sql_login_audit` | Every SQL Server Database Engine instance: its name, whether it is set to write failed logins, successful ones, both or none, and whether it runs. At most 50 | The registry (`Instance Names\SQL` and each instance's `AuditLevel`) and the service control manager, read-only | 15 minutes | No |
 | `host_inventory` accounts | Name, enabled, Administrators and Remote Desktop Users membership, last logon, password age | `NetUserEnum`, `NetLocalGroupGetMembers` | At start and every 6 hours | Yes |
 | `host_inventory` services | Non-Microsoft Win32 services: state, start mode, run-as account, executable, signature, flags, and whether one is stuck in a start loop | The services registry key, the service control manager, and the System log's service-control records of 24 hours | At start and every 6 hours | Yes |
@@ -190,9 +190,10 @@ says so in its last line. An incomplete run (not elevated, IIS unreadable) is no
 
 ## Store
 
-Schema 3 adds `host_snapshots` (bounded JSON, at most 256 KB per snapshot) and `host_health_hourly`.
+Schema 3 adds `host_snapshots` (bounded JSON, at most 256 KB per snapshot, or 2 MB for `firewall_blocks`) and `host_health_hourly`.
 Restarts and inventory changes are rows of `events`. Retention: the newest snapshot of every fact is always
 kept, posture snapshots for 400 days, other snapshots for 7 days, hourly health for 90 days.
+A `firewall_blocks` reading that changed nothing is kept once, and the older ones are also bounded together at 64 MB.
 
 The migration is additive and one-way: once a schema-3 build opens a store, older builds refuse it. Update
 the CLI and the desktop together, and start the WPShield service before opening the desktop.

@@ -1,6 +1,7 @@
 # ADR 0015 — Blocking from the desktop: the operator clicks, WPShield writes one rule
 
 - **Status:** Accepted (2026-12-12). Requested by Pedro Hernández. Amendment 1 (2026-12-12): applying the web block list.
+  Amendment 2 (2026-12-12): the number of rules never refuses a block.
 - **Deciders:** Pedro Hernández (maintainer)
 - **Affects:**
   - the desktop's attack tables, which gain **Block in the firewall…** and **Remove my block…**;
@@ -90,7 +91,8 @@ Windows removes a rule by name, whatever its direction. So a name that is alread
 two rules is left for the operator. A rule of his that holds other addresses too is never removed.
 
 The block index reads at most 200 rules of the operator's (ADR 0014, amendment 3). A block past that could not be shown,
-so it is refused, with the advice to block whole networks.
+so it is refused, with the advice to block whole networks. *(Amendment 2 ends this: the block is made, and the index reads
+5,000.)*
 
 ### 5. Who can reach the writer
 
@@ -177,7 +179,49 @@ rules with the name. Section 5 holds: one file writes, one class calls it, and t
 Firewall: it makes the rule with the script, switches it off, applies a list, switches it on, applies 1,000 addresses, and
 runs the script again. No server has run it yet.
 
+## Amendment 2 - the number of rules never refuses a block (2026-12-12, requested by Pedro Hernández)
+
+The operator of a host under attack needs more than 200 rules, and at 200 the desktop refused the next attacker. The 200 was never a limit of Windows. It was how many rules WPShield could store in one reading, to mark the tables. A
+bound on what WPShield can show had become a bound on what the operator could block, and that is the wrong way round.
+
+**The rule from now on: what WPShield can read back or store never refuses a block.** The check that matters is the one of
+section 4, and it asks the firewall itself.
+
+- **Block in the firewall… and Apply now… no longer count rules.** Every other refusal stays.
+- **5,000 rules are marked**, with 20,000 entries. Past that the block is still made, verified and undone, and the
+  confirmation says a table may not show it. The reading is `partial`, so nothing says "not blocked" about what it left
+  out.
+- **A list of the operator's own loses no address in silence.** The store kept the first 2,000 entries of one rule and
+  called the reading complete. It keeps them all now, up to the bound, and past it says so.
+
+**Measured** on disposable Windows Server 2022 and 2025, with one address per rule:
+
+| Rules | One reading of the firewall | One more rule | One reading stored |
+|---|---|---|---|
+| 200 | 35 ms | 4 ms | 48 KB |
+| 1,000 | 55 ms | 5 ms | 246 KB |
+| 5,000 | 230 ms | 9 ms | 1.2 MB |
+
+**What it costs the store.** A reading is taken every 15 minutes, so a week of full copies would be about 800 MB:
+
+- **A reading that changed nothing is kept once.** When the next one is the same, the older one becomes a short mark that
+  says "the same as the next". The history still says since when a rule was there.
+- **The readings that did change are bounded together at 64 MB**, oldest first, inside the seven days. The newest is
+  always kept. Losing an old one only shortens how long WPShield can say a rule has been there.
+- There is no migration. An older build reads the mark as a reading with no rules, which shortens that same time and
+  claims nothing.
+
+**Still worth doing:** blocking the /24 or the /64 when several of its addresses attack. It is one rule instead of many,
+and it stops the neighbours that have not attacked yet.
+
+**Not measured:** the speed of a busy server with thousands of firewall rules. One rule with many addresses (section 2)
+stays the way out if it ever matters.
+
+**How it is tested.** In memory, past the bound. The CI runner blocks and unblocks an address on a real Windows Firewall
+that holds 300 more rules of the operator's.
+
 ## Revisiting this decision
 
-- When the operator has blocked from the desktop for a month: how many rules, how many removed, and whether 200 is near.
+- When the operator has blocked from the desktop for a month: how many rules, how many removed, and how they look in Windows
+  Firewall.
 - When the enforcer of ADR 0006 passes its validation. Automatic blocking is a different decision from this one.

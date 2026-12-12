@@ -141,6 +141,7 @@ public sealed record BlockFollowUp(string State, string? Reason, DateTimeOffset?
                 var ts = EvidenceStore.FromMs(reader.GetInt64(0));
                 var status = reader.GetString(1);
                 var payload = reader.IsDBNull(2) ? null : reader.GetString(2);
+                if (payload == HostFactsWriter.SameAsNext) payload = previousPayload;
                 var joins = previousTs is { } newer && newer - ts <= MaxReadingGap;
                 if (segments.Count > 0) segments[^1] = segments[^1] with { JoinsOlder = joins && segments[^1].Index is not null };
                 if (joins && status == HostFactStatus.Ok && payload is not null && payload == previousPayload && segments[^1].Index is not null)

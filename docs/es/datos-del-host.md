@@ -28,7 +28,7 @@ siguiente fase solo leerán fotos guardadas.
 | `iis_posture` | Los ID, severidades y recuentos del audit, y "grupos como administrador: N de M" | Las propias comprobaciones del audit, de solo lectura | Al arrancar, cada 6 horas y tras cada `wpshield audit` manual | Sí |
 | `listening_ports` | Protocolo, puerto, enlace, ejecutable dueño, veredicto de exposición y, para un puerto abierto a cualquiera, las reglas que lo abren | Las tablas de escucha TCP y UDP y la política del firewall (COM, solo lectura) | 15 minutos | Para nombres de procesos y algunas reglas |
 | `rdp_sessions` | Sesiones actuales; inicios y reconexiones RDP de 7 días con su dirección de origen | `WTSEnumerateSessions`; LocalSessionManager 21 y 25 | 15 minutos | No |
-| `firewall_blocks` | Tus propias reglas de entrada (grupo `WPShield`, un nombre que empieza por `WPShield` o un nombre de `firewall.rule_names`): nombre, estado, acción, puertos y direcciones remotas tal como están escritas, contando las entradas que WPShield no puede comprobar. Como máximo 200 reglas y 8.000 entradas; si hay más, `partial` | La misma lectura del firewall que `listening_ports` (COM, solo lectura) | 15 minutos | Para algunas reglas |
+| `firewall_blocks` | Tus propias reglas de entrada (grupo `WPShield`, un nombre que empieza por `WPShield` o un nombre de `firewall.rule_names`): nombre, estado, acción, puertos y direcciones remotas tal como están escritas, contando las entradas que WPShield no puede comprobar. Como máximo 5.000 reglas y 20.000 entradas; si hay más, `partial` | La misma lectura del firewall que `listening_ports` (COM, solo lectura) | 15 minutos | Para algunas reglas |
 | `sql_login_audit` | Cada instancia del motor de SQL Server: su nombre, si está configurada para escribir los inicios fallidos, los correctos, ambos o ninguno, y si está en marcha. Como máximo 50 | El registro de Windows (`Instance Names\SQL` y el `AuditLevel` de cada instancia) y el administrador de servicios, solo lectura | 15 minutos | No |
 | `host_inventory` cuentas | Nombre, habilitada, pertenencia a Administradores y a Usuarios de escritorio remoto, último inicio, edad de la contraseña | `NetUserEnum`, `NetLocalGroupGetMembers` | Al arrancar y cada 6 horas | Sí |
 | `host_inventory` servicios | Servicios Win32 que no son de Microsoft: estado, inicio, cuenta, ejecutable, firma, marcas, y si alguno está atascado en un bucle de arranque | La clave de servicios del registro, el administrador de servicios y los registros de control de servicios del log de Sistema de 24 horas | Al arrancar y cada 6 horas | Sí |
@@ -203,9 +203,11 @@ en su última línea. Una corrida incompleta (sin elevación, IIS ilegible) no s
 
 ## Almacén
 
-El esquema 3 añade `host_snapshots` (JSON acotado, máximo 256 KB por foto) y `host_health_hourly`. Los
+El esquema 3 añade `host_snapshots` (JSON acotado, máximo 256 KB por foto, o 2 MB para `firewall_blocks`) y `host_health_hourly`. Los
 reinicios y los cambios de inventario son filas de `events`. Retención: siempre se conserva la foto más
 reciente de cada dato; las de postura, 400 días; las demás, 7 días; la salud por hora, 90 días.
+Una lectura de `firewall_blocks` que no cambió nada se guarda una sola vez, y las anteriores tienen además un límite conjunto
+de 64 MB.
 
 La migración es aditiva y de un solo sentido: en cuanto una versión con esquema 3 abre el almacén, las
 versiones anteriores lo rechazan. Actualiza la CLI y el escritorio juntos, y ejecuta
