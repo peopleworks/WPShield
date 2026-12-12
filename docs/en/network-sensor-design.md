@@ -175,9 +175,10 @@ its coverage reports a problem, with a tooltip that names the cause and the reme
 Security log: add `NT SERVICE\WPShield` to Event Log Readers and restart the service, or run
 `wpshield evidence collect` elevated when there is no service); grey when nothing is recording or the
 store could not be read. **SQL Server logins** is earned the same way from its own coverage (source
-`sql-logons`), never from the Windows collector's: green while it records - also on a host without
-SQL Server, where the Application log is read and holds nothing to record - amber with the cause and
-the remedy when the log cannot be read, and grey when nothing records or the collector running is
+`sql-logons`), never from the Windows collector's, and from
+[whether SQL Server writes its failed logins](host-facts.md#does-sql-server-write-its-failed-logins): green while the log is
+read and every running instance writes them, or none runs; amber with the cause and the remedy when the log cannot be read,
+when an instance is set not to write them or when that setting is not known; and grey when nothing records or the collector running is
 older than the desktop. **Requests to the sites (gateway)** is drawn dotted and disabled, marked
 **planned**: [ADR 0007](adr/0007-local-evidence-store.md) names it as a later source of the evidence
 store, but it is not recorded into it yet, so the engine does not see it.
@@ -287,7 +288,9 @@ tried, its attempts per hour or per day, and its latest attempts. `--range` defa
   none. A range nobody recorded is `no data` (exit code 2, `null` in JSON), never zero.
 - **SQL Server:** whether SQL Server logins were recorded for the whole range, part of it or none of
   it (`sqlServerCoverage` in JSON). They are counted with Windows logons, and a time their sensor did
-  not record holds none of them, which is not the same as nobody trying. Their latest attempts say
+  not record holds none of them, which is not the same as nobody trying. A warning under it says when an
+  instance is set not to write failed logins, or when that is not known (`sqlServerLoginAuditing` in JSON).
+  Their latest attempts say
   `SQL Server` where a Windows attempt gives its logon type.
 - **Range:** from 24 hours up a range starts on a whole hour (30 days on a whole UTC day), so it is
   never shorter than its name and the hourly totals add up exactly.

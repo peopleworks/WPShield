@@ -156,7 +156,8 @@ the **Application log**, which the service account reads without joining any gro
 the network: a login from the host itself is not read. They keep a coverage of their own
 (`sql-logons`), so an unreadable Application log is SQL Server's gap, retried every minute, and never
 stops Windows logon collection. An instance writes 18456 only while its login auditing records
-failed logins, which is SQL Server's default; WPShield never changes that setting.
+failed logins, which is SQL Server's default; WPShield never changes that setting, and `wpshield host sql`
+says whether [each instance writes them](host-facts.md#does-sql-server-write-its-failed-logins).
 [ADR 0009, amendment 3](adr/0009-deciding-what-to-block.md)
 
 To read Security event 4625, add the service account to **Event Log Readers** from elevated
