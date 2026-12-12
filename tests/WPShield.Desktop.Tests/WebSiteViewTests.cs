@@ -105,6 +105,7 @@ public sealed class WebSiteViewTests
             var width = strip.ActualWidth / blog.Cells.Count;
             Assert.Equal((0, 3, blog.Cells.Count - 1, -1),
                 (strip.IndexAt(0), strip.IndexAt(width * 3.99), strip.IndexAt(strip.ActualWidth), strip.IndexAt(-1)));
+            Assert.All([0.5, width - 0.5, width * 3.99], x => Assert.Same(strip, strip.InputHitTest(new Point(x, 1))));
         });
 
     [Fact]
