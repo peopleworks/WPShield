@@ -117,6 +117,7 @@ public partial class AttacksWindow
         GridTable.Attach(WebRows, "web", spanish);
         AttachAnalystAction<WebRow>(WebRows, row => row.Source.Address);
         AttachBlockActions<WebRow>(WebRows, Request, RequestNetwork);
+        InitializeWebSites();
         BindWebSites([]);
         RenderWebUnread(L("Reading the evidence store…", "Leyendo el almacén de evidencia…"));
         evidenceLive.Tick += (_, _) =>
@@ -235,13 +236,13 @@ public partial class AttacksWindow
                 return;
             }
 
-            var wanted = (Range: webRange, Site: webSiteId);
+            var wanted = WebSelection;
             var access = ReadSettingsAsync();
             try
             {
-                var data = await ReadInBackground(() => webStore.Read(wanted.Range, wanted.Site));
+                var data = await ReadInBackground(() => webStore.Read(wanted.Range, wanted.Site, wanted.BySite));
                 await access;
-                if (closed || !showingWeb || wanted != (webRange, webSiteId)) continue;
+                if (closed || !showingWeb || wanted != WebSelection) continue;
                 if (wanted.Site is not null && !data.Sites.Any(site => site.SiteId == wanted.Site))
                 {
                     webSiteId = null;
@@ -253,13 +254,13 @@ public partial class AttacksWindow
             }
             catch (EvidenceAccessException error)
             {
-                if (closed || !showingWeb || wanted != (webRange, webSiteId)) continue;
+                if (closed || !showingWeb || wanted != WebSelection) continue;
                 RenderWebUnread(StoreMessage(error.Problem));
                 WebElevate.Visibility = error.Problem == EvidenceProblem.NotElevated ? Visibility.Visible : Visibility.Collapsed;
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
-                if (closed || !showingWeb || wanted != (webRange, webSiteId)) continue;
+                if (closed || !showingWeb || wanted != WebSelection) continue;
                 RenderWebUnread(StoreMessage(EvidenceProblem.Unreadable));
             }
         }
@@ -326,6 +327,7 @@ public partial class AttacksWindow
         WebCoverage.Text = CoverageText(data);
         WebCards.ItemsSource = WebMetrics(data).ToArray();
         RenderWebChart();
+        RenderWebSites(data.SiteMap);
 
         var requests = data.Summary.Requests;
         var marked = data.Sources.Select(source =>
@@ -358,6 +360,7 @@ public partial class AttacksWindow
                 $"{rows.Length:N0} de {summary.Sources:N0} direcciones visibles. Totales por horas completas de {Minute(summary.HoursFrom)} a {Minute(summary.HoursTo)} UTC.") +
             "  ·  " + BlocksFooter(hidden);
         if (!data.HasData) WebFooter.Text = EvidenceOnly;
+        else if (data.SiteMap is { } map) WebFooter.Text = SitesFooter(map);
     }
 
     private string EvidenceOnly => L("Evidence only: WPShield decides and blocks nothing by itself from web evidence. The Web block list tab proposes addresses for your own firewall rule.",
@@ -372,6 +375,8 @@ public partial class AttacksWindow
         WebCoverage.Text = WebEmpty.Text = message;
         WebEmpty.Visibility = Visibility.Visible;
         GridRefresh.Replace(WebRows, null);
+        RenderWebSites(null);
+        WebSitesEmpty.Text = message;
         WebPlot.Children.Clear();
         WebChartTitle.Text = WebChartStart.Text = WebChartEnd.Text = "";
         WebFooter.Text = EvidenceOnly;

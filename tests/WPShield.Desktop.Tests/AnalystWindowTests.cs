@@ -778,6 +778,13 @@ public sealed class AnalystWindowTests
                 await view.PreviewReady;
                 Assert.True(Chip(view, "investigate-target").IsChecked);
                 Assert.Equal("203.0.113.7", view.TargetBox.Text);
+
+                // And one on a site of the attack map, with that site and the map's range.
+                AnalystWindow.Open(owner, null, "site-attacks", () => throw new InvalidOperationException("A second window."), (7, "7d"));
+                await view.PreviewReady;
+                Assert.True(Chip(view, "site-attacks").IsChecked);
+                Assert.StartsWith("For IIS site 7, over the last 7d:", view.FreeBox.Text, StringComparison.Ordinal);
+                Assert.Empty(fixture.Provider.Started);
             }
             finally { owner.Close(); }
         });

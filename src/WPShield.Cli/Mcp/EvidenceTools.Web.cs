@@ -40,6 +40,9 @@ internal sealed partial class EvidenceTools
     private const string SiteDetailWithheld =
         "Site names, request paths, user agents and remedies are withheld: the operator has not enabled mcp.detailed_records. Site IDs, counts and rule and observation IDs are complete.";
 
+    private const string AttackedSitesNote =
+        "attacked_sites counts signals: findings plus POSTs to wp-login.php and xmlrpc.php, protected addresses included and also counted apart. observations are not signals. A site whose coverage is partial has a minimum, and a site whose log was not read is missing here, not quiet: coverage.sites says which. behind_proxy means every address in its log is the proxy's, so the attackers of that site are not known.";
+
     private const string NoSiteKnown =
         "The IIS log sensor has not run against this store: it knows no site. That is no data, not zero requests.";
 
@@ -79,6 +82,11 @@ internal sealed partial class EvidenceTools
                 ["web_block_list"] = WebBlockSummary(ReadWebBlock(store, Blocks(store)))
             };
             WebNotes(notes, sites);
+            if (siteId is null)
+            {
+                body["result"]!["attacked_sites"] = AttackedSites(web, period);
+                notes.Add(AttackedSitesNote);
+            }
             notes.Add(WebObservations);
             notes.Add(WebBlockNote);
             if (summary.FindingsFrom is not null)
@@ -345,6 +353,48 @@ internal sealed partial class EvidenceTools
             node["remedy"] = site.Remedy is null ? null : Untrusted(site.Remedy, 300);
         }
         return node;
+    }
+
+    /// <summary>
+    /// The sites that took attack signals, the most attacked first: the same query, and so the same numbers, as the
+    /// desktop's "Attacks by site". The hour or day of the peak stands for the map, which would be a long answer.
+    /// </summary>
+    private JsonObject AttackedSites(WebEvidenceQueries web, TimeRange period)
+    {
+        var map = web.SiteMap(period.From, period.To, daily: period.To - period.From > TimeSpan.FromHours(25));
+        var attacked = map.Sites.Where(s => s.Signals > 0).ToArray();
+        return new JsonObject
+        {
+            ["signals"] = map.Signals,
+            ["sites_with_signals"] = attacked.Length,
+            ["sites"] = new JsonArray(attacked.Take(DefaultLimit).Select(s =>
+            {
+                var peak = s.Peak!.Value;
+                var node = new JsonObject
+                {
+                    ["site_id"] = s.SiteId,
+                    ["signals"] = s.Signals,
+                    ["share_of_signals"] = Math.Round((double)s.Signals / map.Signals, 3),
+                    ["findings"] = s.Findings,
+                    ["wp_login_posts"] = s.LoginPosts,
+                    ["xmlrpc_posts"] = s.XmlrpcPosts,
+                    ["observations"] = s.Observations,
+                    ["attacking_addresses"] = s.Addresses,
+                    ["signals_from_protected_addresses"] = s.ProtectedSignals,
+                    ["behind_proxy"] = s.Proxied,
+                    ["coverage"] = s.Coverage == WebCellCoverage.Full ? "complete" : s.Coverage == WebCellCoverage.Partial ? "partial" : "not-recorded",
+                    ["peak"] = new JsonObject
+                    {
+                        ["from"] = Iso(map.Periods[peak].Start),
+                        ["to"] = Iso(map.Periods[peak].End),
+                        ["signals"] = s.Cells[peak].Signals
+                    }
+                };
+                if (access.DetailedRecords && s.Name is { } name) node["name"] = Untrusted(name, WebEvidenceWriter.MaxSiteNameLength);
+                return (JsonNode)node;
+            }).ToArray()),
+            ["truncated"] = attacked.Length > DefaultLimit || map.Truncated
+        };
     }
 
     private JsonObject FindingNode(WebFindingRecord finding, IReadOnlyList<WebSiteCoverage> sites)
