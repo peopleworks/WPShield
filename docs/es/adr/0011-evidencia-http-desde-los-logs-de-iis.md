@@ -217,7 +217,8 @@ nada. La primera semana medirá cuánto tráfico legítimo atrapa.
   `collector_state`, una por sitio y archivo, en la misma transacción que lo leído hasta ellas.
 - **Límites añadidos.**
   - Como mucho 200 filas de hallazgo por dirección, sitio y hora; pasado eso se cuentan y no se
-    guardan.
+    guardan. Aun entonces, cada ID de regla u observación conserva hasta 50 filas, para que un escaneo
+    ruidoso no pueda ocultar la única petición que obtuvo respuesta.
   - Como mucho 200 000 direcciones contadas por hora en memoria; pasado eso el periodo queda como
     limitado.
   - Una puesta al día sin posición en un archivo busca dónde empieza la ventana de 15 minutos con una
