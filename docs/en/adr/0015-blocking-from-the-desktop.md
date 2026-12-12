@@ -181,16 +181,20 @@ runs the script again. No server has run it yet.
 
 ## Amendment 2 - the number of rules never refuses a block (2026-12-12, requested by Pedro Hernández)
 
-The operator of a host under attack needs more than 200 rules, and at 200 the desktop refused the next attacker. The 200 was never a limit of Windows. It was how many rules WPShield could store in one reading, to mark the tables. A
-bound on what WPShield can show had become a bound on what the operator could block, and that is the wrong way round.
+The operator of a host under attack needs more than 200 rules, and at 200 the desktop refused the next attacker.
+The 200 was never a limit of Windows. It was how many rules WPShield could store in one reading, to mark the tables. A bound
+on what WPShield can show had become a bound on what the operator could block, and that is the wrong way round.
 
-**The rule from now on: what WPShield can read back or store never refuses a block.** The check that matters is the one of
-section 4, and it asks the firewall itself.
+**The rule from now on: what WPShield can store never refuses a block.** The checks of section 4 ask the firewall itself,
+over every rule it holds.
 
 - **Block in the firewall… and Apply now… no longer count rules.** Every other refusal stays.
 - **5,000 rules are marked**, with 20,000 entries. Past that the block is still made, verified and undone, and the
   confirmation says a table may not show it. The reading is `partial`, so nothing says "not blocked" about what it left
   out.
+- **One ceiling stays, and it is not the operator's count.** WPShield reads at most 20,000 firewall rules, Windows' own
+  included, inbound and outbound. Past that it cannot prove that a name is free or that a rule was removed, so the desktop
+  changes nothing and says the firewall could not be read. Old rules are then removed by hand.
 - **A list of the operator's own loses no address in silence.** The store kept the first 2,000 entries of one rule and
   called the reading complete. It keeps them all now, up to the bound, and past it says so.
 

@@ -122,6 +122,10 @@ public sealed class WindowsFirewallRulesTests
         {
             for (var i = 0; i < Rules; i++) real.Add(new(FirewallBlocker.RuleName(Address(i)), Address(i), "WPShield desktop: test"));
 
+            // Two readings of the same rules are the same text, which is what lets the store keep them once.
+            string Reading() => WPShield.Evidence.FirewallBlocks.Read(real.Read().Policy, null, DateTimeOffset.UnixEpoch).Payload!.ToJsonString();
+            Assert.Equal(Reading(), Reading());
+
             var blocked = action.Block(action.Plan([new BlockRequest(Target)]));
             Assert.Equal((BlockStatus.Done, null), (Assert.Single(blocked.Results).Status, blocked.Results[0].Error));
             Assert.True(blocked.Blocks!.Complete);

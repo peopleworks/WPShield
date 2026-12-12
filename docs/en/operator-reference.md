@@ -263,7 +263,8 @@ items disabled and says why.
   removed, and an outcome it could not prove says so.
 - **How many rules you have never stops a block.** WPShield marks the tables with your first 5,000 rules. Past that the
   block works the same, and the confirmation says a table may not show it. Block the whole network when several of its
-  addresses attack: one rule instead of many.
+  addresses attack: one rule instead of many. Only a firewall with more than 20,000 rules, counting Windows' own, is too
+  much: WPShield cannot check it all, so it changes nothing.
 
 The row is marked **Blocked by you** at once. `wpshield host blocks`, the analyst and the other views see the rule at the
 collector's next reading, within 15 minutes.
@@ -431,7 +432,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 3,968 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 948 for the CLI, 591 for the desktop monitor (three write to a real Windows Firewall and run only in CI), 495 for the gateway, 58 for the network sensor, 14 for the network filter, 184 for the security monitor, 486 for the evidence store, 70 for the IIS log sensor, 216 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 3,969 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 948 for the CLI, 591 for the desktop monitor (three write to a real Windows Firewall and run only in CI), 495 for the gateway, 58 for the network sensor, 14 for the network filter, 184 for the security monitor, 487 for the evidence store, 70 for the IIS log sensor, 216 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

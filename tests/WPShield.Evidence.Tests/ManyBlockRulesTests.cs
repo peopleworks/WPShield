@@ -100,6 +100,17 @@ public sealed class ManyBlockRulesTests : IDisposable
         Assert.Equal(1_001, follow.Judged.Count);
     }
 
+    /// <summary>An older build that opens the store meets the mark as a reading with no rules: it never fails on it.</summary>
+    [Fact]
+    public void TheMarkOfAnUnchangedReadingReadsAsOneWithoutRules()
+    {
+        var old = new HostFactReading(HostFacts.Blocks, null, Now, HostFactStatus.Ok, null, null,
+            System.Text.Json.Nodes.JsonNode.Parse(HostFactsWriter.SameAsNext)!.AsObject());
+
+        Assert.Empty(old.Value<HostFirewallBlocks>()!.Rules);
+        Assert.Null(OperatorBlockIndex.From(old, Now).For(Address(0)));
+    }
+
     /// <summary>Readings that do change are bounded together, so they never push the attack evidence out of the store.</summary>
     [Fact]
     public void TheHistoryOfTheRulesIsBoundedAndTheNewestReadingIsAlwaysKept()

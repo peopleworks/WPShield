@@ -176,7 +176,7 @@ wpshield host health                           uptime, restarts with bugcheck co
 wpshield host sites | posture | ports | sessions | blocks
 wpshield host sql                              SQL Server instances, and whether each writes its failed logins
 wpshield host ports --all                      the rules behind every port open to any address
-wpshield host blocks --all                     every address and network of your rules, not only the first 20,
+wpshield host blocks --all                     every rule and every address in it, not only the first 50 and 20,
                                                and up to 200 addresses seen again after a rule covered them
 wpshield host inventory accounts|services|tasks
 wpshield host inventory tasks --all            also the quiet Microsoft script-host tasks

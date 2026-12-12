@@ -248,7 +248,7 @@ internal sealed partial class FirewallBlocker(IFirewallRules firewall, Func<Addr
             var (policy, problem) = firewall.Read();
             if (policy is null) return null;
             var now = clock.GetUtcNow();
-            return OperatorBlockIndex.From(FirewallBlocks.Read(policy, problem, now, settings().RuleNames), now);
+            return OperatorBlockIndex.From(FirewallBlocks.Read(policy, problem, now, settings().RuleNames, stored: false), now);
         }
         catch (EvidenceAccessException)
         {
@@ -318,11 +318,7 @@ internal sealed partial class FirewallBlocker(IFirewallRules firewall, Func<Addr
             return Refuse(request, target, BlockReason.Protected, refused.Reason);
         if (index.For(target) is { Done: true } mark)
             return new(request, target, BlockVerdict.Nothing, BlockReason.AlreadyBlocked, mark.Rule);
-        var named = Named(policy, target);
-        // Its own rule, past what the index keeps (BlockPlan.Unmarked).
-        if (named is [var own] && IsWhole(own, target))
-            return new(request, target, BlockVerdict.Nothing, BlockReason.AlreadyBlocked, own.Name);
-        return named.Count > 0
+        return Named(policy, target).Count > 0
             ? Refuse(request, target, BlockReason.NameTaken, RuleName(target))
             : new(request, target, BlockVerdict.Ready);
     }
@@ -355,7 +351,7 @@ internal sealed partial class FirewallBlocker(IFirewallRules firewall, Func<Addr
     private OperatorBlockIndex Index(FirewallPolicy policy, BlockSettings options)
     {
         var now = clock.GetUtcNow();
-        return OperatorBlockIndex.From(FirewallBlocks.Read(policy, null, now, options.RuleNames), now);
+        return OperatorBlockIndex.From(FirewallBlocks.Read(policy, null, now, options.RuleNames, stored: false), now);
     }
 
     private static List<BlockRequest> Distinct(IReadOnlyList<BlockRequest> requests) =>

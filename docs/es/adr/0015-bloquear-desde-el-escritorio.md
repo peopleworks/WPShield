@@ -196,13 +196,16 @@ atacante. Las 200 nunca fueron un límite de Windows. Eran las reglas que WPShie
 las tablas. Un límite de lo que WPShield puede mostrar se había convertido en un límite de lo que el operador podía
 bloquear, y eso está al revés.
 
-**La norma desde ahora: lo que WPShield puede releer o guardar nunca rechaza un bloqueo.** La comprobación que importa es
-la de la sección 4, y esa le pregunta al propio firewall.
+**La norma desde ahora: lo que WPShield puede guardar nunca rechaza un bloqueo.** Las comprobaciones de la sección 4 le
+preguntan al propio firewall, sobre todas las reglas que tiene.
 
 - **Bloquear en el firewall… y Aplicar ahora… ya no cuentan reglas.** Todos los demás rechazos se quedan.
 - **Se marcan 5.000 reglas**, con 20.000 entradas. Por encima, el bloqueo se hace, se comprueba y se deshace igual, y la
   confirmación avisa de que una tabla puede no mostrarlo. La lectura queda `partial`, así que nada dice «no bloqueada»
   sobre lo que quedó fuera.
+- **Queda un tope, y no es la cuenta del operador.** WPShield lee como máximo 20.000 reglas del firewall, contando las de
+  Windows, de entrada y de salida. Por encima no puede demostrar que un nombre esté libre ni que una regla se quitó, así que
+  el escritorio no cambia nada y dice que no pudo leer el firewall. Las reglas viejas se quitan entonces a mano.
 - **Una lista propia del operador no pierde direcciones en silencio.** El almacén guardaba las primeras 2.000 entradas de
   una regla y daba la lectura por completa. Ahora las guarda todas, hasta el límite, y por encima lo dice.
 
