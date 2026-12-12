@@ -32,6 +32,11 @@ A **Firewall** column in Attacks, Web, Networks and Protection says which rows y
 The desktop’s **Web** tab shows which IIS logs were read, groups findings by address and highlights
 `WEB-OBS-001`, a PHP response outside WordPress entry points. [Web tab guide](docs/en/operator-reference.md#desktop-web-tab)
 
+**Attacks by site** shows which of your sites are attacked most, and when. A log nobody read is hatched, never a zero.
+[Attacks by site](docs/en/operator-reference.md#attacks-by-site)
+
+![One row per IIS site with its attack signals by kind and one shaded cell per hour: one site took most of them in one night, and a site whose log was not read is hatched instead of empty.](docs/assets/screenshots/web-sites-en.png)
+
 ![The Web tab shows an unreadable IIS site above the timeline and highlights a recorded PHP observation in red.](docs/assets/screenshots/web-en.png)
 
 The **Web block list** tab proposes the addresses that keep sending requests no visitor sends, such as `/.env` or a

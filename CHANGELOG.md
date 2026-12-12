@@ -14,6 +14,15 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Added
 
+- **Attacks by site** (ADR 0011; ADR 0010, amendment 10). **Attacks → Web → Attacks by site** shows which IIS sites are
+  attacked most, how and when: one row per site and one cell per hour or UTC day.
+  - **No data is never a zero:** a log nobody read is hatched, and a period read in part is outlined.
+  - **`PHP 2xx` (`WEB-OBS-001`) has its own column,** outside the total, because one can matter more than a thousand
+    signals. A site that only has that comes before the quiet ones.
+  - Double-click a site to see its addresses, or right-click to ask the analyst about it.
+  - **The analyst** can now say which sites were attacked most and which attacks a site answered, and can ask the web tools
+    about one site. `web_summary` gains `attacked_sites`, `php_files_that_answered` and `counted_only`, and there is a
+    guided question, **Most attacked sites**. No new tool, and nothing new leaves the host.
 - **Block an attacker from the desktop with a right-click** (ADR 0015). In Attacks, Web, Web block list and Networks, **Block in the firewall…**, **Block its network…** and **Remove my block…** create or remove one inbound block rule in your Windows Firewall, in group `WPShield`, after a confirmation.
   - **This changes a rule of the project:** firewall changes stay manual except for this action. The service, the CLI, the MCP server and the analyst still cannot change the firewall, and a test enforces it.
   - It refuses your allow-list, this host, private ranges, anything wider than a /24 or a /64 and any target with an open Remote Desktop session, checks again when you confirm, and blocks nothing when one of those cannot be read. It warns when somebody logged on by Remote Desktop from there.

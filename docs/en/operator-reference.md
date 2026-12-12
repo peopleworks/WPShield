@@ -104,6 +104,23 @@ Select an address to see the stored time, site, method, normalized path, status 
 **Label…** and **Allow…** use the same elevated and audited settings editor as **Attacks**.
 Web evidence is for review only. It produces no decisions or blocks.
 
+#### Attacks by site
+
+**Attacks by site**, at the top right of the tab, answers which of your sites are attacked most, and when. It has one
+row per IIS site, the most attacked first, and one cell per hour, or per UTC day for 7 d and 30 d.
+
+![One row per IIS site with its attack signals by kind and one shaded cell per hour: shop.example took most of them in one night, gallery.example none, and a site whose log was not read is hatched instead of empty.](../assets/screenshots/web-sites-en.png)
+
+- **Signals** are rule findings plus POSTs to `wp-login.php` and `xmlrpc.php`, each in its own column. **PHP 2xx** is
+  `WEB-OBS-001`. It is not added to the signals: one can matter more than a thousand of them.
+- **The color** is the order of magnitude of the cell. Point at a cell to read its numbers.
+- **Hatched means nobody read that log then.** It is never a zero. A dashed outline means the hour or day was read in
+  part, so its number is a minimum.
+- **Totals include protected addresses,** and the note says how many signals came from them. For a site behind a proxy,
+  the address column is empty: every address in its log is the proxy's.
+- **ID** is the site's number in IIS, the one the AI analyst and the `W3SVC` log folder use.
+- **Double-click a site,** or press Enter, to see its addresses. Right-click for **Analyze this site with AI…**.
+
 ### Desktop web block list
 
 **Attacks → Web block list**, or the desktop executable with `--web-block`, shows the list
@@ -327,7 +344,7 @@ dotnet run --project tools/WPShield.Desktop.Demo -c Release
 ```
 
 The tool generates a temporary evidence store at the current schema and a synthetic audit snapshot.
-It renders command center, Attacks, the block confirmation, Web, Web block list, Protection, Settings, Audit references and the AI analyst in English and
+It renders command center, Attacks, the block confirmation, Web, Attacks by site, Web block list, Protection, Settings, Audit references and the AI analyst in English and
 Spanish at 1440 × 900 and 96 DPI (the confirmation at 640 × 420). It replaces the PNGs in `docs/assets/screenshots/` after all views
 render and removes the temporary data. The capture contains only WPF content fed by the synthetic
 fixture. It uses the desktop's native light palette. The AI analyst capture is a scripted conversation: two read-only tools run against the synthetic store and the answer is built from the same synthetic failures, so nothing is sent anywhere. The social preview card, `assets/social-preview.png`, is rendered from `tools/social-preview/social-preview.html` at exactly 1280 × 640 in any headless Chromium; render it again after the English analyst capture changes.
@@ -390,7 +407,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 3,786 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 896 for the CLI, 517 for the desktop monitor (one writes to a real Windows Firewall and runs only in CI), 495 for the gateway, 58 for the network sensor, 14 for the network filter, 183 for the security monitor, 436 for the evidence store, 67 for the IIS log sensor, 214 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 3,823 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 903 for the CLI, 536 for the desktop monitor (one writes to a real Windows Firewall and runs only in CI), 495 for the gateway, 58 for the network sensor, 14 for the network filter, 183 for the security monitor, 447 for the evidence store, 67 for the IIS log sensor, 214 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

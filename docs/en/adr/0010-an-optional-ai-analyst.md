@@ -544,6 +544,27 @@ exists, and nothing else about it changes.
   rules, in what order, and which to check first.
 - **Nothing new leaves.** The rules' names still need `mcp.host_details`, and their addresses never leave.
 
+## Amendment 10 - the analyst answers by site (2026-12-12, requested by Pedro Hernández)
+
+Asked which site took the most dangerous attacks, the analyst had to say that it could not know. No answer added findings
+up by site, the newest twenty findings all came from one scanner, and the analyst was not offered the web tools'
+`site`.
+
+- **No new tool.** `web_summary` gains three parts:
+  - `attacked_sites`: sites ranked by signals, with each site's rules, their score and how many requests it answered;
+  - `php_files_that_answered`: the files behind `WEB-OBS-001`, by site;
+  - `counted_only`: what has a count and no row of its own.
+- **`site` at no cost.** The provider limits optional parameters, 24 across the tools, and its own guide says to make a
+  parameter required when it has a reasonable default. The web tools' `site` is therefore required for the analyst, and 0
+  means every site. An MCP client still sees it as optional.
+- **Volume is not danger.** A new paragraph outside the numbered rules, which stay as they were, asks for both orders:
+  the sites with most signals, and those most worth a look, which are the ones that answered. An answer is not proof of a
+  compromise, and the analyst says what to check.
+- **A guided question,** **Most attacked sites**, asks for it. In the desktop, **Attacks by site** has **Analyze this
+  site with AI…**.
+- **Nothing new leaves.** Counts, site IDs, rule IDs and addresses already did. Site names and paths still need
+  `mcp.detailed_records`; without them the analyst gives the ID, and the desktop shows the name beside it.
+
 ## Revisiting this decision
 
 - After phase 1 has run for two weeks on the incident host: compare the digests with what the

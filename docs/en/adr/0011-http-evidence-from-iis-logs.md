@@ -216,7 +216,8 @@ nothing. The first week measures how much legitimate traffic it catches.
   administrator. [Deployment and IIS read grants](../deployment.md#optional-iis-read-grants)
 - **No web record reaches the decision engine**, live or catch-up, and a test asserts it. The `live`
   flag on a finding is kept for the ADR 0009 amendment that may one day use it.
-- **The desktop Web tab** reads through `WebEvidenceQueries`.
+- **The desktop Web tab** reads through `WebEvidenceQueries`. **Attacks by site** (2026-12-12) reads the hourly totals of
+  every site and decides each cell's coverage from that site's own log intervals, so a log nobody read is never a zero.
 - **The MCP tools, as built (2026-11-25).** `web_summary`, `web_top_sources` and `web_findings` read
   `WebEvidenceQueries` only and take the ranges `wpshield web` takes. A fourth tool, `address_report`,
   joins one address's failed logons, decisions, web evidence, label and allow-list status in one

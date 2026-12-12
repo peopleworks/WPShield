@@ -238,7 +238,8 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
   addresses as `withheld` unless that setting is true, and under `untrusted` when it is. It is separate
   from `mcp.detailed_records` on purpose, frozen when the server starts, and never reused for evidence
   detail. The analyst's strict-schema budget is full (24 optional parameters, 20 tools): a new tool or
-  parameter must make room, and `McpAnalystToolsTests` says so.
+  optional parameter must make room, and `McpAnalystToolsTests` says so. A required parameter costs none:
+  `McpAnalystTools.AskedAlways` offers one with a value that stands for the MCP default.
 - **Every feature reaches the analyst in the same PR.** Extend an existing answer, because the tool budget
   is full; add a guided question when the feature is something to ask about, and name in the provider
   disclosure anything new that leaves. The analyst answers from the store and never writes a command the
