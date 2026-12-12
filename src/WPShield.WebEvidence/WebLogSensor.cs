@@ -37,6 +37,9 @@ public sealed class WebLogSensor
     /// </summary>
     internal TimeSpan SitesBudget { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>A read of the site list that has not come back. Kept here, so a session that starts again does not add one.</summary>
+    internal Task<IisLogConfiguration>? PendingSites { get; set; }
+
     /// <summary>How often the logs are read. HTTP.sys flushes its buffer about once a minute anyway.</summary>
     public static readonly TimeSpan ReadInterval = TimeSpan.FromSeconds(10);
 
@@ -116,7 +119,6 @@ public sealed class WebLogSession
     private DateTimeOffset lastCoverage;
     private DateTimeOffset lastReport;
     private bool sitesChanged;
-    private Task<IisLogConfiguration>? pendingSites;
     private long untracked;
     private long reportedUntracked;
     private Counts window;
@@ -171,17 +173,16 @@ public sealed class WebLogSession
     /// </summary>
     private IisLogConfiguration ReadSites()
     {
-        pendingSites ??= Task.Run(owner.Sites);
+        var pending = owner.PendingSites ??= Task.Run(owner.Sites);
         try
         {
-            if (!pendingSites.Wait(owner.SitesBudget)) return IisLogConfiguration.Unreadable("no-answer");
-            var answer = pendingSites.Result ?? IisLogConfiguration.Unreadable("no-answer");
-            pendingSites = null;
-            return answer;
+            if (!pending.Wait(owner.SitesBudget)) return IisLogConfiguration.Unreadable("no-answer");
+            owner.PendingSites = null;
+            return pending.Result ?? IisLogConfiguration.Unreadable("no-answer");
         }
         catch (AggregateException exception)
         {
-            pendingSites = null;
+            owner.PendingSites = null;
             return IisLogConfiguration.Unreadable(exception.GetBaseException().GetType().Name);
         }
     }
