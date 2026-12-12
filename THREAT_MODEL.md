@@ -429,6 +429,12 @@ a change. Health endpoints answer only from loopback unless explicitly opened, a
 forwarded. A backend failure produces **HTTP 502 `backend_unavailable`** carrying nothing but an error
 code and a request ID.
 
+**The desktop can write one kind of firewall rule.** An elevated operator can block an address from its tables
+([ADR 0015](docs/en/adr/0015-blocking-from-the-desktop.md)). A wrong rule could lock the operator out, so it refuses the
+allow-list and any address with an open Remote Desktop session, checks again on confirmation, reads the rule back and
+removes one that is not exactly what was asked. The service, the CLI, the MCP server and the analyst cannot reach that
+code. It gives an attacker nothing new: a process that is already elevated can write firewall rules without WPShield.
+
 **Unmitigated.** Availability is the honest gap. If the gateway stops, traffic through it stops. ADR
 0001 chose the IIS-with-ARR path over WPShield owning ports 80 and 443 **specifically** because bypass
 must be a single rewrite-rule toggle rather than a binding change made under pressure — reversibility
