@@ -589,7 +589,7 @@ The IIS log of site 7 is not read (access-denied). Grant the NT SERVICE\WPShield
 | `logging-disabled`, `log-format-not-w3c` | Se cambia a mano en el Administrador de IIS, Registro. |
 | `no-http-binding` | Un sitio solo FTP: se ignora, y nunca cuenta como no leído. |
 | `central-logging-mode` | IIS escribe un único archivo para todos los sitios, que esta versión no lee. |
-| `iis-configuration-unreadable` | Ejecute con elevación; la configuración de IIS se lee y nunca se escribe. |
+| `iis-configuration-unreadable` | El servicio no puede leer la configuración de IIS o su carpeta, o IIS no respondió en 30 segundos. Aplique los [permisos de lectura](despliegue.md#permisos-de-lectura-opcionales-para-iis). En primer plano, ejecute con elevación. Se lee y nunca se escribe. |
 
 Cada pocos minutos el recolector registra los recuentos, nunca una ruta, una dirección ni un
 agente:
