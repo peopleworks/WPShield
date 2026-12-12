@@ -250,7 +250,9 @@ could look, and it is never shown as fine. The number of attacks is never critic
 is attacked all day. **What to check** has five steps at most, the most critical first.
 
 It plans nine readings and at most two more, inside the default limit of 12. If `analyst.max_tool_calls` is lower, the areas
-it did not reach are asked to say **UNKNOWN**. As in every report, the states are a model's opinion, and it can ignore this
+it did not reach are asked to say **UNKNOWN**. Nine readings are more to read than a digest: on a busy server they may not
+fit in the default context of an Ollama model, and the run then stops instead of guessing. Raise `analyst.ollama_context` if
+the model allows it. As in every report, the states are a model's opinion, and it can ignore this
 format: look at the evidence before you act. To have the review ready each morning, create the scheduled task by hand, as
 [below](#bounds-and-budgets).
 

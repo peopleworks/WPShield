@@ -62,7 +62,7 @@ public sealed class AnalystReportStoreTests : IDisposable
         Assert.Null(store.LatestAnswered(AnalystRole.Daily));
         foreach (var (hours, role, status) in new[]
                  {
-                     (-30, AnalystRole.Daily, ReportStatus.Completed), (-6, AnalystRole.Daily, ReportStatus.Partial),
+                     (-30, AnalystRole.Daily, ReportStatus.Completed), (-6, AnalystRole.Daily, ReportStatus.Truncated),
                      (-5, AnalystRole.Daily, ReportStatus.Failed), (-4, AnalystRole.Digest, ReportStatus.Completed)
                  })
             store.Finish(store.Begin(Start(Fixtures.Now.AddHours(hours)) with { Role = role, Subject = "24h", Question = null }),

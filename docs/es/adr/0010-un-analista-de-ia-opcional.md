@@ -609,13 +609,14 @@ ninguna herramienta ni parámetro, sigue sin escribir ningún comando y sin apli
 servidor. El resumen responde otra pregunta, quién atacó y qué cambió. Nunca dice que un archivo PHP suelto respondió, que
 apareció una tarea o que un puerto está abierto.
 
-**Qué.** Una cuarta tarea, `daily`: **Revisión diaria** en el escritorio, la primera de las preguntas guiadas y encima de las
+**Qué.** Un papel nuevo, `daily`: **Revisión diaria** en el escritorio, la primera de las preguntas guiadas y encima de las
 tarjetas del centro de mando, y `wpshield analyst daily`. No pide datos y siempre mira 24 horas.
 
 - **La misma tabla cada día.** Ocho áreas fijas, cada una con un estado: crítico, atención, bien o sin datos. Se pueden
   comparar dos días, y un área no puede desaparecer porque el modelo no tuvo nada que decir.
-- **El «bien» se gana.** Exige una lectura vigente y completa. Todo lo caducado, parcial, retenido o no leído es sin datos,
-  como en todos los lectores desde el ADR 0007.
+- **El «bien» se gana.** Exige una lectura vigente y completa. Todo lo caducado, parcial o no leído es sin datos, como en
+  todos los lectores desde el ADR 0007. Un nombre retenido por los ajustes de privacidad no lo es: deciden los conteos y los
+  cambios.
 - **El volumen nunca es crítico por sí solo.** Si lo fuera, lo sería cada día, y el operador dejaría de leer. Deciden qué
   obtuvo respuesta, qué entró y qué está abierto. Una debilidad que ya estaba conserva su estado, en una línea.
 - **Planea nueve lecturas y dos más como máximo**, por debajo del límite de 12 que viene por defecto, porque una ejecución que
@@ -624,7 +625,7 @@ tarjetas del centro de mando, y `wpshield analyst daily`. No pide datos y siempr
 - **La sigue iniciando una persona.** El botón abre el analista con la pregunta elegida, y el operador pulsa Enviar. Una
   ejecución programada sigue siendo una tarea que el operador crea a mano (sección 8). WPShield no la crea.
 - **El centro de mando muestra cuándo se hizo la última**, leído del almacén de informes. Una ejecución que falló o se canceló
-  no cuenta, y un almacén que nadie pudo leer es *Desconocido*, nunca *Ninguna todavía*. La tarjeta sigue gris: una opinión
+  no cuenta, una que quedó cortada cuenta como parcial, y un almacén que nadie pudo leer es *Desconocido*, nunca *Ninguna todavía*. La tarjeta sigue gris: una opinión
   nunca es una luz verde.
 
 **Qué no hace.** Los estados son la opinión de un modelo, no un veredicto de WPShield: nada los vuelve a leer, colorea una

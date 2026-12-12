@@ -280,7 +280,8 @@ internal sealed class AnalystService(AnalystHost host, string path)
             throw new AnalystBlockedException("The retained conversation changed after the preview. Preview the follow-up again.");
 
         var provider = simulated
-            ? SimulatedProvider.Demonstration(role is AnalystRole.Digest or AnalystRole.Daily ? subject! : "7d")
+            ? role == AnalystRole.Daily ? SimulatedProvider.DailyDemonstration()
+                : SimulatedProvider.Demonstration(role == AnalystRole.Digest ? subject! : "7d")
             : host.Providers(configuration, key!);
         if (simulated) configuration = configuration with { Model = SimulatedProvider.ModelName };
 

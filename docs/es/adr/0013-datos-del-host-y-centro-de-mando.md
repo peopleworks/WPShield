@@ -282,8 +282,9 @@ herramientas web del ADR 0011. Por eso:
 
 - `host_health`, `iis_sites`, `iis_posture` y `listening_ports` **no tienen parámetros**;
 - `rdp_sessions` tiene un único rango opcional **con nombre** (`24h` o `7d`);
-- `host_inventory` tiene un enum **obligatorio**, `kind` (`accounts`, `services` o `tasks`). Es una
-  herramienta en lugar de tres, y un enum obligatorio no gasta nada del presupuesto de opcionales;
+- `host_inventory` tiene un enum **obligatorio**, `kind` (`accounts`, `services` o `tasks`; `all` desde el
+  [ADR 0010](0010-un-analista-de-ia-opcional.md), enmienda 12). Es una herramienta en lugar de tres, y un enum obligatorio no
+  gasta nada del presupuesto de opcionales;
 - ninguna acepta una ruta, un nombre, un comando ni una consulta;
 - no se ofrecen rangos explícitos `from`/`to`. Si alguna vez hace falta uno, la reducción del analista
   lo deja fuera, como hace hoy `ExplicitRangeTools`;

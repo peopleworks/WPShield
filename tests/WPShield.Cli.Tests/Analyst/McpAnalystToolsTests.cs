@@ -122,15 +122,6 @@ public sealed class McpAnalystToolsTests : IDisposable
     /// parameter must make room, and this test says so before a request fails at the provider.
     /// </summary>
     [Fact]
-    public void TheDailyReviewAsksOnlyForToolsItHas()
-    {
-        var prompt = AnalystPrompts.System(AnalystRole.Daily, spanish: false, AnalystSettings.DefaultMaxToolCalls);
-        var plan = prompt[prompt.IndexOf("Make these nine calls", StringComparison.Ordinal)..prompt.IndexOf("Then at most two", StringComparison.Ordinal)];
-
-        Assert.Equal(9, Tools().Count(tool => System.Text.RegularExpressions.Regex.IsMatch(plan, $@"\b{tool.Name}\b")));
-    }
-
-    [Fact]
     public void TheHostToolsFitTheStrictBudgetExactly()
     {
         var tools = Tools().ToDictionary(t => t.Name);

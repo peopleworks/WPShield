@@ -577,13 +577,13 @@ writes no command and applies nothing, and nothing new leaves.
 server. The digest answers another question, who attacked and what changed. It never says that a stray PHP file answered,
 that a task appeared, or that a port is open.
 
-**What.** A fourth task, `daily`: **Daily review** in the desktop, first among the guided questions and above the command
+**What.** A new role, `daily`: **Daily review** in the desktop, first among the guided questions and above the command
 center's tiles, and `wpshield analyst daily`. It takes no input and always looks at 24 hours.
 
 - **The same table every day.** Eight fixed areas, each with one state: critical, attention, fine or unknown. Two days can
   be compared, and an area cannot disappear because the model had nothing to say.
-- **Fine has to be earned.** It needs a current and complete reading. Anything stale, partial, withheld or not read is
-  unknown, as in every reader since ADR 0007.
+- **Fine has to be earned.** It needs a current and complete reading. Anything stale, partial or not read is unknown, as in
+  every reader since ADR 0007. A name withheld by the disclosure settings is not: the counts and the changes decide.
 - **Volume is never critical by itself.** If it were, every day would be, and the operator would stop reading. What got an
   answer, what got in and what is open decide the state. A weakness that was already there keeps its state in one line.
 - **It plans nine readings and at most two more**, under the default limit of 12, because a run that uses exactly its limit
@@ -592,7 +592,7 @@ center's tiles, and `wpshield analyst daily`. It takes no input and always looks
 - **A person still starts it.** The button opens the analyst with the question chosen, and the operator presses Send. A
   scheduled run is still a task the operator creates by hand (section 8). WPShield does not create it.
 - **The command center shows when the last one was made**, from the report store. A run that failed or was cancelled does not
-  count, and a report store nobody could read is *Unknown*, never *None yet*. The tile stays grey: an opinion is never a
+  count, one that was cut short counts as partial, and a report store nobody could read is *Unknown*, never *None yet*. The tile stays grey: an opinion is never a
   green light.
 
 **What it does not do.** The states are a model's opinion, not a verdict of WPShield: nothing reads them back, colours a tile

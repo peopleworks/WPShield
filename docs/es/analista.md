@@ -261,7 +261,9 @@ significa que nadie pudo mirar, y nunca se muestra como bien. La cantidad de ata
 servidor en internet lo atacan todo el día. **Qué revisar** tiene cinco pasos como máximo, el más crítico primero.
 
 Planea nueve lecturas y dos más como máximo, dentro del límite de 12 que viene por defecto. Si `analyst.max_tool_calls` es
-menor, se le pide que diga **SIN DATOS** en las áreas a las que no llegó. Como en todo informe, los estados son la opinión
+menor, se le pide que diga **SIN DATOS** en las áreas a las que no llegó. Nueve lecturas son más
+que las de un resumen: en un servidor con mucha actividad pueden no caber en el contexto que Ollama usa por defecto, y la
+ejecución se detiene en vez de adivinar. Suba `analyst.ollama_context` si el modelo lo permite. Como en todo informe, los estados son la opinión
 de un modelo, que puede ignorar este formato: mire la evidencia antes de actuar. Para tener la revisión lista cada mañana,
 cree usted a mano la tarea programada, como se explica [más abajo](#límites-y-presupuestos).
 

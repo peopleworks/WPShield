@@ -73,7 +73,7 @@ made here.
 | `iis_posture` | The latest audit summary and the history of pools running as an administrator | `HostFactsQueries.Latest`, `.PostureHistory` |
 | `listening_ports` | Listeners with their exposure verdict by the Windows Firewall rules | `HostFactsQueries.Latest` |
 | `rdp_sessions` | Current sessions and RDP logons in a range; users and source addresses only if allowed | `HostFactsQueries.Latest` |
-| `host_inventory` | Accounts, services or tasks, with flags and changes; names and paths only if allowed | `HostFactsQueries.Latest`, `.InventoryChanges`, `.InventoryOverflows` |
+| `host_inventory` | Accounts, services or tasks, with flags and changes, or the three in counts (`all`); names and paths only if allowed | `HostFactsQueries.Latest`, `.InventoryChanges`, `.InventoryOverflows` |
 
 The four rows before the host tools were added on 2026-11-25, with the IIS log evidence of ADR 0011;
 the six host tools on 2026-11-26, with the host facts of ADR 0013. The rules below apply to them

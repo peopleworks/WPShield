@@ -54,9 +54,10 @@ public sealed class AnalystQuestionsTests
         Assert.Contains($"- {critical}: ", prompt, StringComparison.Ordinal);
         Assert.Contains($"How many attacks there were is never {critical} by itself", prompt, StringComparison.Ordinal);
         Assert.Contains($"- {unknown}: it was not read, or the reading is stale", prompt, StringComparison.Ordinal);
-        Assert.Contains("these nine calls first", prompt, StringComparison.Ordinal);
-        Assert.Contains("at most two closer looks", prompt, StringComparison.Ordinal);
-        Assert.True(9 + 2 < AnalystSettings.DefaultMaxToolCalls);
+        Assert.Contains("Make these 9 calls first, together in one round when you can: coverage (24h), web_summary (24h, every site), host_inventory (all), ", prompt, StringComparison.Ordinal);
+        Assert.Contains("at most 2 closer looks", prompt, StringComparison.Ordinal);
+        Assert.Contains($"A withheld name is not {unknown}", prompt, StringComparison.Ordinal);
+        Assert.True(AnalystPrompts.DailyPlan.Count + AnalystPrompts.DailyCloserLooks < AnalystSettings.DefaultMaxToolCalls);
         Assert.DoesNotContain("daily review", AnalystPrompts.System(AnalystRole.Digest, spanish, AnalystSettings.DefaultMaxToolCalls), StringComparison.Ordinal);
     }
 

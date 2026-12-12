@@ -15,6 +15,9 @@ internal enum AnalystRole
     Ask
 }
 
+/// <summary>One reading the daily review plans: the tool, how the instructions name its arguments, and the arguments themselves.</summary>
+internal sealed record DailyReading(string Tool, string? Text, string Arguments);
+
 /// <summary>
 /// The prompts, in code so they are reviewed like code. Each is fixed for a run: the system prompt and
 /// the tools never change between turns, so the conversation stays append-only.
@@ -145,6 +148,26 @@ internal static class AnalystPrompts
     internal static string Coverage(bool spanish) => spanish ? "Cobertura" : "Coverage";
 
     /// <summary>
+    /// What the daily review reads, in order of importance: the instructions, the simulated run and the tests take it
+    /// from here, so a reading that no longer works fails a test instead of leaving an area unknown every day.
+    /// </summary>
+    internal static readonly IReadOnlyList<DailyReading> DailyPlan =
+    [
+        new("coverage", "24h", """{"range":"24h"}"""),
+        new("web_summary", "24h, every site", """{"range":"24h","site":0}"""),
+        new("host_inventory", "all", """{"kind":"all"}"""),
+        new("rdp_sessions", "24h", """{"range":"24h"}"""),
+        new("top_sources", "24h, limit 10", """{"range":"24h","limit":10}"""),
+        new("listening_ports", null, "{}"),
+        new("iis_posture", null, "{}"),
+        new("host_health", null, "{}"),
+        new("attack_timeline", "7d", """{"range":"7d"}""")
+    ];
+
+    /// <summary>The closer looks the daily review may add. With <see cref="DailyPlan"/> they leave one call of the default limit unused.</summary>
+    internal const int DailyCloserLooks = 2;
+
+    /// <summary>
     /// The daily review asks for the same readings and the same table every day, so two days can be compared and an area
     /// nobody could read is seen as that. Its nine readings leave room for two closer looks under the default limit.
     /// </summary>
@@ -154,17 +177,20 @@ internal static class AnalystPrompts
         string[] areas = spanish
             ? ["Señales de intrusión", "Escritorio remoto y SQL Server", "Sitios web", "Tus bloqueos", "Puertos abiertos", "Configuración de IIS", "Salud y actualizaciones", "Lo que WPShield registró"]
             : ["Signs of a break-in", "Remote Desktop and SQL Server", "Web sites", "Your blocks", "Open ports", "IIS settings", "Health and updates", "What WPShield recorded"];
+        var readings = string.Join(", ", DailyPlan.Select(reading => reading.Text is { } text ? $"{reading.Tool} ({text})" : reading.Tool));
         var columns = spanish ? "Área, Estado, Evidencia" : "Area, State, Evidence";
         return $"""
             Your task is the daily review: the page the operator reads every day to know what is most critical on the whole server, not only who attacks it.
 
-            Make these nine calls first, together in one round when you can: coverage (24h), web_summary (24h, every site), host_inventory (all), rdp_sessions (24h), top_sources (24h, limit 10), listening_ports, iis_posture, host_health, and attack_timeline (7d), which shows whether the failed logons of the last day are more or fewer than usual. It says nothing about the web, so compare web traffic with earlier days only after reading them. Then at most two closer looks at whatever is most critical. Never use your last call. If you have fewer calls than that, make them in this order, and call {unknown} every area you did not read.
+            Make these {DailyPlan.Count} calls first, together in one round when you can: {readings}. Then at most {DailyCloserLooks} closer looks at whatever is most critical. Never use your last call. If you have fewer calls than that, make them in this order, and call {unknown} every area you did not read.
+
+            attack_timeline shows whether the failed logons of the last day are more or fewer than usual: compare its 6-hour buckets with the same hours of the days before, and never add them up. It says nothing about the web, so compare web traffic with earlier days only after reading them.
 
             {Findings(spanish)} starts with one table, columns {columns}, with exactly these eight rows in this order: {string.Join("; ", areas)}. State is one of these words:
             - {critical}: it needs the operator today. Somebody may already be inside (a stray PHP file that answered, a new administrator account), a door is open to anybody (a listener whose red is true), IIS has a finding whose severity is critical, or the server or WPShield is about to stop working or stop seeing.
             - {attention}: the operator should look at it this week, or only the operator can tell whether it is theirs, such as a Remote Desktop logon, a new service or a new task.
             - {fine}: only when its reading is current and complete and shows neither.
-            - {unknown}: it was not read, or the reading is stale, partial or withheld in the part that matters. Never {fine}.
+            - {unknown}: it was not read, or the reading is stale or partial in the part that matters. Never {fine}. A withheld name is not {unknown}: the counts and the changes decide the state, and the row says where the operator sees the name.
             How many attacks there were is never {critical} by itself: every server on the internet is attacked all day. What got an answer, what got in and what is open decide the state. After the table, write one short paragraph for each {critical} area and then each {attention} area: what was seen, when, and whether it is new. A weakness that was already there keeps its state, in one line that says it is still there. Say nothing more about the rest.
 
             {ShortAnswer(spanish)} starts with the most critical thing in plain words. Say that nothing is critical only when no area is {critical}, and name every area that is {unknown}.
