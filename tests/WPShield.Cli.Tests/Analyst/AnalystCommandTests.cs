@@ -324,6 +324,23 @@ public sealed class AnalystCommandTests : IDisposable
     }
 
     [Fact]
+    public void TheDailyReviewRunsOverOneDayAndIsStoredAsOne()
+    {
+        Enable();
+
+        var (exit, output, _) = Run("daily", "--simulated");
+
+        Assert.Equal(0, exit);
+        Assert.Contains("daily review, last 24h", output, StringComparison.Ordinal);
+        using var reports = AnalystReportStore.OpenReadOnly(ReportStore)!;
+        var report = Assert.Single(reports.Recent(10));
+        Assert.Equal(("daily", "24h"), (report.Role, report.Subject));
+        Assert.True(reports.LatestAnswered(AnalystRole.Daily)!.Value.Complete);
+        Assert.Throws<CliArgumentException>(() => Run("daily", "--since", "7d"));
+        Assert.Throws<CliArgumentException>(() => Run("daily", "7d"));
+    }
+
+    [Fact]
     public void TheLabelFollowsTheLanguageSetting()
     {
         Enable();

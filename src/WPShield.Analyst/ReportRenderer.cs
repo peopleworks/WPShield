@@ -118,6 +118,7 @@ internal static partial class ReportRenderer
         var what = report.Role switch
         {
             "digest" => es ? $"resumen de las últimas {report.Subject}" : $"digest of the last {report.Subject}",
+            "daily" => es ? $"revisión diaria, últimas {report.Subject}" : $"daily review, last {report.Subject}",
             "investigate" => es ? $"investigación de {report.Subject}" : $"investigation of {report.Subject}",
             _ => es ? "pregunta" : "question"
         };

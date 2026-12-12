@@ -462,6 +462,17 @@ internal sealed class AnalystReportStore : IDisposable
         return command.ExecuteScalar() is long timestamp ? FromMs(timestamp) : null;
     }
 
+    /// <summary>The newest report of a role that holds an answer, complete or partial: one that failed or was cancelled reviewed nothing.</summary>
+    public (DateTimeOffset Started, bool Complete)? LatestAnswered(AnalystRole role)
+    {
+        using var command = Command("""
+            SELECT started_ts, status FROM reports WHERE role = $role AND status IN ($completed, $partial)
+            ORDER BY started_ts DESC, id DESC LIMIT 1;
+            """, null, ("$role", AnalystPrompts.RoleName(role)), ("$completed", ReportStatus.Completed), ("$partial", ReportStatus.Partial));
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? (FromMs(reader.GetInt64(0)), reader.GetString(1) == ReportStatus.Completed) : null;
+    }
+
     public (long Id, IReadOnlyList<OllamaContextReading> Readings)? LatestOllamaContext(string model)
     {
         if (schemaVersion < 3) return null;

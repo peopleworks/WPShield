@@ -257,8 +257,19 @@ internal sealed class CommandCenterTiles(bool spanish)
     {
         var status = read is null ? NoData : !read.AnalystConfigured ? L("Not configured", "Sin configurar")
             : L("Configured · open analyst for usage and reports", "Configurado · abre el analista para ver el uso y los informes");
-        return new(CommandSection.Analyst, L("AI analyst", "Analista de IA"), status, CommandTone.Grey, []);
+        var metrics = read is not { AnalystConfigured: true } ? Array.Empty<CommandMetric>()
+            : [new(L("Last daily review", "Última revisión diaria"), Daily(read), Tooltip: L(
+                "The whole server over the last 24 hours, the most critical first. Nothing is sent until you press Send.",
+                "Todo el servidor en las últimas 24 horas, lo más crítico primero. No se envía nada hasta que pulses Enviar."))];
+        return new(CommandSection.Analyst, L("AI analyst", "Analista de IA"), status, CommandTone.Grey, metrics);
     }
+
+    private string Daily(CommandCenterRead read) => read.Daily switch
+    {
+        { Read: false } => Unknown,
+        { At: null } => L("None yet", "Ninguna todavía"),
+        { At: { } at } daily => Time(at) + (daily.Complete ? "" : L(" · partial", " · parcial"))
+    };
 
     private CommandTile Outbound() => new(CommandSection.Outbound,
         L("Outbound from web processes", "Conexiones salientes de procesos web"),

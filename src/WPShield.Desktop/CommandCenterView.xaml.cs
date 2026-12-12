@@ -33,12 +33,16 @@ public partial class CommandCenterView : UserControl
         InitializeComponent();
         Heading.Text = L("Command center", "Centro de mando");
         RefreshButton.Content = L("Refresh", "Actualizar");
+        DailyButton.Content = L("Daily review", "Revisión diaria");
+        DailyButton.ToolTip = L("Asks the AI analyst what is most critical on this server today. You press Send.",
+            "Pregunta al analista de IA qué es lo más crítico del servidor hoy. Tú pulsas Enviar.");
         ReadingTime.Text = L("Reading the evidence store…", "Leyendo el almacén de evidencia…");
         Tiles.ItemsSource = presentation.Build(null);
         timer.Tick += async (_, _) => await LoadAsync();
     }
 
     internal Action<CommandTile>? OpenTile { get; set; }
+    internal Action? OpenDaily { get; set; }
     internal bool Live => timer.IsEnabled;
     internal Task PendingReads => loading ?? Task.CompletedTask;
 
@@ -113,6 +117,8 @@ public partial class CommandCenterView : UserControl
     }
 
     private async void OnRefresh(object sender, RoutedEventArgs e) => await LoadAsync();
+
+    private void OnDaily(object sender, RoutedEventArgs e) => OpenDaily?.Invoke();
 
     private void OnTile(object sender, RoutedEventArgs e)
     {

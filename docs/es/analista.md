@@ -25,6 +25,7 @@ informes y los presupuestos.
 | --- | --- |
 | `wpshield analyst status` | Si está encendido, el proveedor y el modelo, si la clave está presente (sí o no, nunca la clave), las ejecuciones y tokens de hoy frente a los presupuestos, y qué sale del servidor con este proveedor |
 | `wpshield analyst test` | Comprueba el proveedor sin generar una respuesta cuando es posible. Con Ollama comprueba la conexión, el modelo instalado y el soporte de herramientas. Con el Relay muestra el proyecto de `/v1/auth/whoami` |
+| `wpshield analyst daily` | [La revisión diaria](#la-revisión-diaria): todo el servidor en las últimas 24 horas, lo más crítico primero |
 | `wpshield analyst digest [--since 24h]` | Qué pasó en el periodo, qué cambió frente al periodo anterior, qué orígenes y redes importan, qué huecos de cobertura dejan incompleto el cuadro y qué hacer a mano |
 | `wpshield analyst investigate <dirección o red>` | Un origen a fondo: `203.0.113.7` o `203.0.113.0/24` (sin bits de host) |
 | `wpshield analyst ask "<pregunta>"` | Una respuesta a su pregunta a partir de la evidencia |
@@ -33,7 +34,7 @@ informes y los presupuestos.
 | `wpshield analyst reports [--last 20]` | Los últimos informes guardados, del más nuevo al más viejo |
 | `wpshield analyst show <id>` | Un informe con el ID de conversación y el número de turno |
 
-Todas las formas aceptan `--store <ruta>` para un almacén de evidencia en otro sitio. `digest`,
+Todas las formas aceptan `--store <ruta>` para un almacén de evidencia en otro sitio. `daily`, `digest`,
 `investigate` y `ask` aceptan además `--simulated`: el ciclo completo contra las herramientas reales,
 con un proveedor guionizado que no envía nada a ninguna parte ni pregunta a ningún modelo; sirve para
 ver el flujo antes de tener una clave.
@@ -205,6 +206,7 @@ presupuesto de tokens de entrada de pago que la CLI.
 
 | Análisis guiado | Datos y pregunta |
 | --- | --- |
+| Revisión diaria | Sin datos de entrada; qué es lo más crítico de todo el servidor en las últimas 24 horas, en las mismas ocho áreas cada día. Vea [la revisión diaria](#la-revisión-diaria) |
 | Resumen | Periodo; qué pasó, qué cambió y qué debería revisar el operador |
 | Concentración por origen | Periodo; qué redes y direcciones concentran más inicios de sesión fallidos y señales de ataque web, cuáles aparecen en ambos grupos y qué huecos afectan la clasificación |
 | Investigar un origen | Dirección IP, red IPv4 `/24` o IPv6 `/64` sin bits de host; historial y decisiones registradas sobre el origen |
@@ -234,6 +236,35 @@ y **Cobertura** aparece plegada, con un conteo cuando las brechas están en una 
 **Copiar respuesta** copia el texto original depurado, sin secretos, con sus caracteres de formato
 y el rótulo de opinión.
 
+## La revisión diaria
+
+Una página para leer cada día: qué es lo más crítico de todo el servidor, no solo quién lo ataca. Pulse **Revisión diaria**
+en el centro de mando, elíjala en el analista o ejecute `wpshield analyst daily`. En el escritorio no se envía nada hasta
+que pulse **Enviar**. La tarjeta **Analista de IA** dice cuándo se hizo la última y si quedó parcial.
+
+Los **Hallazgos** empiezan con una tabla que tiene las mismas ocho filas cada día, para poder comparar dos días:
+
+| Área | Qué decide su estado |
+| --- | --- |
+| Señales de intrusión | Un archivo PHP suelto que respondió; una cuenta, un servicio o una tarea que apareció |
+| Escritorio remoto y SQL Server | Quién entró y desde cuántas direcciones, y los inicios fallidos frente a los últimos siete días |
+| Sitios web | Los sitios más atacados y, sobre todo, qué obtuvo respuesta |
+| Tus bloqueos | Los orígenes que siguen atacando y que sus reglas aún no bloquean |
+| Puertos abiertos | Qué dejan abierto a cualquier dirección las reglas del Firewall de Windows |
+| Configuración de IIS | Los hallazgos de `wpshield audit` |
+| Salud y actualizaciones | Disco, memoria, reinicios inesperados y qué dice Windows de sus actualizaciones |
+| Lo que WPShield registró | Dónde no se registró nada, y por eso no se puede afirmar nada |
+
+Cada fila tiene un estado. **CRÍTICO** lo necesita hoy. **ATENCIÓN** puede esperar unos días, o solo usted puede decir si es
+suyo, como una entrada por Escritorio remoto o una tarea nueva. **BIEN** exige una lectura vigente y completa. **SIN DATOS**
+significa que nadie pudo mirar, y nunca se muestra como bien. La cantidad de ataques nunca es crítica por sí sola: a todo
+servidor en internet lo atacan todo el día. **Qué revisar** tiene cinco pasos como máximo, el más crítico primero.
+
+Planea nueve lecturas y dos más como máximo, dentro del límite de 12 que viene por defecto. Si `analyst.max_tool_calls` es
+menor, se le pide que diga **SIN DATOS** en las áreas a las que no llegó. Como en todo informe, los estados son la opinión
+de un modelo, que puede ignorar este formato: mire la evidencia antes de actuar. Para tener la revisión lista cada mañana,
+cree usted a mano la tarea programada, como se explica [más abajo](#límites-y-presupuestos).
+
 ## Formato de la respuesta
 
 Se le pide al analista que siga el orden **Respuesta corta → Hallazgos → Qué revisar → Cobertura**
@@ -248,7 +279,7 @@ línea y tablas con barras verticales. Una columna se alinea como indica su fila
 imágenes, HTML y bloques de código no se interpretan: nada se abre ni se ejecuta. El aviso de que
 algo puede aflojar la protección sigue apareciendo en una línea o fila con formato.
 
-`wpshield analyst ask`, `digest`, `investigate` y `show` usan ese formato en una consola interactiva.
+`wpshield analyst ask`, `daily`, `digest`, `investigate` y `show` usan ese formato en una consola interactiva.
 Use **`--plain`** para conservar exactamente la salida de texto anterior, por ejemplo
 `wpshield analyst show 42 --plain`. Al redirigir la salida estándar esto ocurre automáticamente.
 El formato no cambia el informe guardado.
@@ -309,7 +340,7 @@ completo, haga una pregunta más concreta o suba `analyst.max_tool_calls`; ningu
 **Nada inicia una ejecución por sí solo.** Ninguna detección, decisión ni volumen de ataque llama nunca
 al analista: un atacante no debe poder inflarle la factura. Una ejecución empieza al pulsar
 **Enviar**, al escribir un comando o cuando una tarea programada **que usted crea a mano** ejecuta
-`wpshield analyst digest`. Esa tarea tiene que correr elevada, con una cuenta que tenga acceso a
+`wpshield analyst daily` o `digest`. Esa tarea tiene que correr elevada, con una cuenta que tenga acceso a
 la clave si el proveedor la requiere.
 
 ## Informes

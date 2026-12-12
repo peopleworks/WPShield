@@ -31,7 +31,8 @@ public sealed partial class EvidenceToolsTests
         ("rdp_sessions", t => t.RdpSessions()),
         ("host_inventory accounts", t => t.HostInventory("accounts")),
         ("host_inventory services", t => t.HostInventory("services")),
-        ("host_inventory tasks", t => t.HostInventory("tasks"))
+        ("host_inventory tasks", t => t.HostInventory("tasks")),
+        ("host_inventory all", t => t.HostInventory("all"))
     ];
 
     // ---------------------------------------------------------------------------------------------
@@ -249,6 +250,34 @@ public sealed partial class EvidenceToolsTests
         Assert.Equal(1, (long)result["changes_last_7_days"]!["count"]!);
         Assert.Equal("added", (string)result["changes_last_7_days"]!["changes"]![0]!["change"]!);
         Assert.Contains(Notes(answer), n => n.Contains("Arguments are never stored", StringComparison.Ordinal));
+    }
+
+    /// <summary>The daily review reads the three at once: counts and changes, without the lists, and an unread one says so.</summary>
+    [Fact]
+    public void TheThreeInventoriesInOneAnswerAreCountsAndChanges()
+    {
+        Seed(extra: SeedHost);
+        var answer = Ok(Tools().HostInventory("All"));
+
+        var result = answer["result"]!;
+        Assert.Equal("all", (string)result["kind"]!);
+        Assert.Equal(1, (long)result["tasks"]!["flagged"]!);
+        Assert.Equal("added", (string)result["tasks"]!["changes_last_7_days"]!["changes"]![0]!["change"]!);
+        Assert.True((bool)result["accounts"]!["full_name_targeted"]!);
+        foreach (var kind in HostFacts.InventoryKinds) Assert.Null(result[kind]![kind]);
+        Assert.Equal(3, answer["coverage"]!["snapshots"]!.AsArray().Count);
+    }
+
+    [Fact]
+    public void AnInventoryNobodyReadIsSaidInTheOneAnswerToo()
+    {
+        Seed(extra: store => new HostFactsWriter(store).Write(HostFactReading.Of(HostFacts.Inventory, HostFacts.Services, Now.AddMinutes(-1), new HostServices([], 0))));
+        var result = Ok(Tools().HostInventory("all"))["result"]!;
+
+        Assert.True((bool)result["services"]!["read"]!);
+        Assert.False((bool)result["accounts"]!["read"]!);
+        Assert.False((bool)result["tasks"]!["read"]!);
+        Assert.False((bool)result["read"]!);
     }
 
     // ---------------------------------------------------------------------------------------------

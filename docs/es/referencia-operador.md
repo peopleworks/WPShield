@@ -27,6 +27,7 @@
 | ¿Puedo etiquetar o permitir una dirección donde la veo? | Selecciónala en **Ataques** y elige **Etiquetar…** o **Permitir…** | Asigna la etiqueta de esa dirección exacta, o añade la dirección exacta (nunca su red) a `defense.allow` tras una confirmación que dice que el motor nunca decidirá contra ella y avisa con recuentos si parece un atacante. Requiere elevación y un motivo, y se registra como un cambio de Ajustes. [Etiquetar y Permitir](diseno-sensor-red.md#ataques) |
 | ¿Cómo pongo un nombre a la dirección de mi oficina? | Abre **Ajustes** en el escritorio, o `wpshield settings set labels.addresses --value-file labels.json --reason "..."` | Las etiquetas aparecen en la CLI y en Ataques. Solo anotan direcciones. La ventana edita cada ajuste sin archivo JSON; **Mi conexión actual** añade la dirección que este servidor ve para tu sesión de Escritorio remoto. Cambiar un ajuste requiere elevación y un motivo, y se registra quién lo hizo, por qué y cuándo surte efecto. [Ventana de ajustes](diseno-sensor-red.md#ventana-de-ajustes) · [Ajustes](diseno-sensor-red.md#ajustes) |
 | ¿Puedo preguntar a un asistente? | `wpshield mcp`, iniciado por Claude Desktop o Claude Code | MCP de solo lectura para totales, orígenes, historial, cronología, cobertura y decisiones registradas, la evidencia de los logs de IIS, si sus propias reglas del firewall ya bloquean cada origen, y los datos del host (salud y reinicios inesperados, sitios y postura de IIS, puertos a la escucha, sesiones RDP, cuentas, servicios y tareas) desde las instantáneas del recolector. Trabaja sin puertos. El asistente requiere elevación en el servidor y envía las respuestas a su proveedor de modelo. Los nombres de cuentas requieren autorización en los ajustes (`mcp.detailed_records`), y los nombres del propio servidor también (`mcp.host_details`). [Servidor MCP](servidor-mcp.md) |
+| ¿Qué es lo más crítico de este servidor hoy? | Pulsa **Revisión diaria** en el centro de mando del escritorio o ejecuta `wpshield analyst daily` | El analista de IA mira ocho áreas de todo el servidor en las últimas 24 horas y le da un estado a cada una, lo más crítico primero. Un área que nadie pudo leer lo dice. En el escritorio no se envía nada hasta que pulsas **Enviar**. Es una opinión, no evidencia, y necesita el analista encendido. [La revisión diaria](analista.md#la-revisión-diaria) |
 | ¿Puede WPShield escribirme un resumen de los ataques? | Abre **Analista** en el escritorio o ejecuta `wpshield analyst digest` después de `wpshield analyst status` | Un analista de IA opcional, apagado por defecto, con Anthropic, OpenAI, Ollama o el Relay de PeopleWorks. Ollama no requiere clave. Los demás la leen del entorno o del Administrador de credenciales de Windows de tu cuenta. El escritorio previsualiza las preguntas guiadas antes de que decidas enviarlas. La evidencia va al proveedor que elijas. Nunca bloquea ni cambia nada y cada informe es una opinión, no evidencia. Requiere elevación. [Analista de IA](analista.md) · [Configurar OpenAI](analista.md#configurar-openai) · [Configurar Ollama](analista.md#configurar-ollama) |
 | ¿Cuánto tráfico usa un adaptador? | Abre **Tráfico por adaptador** | Compara bytes recibidos y enviados por segundo en una interfaz de Windows sin depender de Npcap. [Monitor de escritorio](diseno-sensor-red.md#monitor-de-escritorio) |
 | ¿Cuánto tráfico pasa por ciertos puertos TCP o UDP? | Abre **Tráfico por puerto** | Escribe o selecciona puertos y elige un adaptador de captura. La gráfica muestra bytes IP por segundo y cobertura por intervalo. Requiere Npcap y elevación. [Historial de tráfico](diseno-sensor-red.md#historial-de-tráfico) |
@@ -51,8 +52,8 @@ Un seguimiento envía al proveedor el texto acotado de preguntas y respuestas pr
 ejecución del presupuesto diario. [Conversaciones y divulgación](analista.md#conversaciones)
 
 El analista recibe el orden **Respuesta corta → Hallazgos → Qué revisar → Cobertura**. El escritorio
-pliega la cobertura sin quitarla. En una terminal interactiva `ask`, `digest`, `investigate` y `show`
-dan formato a la respuesta; usa `--plain` o redirige la salida estándar para conservar la salida
+pliega la cobertura sin quitarla. En una terminal interactiva `ask`, `daily`, `digest`, `investigate` y
+`show` dan formato a la respuesta; usa `--plain` o redirige la salida estándar para conservar la salida
 de texto anterior. [Formato de la respuesta](analista.md#formato-de-la-respuesta)
 
 ### Centro de mando del escritorio
@@ -77,7 +78,9 @@ y con el servicio detenido. [Modo de solo recolección y permisos](despliegue.md
   muestra el resultado **según las reglas del Firewall de Windows**. Las lecturas ausentes o
   ilegibles indican su estado. Si pasó la hora prevista de la próxima lectura, la instantánea se
   marca **CADUCADA** y muestra su antigüedad.
-- **Analista de IA** abre la misma ventana que la navegación principal. Revisa el proveedor, el
+- **Analista de IA** abre la misma ventana que la navegación principal. Su tarjeta dice cuándo se hizo la última
+  [revisión diaria](analista.md#la-revisión-diaria), y **Revisión diaria**, encima de las tarjetas, abre el
+  analista con ella elegida. Revisa el proveedor, el
   presupuesto de hoy y qué sale del servidor antes de enviar una pregunta. **Analizar con IA…** en
   una fila de Ataques, Web, Redes o Protección rellena el origen sin enviar nada, y **Analizar la
   exposición con IA…** en un puerto local elige la guía de exposición. La lista de conversaciones y

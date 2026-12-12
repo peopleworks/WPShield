@@ -163,9 +163,9 @@ internal sealed class WPShieldMcpTools(EvidenceTools tools)
         Result("rdp_sessions", () => tools.RdpSessions(range));
 
     [McpServerTool(Name = "host_inventory", Title = "Host: accounts, services or tasks", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("One inventory of this server. accounts: local accounts, whether enabled, administrator or Remote Desktop user, last logon and password age, and whether attackers try a local account's full name (a yes or no and a count; the names are never stored). services and tasks: those that are not Microsoft's, with the kind of account they run as, the executable's file name, whether it is signed, and flags for what their arguments contained (the arguments are never stored). Each with the changes of the last 7 days." + HostSnapshot + HostNames + Safety)]
+    [Description("One inventory of this server. accounts: local accounts, whether enabled, administrator or Remote Desktop user, last logon and password age, and whether attackers try a local account's full name (a yes or no and a count; the names are never stored). services and tasks: those that are not Microsoft's, with the kind of account they run as, the executable's file name, whether it is signed, and flags for what their arguments contained (the arguments are never stored). Each with the changes of the last 7 days. all: the three at once in counts, with what changed and no list." + HostSnapshot + HostNames + Safety)]
     public CallToolResult HostInventory(
-        [Description("accounts, services or tasks.")] string kind) =>
+        [Description("accounts, services, tasks or all.")] string kind) =>
         Result("host_inventory", () => tools.HostInventory(kind));
 
     /// <summary>

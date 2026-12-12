@@ -19,7 +19,7 @@ namespace WPShield.Cli;
 /// </para>
 /// <para>
 /// <b>A person starts every run.</b> Nothing event-driven calls the analyst, and
-/// a scheduled digest exists only if the operator creates the scheduled task by hand.
+/// a scheduled review exists only if the operator creates the scheduled task by hand.
 /// </para>
 /// </remarks>
 internal static class AnalystCommand
@@ -33,6 +33,8 @@ internal static class AnalystCommand
                                                       what leaves this host for the chosen provider
           wpshield analyst test                       check the provider and the key without a model call
                                                       where the provider allows it (Relay: whoami)
+          wpshield analyst daily                      the whole server over the last 24 hours, the most
+                                                      critical first: the page to read every day
           wpshield analyst digest [--since 24h]       what happened, what changed, what matters, the gaps
           wpshield analyst investigate <ip|network>   one source in depth, such as 203.0.113.7 or 203.0.113.0/24
           wpshield analyst ask "<question>"           an answer to your question from the evidence
@@ -44,9 +46,9 @@ internal static class AnalystCommand
                                                       Manager, typed at a prompt that does not show it
           wpshield analyst key remove <provider>      remove the saved key
 
-          Every form takes --store <path> (the evidence store). digest, investigate and ask take
-          --simulated: the whole loop against the real tools with a scripted provider that sends nothing.
-          ask, digest, investigate and show take --plain. Redirecting standard output also prints plain text.
+          Every form takes --store <path> (the evidence store). daily, digest, investigate and
+          ask take --simulated: the whole loop against the real tools with a scripted provider that sends nothing.
+          ask, daily, digest, investigate and show take --plain. Redirecting standard output also prints plain text.
 
         Off by default. Before a run: an elevated prompt, and
           wpshield settings set analyst.provider anthropic --reason "..."   (anthropic, openai, ollama or relay)
@@ -107,13 +109,13 @@ internal static class AnalystCommand
             {
                 "status" => Status(positionals, options, output, service),
                 "test" => Test(positionals, options, output, service, token),
-                "digest" or "investigate" or "ask" => Analyse(verb, positionals, options, reportOutput, service, token),
+                "daily" or "digest" or "investigate" or "ask" => Analyse(verb, positionals, options, reportOutput, service, token),
                 "conversations" => Conversations(positionals, options, output, service),
                 "reports" => Reports(positionals, options, output, service),
                 "show" => Show(positionals, options, reportOutput, error, service),
                 "key" => Key(positionals, options, output, host),
                 _ => throw new CliArgumentException(
-                    $"Unknown analyst action '{NetworkMonitorCommand.ConsoleLabel(verb)}'. Use status, test, digest, investigate, ask, reports, show or key.")
+                    $"Unknown analyst action '{NetworkMonitorCommand.ConsoleLabel(verb)}'. Use status, test, daily, digest, investigate, ask, reports, show or key.")
             };
         }
         catch (EvidenceAccessException ex)
@@ -410,6 +412,10 @@ internal static class AnalystCommand
     {
         switch (verb)
         {
+            case "daily":
+                options.RejectUnknown("--store", "--simulated", "--plain");
+                Positionals(positionals, 1, "analyst daily takes no argument: it always reviews the last 24 hours.");
+                return (AnalystRole.Daily, AnalystQuestions.DailyRange, null);
             case "digest":
                 options.RejectUnknown("--store", "--since", "--simulated", "--plain");
                 Positionals(positionals, 1, "analyst digest takes no argument; use --since.");

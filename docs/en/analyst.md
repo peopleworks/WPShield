@@ -24,6 +24,7 @@ The CLI and desktop use the same providers, read-only tools, report store and bu
 | --- | --- |
 | `wpshield analyst status` | Whether it is on, the provider and model, whether the key is present (yes or no, never the key), today's runs and tokens against the budgets, and what leaves the host for this provider |
 | `wpshield analyst test` | Checks the provider without generating an answer where possible. For Ollama it checks reachability, the installed model and tool support. For the Relay it prints the project from `/v1/auth/whoami` |
+| `wpshield analyst daily` | [The daily review](#the-daily-review): the whole server over the last 24 hours, the most critical first |
 | `wpshield analyst digest [--since 24h]` | What happened in the period, what changed against the period before, which sources and networks matter, which coverage gaps make the picture incomplete, and what to do by hand |
 | `wpshield analyst investigate <address or network>` | One source in depth: `203.0.113.7` or `203.0.113.0/24` (no host bits) |
 | `wpshield analyst ask "<question>"` | An answer to your question from the evidence |
@@ -32,8 +33,8 @@ The CLI and desktop use the same providers, read-only tools, report store and bu
 | `wpshield analyst reports [--last 20]` | The latest stored reports, newest first |
 | `wpshield analyst show <id>` | One report with its conversation ID and turn number |
 
-Every form takes `--store <path>` for an evidence store somewhere else. `digest`, `investigate` and
-`ask` also take `--simulated`: the whole loop against the real tools, with a scripted provider that
+Every form takes `--store <path>` for an evidence store somewhere else. `daily`, `digest`,
+`investigate` and `ask` also take `--simulated`: the whole loop against the real tools, with a scripted provider that
 sends nothing anywhere and asks no model - a way to see the flow before you have a key.
 
 Like every reader of the evidence store, it needs an **elevated prompt**: the store's folder admits
@@ -195,6 +196,7 @@ the day's runs and the same paid input-token budget as the CLI.
 
 | Guided analysis | Inputs and question |
 | --- | --- |
+| Daily review | No inputs; what is most critical on the whole server in the last 24 hours, in the same eight areas every day. See [the daily review](#the-daily-review) |
 | Digest | Range; what happened, what changed, and what the operator should review |
 | Concentration by source | Range; which networks and addresses account for most failed logons and web attack signals, which appear in both, and what gaps affect the ranking |
 | Investigate a source | IP address, IPv4 `/24` or IPv6 `/64` network with no host bits; the source's history and recorded decisions |
@@ -223,6 +225,35 @@ read-only tool calls as they happen and the answer when it arrives. The short an
 and **Coverage** starts collapsed, with a gap count when the gaps are listed as items.
 **Copy answer** copies the cleaned, redacted source text, with its formatting characters and opinion label.
 
+## The daily review
+
+One page to read every day: what is most critical on the whole server, not only who attacks it. Press **Daily review** in
+the command center, choose it in the analyst, or run `wpshield analyst daily`. In the desktop nothing is sent until you
+press **Send**. The **AI analyst** tile says when the last one was made, and whether it was partial.
+
+**Findings** starts with one table that has the same eight rows every day, so you can compare two days:
+
+| Area | What decides its state |
+| --- | --- |
+| Signs of a break-in | A stray PHP file that answered; an account, service or task that appeared |
+| Remote Desktop and SQL Server | Who logged on and from how many addresses, and the failed logons against the last seven days |
+| Web sites | The most attacked sites, and above all what got an answer |
+| Your blocks | The sources that still attack and that your rules do not block yet |
+| Open ports | What the Windows Firewall rules leave open to any address |
+| IIS settings | The findings of `wpshield audit` |
+| Health and updates | Disk, memory, unexpected restarts and what Windows says about its updates |
+| What WPShield recorded | Where nothing was recorded, so nothing can be said |
+
+Each row has one state. **CRITICAL** needs you today. **ATTENTION** can wait some days, or only you can say whether it is
+yours, such as a Remote Desktop logon or a new task. **FINE** needs a current and complete reading. **UNKNOWN** means nobody
+could look, and it is never shown as fine. The number of attacks is never critical by itself: every server on the internet
+is attacked all day. **What to check** has five steps at most, the most critical first.
+
+It plans nine readings and at most two more, inside the default limit of 12. If `analyst.max_tool_calls` is lower, the areas
+it did not reach are asked to say **UNKNOWN**. As in every report, the states are a model's opinion, and it can ignore this
+format: look at the evidence before you act. To have the review ready each morning, create the scheduled task by hand, as
+[below](#bounds-and-budgets).
+
 ## Answer format
 
 The analyst is asked to use **Short answer → Findings → What to check → Coverage** in the configured
@@ -235,7 +266,7 @@ pipe tables. A column is aligned as its separator row states (`---:` right, `:--
 200 characters stays literal text. Links, URLs, images, HTML, and fenced code are never interpreted;
 nothing is clickable or runs. The loosening warning still appears on a formatted line or table row.
 
-`wpshield analyst ask`, `digest`, `investigate` and `show` use that format in an interactive console.
+`wpshield analyst ask`, `daily`, `digest`, `investigate` and `show` use that format in an interactive console.
 Use **`--plain`** to keep the previous text output exactly, for example `wpshield analyst show 42 --plain`.
 Redirected standard output does this automatically. Formatting does not change the stored report.
 
@@ -290,7 +321,7 @@ For a complete analysis, ask a narrower question or raise `analyst.max_tool_call
 
 **Nothing starts a run by itself.** No detection, decision or attack volume ever calls the analyst; an
 attacker must not be able to run up your bill. A run starts when you press **Send**, type a command, or when a
-scheduled task **you create by hand** runs `wpshield analyst digest`. Such a task has to run elevated,
+scheduled task **you create by hand** runs `wpshield analyst daily` or `digest`. Such a task has to run elevated,
 as the account with access to any key the provider requires.
 
 ## Reports

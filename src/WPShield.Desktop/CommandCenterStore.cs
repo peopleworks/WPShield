@@ -1,3 +1,4 @@
+using WPShield.Analyst;
 using WPShield.Cli;
 using WPShield.Evidence;
 
@@ -13,10 +14,14 @@ internal sealed record CommandLogons(EvidenceSummary LastHour, CoverageReport Ho
 internal sealed record CommandWeb(WebSummary Summary, IReadOnlyList<WebSiteCoverage> Sites, int ReadSites,
     bool Complete, bool HasData);
 
+/// <summary>The last daily review that holds an answer.</summary>
+/// <param name="Read">False when the reports could not be read: then whether there is one is unknown.</param>
+internal sealed record CommandDailyReview(bool Read, DateTimeOffset? At = null, bool Complete = false);
+
 internal sealed record CommandCenterRead(DateTimeOffset At, CollectorReading Collector, DateTimeOffset? NewestRecord,
     IReadOnlyList<HostFactReading> Facts, CommandLogons Logons, CommandWeb Web,
     IReadOnlyList<HostRestart> Restarts, IReadOnlyList<HealthHour> HealthHistory, IReadOnlyList<PosturePoint> PostureHistory,
-    bool AnalystConfigured)
+    bool AnalystConfigured, CommandDailyReview Daily)
 {
     internal HostFactReading? Fact(string name, string? kind = null) => Facts.FirstOrDefault(f => f.Fact == name && f.Kind == kind);
 }
@@ -78,6 +83,20 @@ internal sealed class CommandCenterStore(string path, Func<bool> elevated)
         var configured = settings.Get(AnalystSettings.Enabled)?.GetValue<bool>() == true &&
             settings.Get(AnalystSettings.Provider)?.GetValue<string>() is { Length: > 0 };
         return new(now, collector, newest, facts, logons, webRead, restarts, host.HealthHourly(hourStart.AddHours(-23), end),
-            host.PostureHistory(now.AddDays(-30), end), configured);
+            host.PostureHistory(now.AddDays(-30), end), configured, Daily());
+    }
+
+    /// <summary>The reports are a file of their own: one that cannot be read never hides the rest of the command center.</summary>
+    private CommandDailyReview Daily()
+    {
+        try
+        {
+            using var reports = AnalystReportStore.OpenReadOnly(AnalystReportStore.PathBeside(path));
+            return reports?.LatestAnswered(AnalystRole.Daily) is { } last ? new(true, last.Started, last.Complete) : new(true);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return new(false);
+        }
     }
 }

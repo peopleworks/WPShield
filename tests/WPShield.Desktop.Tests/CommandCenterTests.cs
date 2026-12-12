@@ -3,6 +3,7 @@ using System.Net;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using WPShield.Analyst;
 using WPShield.Evidence;
 using WPShield.Evidence.Decisions;
 using Xunit;
@@ -234,6 +235,43 @@ public sealed class CommandCenterTests
             Assert.Contains("open analyst for usage and reports", tile.Status, StringComparison.Ordinal);
         });
 
+    /// <summary>The operator sees whether today's review was made; reports that cannot be read are unknown, never "none yet".</summary>
+    [Theory]
+    [InlineData("none", "None yet")]
+    [InlineData("complete", "2026-11-26 08:00 UTC")]
+    [InlineData("partial", "2026-11-26 08:00 UTC · partial")]
+    [InlineData("damaged", "Unknown")]
+    public Task TheAnalystTileSaysWhenTheLastDailyReviewWas(string reports, string expected) =>
+        Verify(store =>
+        {
+            var settings = new EvidenceSettings(store);
+            settings.Set(AnalystSettings.Enabled, "true", "test", "synthetic configuration");
+            settings.Set(AnalystSettings.Provider, "\"anthropic\"", "test", "synthetic configuration");
+        }, (view, _) => Assert.Equal(expected, Metric(Tile(view, CommandSection.Analyst), "Last daily review").Value),
+        beside: evidence =>
+        {
+            var path = AnalystReportStore.PathBeside(evidence);
+            if (reports == "damaged") File.WriteAllText(path, "not a database, only text that is long enough to be read as a header");
+            if (reports is not ("complete" or "partial")) return;
+            using var written = AnalystReportStore.Open(path);
+            var at = new DateTimeOffset(2026, 11, 26, 8, 0, 0, TimeSpan.Zero);
+            var id = written.Begin(new(at, "anthropic", true, "synthetic", AnalystRole.Daily, "24h", null, "en"));
+            written.Finish(id, new(at, reports == "partial" ? ReportStatus.Partial : ReportStatus.Completed, Text: "synthetic"));
+        });
+
+    [Theory]
+    [InlineData(false, "Daily review")]
+    [InlineData(true, "Revisión diaria")]
+    public Task TheDailyReviewIsOneClickAwayAndOnlyOpensTheAnalyst(bool spanish, string text) =>
+        Verify(_ => { }, (view, _) =>
+        {
+            var opened = 0;
+            view.OpenDaily = () => opened++;
+            Assert.Equal(text, view.DailyButton.Content);
+            view.DailyButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Assert.Equal(1, opened);
+        }, spanish);
+
     private static HostHealth Health() => new(Now.AddDays(-2), 172_800, 42, 1000, 420, [new("X:", 1000, 600, true)], 200,
         new HostPatchLevel("20348", 1234, "21H2", "10.0.20348.1234", true, "Cumulative Update (synthetic)", Now.AddDays(-7), 0));
 
@@ -271,12 +309,14 @@ public sealed class CommandCenterTests
         }
     }
 
-    private static Task Verify(Action<EvidenceStore> seed, Action<CommandCenterView, Window> verify, bool spanish = false) =>
+    private static Task Verify(Action<EvidenceStore> seed, Action<CommandCenterView, Window> verify, bool spanish = false,
+        Action<string>? beside = null) =>
         DesktopDispatcher.RunAsync(async () =>
         {
             var directory = Directory.CreateTempSubdirectory("wpshield-command-center-test-");
             var path = Path.Combine(directory.FullName, EvidenceStore.FileName);
             using (var store = EvidenceStore.OpenForWriting(path)) seed(store);
+            beside?.Invoke(path);
             var view = new CommandCenterView(spanish, new CommandCenterStore(path, () => true).Read, () => Now);
             var owner = new Window { Width = 1180, Height = 850, Content = view };
             try
