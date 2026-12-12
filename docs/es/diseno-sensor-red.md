@@ -52,12 +52,22 @@ horas de inicios de sesión fallidos y luego sigue los nuevos en vivo:
 - **RdpCoreTS 140** (`Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational`). Con NLA,
   Windows suele escribir el 4625 sin la dirección del cliente; el registro propio de Escritorio remoto
   sí la trae. Un 4625 y un 140 del mismo intento, con menos de dos segundos de diferencia, se cuentan
-  una vez: se conserva el que tiene dirección y, si ambos la tienen, el 4625, porque indica la cuenta.
+  una vez: se conserva el que tiene dirección y, si ambos la tienen, el 4625, porque indica la cuenta, marcado como
+  Escritorio remoto.
 - **SQL Server 18456** (Registros de Windows → Aplicación), de cada instancia del motor de base de
   datos del servidor: inicios de sesión fallidos de SQL Server que llegaron por la red. Nunca se
   emparejan con un registro de Windows, y su **Tipo** dice `SQL`. Una línea bajo las tarjetas
   avisa cuando no se pudo leer el registro de aplicación o no llega atrás todo el periodo
   ([ADR 0009, enmienda 3](adr/0009-decidir-que-bloquear.md)).
+
+La columna **Tipo** dice qué se atacó:
+
+| Tipo | Qué significa |
+| --- | --- |
+| `RDP` | Escritorio remoto, confirmado: su propio registro (140) coincide con el intento, o Windows dio el tipo de inicio 10 |
+| `SQL` | Un inicio de sesión de SQL Server |
+| `RDP o SMB` | Tipo de inicio 3 sin un registro que los distinga. Escritorio remoto con NLA y SMB fallan ambos como tipo 3. Junto a un `RDP` confirmado se lee `red` |
+| `IIS básica`, `Local`, `Tipo N` | Tipos de inicio 8 y 2, y cualquier otro |
 
 Las tarjetas muestran los intentos fallidos, las direcciones de origen distintas, la proporción de
 intentos a nombres de cuenta que no existen (adivinan nombres; no es un usuario conocido

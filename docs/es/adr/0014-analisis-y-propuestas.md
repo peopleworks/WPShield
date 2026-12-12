@@ -238,7 +238,8 @@ Entradas nuevas del catálogo, auditadas, todas `NextUse`:
 - **Que WPShield escriba las reglas.** Rechazada. AGENTS.md y el ADR 0005 mantienen el firewall manual.
   Una herramienta elevada que escribe reglas de firewall es una palanca que un atacante quiere, y una
   regla equivocada deja fuera al operador. Un ADR posterior puede revisarlo, con una confirmación fuera
-  del modelo (ADR 0008, sección 2).
+  del modelo (ADR 0008, sección 2). **El [ADR 0015](0015-bloquear-desde-el-escritorio.md) lo hace**, de una regla en una
+  y desde el escritorio.
 - **Umbrales contados directamente sobre los inicios de sesión fallidos.** Rechazada: sería un segundo
   vocabulario junto al del motor, ajustado por separado y en desacuerdo en los bordes.
 - **Una lista de países permitidos para el Escritorio remoto.** Aplazada.

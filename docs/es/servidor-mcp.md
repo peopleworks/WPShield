@@ -66,7 +66,9 @@ reglas del Firewall de Windows con cada dirección (`firewall`) y con su red (`n
 `limited` a algunos puertos, protocolos o perfiles, `partly`, `not_blocked` o `unknown`, con un
 `firewall_reading` que da la hora de lectura. `not_blocked` solo se dice con una lectura completa de
 los últimos 45 minutos en la que se entendió cada entrada. El nombre de la regla solo vuelve con `mcp.host_details`, y las listas de
-direcciones de las reglas nunca salen ([ADR 0014, enmienda 6](adr/0014-analisis-y-propuestas.md)).
+direcciones de las reglas nunca salen ([ADR 0014, enmienda 6](adr/0014-analisis-y-propuestas.md)). Un bloqueo
+hecho desde el escritorio ([ADR 0015](adr/0015-bloquear-desde-el-escritorio.md)) aparece en la siguiente lectura del
+recolector, en menos de 15 minutos. Ninguna herramienta bloquea ni desbloquea.
 
 `web_summary`, `web_top_sources` y `address_report` llevan además `web_block_list`: la lista de bloqueo web
 del [ADR 0014, enmiendas 8 y 9](adr/0014-analisis-y-propuestas.md) sobre su propia ventana, los últimos

@@ -79,8 +79,9 @@ primero en un servidor de producción.
    recuperado al inicio ni la evidencia de IIS lo alimentan. Mantén Monitor y no conviertas estos
    registros en cambios del firewall. Haz esta revisión antes de considerar
    las [propuestas del ADR 0014](adr/0014-analisis-y-propuestas.md): `wpshield proposals` lista lo que
-   podrías bloquear tú mismo, con cada comando y cómo deshacerlo, y WPShield nunca los ejecuta. Cuando
-   bloquees a mano, `.\wpshield.exe host blocks` lee tus reglas en menos de 15 minutos y lista las
+   podrías bloquear tú mismo, con cada comando y cómo deshacerlo. Los ejecutas tú, o haces clic derecho en
+   el origen en el escritorio y confirmas
+   ([Bloquear desde el escritorio](referencia-operador.md#bloquear-desde-el-escritorio)). Cuando hayas bloqueado algo, `.\wpshield.exe host blocks` lee tus reglas en menos de 15 minutos y lista las
    direcciones cubiertas que volvieron a aparecer, y **Solo lo pendiente** del escritorio muestra lo que
    queda ([lo que ya bloqueaste](referencia-operador.md#lo-que-ya-bloqueaste)). Consulta
    [Decisiones en Monitor](diseno-sensor-red.md#decisiones-monitor).

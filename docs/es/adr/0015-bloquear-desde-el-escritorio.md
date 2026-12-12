@@ -1,0 +1,143 @@
+# ADR 0015 — Bloquear desde el escritorio: el operador hace clic, WPShield escribe una regla
+
+- **Estado:** Propuesto (2026-12-12). Solicitado por Pedro Hernández; fusionarlo lo acepta.
+- **Decisores:** Pedro Hernández (mantenedor)
+- **Afecta a:**
+  - las tablas de ataques del escritorio, que ganan **Bloquear en el firewall…** y **Quitar mi bloqueo…**;
+  - AGENTS.md, cuya regla de que los cambios del firewall son manuales gana esta única excepción.
+
+  **No afecta** al servicio WPShield, a la CLI, al servidor MCP, al analista, al motor de decisiones (ADR 0009) ni al
+  aplicador (ADR 0006). Ninguno de ellos puede cambiar el firewall.
+
+## Contexto
+
+El ADR 0014 le dio al operador propuestas, comandos y una relectura, y le dejó el firewall a él. Cada bloqueo sigue
+siendo la misma rutina: ver la dirección en una tabla, copiarla, abrir una consola y pegar un comando. Pidió que el
+último paso fuera un clic derecho, con el bloqueo en el grupo `WPShield`, como los que hace él mismo.
+
+El ADR 0014 rechazó "que WPShield escriba las reglas" por dos motivos, y dejó la puerta abierta a "una confirmación fuera
+del modelo":
+
+- una herramienta elevada que escribe reglas de firewall es una palanca que un atacante quiere;
+- una regla equivocada deja fuera al operador.
+
+El primero pesa menos de lo que parecía en este caso. Escribir una regla exige elevación, y un proceso que ya está
+elevado puede escribir cualquier regla sin WPShield. Lo que sí sería una palanca nueva es un camino *remoto* hasta el
+código que escribe: el servicio, el servidor MCP o el modelo. Este ADR mantiene a los tres lejos de él. El segundo
+motivo es real, y da forma a todo lo que sigue.
+
+## Decisión
+
+**El operador elige un destino en el escritorio, lo confirma, y WPShield escribe una regla de bloqueo, la vuelve a leer y
+la quita si no es exactamente la pedida.** Nada más en WPShield escribe en el firewall, y nada se bloquea sin esa
+confirmación.
+
+### 1. Lo que puede hacer el operador
+
+En el menú del clic derecho de **Ataques**, **Web**, **Bloqueo web**, **Redes** y las direcciones de una red:
+
+- **Bloquear … en el firewall…**: la fila, o todas las filas seleccionadas.
+- **Bloquear su red …**: la /24 o /64 de la dirección.
+- **Quitar mi bloqueo de …**: el camino de vuelta.
+
+El detalle de un origen tiene la misma acción como botón. Cada una abre una confirmación que muestra los destinos, qué
+pasará con cada uno y cómo deshacerlo. El botón de confirmar nunca es el predeterminado, así que **Enter** no bloquea
+nada. Una confirmación abarca como máximo 50 destinos.
+
+Sin permisos de administrador, los elementos se ven deshabilitados y dicen por qué.
+
+### 2. La regla
+
+La que `wpshield proposals` ya escribe (ADR 0014, sección 4):
+
+- una regla por destino, llamada `WPShield block <destino>`, en el grupo `WPShield`;
+- de entrada, de bloqueo, en todo protocolo, puerto y perfil;
+- una descripción con los conteos que mostraba la tabla, el día y una fecha de revisión. Nunca un nombre de cuenta, una
+  ruta ni una etiqueta.
+
+**Una regla se crea o se quita; nunca se edita.** Una sola regla compartida para todas las direcciones parecería más
+ordenada, pero hay que rellenarla, y un relleno que sale mal puede dejar una regla de bloqueo sin dirección. Esa regla
+bloquea a todo el mundo. Con una regla por destino ese estado no existe, y deshacerla es quitarla.
+
+**Bloquea todo lo que llegue desde ahí, también los sitios web.** La confirmación lo dice. `WPShield web` (ADR 0014,
+enmienda 8) sigue siendo la regla para una dirección que solo debe perder los sitios.
+
+### 3. Nunca contra el operador
+
+Las comprobaciones son las del motor y las de las propuestas (ADR 0009, sección 4; ADR 0014, sección 3), leídas en vivo:
+
+- **Se rechaza:** la lista de permitidos, las direcciones privadas y especiales, las propias de este servidor y todo
+  destino que tenga abierta una sesión de Escritorio remoto. Nada más ancho que una /24 o una /64.
+- **Un dato que nadie pudo leer, rechaza.** Si no se pueden leer las sesiones, las reglas o los ajustes, no se bloquea
+  nada.
+- **Se hacen dos veces:** al abrir la confirmación y otra vez al confirmar, porque entre medias se puede abrir una
+  sesión.
+- **Se avisa, no se rechaza:** un destino desde el que alguien inició sesión por Escritorio remoto desde que arrancó
+  Windows. Puede ser la casa del operador o el atacante que logró entrar, y solo el operador lo sabe. Si ese registro no
+  se puede leer, la confirmación dice que no se sabe.
+- **Se dice:** un firewall apagado en el perfil activo, donde una regla no bloquea nada.
+
+**Lo que no sabe:** quién está conectado a SQL Server o a un sitio. Un operador que escribió mal una contraseña de SQL
+Server desde su oficina aparece en la tabla como cualquier otro. Lo que protege esa dirección es la lista de permitidos.
+
+### 4. Escribir, releer, revertir
+
+1. La regla se construye como un objeto fuera de la política. Ahí se le pone la dirección y se vuelve a leer. Una
+   dirección vacía, `*` o distinta la detiene antes de que nada entre en vigor.
+2. La regla se añade.
+3. Se vuelven a leer todas las reglas. Solo se dice **Listo** cuando hay exactamente una regla con ese nombre y es
+   exactamente la pedida.
+4. Cualquier otra cosa se quita, y esa retirada también se comprueba. Lo que no se puede demostrar se informa como
+   desconocido, con el comando para revisarlo a mano. Nunca se da por hecho.
+
+Windows quita una regla por su nombre, sea cual sea su dirección de tráfico. Por eso un nombre ya ocupado se rechaza, y
+un nombre que comparten dos reglas se deja para el operador. Nunca se quita una regla suya que tenga además otras
+direcciones.
+
+El índice de bloqueos lee como máximo 200 reglas del operador (ADR 0014, enmienda 3). Un bloqueo por encima de esa cifra
+no se podría mostrar, así que se rechaza, con el consejo de bloquear redes completas.
+
+### 5. Quién puede llegar al código que escribe
+
+- El código que escribe es una clase interna del escritorio, y la llama una sola clase. Nada hace referencia al
+  escritorio.
+- Una prueba recorre todos los archivos de código y falla si el objeto de regla del firewall, o la clase que escribe, se
+  nombra en cualquier otro sitio. Otra mantiene el código de propuestas sin ninguna forma de ejecutar un comando
+  (ADR 0014, sección 4).
+- **El analista y el servidor MCP siguen siendo de solo lectura.** El analista puede decir qué bloquear y nombrar el
+  menú. Nunca escribe el comando, y la confirmación queda fuera del modelo.
+- El motor de decisiones sigue en Monitor. Una decisión nunca se convierte en regla.
+
+### 6. Dónde queda registrado
+
+En la propia regla: su nombre, su descripción y su grupo. Windows, además, anota cada cambio de reglas en su propio
+registro del firewall. El recolector lee la regla en menos de 15 minutos, igual que las que el operador hace a mano. El
+escritorio marca las filas al instante con la lectura que hizo tras escribir, y conserva la más reciente de las dos.
+
+No hay ningún escritor nuevo en el almacén de evidencia, ni tabla nueva ni migración.
+
+## Consecuencias
+
+- Un bloqueo cuesta un clic derecho y una confirmación, y es la misma regla de antes.
+- AGENTS.md cambia: las reglas del firewall siguen siendo manuales, salvo esta acción.
+- El escritorio, con elevación, ahora puede cambiar el servidor. Antes solo podía cambiar los ajustes de WPShield.
+- Las pruebas usan un firewall en memoria. Una sola escribe en un Firewall de Windows real, con una dirección de
+  documentación, y solo donde `WPSHIELD_FIREWALL_WRITE_TEST=1` marca el equipo como desechable: la máquina de CI.
+  Ejecutar las pruebas no escribe en el equipo de ningún desarrollador ni en ningún servidor.
+
+## Alternativas consideradas
+
+- **Una sola regla con todas las direcciones.** Rechazada por ahora: ver la sección 2. Escala más (una regla admite miles
+  de direcciones), así que conviene revisarlo si 200 reglas dejan de bastar.
+- **Ejecutar `New-NetFirewallRule`.** Rechazada. Pone una consola entre la confirmación y la regla, y de todos modos hay
+  que volver a leer el resultado.
+- **Que escriba el servicio, a petición del escritorio.** Rechazada. El servicio necesitaría permisos de administrador, y
+  un canal local hacia él sería la palanca que este ADR evita.
+- **Bloquear cuando el analista lo recomiende.** Rechazada. La evidencia contiene texto escrito por el atacante.
+- **Botones para aplicar y encender o apagar `WPShield web`.** Aplazada. El mismo código podría hacerlo, pero esa regla se
+  rellena, así que necesita su propia respuesta a la regla vacía.
+
+## Revisar esta decisión
+
+- Cuando el operador lleve un mes bloqueando desde el escritorio: cuántas reglas, cuántas quitadas y si 200 queda cerca.
+- Cuando el aplicador del ADR 0006 pase su validación. El bloqueo automático es una decisión distinta de esta.

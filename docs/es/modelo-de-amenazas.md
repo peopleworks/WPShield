@@ -457,6 +457,13 @@ está reservado localmente, de modo que un sondeo desconocido recibe 404 en luga
 fallo del backend produce **HTTP 502 `backend_unavailable`** con nada más que un código de error y un
 identificador de solicitud.
 
+**El escritorio puede escribir un solo tipo de regla de firewall.** Un operador con elevación puede bloquear una dirección
+desde sus tablas ([ADR 0015](adr/0015-bloquear-desde-el-escritorio.md)). Una regla equivocada podría dejarlo fuera, así
+que rechaza la lista de permitidos y toda dirección con una sesión de Escritorio remoto abierta, lo comprueba otra vez al
+confirmar, vuelve a leer la regla y quita la que no sea exactamente la pedida. El servicio, la CLI, el servidor MCP y el
+analista no pueden llegar a ese código. A un atacante no le da nada nuevo: un proceso que ya está elevado puede escribir
+reglas de firewall sin WPShield.
+
 **Sin mitigar.** La disponibilidad es la brecha honesta. Si el gateway se detiene, el tráfico que pasa
 por él se detiene. El ADR 0001 eligió la ruta de IIS con ARR en lugar de que WPShield sea dueño de
 los puertos 80 y 443 **precisamente** porque el bypass debe ser el conmutador de una sola regla de
