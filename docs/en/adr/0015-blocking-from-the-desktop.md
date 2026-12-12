@@ -154,11 +154,12 @@ everybody. On an enabled web rule that takes every site down. So:
   is reported as unknown, with the command that switches the rule off.
 
 **Only what was shown.** The list, its refusals and the rule are read again on confirming. An address that stopped
-qualifying is left out, and one listed since waits for the next time.
+qualifying is left out, and one listed since waits for the next time. If the rule gained addresses meanwhile, nothing is
+written: they would lose their block unseen.
 
 **Refused, with the reason:** nothing listed; a list, a firewall or settings that cannot be read; several rules with the
-name, since Windows removes by name; a rule with that name that is not an inbound block; a rule created or removed while
-the confirmation was open; no room under the 200 rules.
+name, since Windows removes by name; a rule with that name that is not an inbound block; a rule that something
+else created, removed or added to while the confirmation was open; no room under the 200 rules.
 
 **Warned:** somebody logged on by Remote Desktop from an address about to be blocked; the firewall is off; the sensor has
 gaps, so an address may be leaving only because nobody was looking.

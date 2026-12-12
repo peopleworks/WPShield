@@ -21,7 +21,9 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
     built and checked first, the old one is removed, and the new one is added and read back. If that fails, your sites
     stay open or your earlier rule comes back, and the window says which.
   - The rule stays on or off, as you left it. The script and the switch to copy are still there.
-  - **The analyst** names the button. It still cannot change the firewall.
+  - **This widens a rule of the project:** the desktop's one exception to "firewall changes stay manual" now covers this
+    list too. The service, the CLI, the MCP server and the analyst still cannot change the firewall.
+  - **The analyst** names the button.
 - **Attacks by site** (ADR 0011; ADR 0010, amendment 10). **Attacks → Web → Attacks by site** shows which IIS sites are
   attacked most, how and when: one row per site and one cell per hour or UTC day.
   - **No data is never a zero:** a log nobody read is hatched, and a period read in part is outlined.

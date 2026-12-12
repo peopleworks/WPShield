@@ -162,11 +162,12 @@ encendida o apagada.
   no se puede comprobar se informa como desconocido, con el comando que apaga la regla.
 
 **Solo lo que se mostró.** La lista, sus rechazos y la regla se vuelven a leer al confirmar. Una dirección que dejó de
-cumplir queda fuera, y una que entró en la lista después espera a la próxima vez.
+cumplir queda fuera, y una que entró en la lista después espera a la próxima vez. Si mientras tanto la regla ganó
+direcciones, no se escribe nada: perderían su bloqueo sin que nadie lo viera.
 
 **Se rechaza, con el motivo:** una lista vacía; una lista, un firewall o unos ajustes que no se pueden leer; varias reglas
 con ese nombre, porque Windows las quita por nombre; una regla con ese nombre que no es un bloqueo de entrada; una regla
-creada o quitada mientras la confirmación estaba abierta; que no quede sitio dentro de las 200 reglas.
+que algo más creó, quitó o amplió mientras la confirmación estaba abierta; que no quede sitio dentro de las 200 reglas.
 
 **Se avisa:** si alguien inició sesión por Escritorio remoto desde una dirección que se va a bloquear; si el firewall está
 apagado; si el sensor tiene huecos, porque una dirección puede salir solo porque nadie estaba mirando.
