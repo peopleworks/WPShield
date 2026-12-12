@@ -389,6 +389,22 @@ public sealed class HostCommandTests : IDisposable
     }
 
     [Fact]
+    public void ManyRulesShowTheOnesThatNeedReadingFirstAndSayHowManyAreLeft()
+    {
+        FirewallRule One(int i) => new(true, true, false, 256, null, $"198.51.100.{i}", 7, null, $"WPShield block 198.51.100.{i}");
+        var source = new Source { Rules = [.. Enumerable.Range(1, 60).Select(One), One(61) with { Name = "WPShield off", Enabled = false }] };
+
+        var (_, output, _) = Run(source, "blocks", "--live");
+        var (_, all, _) = Run(source, "blocks", "--all", "--live");
+
+        Assert.Contains("and 11 more rules: wpshield host blocks --all", output, StringComparison.Ordinal);
+        Assert.Contains("WPShield off", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("198.51.100.50", output, StringComparison.Ordinal);
+        Assert.Contains("198.51.100.60", all, StringComparison.Ordinal);
+        Assert.DoesNotContain("more rules", all, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheSummaryCountsYourBlockingRulesAndSaysWhenTheyWereNeverRead()
     {
         Recorded();

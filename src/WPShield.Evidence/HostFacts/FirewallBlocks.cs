@@ -53,7 +53,12 @@ public static class FirewallBlocks
     /// <param name="policy">The inbound rules, from the same read-only read as <c>listening_ports</c>.</param>
     /// <param name="problem">Why the policy is missing or incomplete; <see langword="null"/> when it was read whole.</param>
     /// <param name="names">The operator's own rule names (<see cref="OperatorRuleSettings"/>), besides the group and the prefix.</param>
-    public static HostFactReading Read(FirewallPolicy? policy, string? problem, DateTimeOffset takenAt, IReadOnlyList<string>? names = null)
+    /// <param name="stored">
+    /// Whether the reading is for the store, whose bounds it then keeps. The desktop's block checks are not: what can be
+    /// stored never decides whether an address is blocked (ADR 0015, amendment 2).
+    /// </param>
+    public static HostFactReading Read(FirewallPolicy? policy, string? problem, DateTimeOffset takenAt, IReadOnlyList<string>? names = null,
+        bool stored = true)
     {
         if (policy is null)
             return HostFactReading.Failed(HostFacts.Blocks, null, takenAt,
@@ -64,11 +69,11 @@ public static class FirewallBlocks
         var problems = new List<string>();
         if (problem is not null) problems.Add(problem);
         var rules = new List<HostBlockRule>();
-        var budget = HostFacts.MaxBlockEntries;
-        var characters = HostFacts.MaxBlockEntryChars;
+        var budget = stored ? HostFacts.MaxBlockEntries : int.MaxValue;
+        var characters = stored ? HostFacts.MaxBlockEntryChars : int.MaxValue;
         foreach (var rule in policy.Rules.Where(rule => rule.Inbound && OperatorBlocks.IsOperators(rule, names)))
         {
-            if (rules.Count == HostFacts.MaxBlockRules)
+            if (stored && rules.Count == HostFacts.MaxBlockRules)
             {
                 problems.Add("block-rule-bound");
                 break;

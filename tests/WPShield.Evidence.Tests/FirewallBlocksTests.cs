@@ -121,7 +121,7 @@ public sealed class FirewallBlocksTests
         Assert.All(blocks.Rules, rule => Assert.True(rule.Truncated));
         Assert.True(blocks.Entries <= HostFacts.MaxBlockEntries);
         var bytes = System.Text.Encoding.UTF8.GetByteCount(reading.Payload!.ToJsonString());
-        Assert.True(bytes < HostFacts.MaxPayloadBytes, $"{bytes} bytes");
+        Assert.True(bytes < HostFacts.MaxBlocksPayloadBytes, $"{bytes} bytes");
     }
 
     [Fact]

@@ -331,7 +331,8 @@ counts as his. The first step is the fact that section 5 decided and the as-buil
   remote addresses as written, and the review date when the description carries one in the generated form.
 - **Unknown is never "not blocked".** An entry WPShield cannot check, such as `LocalSubnet`, is kept and counted. An
   unreadable firewall stores no rules, only a reason. Past 200 rules, 8,000 entries or 160,000 characters of entries, the
-  snapshot is `partial` and the affected rules are marked truncated: what they leave out is unknown.
+  snapshot is `partial` and the affected rules are marked truncated: what they leave out is unknown. *(Raised to 5,000 rules
+  and 20,000 entries by ADR 0015, amendment 2.)*
 - **`wpshield host blocks`** lists the rules, with `--all` for every entry and `--live` for a read that writes nothing. A
   rule limited to some ports says so: an address it covers can still reach the other ports.
 - **Still not through MCP (section 8):** the analyst has no tool for it, and the rules and their addresses stay on the

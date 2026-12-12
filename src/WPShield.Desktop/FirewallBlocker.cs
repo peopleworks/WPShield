@@ -57,7 +57,7 @@ internal enum BlockVerdict
 }
 
 /// <summary>Why one target is not <see cref="BlockVerdict.Ready"/>. The window words each one.</summary>
-internal enum BlockReason { None, NotATarget, TooWide, Protected, AlreadyBlocked, NameTaken, NoRoom, NotBlocked, HeldByAnotherRule, Ambiguous }
+internal enum BlockReason { None, NotATarget, TooWide, Protected, AlreadyBlocked, NameTaken, NotBlocked, HeldByAnotherRule, Ambiguous }
 
 /// <param name="Target">The target in canonical form, or the text as given when it is not an address or a network.</param>
 /// <param name="Detail">The protection's reason, or the name of the rule concerned. A rule's name is text the operator can edit.</param>
@@ -67,8 +67,9 @@ internal sealed record BlockItem(BlockRequest Request, string Target, BlockVerdi
 
 /// <param name="FirewallOff">The firewall is off in a profile in force now, so a rule there blocks nothing.</param>
 /// <param name="LogonsUnknown">Why nobody could say whether somebody logged on from a target, or <see langword="null"/> when it was checked.</param>
+/// <param name="Unmarked">With these, the operator's rules pass <see cref="HostFacts.MaxBlockRules"/>: a table may not mark the new ones. It never refuses a block.</param>
 internal sealed record BlockPlan(IReadOnlyList<BlockItem> Items, BlockProblem? Problem = null, string? ProblemDetail = null,
-    bool FirewallOff = false, string? LogonsUnknown = null)
+    bool FirewallOff = false, string? LogonsUnknown = null, bool Unmarked = false)
 {
     internal IEnumerable<BlockItem> Ready => Items.Where(item => item.Verdict == BlockVerdict.Ready);
 }
@@ -145,14 +146,11 @@ internal sealed partial class FirewallBlocker(IFirewallRules firewall, Func<Addr
         var (policy, options) = facts;
         var pass = protection().Begin(options.Defense);
         var index = Index(policy, options);
-        var room = HostFacts.MaxBlockRules - policy.Rules.Count(rule => rule.Inbound && OperatorBlocks.IsOperators(rule, options.RuleNames));
         var items = new List<BlockItem>();
         RemoteDesktopLogons? recorded = null;
         foreach (var request in Distinct(requests))
         {
             var item = Check(request, policy, pass, index);
-            if (item.Verdict == BlockVerdict.Ready && room-- <= 0)
-                item = item with { Verdict = BlockVerdict.Refused, Why = BlockReason.NoRoom };
             if (item.Verdict == BlockVerdict.Ready)
             {
                 recorded ??= logons();
@@ -161,7 +159,9 @@ internal sealed partial class FirewallBlocker(IFirewallRules firewall, Func<Addr
             items.Add(item);
         }
         return new(items, FirewallOff: (policy.ActiveProfiles & policy.Disabled) != 0,
-            LogonsUnknown: recorded is { LoggedOn: null } ? recorded.Problem ?? "unknown" : null);
+            LogonsUnknown: recorded is { LoggedOn: null } ? recorded.Problem ?? "unknown" : null,
+            Unmarked: policy.Rules.Count(rule => rule.Inbound && OperatorBlocks.IsOperators(rule, options.RuleNames)) +
+                      items.Count(item => item.Verdict == BlockVerdict.Ready) > HostFacts.MaxBlockRules);
     }
 
     /// <summary>Creates the rules the operator confirmed, after checking every one of them again.</summary>
@@ -248,7 +248,7 @@ internal sealed partial class FirewallBlocker(IFirewallRules firewall, Func<Addr
             var (policy, problem) = firewall.Read();
             if (policy is null) return null;
             var now = clock.GetUtcNow();
-            return OperatorBlockIndex.From(FirewallBlocks.Read(policy, problem, now, settings().RuleNames), now);
+            return OperatorBlockIndex.From(FirewallBlocks.Read(policy, problem, now, settings().RuleNames, stored: false), now);
         }
         catch (EvidenceAccessException)
         {
@@ -351,7 +351,7 @@ internal sealed partial class FirewallBlocker(IFirewallRules firewall, Func<Addr
     private OperatorBlockIndex Index(FirewallPolicy policy, BlockSettings options)
     {
         var now = clock.GetUtcNow();
-        return OperatorBlockIndex.From(FirewallBlocks.Read(policy, null, now, options.RuleNames), now);
+        return OperatorBlockIndex.From(FirewallBlocks.Read(policy, null, now, options.RuleNames, stored: false), now);
     }
 
     private static List<BlockRequest> Distinct(IReadOnlyList<BlockRequest> requests) =>

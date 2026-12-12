@@ -120,7 +120,7 @@ public sealed class FirewallWebRuleTests
         Assert.Equal(Held(), Web(firewall));
     }
 
-    public static TheoryData<string> Refusals => ["not-elevated", "settings", "firewall", "list", "several", "outbound", "allow", "no-room"];
+    public static TheoryData<string> Refusals => ["not-elevated", "settings", "firewall", "list", "several", "outbound", "allow"];
 
     [Theory]
     [MemberData(nameof(Refusals))]
@@ -156,18 +156,26 @@ public sealed class FirewallWebRuleTests
                 firewall.Rules.Add(Held() with { Inbound = false });
                 expected = WebRuleProblem.NotABlock;
                 break;
-            case "allow":
+            default:
                 firewall.Rules.Add(Held() with { Allow = true });
                 expected = WebRuleProblem.NotABlock;
-                break;
-            default:
-                firewall.Rules.AddRange(Enumerable.Range(0, HostFacts.MaxBlockRules).Select(i => FakeFirewall.Blocking($"WPShield block {i}", "203.0.113.1")));
-                expected = WebRuleProblem.NoRoom;
                 break;
         }
 
         Assert.Equal(expected, blocker.PlanWeb(list).Problem);
         Assert.Empty(firewall.Writes);
+    }
+
+    /// <summary>How many rules WPShield keeps to mark the tables never stops the web list from being applied.</summary>
+    [Fact]
+    public void HowManyRulesThereAreNeverRefusesTheWebList()
+    {
+        var firewall = new FakeFirewall();
+        firewall.Rules.AddRange(Enumerable.Range(0, HostFacts.MaxBlockRules).Select(i => FakeFirewall.Blocking($"WPShield block {i}", "203.0.113.1")));
+        var blocker = firewall.Blocker();
+
+        Assert.Equal(BlockStatus.Done, blocker.ApplyWeb(blocker.PlanWeb(Listed(New)), Listed(New)).Status);
+        Assert.Equal([New], WebBlockRule.Named(Web(firewall).RemoteAddresses));
     }
 
     [Fact]

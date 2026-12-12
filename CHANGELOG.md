@@ -72,6 +72,15 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Fixed
 
+- **More than 200 firewall rules no longer stop a block** (ADR 0015, amendment 2). The desktop refused **Block in the
+  firewall…** and **Apply now…** once you had 200 rules, because that was all WPShield stored to mark its tables.
+  - The number of rules never refuses a block now. Past 5,000, the confirmation says a table may not show it.
+  - **The tables, the command line and the analyst mark up to 5,000 rules**, with 20,000 entries. **Update the service too:**
+    it takes the reading they use.
+  - One rule with more than 2,000 entries was cut in the store and still called complete, so an address past that looked
+    free. It is kept whole, or the reading says it is partial.
+  - A reading that changed nothing is stored once, so thousands of rules do not fill the evidence store.
+  - `wpshield host blocks` lists the first 50 rules, those that need reading first, and every one with `--all`.
 - **Installing over a service that already exists works.** An install over one registered by hand, as an interactive
   service, stopped at step 4 with error 87 and left it at LocalSystem. Now it takes the WPShield account, starts with
   Windows, and a configuration that is replaced stays beside the new one as `appsettings.Local.json.<UTC time>.bak`.

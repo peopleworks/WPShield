@@ -56,6 +56,11 @@ public sealed class OperatorBlockIndex
 
     private readonly Rule[] rules;
 
+    /// <summary>The rules that name a single address, by that address, and the rules with anything wider: an address is
+    /// looked up among thousands of rules without walking them. Both keep the order of the rules.</summary>
+    private readonly Dictionary<BlockRange, List<int>> singles = [];
+    private readonly List<int> wide = [];
+
     /// <summary>A complete reading that has aged past three collector cycles since it was built.</summary>
     /// <remarks>Views keep an index while they stay open, so they ask again at every render: a reading is current or not now.</remarks>
     public OperatorBlockIndex At(DateTimeOffset now) =>
@@ -69,6 +74,17 @@ public sealed class OperatorBlockIndex
         Reason = reason;
         TakenAt = takenAt;
         this.rules = rules;
+        for (var i = 0; i < rules.Length; i++)
+        {
+            var wider = false;
+            foreach (var range in rules[i].Ranges)
+            {
+                if (!range.Single) wider = true;
+                else if (!singles.TryGetValue(range, out var named)) singles[range] = [i];
+                else if (named[^1] != i) named.Add(i);
+            }
+            if (wider) wide.Add(i);
+        }
         Entries = entries;
         Unparsed = unparsed;
     }
@@ -117,7 +133,7 @@ public sealed class OperatorBlockIndex
             return new(Unread, reading.Reason ?? reading.Status, reading.TakenAt, [], 0, 0);
         var blocking = blocks.Blocking.ToArray();
         var built = blocking.Select(rule => new Rule(rule.Name, Ports(rule), (rule.Profiles & AllProfiles) == AllProfiles ? null : rule.Profiles & AllProfiles,
-            OperatorBlocks.Ranges(rule.RemoteAddresses))).ToArray();
+            BlockRange.Of(rule.RemoteAddresses))).ToArray();
         var state = HostFacts.IsStale(HostFacts.Blocks, reading.TakenAt, now) ? Stale
             : reading.Status == HostFactStatus.Partial || blocks.Rules.Any(rule => rule.Truncated) ? Partial : Read;
         var reason = state switch { Stale => "stale", Partial => reading.Reason ?? "partial", _ => null };
@@ -132,11 +148,22 @@ public sealed class OperatorBlockIndex
     public BlockMark? For(string? target)
     {
         if (rules.Length == 0 || Target(target) is not { } network) return null;
+        var asked = BlockRange.Of(network);
+        var candidates = !asked.Single ? Enumerable.Range(0, rules.Length)
+            : singles.TryGetValue(asked, out var named) ? named.Union(wide).Order() : wide;
         BlockMark? best = null;
-        foreach (var rule in rules)
+        foreach (var rule in candidates.Select(i => rules[i]))
         {
-            var coverage = rule.Ranges.Any(range => OperatorBlocks.Contains(range, network)) ? BlockCoverage.Whole
-                : rule.Ranges.Any(range => OperatorBlocks.Overlaps(range, network)) ? (BlockCoverage?)BlockCoverage.Partly : null;
+            BlockCoverage? coverage = null;
+            foreach (var range in rule.Ranges)
+            {
+                if (range.Contains(asked))
+                {
+                    coverage = BlockCoverage.Whole;
+                    break;
+                }
+                if (range.Overlaps(asked)) coverage = BlockCoverage.Partly;
+            }
             if (coverage is null) continue;
             var mark = new BlockMark(coverage.Value, rule.Name, rule.Ports, rule.Profiles);
             if (best is null || Rank(mark) > Rank(best)) best = mark;
@@ -172,5 +199,5 @@ public sealed class OperatorBlockIndex
         return (protocol + (rule.PortLimited ? " " + rule.LocalPorts!.Trim() : "")).Trim();
     }
 
-    private sealed record Rule(string Name, string? Ports, int? Profiles, IReadOnlyList<(IPAddress First, IPAddress Last)> Ranges);
+    private sealed record Rule(string Name, string? Ports, int? Profiles, BlockRange[] Ranges);
 }

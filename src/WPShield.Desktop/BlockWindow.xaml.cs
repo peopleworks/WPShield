@@ -161,6 +161,9 @@ public partial class BlockWindow : Window
                 "El Firewall de Windows está APAGADO en el perfil activo: la regla se crea, pero no bloquea nada hasta que el firewall esté encendido."));
         if (!removing)
         {
+            if (shown.Unmarked)
+                lines.Add(L($"You have more than {HostFacts.MaxBlockRules:N0} rules, the most WPShield keeps to mark the tables. The block works the same, but a table may not show it. Blocking whole networks needs fewer rules.",
+                    $"Tienes más de {HostFacts.MaxBlockRules:N0} reglas, las que WPShield guarda para marcar las tablas. El bloqueo funciona igual, pero una tabla puede no mostrarlo. Bloquear redes enteras necesita menos reglas."));
             var known = shown.Ready.Where(item => item.LoggedOnBefore).Select(item => item.Target).ToArray();
             if (known.Length > 0)
                 lines.Add(L($"Somebody logged on by Remote Desktop from {string.Join(", ", known)} since Windows started. If that was you or someone you know, cancel and use Allow… instead. If it was not, change that account's password before anything else.",
@@ -226,8 +229,6 @@ public partial class BlockWindow : Window
             BlockReason.AlreadyBlocked => L($"Your rule '{rule}' already blocks it whole.", $"Tu regla '{rule}' ya la bloquea entera."),
             BlockReason.NameTaken => L($"A rule named '{rule}' already exists and does not block it whole, perhaps because it is off or limited to some ports. Remove it first.",
                 $"Ya existe una regla llamada '{rule}' que no la bloquea entera, quizá porque está apagada o limitada a algunos puertos. Quítala primero."),
-            BlockReason.NoRoom => L($"You already have {HostFacts.MaxBlockRules} rules, the most WPShield can read back. Block whole networks instead, or remove old rules.",
-                $"Ya tienes {HostFacts.MaxBlockRules} reglas, el máximo que WPShield puede releer. Bloquea redes enteras o quita reglas viejas."),
             BlockReason.NotBlocked => L("None of your rules blocks it.", "Ninguna regla tuya la bloquea."),
             BlockReason.HeldByAnotherRule => L($"Your rule '{rule}' blocks it together with others. Edit that rule in Windows Firewall.",
                 $"Tu regla '{rule}' la bloquea junto con otras. Edita esa regla en el Firewall de Windows."),

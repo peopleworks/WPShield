@@ -169,14 +169,28 @@ public static class OperatorBlocks
     /// </summary>
     public static string? Covering(IEnumerable<FirewallRule> rules, IPNetwork target, IReadOnlyList<string>? names = null)
     {
-        ArgumentNullException.ThrowIfNull(rules);
-        foreach (var rule in rules)
-        {
-            if (!rule.Enabled || !rule.Inbound || rule.Allow || !IsOperators(rule, names)) continue;
-            if (Covers(rule.RemoteAddresses, target)) return rule.Name ?? "(unnamed rule)";
-        }
-        return null;
+        return Covering(rules, names)(target);
     }
+
+    /// <summary>The same for many targets: the rules are read once, because an operator under attack has thousands.</summary>
+    public static Func<IPNetwork, string?> Covering(IEnumerable<FirewallRule> rules, IReadOnlyList<string>? names = null)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        var blocks = rules.Where(rule => rule.Enabled && rule.Inbound && !rule.Allow && IsOperators(rule, names))
+            .Select(rule => (Name: rule.Name ?? "(unnamed rule)", Ranges: BlockRange.Of(Entries(rule.RemoteAddresses)))).ToArray();
+        return target =>
+        {
+            var asked = BlockRange.Of(target);
+            foreach (var (name, ranges) in blocks)
+                foreach (var range in ranges)
+                    if (range.Contains(asked)) return name;
+            return null;
+        };
+    }
+
+    /// <summary>A rule's remote addresses, one entry each. None written means every address, which Windows also writes as <c>*</c>.</summary>
+    private static IEnumerable<string> Entries(string? remoteAddresses) => string.IsNullOrWhiteSpace(remoteAddresses) ? ["*"]
+        : remoteAddresses.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Take(10_000);
 
     /// <summary>
     /// Whether a rule's <c>RemoteAddresses</c> text covers every address of <paramref name="target"/>. The firewall writes
@@ -186,7 +200,7 @@ public static class OperatorBlocks
     public static bool Covers(string? remoteAddresses, IPNetwork target)
     {
         if (string.IsNullOrWhiteSpace(remoteAddresses)) return true;
-        foreach (var entry in remoteAddresses.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Take(10_000))
+        foreach (var entry in Entries(remoteAddresses))
         {
             if (entry is "*" || entry.Equals("Any", StringComparison.OrdinalIgnoreCase)) return true;
             if (Range(entry) is { } range && Within(target, range.First, range.Last)) return true;
@@ -223,14 +237,6 @@ public static class OperatorBlocks
         }
         return ranges;
     }
-
-    /// <summary>Whether a range covers every address of <paramref name="target"/>.</summary>
-    internal static bool Contains((IPAddress First, IPAddress Last) range, IPNetwork target) => Within(target, range.First, range.Last);
-
-    /// <summary>Whether a range covers some address of <paramref name="target"/>.</summary>
-    internal static bool Overlaps((IPAddress First, IPAddress Last) range, IPNetwork target) =>
-        target.BaseAddress.AddressFamily == range.First.AddressFamily &&
-        Compare(range.First, Last(target)) <= 0 && Compare(target.BaseAddress, range.Last) <= 0;
 
     /// <summary>Whether WPShield can check what an entry covers: <c>*</c>, an address, a network or a range.</summary>
     internal static bool Parses(string entry) =>
@@ -292,7 +298,7 @@ public static class OperatorBlocks
         return new IPAddress(bytes);
     }
 
-    private static IPAddress Last(IPNetwork network)
+    internal static IPAddress Last(IPNetwork network)
     {
         var bytes = network.BaseAddress.GetAddressBytes();
         for (var i = 0; i < bytes.Length; i++)
