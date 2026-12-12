@@ -199,6 +199,89 @@ public sealed class WebBlockViewTests
                 !line.StartsWith("# from its folder", StringComparison.Ordinal)));
     }
 
+    /// <summary>From the button to the firewall and back: the confirmation says who enters and who leaves, and the tab reads again.</summary>
+    [Theory]
+    [InlineData(false, "Added: 1", "Leaving the rule", "Done.", "ON")]
+    [InlineData(true, "Entran: 1", "Salen de la regla", "Listo.", "ENCENDIDA")]
+    public Task ApplyNowShowsTheChangeAndWritesOnlyWhenConfirmed(bool spanish, string added, string leaving, string done, string on)
+    {
+        const string Gone = "198.51.100.77";
+        var firewall = new FakeFirewall { Rules = { WebRule with { RemoteAddresses = InRule + "," + Gone } } };
+        return Verify(Seed, firewall.Rules, async (window, reads) =>
+        {
+            Assert.True(window.WebBlockApply.IsEnabled);
+            WebRuleWindow? shown = null;
+            window.ShowWebRuleWindow = confirmation => shown = confirmation;
+
+            // Opened and cancelled: nothing is written, and the tab has no reason to read again.
+            await window.ApplyWebBlockAsync();
+            Assert.Empty(firewall.Writes);
+            Assert.Equal(1, reads.Firewall);
+
+            await shown!.LoadAsync();
+            var lines = shown.Changes.Items.Cast<WebRuleWindow.ChangeLine>().ToArray();
+            Assert.Equal((added, Fresh), (lines[0].Title, lines[0].Detail));
+            Assert.StartsWith(leaving, lines[1].Title, StringComparison.Ordinal);
+            Assert.Equal(Gone, lines[1].Detail);
+            Assert.Contains(on, lines[2].Detail, StringComparison.Ordinal);
+            Assert.True(shown.Confirm.IsEnabled);
+            Assert.False(shown.Confirm.IsDefault);
+            Assert.True(shown.CloseButton.IsCancel);
+            Assert.Contains(WebBlockRule.SwitchOff, shown.Undo.Text, StringComparison.Ordinal);
+            Assert.Empty(firewall.Writes);
+
+            await shown.ApplyAsync();
+            Assert.StartsWith(done, shown.Status.Text, StringComparison.Ordinal);
+            Assert.Equal(Visibility.Collapsed, shown.Confirm.Visibility);
+            Assert.True(shown.Wrote);
+            Assert.True(WebBlockRule.HoldsExactly(Assert.Single(firewall.Rules).RemoteAddresses, [InRule, Fresh]));
+            shown.Close();
+        }, spanish, blocker: firewall.Blocker());
+    }
+
+    [Fact]
+    public Task AfterApplyingTheTabReadsTheRuleAgain()
+    {
+        var firewall = new FakeFirewall { Rules = { WebRule } };
+        return Verify(Seed, firewall.Rules, async (window, reads) =>
+        {
+            window.ShowWebRuleWindow = confirmation =>
+            {
+                // What a modal window does until the person closes it.
+                var work = Confirm(confirmation);
+                var frame = new System.Windows.Threading.DispatcherFrame();
+                _ = work.ContinueWith(finished => frame.Continue = false, TaskScheduler.FromCurrentSynchronizationContext());
+                System.Windows.Threading.Dispatcher.PushFrame(frame);
+                work.GetAwaiter().GetResult();
+            };
+            await window.ApplyWebBlockAsync();
+
+            // The tab when it opened, the list in the confirmation and again when confirmed, and the tab afterwards.
+            Assert.Equal(4, reads.Firewall);
+            Assert.Equal("0", Card(window, "Not in your rule yet").Value);
+            Assert.StartsWith("ON · 2 addresses", window.WebBlockRuleText.Text, StringComparison.Ordinal);
+
+            static async Task Confirm(WebRuleWindow confirmation)
+            {
+                await confirmation.LoadAsync();
+                await confirmation.ApplyAsync();
+            }
+        }, blocker: firewall.Blocker());
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public Task ApplyNowSaysWhyItCannot(bool elevated, bool listed) =>
+        Verify(listed ? Seed : store => Finding(store, Watched, "/.env", 4), [WebRule], (window, _) =>
+        {
+            Assert.Equal(Visibility.Visible, window.WebBlockApply.Visibility);
+            Assert.False(window.WebBlockApply.IsEnabled);
+            Assert.Equal(elevated ? "Nothing is listed, so there is nothing to apply: your rule, if you have one, keeps what it holds." : BlockMenu.NeedsElevation(false),
+                window.WebBlockApply.ToolTip);
+            return Task.CompletedTask;
+        }, blocker: new FakeFirewall().Blocker(elevated: elevated));
+
     [Theory]
     [InlineData("holds a Remote Desktop session", "tiene una sesión de Escritorio remoto")]
     [InlineData("in the private range 10.0.0.0/8 (defense.include_private is false)", "en un rango privado (defense.include_private es false)")]
@@ -241,7 +324,7 @@ public sealed class WebBlockViewTests
             });
 
     private static Task Verify(Action<EvidenceStore> seed, IReadOnlyList<FirewallRule>? rules, Func<AttacksWindow, Reads, Task> verify,
-        bool spanish = false, RemoteDesktopSnapshot? sessions = null) =>
+        bool spanish = false, RemoteDesktopSnapshot? sessions = null, FirewallBlocker? blocker = null) =>
         DesktopDispatcher.RunAsync(async () =>
         {
             using var fixture = new StoreFixture();
@@ -250,7 +333,7 @@ public sealed class WebBlockViewTests
             var window = new AttacksWindow(spanish, end => new AuthFailureSnapshot(end.AddDays(-1), end, [],
                 [new(AuthFailureFeed.SecurityChannel, "read", null, null, end.AddDays(-3), 0)]),
                 (_, _) => new NoWatch(), null, new EvidenceSettingsStore(fixture.Path, () => true, () => "test"),
-                Store(fixture.Path, rules, reads, sessions ?? RemoteDesktopSnapshot.Of([])));
+                Store(fixture.Path, rules, reads, sessions ?? RemoteDesktopSnapshot.Of([])), blocker: blocker);
             window.Live.IsChecked = false;
             window.Show();
             try

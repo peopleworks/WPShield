@@ -40,8 +40,9 @@ The desktop’s **Web** tab shows which IIS logs were read, groups findings by a
 ![The Web tab shows an unreadable IIS site above the timeline and highlights a recorded PHP observation in red.](docs/assets/screenshots/web-en.png)
 
 The **Web block list** tab proposes the addresses that keep sending requests no visitor sends, such as `/.env` or a
-script under `uploads`, for one firewall rule of yours, `WPShield web`. It blocks TCP 80 and 443 only. The tab gives you
-a script to save and run, and a switch to copy. `wpshield proposals --web` prints the same list.
+script under `uploads`, for one firewall rule of yours, `WPShield web`. It blocks TCP 80 and 443 only. **Apply
+now…** shows who enters and who leaves the rule, and changes it when you confirm. `wpshield proposals --web` prints the
+same list and a script.
 [Web block list](docs/en/operator-reference.md#desktop-web-block-list)
 
 In the lab, the gateway sits in front of IIS and runs in **Monitor** by default. It records findings for executable uploads, `web.config` and suspicious request paths. [Gateway reference](docs/en/gateway-reference.md)
@@ -132,7 +133,7 @@ the gateway in the traffic path.
 | Decisions in Monitor | Records `would-block` decisions; no enforcement ([ADR 0009](docs/en/adr/0009-deciding-what-to-block.md)). |
 | MCP server | Read-only queries over the local evidence store ([ADR 0008](docs/en/adr/0008-read-only-mcp-server.md)). |
 | Optional AI analyst | Off by default; reads evidence and offers advice, never acts ([ADR 0010](docs/en/adr/0010-an-optional-ai-analyst.md)). |
-| Proposals and your blocks | `wpshield proposals` lists what to block yourself, with each command and its undo, and the desktop blocks one with a right-click and a confirmation ([ADR 0015](docs/en/adr/0015-blocking-from-the-desktop.md)). Your own block rules are read back, marked in every view and the analyst, and checked against what was seen after them ([ADR 0014](docs/en/adr/0014-analysis-and-proposals.md)). |
+| Proposals and your blocks | `wpshield proposals` lists what to block yourself, with each command and its undo, and the desktop blocks one with a right-click, or applies the web block list, after a confirmation ([ADR 0015](docs/en/adr/0015-blocking-from-the-desktop.md)). Your own block rules are read back, marked in every view and the analyst, and checked against what was seen after them ([ADR 0014](docs/en/adr/0014-analysis-and-proposals.md)). |
 | Validation | Windows build and tests; portable projects also tested on Linux ([CI](.github/workflows/build.yml)). |
 
 See the [roadmap](ROADMAP.md) for milestones, validation and production activation criteria.

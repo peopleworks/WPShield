@@ -448,7 +448,8 @@ that part: an address a rule closes today that the evidence saw again after the 
 The operator asked to block web attackers now, with a switch he can turn on and off easily. Automatic blocking waits
 for the enforcer of ADR 0006 and its trials, and those trials exist because the enforcer adds WPShield's own WFP
 filters. A Windows Firewall rule is what the operator already makes by hand on the same host, so the web list uses one.
-He chose the manual form: WPShield still never runs a command.
+He chose the manual form: WPShield still never runs a command. Since [ADR 0015, amendment 1](0015-blocking-from-the-desktop.md),
+the desktop can also apply the list after a confirmation.
 
 **Who goes on the list.** An address that sent, within `proposals.web_days` (7), at least `proposals.web_min_requests`
 (2, never fewer) distinct requests, counted by site and normalized path, that a rule scoring 100 on its own matched.
@@ -472,8 +473,8 @@ rule added to the catalog at 100 counts without a second list.
 **One rule.** `WPShield web`, group `WPShield`, inbound, block, TCP 80 and 443 only, every profile, at most 1,000
 addresses, most distinct requests first. The firewall documents no limit; tools that keep block lists in rules split
 them at a thousand. The `firewall_blocks` read-back keeps 8,000 entries and 160,000 characters across all rules; a full
-web rule takes 1,000 entries and at most 40,000 characters, IPv6 included. Limited to web ports, it
-can never cut Remote Desktop, SMB or SQL Server, and section 3's lockout concern does not arise.
+web rule takes 1,000 entries and, when every address is IPv6, about 75,000 characters, because Windows writes each one
+back as a range. Limited to web ports, it can never cut Remote Desktop, SMB or SQL Server, and section 3's lockout concern does not arise.
 
 **The commands, PowerShell only.** `wpshield proposals --web --commands powershell` prints:
 
@@ -523,6 +524,8 @@ tool is added, so section 8 still holds; no table and no migration either.
   order mark. It reads the list again at the moment of saving, so an address that opened a session since the tab was
   read is refused before anything is written. When nothing is listed it is disabled: one function,
   `WebBlockSet.Commands()`, decides for the CLI and the desktop.
+- **Apply now…** came later and is the only button here that changes the firewall, after a confirmation
+  ([ADR 0015, amendment 1](0015-blocking-from-the-desktop.md)). Its code is outside this tab's file.
 - **Copy: switch off / on** puts the switch on the clipboard. Nothing runs: the tab's code joins the proposal sources in
   the scan that forbids starting a process, and the file is written by `ScriptFile`, which does nothing else.
 

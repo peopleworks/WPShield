@@ -284,7 +284,8 @@
           </Grid>
         </TabItem>
         <!-- The web block list (ADR 0014, amendment 8): read on open and on Refresh, never on the live tick. It proposes
-             addresses for the operator's own rule; its buttons save or copy text, and nothing here runs a command. -->
+             addresses for the operator's own rule. Apply now opens a confirmation (ADR 0015, amendment 1); the other
+             buttons save or copy text, and nothing here runs a command. -->
         <TabItem x:Name="WebBlockTab">
           <Grid>
             <Grid.RowDefinitions>
@@ -304,8 +305,10 @@
               <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="4"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             </ItemsControl>
             <WrapPanel Grid.Row="2" Margin="0,0,0,6">
-              <Button x:Name="WebBlockSave" Click="OnWebBlockSave" Padding="14,7" Margin="0,0,8,6" Background="#145856" Foreground="White"
+              <Button x:Name="WebBlockApply" Click="OnWebBlockApply" Padding="14,7" Margin="0,0,8,6" Background="#145856" Foreground="White"
                       BorderThickness="0" FontWeight="SemiBold" IsEnabled="False" ToolTipService.ShowOnDisabled="True"/>
+              <Button x:Name="WebBlockSave" Click="OnWebBlockSave" Padding="12,7" Margin="0,0,8,6" IsEnabled="False"
+                      ToolTipService.ShowOnDisabled="True"/>
               <Button x:Name="WebBlockCopyOff" Click="OnWebBlockCopy" Padding="12,7" Margin="0,0,8,6" ToolTipService.ShowOnDisabled="True"/>
               <Button x:Name="WebBlockCopyOn" Click="OnWebBlockCopy" Padding="12,7" Margin="0,0,8,6" ToolTipService.ShowOnDisabled="True"/>
               <TextBlock x:Name="WebBlockStatus" VerticalAlignment="Center" TextWrapping="Wrap" Margin="6,0,0,6" Foreground="#145856"/>

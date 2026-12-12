@@ -11,7 +11,12 @@ namespace WPShield.Desktop;
 /// <param name="RemoteAddress">One address or network in canonical form. Never empty: an empty one would block every address.</param>
 internal sealed record BlockRule(string Name, string RemoteAddress, string Description);
 
-/// <summary>The Windows Firewall rules as the block action uses them: read all, add one block, remove one by name.</summary>
+/// <summary>The web rule to create: <c>WPShield web</c>, inbound, block, TCP 80 and 443 only, every profile (ADR 0014, amendment 8).</summary>
+/// <param name="Addresses">Single canonical addresses, from 1 to <see cref="WebBlockRule.MaxAddresses"/>. Never empty: Windows reads an empty list as every address.</param>
+/// <param name="Enabled">On or off, as the operator left the rule it replaces.</param>
+internal sealed record WebRule(IReadOnlyList<string> Addresses, bool Enabled, string Description);
+
+/// <summary>The Windows Firewall rules as the block action uses them: read all, add one block, add the web rule, remove one by name.</summary>
 internal interface IFirewallRules
 {
     /// <summary>The policy with every rule, inbound and outbound, or why it could not be read.</summary>
@@ -19,19 +24,26 @@ internal interface IFirewallRules
 
     void Add(BlockRule rule);
 
+    /// <summary>
+    /// Builds the web rule outside the policy and checks it there, so a list Windows would not keep is refused while the
+    /// rule it replaces is still in place. Nothing is in force until the returned action adds it.
+    /// </summary>
+    Action PrepareWeb(WebRule rule);
+
     /// <summary>Removes the rule with this name. Windows matches by name alone, so the caller first makes sure there is exactly one.</summary>
     void Remove(string name);
 }
 
 /// <summary>
-/// The only code in WPShield that changes the Windows Firewall (ADR 0015). It adds one inbound block rule and removes one
-/// rule by name; it never edits a rule, never allows, and never touches a profile or a default action.
+/// The only code in WPShield that changes the Windows Firewall (ADR 0015). It adds an inbound block rule - one target, or
+/// the web list - and removes one rule by name; it never edits a rule, never allows, and never touches a profile or a
+/// default action.
 /// </summary>
 /// <remarks>
 /// <para>
 /// It is internal to the desktop, which nothing references: the service, the CLI, the MCP server and the analyst cannot
 /// reach it, and a test checks that no other source names it. <see cref="FirewallBlocker"/> is its only caller, after an
-/// operator confirmed the target in <see cref="BlockWindow"/>.
+/// operator confirmed the target in <see cref="BlockWindow"/> or the web list in <see cref="WebRuleWindow"/>.
 /// </para>
 /// <para>
 /// <b>The address is set and read back before the rule is added.</b> A block rule with no remote address blocks every
@@ -44,6 +56,7 @@ internal sealed class WindowsFirewallRules : IFirewallRules
     private const int Inbound = 1;
     private const int Block = 0;
     private const int AnyProtocol = 256;
+    private const int Tcp = 6;
     private const int AllProfiles = int.MaxValue;
 
     public (FirewallPolicy? Policy, string? Problem) Read() => HostPortsReader.ReadPolicy(CancellationToken.None, outbound: true);
@@ -53,6 +66,13 @@ internal sealed class WindowsFirewallRules : IFirewallRules
         ArgumentNullException.ThrowIfNull(rule);
         var created = Create(rule);
         Call(Rules(), "Add", created);
+    }
+
+    public Action PrepareWeb(WebRule rule)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        var created = CreateWeb(rule);
+        return () => Call(Rules(), "Add", created);
     }
 
     public void Remove(string name)
@@ -66,23 +86,42 @@ internal sealed class WindowsFirewallRules : IFirewallRules
     {
         if (!Evidence.Decisions.AddressRanges.TryParseCanonical(rule.RemoteAddress, out var target))
             throw new ArgumentException("A block rule is only ever made for one canonical address or network.", nameof(rule));
-        var created = ComLateBound.Create("HNetCfg.FwRule") ?? throw new InvalidOperationException("The Windows Firewall is not available.");
-        Set(created, "Name", rule.Name);
-        Set(created, "Description", rule.Description);
-        Set(created, "Grouping", ProposalCommands.Group);
-        Set(created, "Direction", Inbound);
-        Set(created, "Action", Block);
-        Set(created, "Protocol", AnyProtocol);
-        Set(created, "Profiles", AllProfiles);
-        Set(created, "RemoteAddresses", AddressText(target));
+        var created = Blocking(rule.Name, rule.Description, AnyProtocol);
+        Set(created, "RemoteAddresses", Evidence.Decisions.AddressRanges.Text(target));
         Set(created, "Enabled", true);
-        var written = ComLateBound.GetString(created, "RemoteAddresses");
-        if (!OperatorBlocks.IsExactly(written, target))
+        if (!OperatorBlocks.IsExactly(ComLateBound.GetString(created, "RemoteAddresses"), target))
             throw new InvalidOperationException("Windows did not keep exactly the address asked for, so the rule was not added.");
         return created;
     }
 
-    private static string AddressText(System.Net.IPNetwork target) => Evidence.Decisions.AddressRanges.Text(target);
+    /// <summary>The web rule as an object outside the policy, read back there: exactly these addresses, on TCP 80 and 443 only.</summary>
+    internal static object CreateWeb(WebRule rule)
+    {
+        var addresses = WebBlockRule.Writable(rule.Addresses);
+        var created = Blocking(WebBlockRule.Name, rule.Description, Tcp);
+        Set(created, "LocalPorts", ProposalCommands.Ports(WebBlockRule.Ports));
+        Set(created, "RemoteAddresses", string.Join(",", addresses));
+        Set(created, "Enabled", rule.Enabled);
+        var written = new FirewallRule(rule.Enabled, ComLateBound.GetInt(created, "Direction") == Inbound, ComLateBound.GetInt(created, "Action") != Block,
+            ComLateBound.GetInt(created, "Protocol"), ComLateBound.GetString(created, "LocalPorts"), ComLateBound.GetString(created, "RemoteAddresses"),
+            AllProfiles, Application: null);
+        if (!WebBlockRule.Shaped(written) || !WebBlockRule.HoldsExactly(written.RemoteAddresses, addresses))
+            throw new InvalidOperationException("Windows did not keep exactly the addresses and ports asked for, so the rule was not added.");
+        return created;
+    }
+
+    private static object Blocking(string name, string description, int protocol)
+    {
+        var created = ComLateBound.Create("HNetCfg.FwRule") ?? throw new InvalidOperationException("The Windows Firewall is not available.");
+        Set(created, "Name", name);
+        Set(created, "Description", description);
+        Set(created, "Grouping", ProposalCommands.Group);
+        Set(created, "Direction", Inbound);
+        Set(created, "Action", Block);
+        Set(created, "Protocol", protocol);
+        Set(created, "Profiles", AllProfiles);
+        return created;
+    }
 
     private static object Rules()
     {

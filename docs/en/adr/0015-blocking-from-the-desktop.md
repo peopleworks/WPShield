@@ -1,6 +1,6 @@
 # ADR 0015 — Blocking from the desktop: the operator clicks, WPShield writes one rule
 
-- **Status:** Proposed (2026-12-12). Requested by Pedro Hernández; merging it accepts it.
+- **Status:** Accepted (2026-12-12). Requested by Pedro Hernández. Amendment 1 (2026-12-12): applying the web block list.
 - **Deciders:** Pedro Hernández (maintainer)
 - **Affects:**
   - the desktop's attack tables, which gain **Block in the firewall…** and **Remove my block…**;
@@ -127,8 +127,55 @@ There is no new writer to the evidence store, no new table and no migration.
 - **Letting the service write, with the desktop asking it.** Rejected. The service would need administrator rights, and
   a local channel to it would be the lever this ADR avoids.
 - **Blocking when the analyst recommends it.** Rejected. The evidence contains text the attacker wrote.
-- **Buttons to apply and switch `WPShield web`.** Deferred. The same writer could do it, but that rule is refilled, so it
-  needs its own answer to the empty rule.
+- **Buttons to apply and switch `WPShield web`.** Deferred: that rule holds a list, so it needs its own answer to the empty
+  rule. Amendment 1 gives it for applying. The switch is still copied.
+
+## Amendment 1 - applying the web block list (2026-12-12, requested by Pedro Hernández)
+
+Merging it accepts it. It answers the alternative this ADR deferred: a button that applies `WPShield web`, the one rule
+that holds a list. Keeping that list fresh meant saving a script and running it every day or two, and a list nobody
+applies blocks nobody.
+
+**What the operator does.** **Attacks → Web block list → Apply now…** opens a confirmation, on the same terms as section 1.
+It shows who enters the rule, **who leaves it and can reach the sites again**, and whether the rule stays on or off.
+
+**The danger, measured.** Windows takes an empty address list, or a lone comma, without an error and keeps it as `*`:
+everybody. On an enabled web rule that takes every site down. So:
+
+- **The rule is replaced, never refilled.** Section 2 still holds: a rule is created or removed, never edited.
+- **The order is what makes it safe:**
+  1. The new rule is built outside the policy, from 1 to 1,000 single canonical addresses, and read back there. It must
+     hold exactly those addresses, on TCP 80 and 443 only. If not, the earlier rule was never touched.
+  2. The earlier rule is removed, and the removal is read back.
+  3. The new rule is added and read back. **Done** is said only when there is one rule with that name and it is exactly
+     the one asked for.
+- **Every failure leaves the sites open, or the earlier rule back.** A new rule that is not as written is removed. The
+  earlier one is put back if it was a list of single addresses, and never if it blocked everybody. What cannot be proved
+  is reported as unknown, with the command that switches the rule off.
+
+**Only what was shown.** The list, its refusals and the rule are read again on confirming. An address that stopped
+qualifying is left out, and one listed since waits for the next time. If the rule gained addresses meanwhile, nothing is
+written: they would lose their block unseen.
+
+**Refused, with the reason:** nothing listed; a list, a firewall or settings that cannot be read; several rules with the
+name, since Windows removes by name; a rule with that name that is not an inbound block; a rule that something
+else created, removed or added to while the confirmation was open; no room under the 200 rules.
+
+**Warned:** somebody logged on by Remote Desktop from an address about to be blocked; the firewall is off; the sensor has
+gaps, so an address may be leaving only because nobody was looking.
+
+**What it costs:**
+
+- Between steps 2 and 3 the list blocks nobody, for as long as one reading of the firewall takes. If the desktop dies
+  there, the rule is gone and the sites are open. Applying the list again creates it.
+- The rule is written whole, so anything else the operator changed in it by hand is lost. The confirmation says so.
+
+**Unchanged.** The switch is still copied, not pressed. The script stays, for a host without the desktop and for several
+rules with the name. Section 5 holds: one file writes, one class calls it, and the analyst only names the button.
+
+**How it is tested.** Against a firewall in memory, with every failure above. The CI runner does it on a real Windows
+Firewall: it makes the rule with the script, switches it off, applies a list, switches it on, applies 1,000 addresses, and
+runs the script again. No server has run it yet.
 
 ## Revisiting this decision
 
