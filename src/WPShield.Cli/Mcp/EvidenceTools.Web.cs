@@ -215,8 +215,8 @@ internal sealed partial class EvidenceTools
             var queries = new EvidenceQueries(store);
             var web = new WebEvidenceQueries(store);
             var allowed = access.DetailedRecords;
-            body["coverage"] = CoverageStatement(queries.Coverage(period.From, period.To), period,
-                [EvidenceWriter.RawSource, WebEvidenceWriter.SensorSource]);
+            body["coverage"] = WithSqlAuditing(store, CoverageStatement(queries.Coverage(period.From, period.To), period,
+                [EvidenceWriter.RawSource, EvidenceWriter.SqlServerSource, WebEvidenceWriter.SensorSource]));
 
             var history = queries.SourceHistory(canonical, period.From, period.To, recent: 0);
             var attempts = history.Timeline.Sum(b => b.Attempts);

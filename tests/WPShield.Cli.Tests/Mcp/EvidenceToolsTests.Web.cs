@@ -300,7 +300,7 @@ public sealed partial class EvidenceToolsTests
         Assert.Equal("would-block", (string)result["decisions"]![0]!["action"]!);
         Assert.Equal("203.0.113.0/24", (string)result["network"]!);
         Assert.Null(result["engine_protection"]!["allow_list_entry"]);
-        Assert.Equal([EvidenceWriter.RawSource, WebEvidenceWriter.SensorSource],
+        Assert.Equal([EvidenceWriter.RawSource, EvidenceWriter.SqlServerSource, WebEvidenceWriter.SensorSource],
             answer["coverage"]!["sources"]!.AsArray().Select(s => (string)s!["source"]!));
         Assert.Contains(Notes(answer), n => n.Contains("mcp.detailed_records", StringComparison.Ordinal));
     }

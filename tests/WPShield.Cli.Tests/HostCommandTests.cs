@@ -455,6 +455,44 @@ public sealed class HostCommandTests : IDisposable
         Assert.Contains("\"followed\": false", json, StringComparison.Ordinal);
     }
 
+    /// <summary>A silent instance is marked, the remedy names the restart it costs, and the setting is said to be the configured one.</summary>
+    [Fact]
+    public void TheSqlSectionMarksAnInstanceThatWritesNoFailedLogins()
+    {
+        store.Write(s => new HostFactsWriter(s).Write(SqlLoginAudit.Read(
+            [new("MSSQLSERVER", 2, true), new("REPORTS", 1, true), new("OLD", 0, false)], null, Now.AddMinutes(-5))));
+
+        var (exit, output, _) = Run("sql");
+        var (_, summary, _) = Run();
+
+        Assert.Equal(0, exit);
+        Assert.Contains("written", Line(output, "running   failed logins only"), StringComparison.Ordinal);
+        Assert.Contains("NOT WRITTEN", Line(output, "running   successful logins only"), StringComparison.Ordinal);
+        Assert.Contains("REPORTS", Line(output, "running   successful logins only"), StringComparison.Ordinal);
+        Assert.Contains("the setting as configured", output, StringComparison.Ordinal);
+        Assert.Contains("WPShield never changes it", output, StringComparison.Ordinal);
+        Assert.Contains("only when it restarts", output, StringComparison.Ordinal);
+        Assert.Contains("3 SQL Server instance(s), 2 running; set not to write failed logins: 1", Line(summary, "sql_login_audit"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheSqlSectionSaysWhenThereIsNoSqlServerAndWhenNobodyCouldLook()
+    {
+        store.Write(s => new HostFactsWriter(s).Write(SqlLoginAudit.Read([], null, Now.AddMinutes(-5))));
+        var (_, none, _) = Run("sql");
+        Assert.Contains("No SQL Server instance is installed on this server.", none, StringComparison.Ordinal);
+
+        store.Write(s => new HostFactsWriter(s).Write(SqlLoginAudit.Read([], "access-denied", Now.AddMinutes(-1))));
+        var (_, denied, _) = Run("sql");
+        Assert.Contains("needs-elevation", denied, StringComparison.Ordinal);
+        Assert.Contains("whether they record failed logins is unknown", denied, StringComparison.Ordinal);
+        Assert.DoesNotContain("No SQL Server instance", denied, StringComparison.Ordinal);
+
+        // The default source says it did not look, never "no instance".
+        var (_, live, _) = Run("sql", "--live");
+        Assert.Contains("not-measured", live, StringComparison.Ordinal);
+    }
+
     private static string Line(string output, string label) =>
         output.Split('\n').First(l => l.TrimStart().StartsWith(label, StringComparison.Ordinal));
 

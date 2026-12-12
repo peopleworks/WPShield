@@ -70,6 +70,33 @@ public sealed class AttacksCommandTests : IDisposable
         Assert.Equal("full", document.RootElement.GetProperty("coverage").GetProperty("state").GetString());
     }
 
+    /// <summary>
+    /// The log was read whole, and that proves nothing about an instance that writes nothing to it (ADR 0013, amendment 2):
+    /// only a current answer that SQL Server writes its failed logins lets the line say they were recorded.
+    /// </summary>
+    [Theory]
+    [InlineData(2, 5, "SQL Server       logins recorded for the whole range", null, "failures-written")]
+    [InlineData(0, 5, "SQL Server       the log was read for the whole range", "WARNING: 1 of 1 running instance(s) set not to write failed logins", "failures-not-written")]
+    [InlineData(2, 300, "SQL Server       the log was read for the whole range", "Whether SQL Server is set to write failed logins is not known (last read", "unknown")]
+    [InlineData(null, 5, "SQL Server       the log was read for the whole range", "Whether SQL Server is set to write failed logins is not known (not read yet)", "unknown")]
+    public void SqlServerLogins_AreVouchedForOnlyWhenSqlServerWritesThem(int? level, int minutesAgo, string line, string? warning, string state)
+    {
+        Attacked().Covered(Now.AddDays(-2), Now, source: EvidenceWriter.SqlServerSource);
+        if (level is { } value)
+            store.Write(s => new HostFactsWriter(s).Write(SqlLoginAudit.Read([new("MSSQLSERVER", value, true)], null, Now.AddMinutes(-minutesAgo))));
+
+        var (exit, output, _) = Run("--range", "24h");
+        var (_, json, _) = Run("--range", "24h", "--json");
+
+        Assert.Equal(0, exit);
+        Assert.Contains(line, output, StringComparison.Ordinal);
+        if (warning is null) Assert.DoesNotContain("wpshield host sql", output, StringComparison.Ordinal);
+        else Assert.Contains(warning, output, StringComparison.Ordinal);
+        using var document = JsonDocument.Parse(json);
+        Assert.Equal(state, document.RootElement.GetProperty("sqlServerLoginAuditing").GetProperty("state").GetString());
+        Assert.Equal("full", document.RootElement.GetProperty("sqlServerCoverage").GetProperty("state").GetString());
+    }
+
     [Fact]
     public void ElevatedWithNoStore_SaysThereIsNoStoreAndThatItIsNotTheSameAsNoAttacks()
     {

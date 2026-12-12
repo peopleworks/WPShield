@@ -154,6 +154,10 @@ public sealed class ReportRendererTests
         Assert.Equal(namesLeave, text.Contains(names, StringComparison.Ordinal));
         Assert.Contains("si sus propias reglas del firewall ya las bloquean",
             string.Join("\n", ProviderDisclosure.Lines("anthropic", null, false, spanish: true, hostDetails: hostDetails)), StringComparison.Ordinal);
+        // ADR 0013, amendment 2: how many SQL Server instances run, and how many write no failed logins, leaves too.
+        Assert.Contains("how many SQL Server instances run", text, StringComparison.Ordinal);
+        Assert.Contains("cuántas instancias de SQL Server hay en marcha",
+            string.Join("\n", ProviderDisclosure.Lines("anthropic", null, false, spanish: true, hostDetails: hostDetails)), StringComparison.Ordinal);
         // ADR 0014, amendment 9: where an address stands on the web block list leaves too, and the disclosure says so.
         Assert.Contains("whether they are on the web block list", text, StringComparison.Ordinal);
         Assert.Contains("si están en la lista de bloqueo web",
