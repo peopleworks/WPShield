@@ -202,7 +202,9 @@ nothing. The first week measures how much legitimate traffic it catches.
   A schema-1 store keeps every row it holds. Read positions are kept in `collector_state`, one per site
   and file, written in the same transaction as what was read up to them.
 - **Bounds added.**
-  - At most 200 finding rows per address, site and hour; past that they are counted, not stored.
+  - At most 200 finding rows per address, site and hour; past that they are counted, not stored. Each rule
+    or observation ID keeps up to 50 rows even then, so a noisy scan cannot hide the one request that was
+    answered.
   - At most 200,000 addresses counted per hour in memory; past that the period is recorded as limited.
   - A catch-up with no position in a file finds where the 15-minute window starts by a binary search
     on the lines' own times, so it reads a few probes, not the file. If the times cannot be read, it

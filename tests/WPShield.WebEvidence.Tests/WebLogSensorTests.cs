@@ -79,6 +79,35 @@ public sealed class WebLogSensorTests : IDisposable
         Assert.DoesNotContain("203.0.113.7", harness.Logger.Text, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A noisy scan spends the rows an address may store in an hour. Each ID keeps some of its own, so the noise cannot
+    /// hide which file answered, nor the rule that matters most. Those are bounded too.
+    /// </summary>
+    [Fact]
+    public void ANoisyScanCannotHideAPhpFileThatAnswered()
+    {
+        harness.Site(4);
+        harness.Append(4, W3c.Header(Now.AddMinutes(-5)));
+        var session = harness.Sensor.Start(harness.Store, Now);
+        var scan = new StringBuilder();
+        for (var i = 0; i < WebLogSensor.MaxFindingRowsPerSourceHour + 50; i++)
+            scan.Append(W3c.Line(Now.AddSeconds(1 + i / 10), "GET", $"/folder-{i}/.env", "203.0.113.7", 404));
+        for (var i = 0; i < WebLogSensor.ReservedRowsPerId + 10; i++)
+            scan.Append(W3c.Line(Now.AddSeconds(40), "GET", $"/wp-content/plugins/synthetic/a{i}.php", "203.0.113.7", 200));
+        scan.Append(W3c.Line(Now.AddSeconds(41), "GET", Shell, "203.0.113.7", 404));
+        harness.Append(4, scan.ToString());
+        session.Tick(Now.AddSeconds(60));
+        session.Stop(Now.AddSeconds(61));
+
+        int Rows(string id) => harness.Findings().Count(f => f.Hits.Any(h => h.Id == id));
+        Assert.Equal((WebLogSensor.MaxFindingRowsPerSourceHour, WebLogSensor.ReservedRowsPerId, 1),
+            (Rows("EXPOSE-PATH-001"), Rows(WebObservationIds.PhpOutsideEntryPoints), Rows("WP-PATH-001")));
+        Assert.Contains(harness.Findings(), f => f.Path == "/wp-content/plugins/synthetic/a0.php");
+        // What lost its row is still counted.
+        var summary = harness.Queries.Summary(Now.AddHours(-1), Now.AddHours(1));
+        Assert.Equal((WebLogSensor.MaxFindingRowsPerSourceHour + 51L, WebLogSensor.ReservedRowsPerId + 10L), (summary.Findings, summary.Observations));
+    }
+
     // =============================================================================================
     //  Catch-up and live.
     // =============================================================================================
