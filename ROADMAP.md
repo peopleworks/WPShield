@@ -212,6 +212,9 @@ leaves the original in transit. The CLI refuses `network-filter` before accessin
   tracks a replacement using Windows Filtering Platform dynamic sessions and its validation on a
   disposable host. Acceptance includes proving that a connection is blocked and access returns
   after the enforcing process exits.
+- [ ] Automatic blocking, in two stages with different risks: the web list that keeps itself up to date, then logons.
+  Proposed in [ADR 0016](docs/en/adr/0016-automatic-blocking.md), with what the enforcer of PR #86 did on disposable
+  Windows Servers. Nothing is built until a stage is accepted.
 
 ## M2.8 — Security event log monitoring
 
