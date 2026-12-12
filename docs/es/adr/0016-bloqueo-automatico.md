@@ -1,0 +1,179 @@
+# ADR 0016 — Bloqueo automático: primero la lista web, después los inicios de sesión
+
+- **Estado:** Propuesto (2026-12-12). Solicitado por Pedro Hernández. Nada de esto está construido, y cada etapa se
+  acepta por separado.
+- **Decisores:** Pedro Hernández (mantenedor)
+- **Afecta a, cuando se acepte una etapa:**
+  - Etapa 1: el escritorio, la regla `WPShield web`, un ajuste nuevo, AGENTS.md y el ADR 0015;
+  - Etapa 2: `defense.mode`, el aplicador del ADR 0006, el instalador, AGENTS.md y el ADR 0009.
+
+## Contexto
+
+WPShield detecta, propone y, desde el ADR 0015, bloquea cuando el operador hace clic. Los ataques no esperan un clic.
+Pidió el bloqueo automático: la tarjeta **Block: no disponible** de Protección, y los ataques web de las últimas 24 horas.
+
+Las dos cosas quedaron fuera a propósito, por un solo motivo: un bloqueo automático equivocado actúa antes de que alguien
+lo vea. La pregunta es, entonces, cuánto cuesta equivocarse en cada caso.
+
+| | Web, TCP 80 y 443 | Inicios de sesión, todos los puertos |
+| --- | --- | --- |
+| Evidencia | Peticiones que ningún visitante hace, como `/.env` o `/.git/config` | Contraseñas fallidas, que también causan las personas |
+| Un bloqueo equivocado cuesta | Un visitante pierde los sitios | El operador puede perder el servidor |
+| ¿Puede cortar Escritorio remoto? | No | Sí. Un bloqueo corta en el acto una conexión abierta (medido más abajo, aún no con una sesión real) |
+| Quién escribe | Existe, y se comprueba con firewalls reales en la CI | En borrador, [PR #86](https://github.com/peopleworks/WPShield/pull/86), con la validación sin terminar |
+| Permiso nuevo | Ninguno para el servicio | Operadores de configuración de red (`S-1-5-32-556`) |
+
+Son dos decisiones con riesgos distintos, y por eso este ADR las separa en dos etapas.
+
+## Qué se midió
+
+El 2026-12-12, en servidores desechables de GitHub con Windows Server 2022 y 2025. El código era el aplicador del PR #86,
+sin cambios. El cliente era un contenedor en el mismo equipo. Ejecución 49029432195; permisos, ejecuciones 49021896525 y
+49023353751.
+
+| Pregunta | Resultado en los dos |
+| --- | --- |
+| ¿Gana un bloqueo a una regla normal del firewall que permite? | Sí: 0 de 26 conexiones |
+| ¿Qué le pasa a una conexión que **ya estaba abierta**? | Se corta en el acto: 0 de 11 y 0 de 12 mensajes respondidos. Se reanuda cuando el proceso muere |
+| ¿Cuánto tarda en abrirse todo si se mata el proceso? | Una conexión iniciada entre 57 y 67 ms después funcionó; quedaron 0 filtros |
+| ¿Cuánto cuestan 10 000 bloqueos? | De 0,8 a 1,0 s al añadirlos, unos 17 MB más, y ningún cambio medible al conectar |
+| ¿Una conexión a Escritorio remoto sin inicio de sesión impide activar Block? | No, como se pretendía |
+| ¿Puede hacerlo `NT SERVICE\WPShield`? | Tal como se instala, no. En Lectores del registro de eventos y Operadores de configuración de red, sí |
+| ¿Qué más puede hacer un miembro de Operadores de configuración de red? | **Añadir y quitar reglas del Firewall de Windows.** No pudo escribir en System32 ni en la clave de registro de otro servicio |
+
+**Esto no es la aceptación del ADR 0006.** Tres cosas necesitan una máquina virtual con consola, y siguen sin saberse:
+
+- una regla del firewall con **Invalidar reglas de bloqueo** y un cliente autenticado;
+- una sesión real de Escritorio remoto, dentro y fuera de la lista de permitidos;
+- una protección de terceros en el mismo host.
+
+## Decisión propuesta
+
+### Etapa 1 - la lista web se mantiene sola
+
+**El programa de escritorio aplica la lista de bloqueo web cada 15 minutos, con el mismo código que hoy ejecuta el botón
+Aplicar ahora….** El criterio no cambia (ADR 0014, enmienda 8): una dirección entra después de dos peticiones distintas
+que coincidieron con una regla de 100 puntos, y sale unos siete días después. La regla sigue siendo `WPShield web`, solo
+TCP 80 y 443, así que nunca puede cortar Escritorio remoto, SQL Server ni SMB.
+
+- **Apagado de fábrica.** El operador lo enciende en la misma confirmación que aplica la lista, y ahí mismo lo apaga. Es
+  un ajuste, `proposals.web_auto`, así que cada cambio queda auditado.
+- **Funciona mientras el escritorio está abierto como administrador,** o desde una tarea programada, que se describe a
+  continuación.
+- **Cada vez se hacen todas las comprobaciones del botón,** y no hay nadie para responder a una advertencia. Por eso, ante
+  la duda no se escribe nada y queda la última lista: un dato que no se puede leer, una regla que alguien cambió a mano,
+  varias reglas con ese nombre o una lista vacía.
+- **Un freno.** Más de 200 direcciones nuevas de una vez no se aplican. El centro de mando lo dice y espera a una persona,
+  porque una avalancha repentina también puede ser un error nuestro.
+- **El interruptor sigue siendo del operador.** Una regla que él apagó se actualiza y sigue apagada.
+- **Si nada cambió, no se escribe nada.** Reemplazar la regla deja los sitios sin la lista durante lo que tarda una
+  lectura del firewall.
+
+**La tarea programada.** En un servidor sin nadie conectado, este es el mecanismo de verdad. Sin ella, tras un reinicio
+no se actualiza nada hasta que alguien abre el escritorio. Por eso merece su propia respuesta:
+
+- **Qué se ejecuta:** el programa de escritorio con un argumento. Actualiza la lista una vez, sin ventana, y termina.
+  Sigue siendo el único programa que puede escribir una regla.
+- **Con qué cuenta:** SYSTEM, así que no se guarda ninguna contraseña. Lee `proposals.web_auto` cada vez y no hace nada si
+  está apagado.
+- **Quién la crea:** el operador, a mano, con el comando que muestra la ventana. La ventana solo lo muestra cuando nadie
+  más que los administradores puede escribir en la carpeta del programa. Si no, cualquier usuario local podría reemplazar
+  un programa que ejecuta SYSTEM.
+- **Qué es, dicho claramente:** un programa elevado que escribe reglas del firewall sin que nadie mire, a partir de una
+  lista que sale de logs que escriben los atacantes. El ADR 0015 rechazó "que escriba el servicio" por parecerse a esto.
+  Las diferencias son que no escucha a nadie, que se ejecuta una vez y termina, y que lo único que toma de la evidencia es
+  una dirección canónica, para una regla en dos puertos. Si no basta, la etapa 1 se puede aceptar sin la tarea.
+
+**Lo que se cede, dicho claramente.** Una regla del firewall sobrevive al programa que la escribió. Si la actualización se
+detiene, la última lista sigue bloqueando hasta que alguien la aplique de nuevo o apague la regla. El ADR 0006 evita eso a
+propósito. Aquí es aceptable porque `WPShield web` ya funciona así, y porque una entrada equivocada solo le cuesta los
+sitios web a una dirección.
+
+**Qué revisar antes de encenderlo:** un sitio detrás de una CDN o de un proxy muestra en su log la dirección del proxy. Si
+ese sitio no está en `http.proxied_sites`, un atacante detrás del proxy puede hacer que se bloquee el proxy, y con él a
+sus visitantes. La confirmación tiene que mostrar los sitios y decirlo.
+
+### Etapa 2 - inicios de sesión, con bloqueos que mueren con el proceso
+
+**Las decisiones de `HOST-AUTH-001`, `002` y `003` se convierten en bloqueos del aplicador del ADR 0006, mientras dure la
+decisión.** Esos bloqueos nunca son reglas del firewall. Detener el proceso o reiniciar el servidor lo abre todo.
+
+**Los aplica un servicio aparte, `WPShieldGuard`.** El aplicador necesita un grupo cuyos miembros también pueden abrir
+puertos y borrar los bloqueos del operador. WPShield procesa texto que escriben los atacantes y, con el gateway en la
+ruta, tráfico de Internet. No debe tener ese permiso. El guardián:
+
+- tiene su propia cuenta virtual, no abre ningún puerto y no lee ningún log escrito por la petición de un atacante;
+- acepta un solo tipo de mensaje, solo de la cuenta de WPShield y por una tubería local: una dirección o red, una regla y
+  una duración;
+- comprueba él mismo cada petición con la lista de permitidos, las direcciones del propio host, los rangos privados, las
+  sesiones de Escritorio remoto abiertas y los límites, y la rechaza cuando no puede leer alguno.
+
+Así, un WPShield comprometido podría añadir bloqueos que caducan, dentro de un límite. No podría abrir nada.
+
+**Encenderlo es una prueba.** La confirmación muestra la lista de permitidos, las sesiones abiertas y lo que se habría
+bloqueado en las últimas 24 horas. Después, Block funciona 15 minutos. Si nadie pulsa **Conservar**, el guardián lo abre
+todo y vuelve a Monitor. Un operador que se dejó fuera vuelve a entrar con solo esperar.
+
+**Antes de poder aceptar la etapa 2:**
+
+1. Las tres incógnitas de arriba, medidas en una máquina virtual.
+2. El PR #86 fusionado. Hoy tiene conflictos con `main` en dos archivos.
+3. Las decisiones `protected` y `refused` del host real, leídas por motivo. Muestran si la comprobación de las sesiones de
+   Escritorio remoto funciona con la cuenta del servicio. Si no funciona, ningún inicio de sesión se puede bloquear con
+   seguridad.
+4. La dirección del propio operador en `defense.allow`.
+5. Los objetivos `would-block` de Monitor, revisados en busca de sistemas del propio operador. Una aplicación con una
+   contraseña vieja de SQL Server parece un ataque, y perdería todos los puertos.
+
+### Lo que ninguna etapa hace
+
+- No detiene las primeras peticiones de una dirección nueva. El log de IIS llega hasta un minuto tarde, y la lista necesita
+  dos peticiones y una actualización. Rechazar una petición en cuanto llega es trabajo del gateway.
+- No detiene un ataque de un intento por dirección, ni una webshell manejada con peticiones de aspecto normal.
+- No es una decisión del analista. El analista lee lo que se bloqueó y lo explica. Nunca causa un bloqueo.
+
+## Qué cambiaría en textos aceptados
+
+| Texto | Hoy | Etapa |
+| --- | --- | --- |
+| ADR 0015, decisión y sección 5; AGENTS.md | Nada se bloquea sin una confirmación cada vez | 1: una confirmación enciende la actualización de la lista web, y solo eso |
+| AGENTS.md, lecturas en vivo | El escritorio lee las reglas y las sesiones solo cuando alguien lo pide | 1: también en cada actualización |
+| AGENTS.md: "History, never the source of a block" | Nada convierte por sí solo los registros guardados en un bloqueo | 1: la lista web sí. Sale de los hallazgos guardados de los últimos 7 días |
+| ADR 0014, enmienda 8 | "No es una decisión", y está tan al día como la última vez que el operador la aplicó | 1: el programa la aplica solo |
+| ADR 0011, decisión | La evidencia web se aplica con el ADR 0006, tras una enmienda al ADR 0009 | 1: con la regla `WPShield web` |
+| ADR 0002 | WPShield no escribe por sí solo reglas del firewall, y la herramienta que lo haga necesita un interruptor de hombre muerto que las quite | 1: una regla en dos puertos, sin ese interruptor, porque no puede dejar fuera al operador |
+| ROADMAP.md, declaración inicial | Ninguna etapa del proyecto cambia reglas del firewall automáticamente | 1: salvo esa regla |
+| ADR 0009, sección 6 | `defense.mode` solo acepta `monitor`, y cambia en el siguiente inicio | 2: acepta `block` cuando el guardián está instalado y responde. La prueba tiene que terminar sin reiniciar, así que cambia en el acto |
+| ADR 0006 | Conectar el motor necesita un ADR aparte | 2: este |
+| AGENTS.md, instalador | `wpshield install` puede tocar exactamente un servicio | 2: exactamente dos, los dos nombrados por constantes |
+
+**No cambia:** nada se bloquea solo hasta que el operador lo enciende. El motor de decisiones sigue tomando solo inicios
+de sesión en vivo, nunca historia guardada ni evidencia web. El servicio, la CLI, el servidor MCP y el analista nunca
+escriben una regla del firewall.
+
+## Alternativas consideradas
+
+- **Las dos etapas a la vez.** Rechazada. La etapa 1 es, en su mayor parte, código que ya funciona. Esperar a la etapa 2
+  dejaría los sitios sin ella, sin ganar nada.
+- **Inicios de sesión con reglas del Firewall de Windows, actualizadas como la lista web.** Rechazada. Una regla
+  equivocada en todos los puertos sobrevive al programa, al reinicio y a la forma que tiene el operador de volver a entrar.
+- **El aplicador dentro del servicio WPShield.** Más simple: un servicio y ninguna tubería. Rechazada mientras el grupo
+  que necesita también pueda abrir puertos. Se revisará si Windows puede conceder solo el permiso de WFP; no se probó a
+  cambiar la lista de acceso propia de WFP.
+- **Que el servicio actualice la lista web.** Rechazada por el mismo motivo. El servicio funciona todo el tiempo y, con el
+  gateway en la ruta, responde a Internet. Una tarea que se ejecuta una vez y termina no hace ninguna de las dos cosas.
+- **La lista web también en el guardián.** Mejor en un sentido, porque esos bloqueos morirían con el proceso. Vale la pena
+  cuando la etapa 2 sea de confianza. Hasta entonces haría esperar a la lista web.
+- **Bloquear con una sola petición, o con reglas de 30 puntos.** Rechazada. Un enlace viejo bloquearía a un visitante.
+
+## Si se acepta
+
+- **La etapa 1** es un solo PR: la actualización, su ajuste, el freno, la línea del centro de mando, el comando de la
+  tarea, las palabras del analista, pruebas de cada rechazo, y la documentación en los dos idiomas.
+- **La etapa 2** son varios, en este orden: la validación, el PR #86, el guardián y su instalador, y el modo con su prueba.
+
+## Cuándo revisar esta decisión
+
+- Tras dos semanas de etapa 1: cuántas direcciones entraron, cuántas quitó el operador y si saltó el freno.
+- Cuando una petición que puede hacer una persona coincida con una regla de 100 puntos. Esa regla está mal, y la etapa 1
+  lo habrá hecho visible.
