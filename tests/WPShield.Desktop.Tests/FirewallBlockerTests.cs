@@ -284,6 +284,22 @@ public sealed class FirewallBlockerTests
         Assert.Empty(firewall.Writes);
     }
 
+    /// <summary>
+    /// The action reads outbound rules too, to find every rule with a name. One that blocks traffic <i>to</i> the attacker stops
+    /// nothing that comes from it, so it must never pass for a block.
+    /// </summary>
+    [Fact]
+    public void AnOutboundRuleIsNeverABlock()
+    {
+        var firewall = new FakeFirewall();
+        firewall.Rules.Add(FakeFirewall.Blocking("WPShield outbound", "203.0.113.0/24") with { Inbound = false });
+        var blocker = firewall.Blocker();
+
+        Assert.Equal(BlockVerdict.Ready, Assert.Single(blocker.Plan(Asked(Attacker)).Items).Verdict);
+        Assert.Null(blocker.Now()!.For(Attacker));
+        Assert.Equal(BlockReason.NotBlocked, Assert.Single(blocker.PlanRemoval(Asked(Attacker)).Items).Why);
+    }
+
     /// <summary>Windows removes by name whatever the direction, so an outbound namesake makes the name ambiguous.</summary>
     [Fact]
     public void TwoRulesWithTheNameAreLeftForTheOperator()

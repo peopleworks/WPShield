@@ -65,7 +65,7 @@ public sealed class WebViewTests
             var decision = Assert.IsType<DataGridTextColumn>(window.WebRows.Columns[^2]);
             Assert.Null(decision.Binding);
             Assert.Contains("does not feed decisions", (string)Assert.IsType<TextBlock>(decision.Header).ToolTip, StringComparison.Ordinal);
-            Assert.Contains("WPShield decides and blocks nothing from web evidence", window.WebFooter.Text, StringComparison.Ordinal);
+            Assert.Contains("WPShield decides and blocks nothing by itself from web evidence", window.WebFooter.Text, StringComparison.Ordinal);
             // ADR 0014, amendment 9: the footer points at the list WPShield proposes for the operator's own rule.
             Assert.Contains("Web block list tab proposes", window.WebFooter.Text, StringComparison.Ordinal);
             return Task.CompletedTask;

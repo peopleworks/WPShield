@@ -360,8 +360,8 @@ public partial class AttacksWindow
         if (!data.HasData) WebFooter.Text = EvidenceOnly;
     }
 
-    private string EvidenceOnly => L("Evidence only: WPShield decides and blocks nothing from web evidence. The Web block list tab proposes addresses for your own firewall rule.",
-        "Solo evidencia: WPShield no decide ni bloquea nada a partir de la evidencia web. La pestaña Bloqueo web propone direcciones para tu propia regla del firewall.");
+    private string EvidenceOnly => L("Evidence only: WPShield decides and blocks nothing by itself from web evidence. The Web block list tab proposes addresses for your own firewall rule.",
+        "Solo evidencia: WPShield no decide ni bloquea nada por su cuenta a partir de la evidencia web. La pestaña Bloqueo web propone direcciones para tu propia regla del firewall.");
 
     private void RenderWebUnread(string message)
     {
