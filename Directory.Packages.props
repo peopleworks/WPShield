@@ -18,7 +18,7 @@
       The official Model Context Protocol SDK (Apache-2.0), referenced only by WPShield.Cli for the
       read-only 'wpshield mcp' server of ADR 0008. Only its stdio transport is used: no listener.
     -->
-    <PackageVersion Include="ModelContextProtocol" Version="2.4.0" />
+    <PackageVersion Include="ModelContextProtocol" Version="2.4.1" />
     <!--
       The official Anthropic .NET SDK (Apache-2.0), referenced only by WPShield.Analyst for the optional
       analyst of ADR 0010, never by WPShield.Gateway: the service opens no connection to a model provider.
