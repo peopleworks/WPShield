@@ -27,7 +27,8 @@ internal static class HeatScale
     internal static readonly Brush Ink = Solid("#152C3D");
     internal static readonly Brush QuietInk = Solid("#476170");
     internal static readonly Brush Gap = Hatch();
-    internal static readonly Pen Part = PartPen();
+    internal static readonly Pen Part = PartPen(Solid("#486475"));
+    private static readonly Pen PartOnDark = PartPen(Brushes.White);
 
     /// <summary>0 for none, then 1 for 1-9, 2 for 10-99, and so on up to <see cref="Steps"/>.</summary>
     internal static int Step(long signals)
@@ -41,6 +42,9 @@ internal static class HeatScale
 
     /// <summary>The ink that reads on a step: dark on the two light ones, white on the rest.</summary>
     internal static Brush InkOn(long signals) => Step(signals) switch { 0 => QuietInk, 1 or 2 => Ink, _ => Brushes.White };
+
+    /// <summary>The dashes that say "read in part", in the ink that shows on the fill.</summary>
+    internal static Pen PartOn(long signals) => Step(signals) >= 3 ? PartOnDark : Part;
 
     /// <summary>What each step covers, for the legend.</summary>
     internal static string Label(int step, CultureInfo culture)
@@ -80,9 +84,9 @@ internal static class HeatScale
         return brush;
     }
 
-    private static Pen PartPen()
+    private static Pen PartPen(Brush ink)
     {
-        var pen = new Pen(Solid("#486475"), 1) { DashStyle = new DashStyle([2, 2], 0) };
+        var pen = new Pen(ink, 1) { DashStyle = new DashStyle([2, 2], 0) };
         pen.Freeze();
         return pen;
     }
@@ -130,8 +134,9 @@ internal sealed class HeatStrip : FrameworkElement
 
     protected override void OnRender(DrawingContext drawingContext)
     {
-        // The gaps between cells answer the mouse too.
-        drawingContext.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
+        // White under the cells, whatever the row's own color is: the ramp was checked on white. It also makes the
+        // gaps between cells answer the mouse.
+        drawingContext.DrawRectangle(Brushes.White, null, new Rect(RenderSize));
         if (Cells is not { Count: > 0 } cells) return;
         var numbers = RenderSize.Width / cells.Count >= NumberWidth;
         for (var i = 0; i < cells.Count; i++)
@@ -144,8 +149,10 @@ internal sealed class HeatStrip : FrameworkElement
                 continue;
             }
             var part = cell.Coverage == WebCellCoverage.Partial;
-            var inner = part ? new Rect(place.X + 0.5, place.Y + 0.5, Math.Max(1, place.Width - 1), Math.Max(1, place.Height - 1)) : place;
-            drawingContext.DrawRoundedRectangle(HeatScale.Fill(cell.Signals), part ? HeatScale.Part : null, inner, 2, 2);
+            drawingContext.DrawRoundedRectangle(HeatScale.Fill(cell.Signals), null, place, 2, 2);
+            if (part && place is { Width: > 4, Height: > 4 })
+                drawingContext.DrawRoundedRectangle(null, HeatScale.PartOn(cell.Signals),
+                    new Rect(place.X + 1.5, place.Y + 1.5, place.Width - 3, place.Height - 3), 1, 1);
             if (!numbers) continue;
             var text = new FormattedText(HeatScale.Compact(cell.Signals, Culture), Culture, FlowDirection.LeftToRight,
                 new Typeface("Segoe UI"), 11.5, HeatScale.InkOn(cell.Signals), VisualTreeHelper.GetDpi(this).PixelsPerDip);

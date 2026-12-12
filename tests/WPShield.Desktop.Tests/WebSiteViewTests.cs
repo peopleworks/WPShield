@@ -65,6 +65,23 @@ public sealed class WebSiteViewTests
         });
 
     [Fact]
+    public Task ASiteWhereOnlyAStrayPhpFileAnsweredComesBeforeTheQuietOnes() =>
+        Verify(async window =>
+        {
+            await OpenSites(window);
+            Assert.Equal(["shop.example", "blog.example", "zeta.example", "static.example", "closed.example"], Rows(window).Select(row => row.Name));
+            Assert.Equal((0, 2), (Rows(window)[2].Signals, Rows(window)[2].Observations));
+        }, alsoSeed: store =>
+        {
+            var writer = new WebEvidenceWriter(store);
+            writer.RecordSites([new(4, "blog.example", "collected", null, null, false, Now), new(7, "shop.example", "collected", null, null, false, Now),
+                new(8, "static.example", "collected", null, null, false, Now), new(9, "closed.example", "unavailable", "access-denied", null, false, Now),
+                new(12, "zeta.example", "collected", null, null, false, Now)], Now);
+            new EvidenceWriter(store).BeginCoverage(WebEvidenceWriter.SiteSource(12), Now.AddDays(-9), Now, "collected");
+            writer.Write(new WebBatch([], [new(12, Hour, 20, 0, 0, 0, 2, 0, 0, 100)], [], []));
+        });
+
+    [Fact]
     public Task TheTooltipNamesTheHourTheKindsAndAnHourReadInPart() =>
         Verify(async window =>
         {
@@ -197,13 +214,17 @@ public sealed class WebSiteViewTests
         }
     }
 
-    private static Task Verify(Func<AttacksWindow, Task> verify, bool spanish = false) => DesktopDispatcher.RunAsync(async () =>
+    private static Task Verify(Func<AttacksWindow, Task> verify, bool spanish = false, Action<EvidenceStore>? alsoSeed = null) => DesktopDispatcher.RunAsync(async () =>
     {
         var directory = Directory.CreateTempSubdirectory("wpshield-web-sites-");
         try
         {
             var path = System.IO.Path.Combine(directory.FullName, EvidenceStore.FileName);
-            using (var store = EvidenceStore.OpenForWriting(path)) Seed(store);
+            using (var store = EvidenceStore.OpenForWriting(path))
+            {
+                Seed(store);
+                alsoSeed?.Invoke(store);
+            }
             var window = new AttacksWindow(spanish, end => new AuthFailureSnapshot(end.AddDays(-1), end, [],
                 [new(AuthFailureFeed.SecurityChannel, "read", null, null, end.AddDays(-3), 0)]),
                 (_, _) => new NoWatch(), null, new EvidenceSettingsStore(path, () => true, () => "test"),

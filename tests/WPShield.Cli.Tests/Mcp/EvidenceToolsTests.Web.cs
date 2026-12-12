@@ -117,6 +117,24 @@ public sealed partial class EvidenceToolsTests
     }
 
     [Fact]
+    public void ASiteWhereOnlyAStrayPhpFileAnsweredIsListedWithNoPeak()
+    {
+        Seed(extra: store =>
+        {
+            var hour = new DateTimeOffset(Now.Year, Now.Month, Now.Day, Now.Hour - 1, 0, 0, TimeSpan.Zero);
+            new WebEvidenceWriter(store).Write(new WebBatch([],
+                [new WebSiteCounts(5, hour, 90, 0, 0, 0, 3, 0, 0, 1000), new WebSiteCounts(6, hour, 90, 0, 0, 0, 0, 0, 0, 1000)], [], []));
+        });
+
+        var attacked = Ok(Tools().WebSummary("24h"))["result"]!["attacked_sites"]!;
+
+        Assert.Equal((0, 0), ((long)attacked["signals"]!, (int)attacked["sites_with_signals"]!));
+        var only = Assert.Single(attacked["sites"]!.AsArray())!;
+        Assert.Equal((5, 3, 0), ((long)only["site_id"]!, (long)only["observations"]!, (double)only["share_of_signals"]!));
+        Assert.Null(only["peak"]);
+    }
+
+    [Fact]
     public void AnAttackedSitesNameLeavesOnlyWithDetailedRecords()
     {
         Seed(detailedRecords: true, extra: SeedWeb);

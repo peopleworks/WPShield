@@ -41,7 +41,7 @@ internal sealed partial class EvidenceTools
         "Site names, request paths, user agents and remedies are withheld: the operator has not enabled mcp.detailed_records. Site IDs, counts and rule and observation IDs are complete.";
 
     private const string AttackedSitesNote =
-        "attacked_sites counts signals: findings plus POSTs to wp-login.php and xmlrpc.php, protected addresses included and also counted apart. observations are not signals. A site whose coverage is partial has a minimum, and a site whose log was not read is missing here, not quiet: coverage.sites says which. behind_proxy means every address in its log is the proxy's, so the attackers of that site are not known.";
+        "attacked_sites counts signals: findings plus POSTs to wp-login.php and xmlrpc.php, protected addresses included and also counted apart. observations are not signals; a site that has only observations is listed after the attacked ones, because a stray .php file answered there. A site whose coverage is partial has a minimum, and a site whose log was not read is missing here, not quiet: coverage.sites says which. behind_proxy means every address in its log is the proxy's, so the attackers of that site are not known.";
 
     private const string NoSiteKnown =
         "The IIS log sensor has not run against this store: it knows no site. That is no data, not zero requests.";
@@ -356,25 +356,24 @@ internal sealed partial class EvidenceTools
     }
 
     /// <summary>
-    /// The sites that took attack signals, the most attacked first: the same query, and so the same numbers, as the
+    /// The sites that took attack signals, the most attacked first, then those where only a stray PHP file answered: the same query, and so the same numbers, as the
     /// desktop's "Attacks by site". The hour or day of the peak stands for the map, which would be a long answer.
     /// </summary>
     private JsonObject AttackedSites(WebEvidenceQueries web, TimeRange period)
     {
         var map = web.SiteMap(period.From, period.To, daily: period.To - period.From > TimeSpan.FromHours(25));
-        var attacked = map.Sites.Where(s => s.Signals > 0).ToArray();
+        var listed = map.Sites.Where(s => s.Signals > 0 || s.Observations > 0).ToArray();
         return new JsonObject
         {
             ["signals"] = map.Signals,
-            ["sites_with_signals"] = attacked.Length,
-            ["sites"] = new JsonArray(attacked.Take(DefaultLimit).Select(s =>
+            ["sites_with_signals"] = listed.Count(s => s.Signals > 0),
+            ["sites"] = new JsonArray(listed.Take(DefaultLimit).Select(s =>
             {
-                var peak = s.Peak!.Value;
                 var node = new JsonObject
                 {
                     ["site_id"] = s.SiteId,
                     ["signals"] = s.Signals,
-                    ["share_of_signals"] = Math.Round((double)s.Signals / map.Signals, 3),
+                    ["share_of_signals"] = s.Signals == 0 ? 0 : Math.Round((double)s.Signals / map.Signals, 3),
                     ["findings"] = s.Findings,
                     ["wp_login_posts"] = s.LoginPosts,
                     ["xmlrpc_posts"] = s.XmlrpcPosts,
@@ -383,7 +382,7 @@ internal sealed partial class EvidenceTools
                     ["signals_from_protected_addresses"] = s.ProtectedSignals,
                     ["behind_proxy"] = s.Proxied,
                     ["coverage"] = s.Coverage == WebCellCoverage.Full ? "complete" : s.Coverage == WebCellCoverage.Partial ? "partial" : "not-recorded",
-                    ["peak"] = new JsonObject
+                    ["peak"] = s.Peak is not { } peak ? null : new JsonObject
                     {
                         ["from"] = Iso(map.Periods[peak].Start),
                         ["to"] = Iso(map.Periods[peak].End),
@@ -393,7 +392,7 @@ internal sealed partial class EvidenceTools
                 if (access.DetailedRecords && s.Name is { } name) node["name"] = Untrusted(name, WebEvidenceWriter.MaxSiteNameLength);
                 return (JsonNode)node;
             }).ToArray()),
-            ["truncated"] = attacked.Length > DefaultLimit || map.Truncated
+            ["truncated"] = listed.Length > DefaultLimit || map.Truncated
         };
     }
 

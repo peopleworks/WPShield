@@ -22,9 +22,13 @@ public partial class AttacksWindow
     /// <summary>What the Web tab shows now. The map reads every site; the site chosen for the address list waits.</summary>
     private (AttackRange Range, long? Site, bool BySite) WebSelection => (webRange, webBySite ? null : webSiteId, webBySite);
 
+    /// <param name="Rank">
+    /// The query's order: signals, then WEB-OBS-001 answers. A site nobody attacked by the counts, where a stray PHP file
+    /// answered, comes before the quiet ones.
+    /// </param>
     /// <param name="Cells">The strip, one cell per period of the map.</param>
     /// <param name="Pattern">The same cells as text, for a screen reader and the export.</param>
-    internal sealed record WebSiteRow(WebSiteAttacks Site, string Name, double? Share, string Note, IReadOnlyList<HeatCell> Cells, string Pattern)
+    internal sealed record WebSiteRow(WebSiteAttacks Site, int Rank, string Name, double? Share, string Note, IReadOnlyList<HeatCell> Cells, string Pattern)
     {
         /// <summary>Nobody read this site's log in the range: its counts are unknown, not zero.</summary>
         private bool Unknown => Site.Coverage == WebCellCoverage.None;
@@ -68,7 +72,7 @@ public partial class AttacksWindow
         });
         AddSiteColumn(L("Note", "Nota"), L("Note", "Nota"), nameof(WebSiteRow.Note), new(1.15, DataGridLengthUnitType.Star), 90, GridColumnKind.Text);
         GridRefresh.SetDefaultSort(SiteRows, new SortDescription(nameof(WebSiteRow.Signals), ListSortDirection.Descending),
-            new SortDescription(nameof(WebSiteRow.Name), ListSortDirection.Ascending));
+            new SortDescription(nameof(WebSiteRow.Rank), ListSortDirection.Ascending));
         GridTable.Attach(SiteRows, "web-sites", spanish);
         SiteRows.SelectionMode = DataGridSelectionMode.Single;
         var open = new MenuItem { Header = L("See this site's addresses", "Ver las direcciones de este sitio") };
@@ -179,7 +183,7 @@ public partial class AttacksWindow
         WebSitesTitle.Text = L($"Attack signals by site and {unit}", $"Señales de ataque por sitio y {unit}");
         siteAxis?.Show(L($"Signals per {unit}, {Minute(map.HoursFrom)} to {Minute(map.HoursTo)} (– no data, * read in part)",
             $"Señales por {unit}, de {Minute(map.HoursFrom)} a {Minute(map.HoursTo)} (– sin datos, * leído en parte)"), map.Daily, map.Periods);
-        var rows = map.Sites.Select(site => new WebSiteRow(site, SiteName(site),
+        var rows = map.Sites.Select((site, rank) => new WebSiteRow(site, rank, SiteName(site),
             site.Coverage == WebCellCoverage.None || map.Signals == 0 ? null : (double)site.Signals / map.Signals, SiteNote(site),
             site.Cells.Select((cell, i) => new HeatCell(cell.Signals, cell.Coverage, CellText(map.Periods[i], cell))).ToArray(),
             string.Join(' ', site.Cells.Select(cell => cell.Coverage switch
