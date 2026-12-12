@@ -91,7 +91,7 @@ public sealed class WebLogSensorTests : IDisposable
         var session = harness.Sensor.Start(harness.Store, Now);
         var scan = new StringBuilder();
         for (var i = 0; i < WebLogSensor.MaxFindingRowsPerSourceHour + 50; i++)
-            scan.Append(W3c.Line(Now.AddSeconds(1 + i / 10), "GET", $"/folder-{i}/.env", "203.0.113.7", 404));
+            scan.Append(W3c.Line(Now.AddSeconds(1 + i * 0.1), "GET", $"/folder-{i}/.env", "203.0.113.7", 404));
         for (var i = 0; i < WebLogSensor.ReservedRowsPerId + 10; i++)
             scan.Append(W3c.Line(Now.AddSeconds(40), "GET", $"/wp-content/plugins/synthetic/a{i}.php", "203.0.113.7", 200));
         scan.Append(W3c.Line(Now.AddSeconds(41), "GET", Shell, "203.0.113.7", 404));
