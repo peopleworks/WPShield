@@ -30,6 +30,9 @@ public static class HostFacts
     /// <summary>The operator's own Windows Firewall rules, read back (ADR 0014, section 5).</summary>
     public const string Blocks = "firewall_blocks";
 
+    /// <summary>Whether each SQL Server instance is set to write its failed logins (amendment 2).</summary>
+    public const string SqlAudit = "sql_login_audit";
+
     public const string Accounts = "accounts";
     public const string Services = "services";
     public const string Tasks = "tasks";
@@ -42,7 +45,7 @@ public static class HostFacts
 
     public const string EventSource = "host-facts";
 
-    public static readonly IReadOnlyList<string> All = [Health, Sites, Posture, Ports, Sessions, Inventory, Blocks];
+    public static readonly IReadOnlyList<string> All = [Health, Sites, Posture, Ports, Sessions, Inventory, Blocks, SqlAudit];
     public static readonly IReadOnlyList<string> InventoryKinds = [Accounts, Services, Tasks];
 
     public static readonly TimeSpan HealthCadence = TimeSpan.FromMinutes(5);
@@ -53,6 +56,9 @@ public static class HostFacts
 
     /// <summary>The same cadence as <see cref="Ports"/>, whose firewall read it repeats.</summary>
     public static readonly TimeSpan BlocksCadence = TimeSpan.FromMinutes(15);
+
+    /// <summary>A registry value and a service state per instance: cheap, and a person who corrects it wants to see it soon.</summary>
+    public static readonly TimeSpan SqlAuditCadence = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan PostureCadence = TimeSpan.FromHours(6);
     public static readonly TimeSpan InventoryCadence = TimeSpan.FromHours(6);
 
@@ -84,6 +90,9 @@ public static class HostFacts
     public const int MaxChangeEventsPerDay = 500;
     public const int MaxVolumes = 64;
 
+    /// <summary>SQL Server supports 50 instances on one computer.</summary>
+    public const int MaxSqlInstances = 50;
+
     /// <summary>The operator's rules kept in one <see cref="Blocks"/> snapshot.</summary>
     public const int MaxBlockRules = 200;
 
@@ -109,6 +118,7 @@ public static class HostFacts
         Posture => PostureCadence,
         Inventory => InventoryCadence,
         Blocks => BlocksCadence,
+        SqlAudit => SqlAuditCadence,
         _ => throw new ArgumentException($"Unknown host fact '{fact}'.", nameof(fact))
     };
 

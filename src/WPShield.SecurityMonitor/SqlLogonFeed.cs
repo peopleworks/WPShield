@@ -29,7 +29,8 @@ namespace WPShield.SecurityMonitor;
 /// </para>
 /// <para>
 /// <b>What SQL Server writes, and nothing else.</b> An instance whose login auditing is set to none, or to successful
-/// logins only, writes no 18456, and nothing here can tell that apart from an instance nobody tried. A login the
+/// logins only, writes no 18456, and nothing here can tell that apart from an instance nobody tried: the host fact
+/// <c>sql_login_audit</c> reads the setting, and every reader of these records says it (<see cref="SqlAuditState"/>). A login the
 /// password policy locked out answers with 18486, which is not read yet: there is no real record of it to read from.
 /// </para>
 /// </remarks>

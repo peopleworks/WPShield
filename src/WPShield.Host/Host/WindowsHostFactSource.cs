@@ -35,6 +35,8 @@ internal sealed class WindowsHostFactSource : IHostFactSource
         return FirewallBlocks.Read(policy, problem, DateTimeOffset.UtcNow, ruleNames);
     }
 
+    public HostFactReading ReadSqlAudit(CancellationToken cancellationToken) => SqlAuditReader.Read(cancellationToken);
+
     public HostFactReading ReadSessions(DateTimeOffset since, CancellationToken cancellationToken) =>
         WindowsHostReaders.ReadSessions(since, cancellationToken);
 

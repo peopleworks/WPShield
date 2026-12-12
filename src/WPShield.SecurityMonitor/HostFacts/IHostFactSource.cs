@@ -40,6 +40,14 @@ public interface IHostFactSource
     HostFactReading ReadBlocks(IReadOnlyList<string> ruleNames, CancellationToken cancellationToken) =>
         HostFactReading.Failed(HostFacts.Blocks, null, DateTimeOffset.UtcNow, HostFactStatus.NotMeasured, "not-measured",
             "This source does not read the Windows Firewall.");
+
+    /// <summary>
+    /// Whether each SQL Server instance is set to write its failed logins (ADR 0013, amendment 2). A source that cannot
+    /// look says so: not measured, never "no instance".
+    /// </summary>
+    HostFactReading ReadSqlAudit(CancellationToken cancellationToken) =>
+        HostFactReading.Failed(HostFacts.SqlAudit, null, DateTimeOffset.UtcNow, HostFactStatus.NotMeasured, "not-measured",
+            "This source does not read SQL Server's login auditing.");
 }
 
 /// <summary>
