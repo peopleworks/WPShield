@@ -80,6 +80,13 @@
             CornerRadius="7" Padding="10,8" Margin="0,0,8,8" Visibility="Collapsed">
       <TextBlock x:Name="Problem" TextWrapping="Wrap" Foreground="#5E3F0B"/>
     </Border>
+    <Border x:Name="AutomaticBox" DockPanel.Dock="Top" Background="#FFF1F1" BorderBrush="#B33A3A" BorderThickness="1"
+            CornerRadius="7" Padding="10,8" Margin="0,0,8,8" Visibility="Collapsed">
+      <DockPanel>
+        <Button x:Name="AutomaticOpen" DockPanel.Dock="Right" Click="OnAutomaticOpen" Padding="12,5" Margin="10,0,0,0" VerticalAlignment="Center"/>
+        <TextBlock x:Name="AutomaticAlert" TextWrapping="Wrap" Foreground="#7A1F23" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+      </DockPanel>
+    </Border>
     <ScrollViewer x:Name="DashboardScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" SizeChanged="OnDashboardSize">
       <ItemsControl x:Name="Tiles" Tag="280">
         <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>

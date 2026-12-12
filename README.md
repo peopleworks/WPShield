@@ -23,7 +23,7 @@ The desktop’s **Attacks** view shows failed RDP, SMB and other network logons,
 
 A **Firewall** column in Attacks, Web, Networks and Protection says which rows your own Windows Firewall rules already block, and **Pending only** sets them aside, so the Networks 80/20 shows what to block next. `wpshield host blocks` reads your rules back and lists the covered addresses that were seen again afterwards. [What you already blocked](docs/en/operator-reference.md#what-you-already-blocked)
 
-**Right-click an attacker to block it.** After a confirmation, WPShield creates one block rule for that address or its /24 or /64, in your Windows Firewall group `WPShield`, and reads it back. It refuses your allow-list, this host and any address with an open Remote Desktop session, and **Remove my block…** undoes it. Nothing blocks by itself: the service, the CLI and the analyst cannot change the firewall. [Block from the desktop](docs/en/operator-reference.md#block-from-the-desktop)
+**Right-click an attacker to block it.** After a confirmation, WPShield creates one block rule for that address or its /24 or /64, in your Windows Firewall group `WPShield`, and reads it back. It refuses your allow-list, this host and any address with an open Remote Desktop session, and **Remove my block…** undoes it. The service, the CLI and the analyst cannot change the firewall, and nothing blocks by itself unless you turn on the web list below. [Block from the desktop](docs/en/operator-reference.md#block-from-the-desktop)
 
 ![The Attacks view groups failed logons by source and network, with labels and would-block decisions beside the matching addresses, and mutes the rows your own firewall rules already block.](docs/assets/screenshots/attacks-en.png)
 
@@ -41,8 +41,9 @@ The desktop’s **Web** tab shows which IIS logs were read, groups findings by a
 
 The **Web block list** tab proposes the addresses that keep sending requests no visitor sends, such as `/.env` or a
 script under `uploads`, for one firewall rule of yours, `WPShield web`. It blocks TCP 80 and 443 only. **Apply
-now…** shows who enters and who leaves the rule, and changes it when you confirm. `wpshield proposals --web` prints the
-same list and a script.
+now…** shows who enters and who leaves the rule, and changes it when you confirm. There you can also let the open desktop
+keep the rule up to date by itself, every 15 minutes. It is off until you do, and with a doubt it changes nothing and the
+command center says why. `wpshield proposals --web` prints the same list and a script.
 [Web block list](docs/en/operator-reference.md#desktop-web-block-list)
 
 In the lab, the gateway sits in front of IIS and runs in **Monitor** by default. It records findings for executable uploads, `web.config` and suspicious request paths. [Gateway reference](docs/en/gateway-reference.md)
@@ -133,7 +134,7 @@ the gateway in the traffic path.
 | Decisions in Monitor | Records `would-block` decisions; no enforcement ([ADR 0009](docs/en/adr/0009-deciding-what-to-block.md)). |
 | MCP server | Read-only queries over the local evidence store ([ADR 0008](docs/en/adr/0008-read-only-mcp-server.md)). |
 | Optional AI analyst | Off by default; reads evidence and offers advice, never acts ([ADR 0010](docs/en/adr/0010-an-optional-ai-analyst.md)). |
-| Proposals and your blocks | `wpshield proposals` lists what to block yourself, with each command and its undo, and the desktop blocks one with a right-click, or applies the web block list, after a confirmation ([ADR 0015](docs/en/adr/0015-blocking-from-the-desktop.md)). Your own block rules are read back, marked in every view and the analyst, and checked against what was seen after them ([ADR 0014](docs/en/adr/0014-analysis-and-proposals.md)). |
+| Proposals and your blocks | `wpshield proposals` lists what to block yourself, with each command and its undo, and the desktop blocks one with a right-click, or applies the web block list, after a confirmation ([ADR 0015](docs/en/adr/0015-blocking-from-the-desktop.md)). It can keep that list up to date by itself ([ADR 0016](docs/en/adr/0016-automatic-blocking.md)). Your own block rules are read back, marked in every view and the analyst, and checked against what was seen after them ([ADR 0014](docs/en/adr/0014-analysis-and-proposals.md)). |
 | Validation | Windows build and tests; portable projects also tested on Linux ([CI](.github/workflows/build.yml)). |
 
 See the [roadmap](ROADMAP.md) for milestones, validation and production activation criteria.

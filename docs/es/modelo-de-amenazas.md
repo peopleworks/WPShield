@@ -464,6 +464,13 @@ confirmar, vuelve a leer la regla y quita la que no sea exactamente la pedida. E
 analista no pueden llegar a ese código. A un atacante no le da nada nuevo: un proceso que ya está elevado puede escribir
 reglas de firewall sin WPShield.
 
+**Una regla puede actualizarse sola, y los logs de los que sale los escriben los atacantes.** Cuando el operador lo enciende,
+el escritorio pone la lista de bloqueo web en `WPShield web` cada 15 minutos sin que nadie mire
+([ADR 0016](adr/0016-bloqueo-automatico.md), etapa 1). Lo único que toma de la evidencia es una dirección canónica, la regla
+cubre solo TCP 80 y 443, y lo máximo que añade de una vez son 200 direcciones nuevas. Lo que queda: un atacante que comparte
+dirección con visitantes reales, detrás del NAT de un operador de Internet o de un proxy que falta en `http.proxied_sites`,
+puede hacer que los sitios bloqueen esa dirección durante una semana, más o menos.
+
 **Sin mitigar.** La disponibilidad es la brecha honesta. Si el gateway se detiene, el tráfico que pasa
 por él se detiene. El ADR 0001 eligió la ruta de IIS con ARR en lugar de que WPShield sea dueño de
 los puertos 80 y 443 **precisamente** porque el bypass debe ser el conmutador de una sola regla de

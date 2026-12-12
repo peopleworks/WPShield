@@ -1,7 +1,9 @@
 # ADR 0016 — Bloqueo automático: primero la lista web, después los inicios de sesión
 
-- **Estado:** Propuesto (2026-12-12). Solicitado por Pedro Hernández. Nada de esto está construido, y cada etapa se
-  acepta por separado.
+- **Estado:** Solicitado por Pedro Hernández (2026-12-12). Cada etapa se acepta por separado.
+  - Etapa 1: **aceptada y construida** (2026-12-12), **sin la tarea programada**. Ver
+    [La etapa 1, como quedó construida](#la-etapa-1-como-quedó-construida-2026-12-12).
+  - Etapa 2: propuesta. Nada de ella está construido.
 - **Decisores:** Pedro Hernández (mantenedor)
 - **Afecta a, cuando se acepte una etapa:**
   - Etapa 1: el escritorio, la regla `WPShield web`, un ajuste nuevo, AGENTS.md y el ADR 0015;
@@ -171,6 +173,56 @@ escriben una regla del firewall.
 - **La etapa 1** es un solo PR: la actualización, su ajuste, el freno, la línea del centro de mando, el comando de la
   tarea, las palabras del analista, pruebas de cada rechazo, y la documentación en los dos idiomas.
 - **La etapa 2** son varios, en este orden: la validación, el PR #86, el guardián y su instalador, y el modo con su prueba.
+
+## La etapa 1, como quedó construida (2026-12-12)
+
+Pedro Hernández eligió construir primero la etapa 1. Integrarla la acepta.
+
+**La tarea programada no forma parte de esto.** Correría como SYSTEM sin que nadie mire, así que necesita su propio sí.
+Mientras tanto, la actualización solo corre con el escritorio abierto como administrador. Desconectar la sesión de
+Escritorio remoto lo deja abierto. Cerrar la sesión o reiniciar Windows lo cierra, y entonces la última lista sigue
+bloqueando hasta que alguien vuelve a abrir WPShield.
+
+**Lo que la propuesta dejó abierto, y cómo se decidió:**
+
+- **Nunca crea la regla.** Si `WPShield web` no está, quizá el operador la quitó a propósito. Solo la confirmación la crea.
+  Lo mismo ocurre si el escritorio muere entre quitar la regla vieja y poner la nueva: los sitios quedan abiertos, y el
+  centro de mando dice que no hay regla.
+- **Un cambio a mano se ve, no se adivina.** La descripción de la regla termina con una huella de sus direcciones. La
+  actualización solo reemplaza la regla si las direcciones coinciden con ella y los puertos, los perfiles y las condiciones
+  son los que escribe WPShield. Una regla hecha por una versión anterior no tiene huella, así que al encender el automático
+  se escribe una vez. El interruptor no cuenta: apagar la regla no es un cambio a mano.
+- **Si ahora no se lee el log de ningún sitio, se detiene.** Nadie puede decir entonces que una dirección dejó de atacar.
+  Un hueco de hace unos días no lo detiene: lo peor que hace es volver a abrir los sitios a una dirección.
+- **Una dirección desde la que alguien inició sesión por Escritorio remoto espera a una persona.** Puede ser el operador.
+  La confirmación solo lo advierte; a solas, la actualización la deja fuera, aplica el resto y dice cuál es. La pregunta
+  que hace es más pequeña que la del motor: un inicio de sesión en los días que mira la lista, no desde que arrancó
+  Windows. Por eso un registro demasiado corto para la segunda suele responder la primera. Uno que no puede responderla
+  detiene la actualización.
+- **Un solo escritor a la vez.** Dos ventanas de WPShield, de una sesión o de varias, se turnan. Si no, las dos podrían
+  quitar la regla y las dos crear otra.
+- **Solo la confirmación lo enciende,** después de mostrar los sitios y qué revisar. `wpshield settings set` y la ventana de
+  Ajustes rechazan `true`, y aceptan `false` en cualquier momento. Apagarlo es un clic.
+- **Encendido no es lo mismo que funcionando.** El ajuste dice qué eligió el operador. Solo el escritorio abierto sabe si
+  funciona, así que solo lo dice el centro de mando, y en verde únicamente tras una actualización reciente que volvió a leer
+  la regla. La CLI y el analista dicen **encendido** o **apagado**, y que no pueden ver más.
+- **Reintenta cada 15 minutos** y no guarda memoria entre intentos. Al cerrar, el escritorio espera hasta 30 segundos a que
+  termine una escritura ya empezada.
+- **Un Firewall de Windows apagado no lo detiene,** y el centro de mando dice que la regla no bloquea nada.
+
+**El interruptor que pide el ADR 0002 no está.** Ese ADR quiere que todas las reglas de bloqueo se quiten cuando deja de
+responder el programa que las mantiene. Nada hace eso con `WPShield web`. La regla cubre dos puertos, así que no puede dejar
+fuera al operador, y ya hoy sobrevive al escritorio cuando la aplica una persona. Si algún día la actualización cubre otro
+puerto, esto se decide de nuevo.
+
+**Lo que cuesta:** nadie avisa fuera del servidor. Cuando la actualización necesita a una persona, lo dice el centro de
+mando, y espera a que alguien mire.
+
+**Cómo se prueba.** Con un firewall en memoria: cada motivo de arriba no escribe nada, 200 direcciones nuevas entran y 201
+esperan, una regla apagada sigue apagada y, si nada cambió, no se escribe nada. Un escaneo falla si la actualización puede
+llegar a algo que no sea la regla web, o si la inicia algo que no sea el propio programa. El runner de CI hace una
+actualización en un Firewall de Windows real, sobre una regla hecha por el script; después la cambia a mano y comprueba que
+la siguiente no la toca. Todavía no ha corrido en ningún servidor.
 
 ## Cuándo revisar esta decisión
 

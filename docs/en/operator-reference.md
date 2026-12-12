@@ -22,7 +22,7 @@
 | What would WPShield block, and why? | `wpshield decisions --active` | The decision engine's records in Monitor: nothing is blocked. `would-block`, `protected`, `refused`, `report` and `expire`, with the rule, the counts and the expiry; without `--active`, a range of them with its coverage. Thresholds and the allow-list are `defense.*` settings. Elevated prompt; `--json` for scripts. [Decisions](network-sensor-design.md#decisions-monitor) |
 | What should I block myself, and how? | `wpshield proposals` (elevated) | ADR 0014. Proposals built over the engine's would-block decisions: a target the engine decided against is `proposed` when it attacked on `proposals.return_days` (2) distinct days, active or not, or when it was observed for `proposals.observe_days` (7) and is still active within `proposals.still_active_hours` (48); two proposed addresses of one /24 or /64 become one proposal for the network. Never proposed (`refused`): anything on your allow-list, this host's addresses, a private range, an address holding a Remote Desktop session, or anything when the session table cannot be read. `blocked` when one of your rules covers it: group `WPShield`, a name starting with `WPShield`, or a name you list in `firewall.rule_names`. `--commands powershell` or `netsh` prints each block with its undo and a review date (`--ports 3389` limits it); `--export cidr` or `csv` prints the list for a provider's network firewall. **The command never changes the firewall: you run what it prints**, or block from the desktop with a right-click ([ADR 0015](adr/0015-blocking-from-the-desktop.md)). |
 | Can I block an attacker where I see it? | Right-click it in **Attacks**, then **Block in the firewall…** (elevated) | ADR 0015. After a confirmation, WPShield creates one inbound block rule for that address, or its /24 or /64, in your group `WPShield`, and reads it back. **Remove my block…** undoes it. [Block from the desktop](#block-from-the-desktop) |
-| Can I block the addresses that attack my sites, with a switch? | `wpshield proposals --web` (elevated), or **Attacks → Web block list** in the desktop | ADR 0014, amendment 8. The web block list: an address that sent at least `proposals.web_min_requests` (2) distinct requests, by site and path, that a rule scoring 100 on its own matched (`.env`, `.git`, IIS configuration, credential stores, backup copies, PHPUnit, a script under `uploads` or in an asset folder), within `proposals.web_days` (7). Observations, the rules that observe at 30, sites in `http.proxied_sites` and protected addresses never count; the allow-list, this host and private ranges are refused. It all goes into **one rule of yours, `WPShield web`, TCP 80 and 443 only**, so it can never cut Remote Desktop, SMB or SQL Server. `--commands powershell` prints the line that creates or refills it (at most 1,000 addresses; never an empty list; save the output to a `.ps1` and run that, the line is long) and, as comments, the switch: `Disable-NetFirewallRule -DisplayName 'WPShield web'` turns it off and keeps the list, `Enable-NetFirewallRule -DisplayName 'WPShield web'` turns it back on. The list says whether the rule exists, whether it is on and which addresses it already holds. A block lasts about `proposals.web_days`: a blocked address sends no more requests, so it leaves the list at a later apply, and comes back after two distinct requests. It never counts as the block of an address that tries logons. The desktop shows the same list, with **Apply now…**, **Save script…** and the switch to copy ([Desktop web block list](#desktop-web-block-list)), and the analyst knows where each address stands. **You run the commands; only Apply now… changes the rule for you, after you confirm.** |
+| Can I block the addresses that attack my sites, with a switch? | `wpshield proposals --web` (elevated), or **Attacks → Web block list** in the desktop | ADR 0014, amendment 8. The web block list: an address that sent at least `proposals.web_min_requests` (2) distinct requests, by site and path, that a rule scoring 100 on its own matched (`.env`, `.git`, IIS configuration, credential stores, backup copies, PHPUnit, a script under `uploads` or in an asset folder), within `proposals.web_days` (7). Observations, the rules that observe at 30, sites in `http.proxied_sites` and protected addresses never count; the allow-list, this host and private ranges are refused. It all goes into **one rule of yours, `WPShield web`, TCP 80 and 443 only**, so it can never cut Remote Desktop, SMB or SQL Server. `--commands powershell` prints the line that creates or refills it (at most 1,000 addresses; never an empty list; save the output to a `.ps1` and run that, the line is long) and, as comments, the switch: `Disable-NetFirewallRule -DisplayName 'WPShield web'` turns it off and keeps the list, `Enable-NetFirewallRule -DisplayName 'WPShield web'` turns it back on. The list says whether the rule exists, whether it is on and which addresses it already holds. A block lasts about `proposals.web_days`: a blocked address sends no more requests, so it leaves the list at a later apply, and comes back after two distinct requests. It never counts as the block of an address that tries logons. The desktop shows the same list, with **Apply now…**, **Save script…** and the switch to copy ([Desktop web block list](#desktop-web-block-list)), and the analyst knows where each address stands. **You run the commands; only Apply now… changes the rule for you, after you confirm, and there you can let WPShield [keep it up to date by itself](#keep-the-web-block-list-up-to-date-by-itself).** |
 | What is WPShield doing on this server right now? | Open **Protection** in the desktop monitor | Whether the collector is recording (from the evidence store), the `WPShield` service beside it (read only), the mode (Monitor: nothing is blocked), which sensors record, and the decision engine's records in force, of the last 24 hours and of 30 days, with search. Every count is `—` when nobody could look, never 0. [Protection](network-sensor-design.md#protection) |
 | Can I label or allow an address where I see it? | Select it in **Attacks**, then **Label…** or **Allow…** | Sets that exact address's label, or adds the exact address (never its network) to `defense.allow` after a confirmation that says the engine will never decide against it and warns with counts when it looks like an attacker. Needs elevation and a reason, recorded like a Settings change. [Label and Allow](network-sensor-design.md#attacks) |
 | How do I name my office's address? | Open **Settings** in the desktop monitor, or `wpshield settings set labels.addresses --value-file labels.json --reason "..."` | Labels appear next to matching addresses in `wpshield attacks` and the Attacks view; they never allow or block. The window edits every setting without a JSON file; **My current connection** adds the address this server sees for your Remote Desktop session. Changing a setting needs elevation and a reason, is recorded with who and why, and says when it takes effect. [Settings window](network-sensor-design.md#settings-window) · [Settings](network-sensor-design.md#settings) |
@@ -172,7 +172,42 @@ To block one of these addresses on every port instead, right-click it and choose
 - **To undo it,** use **Copy: switch off** and run the command: every address reaches your sites again, and the rule keeps
   its list.
 
-Apply it every day or two: an address is only blocked after you apply the list.
+Apply it every day or two: an address is only blocked after the list is applied. Or let WPShield do it.
+
+#### Keep the web block list up to date by itself
+
+In the same confirmation, tick **Also keep it up to date by itself, every 15 minutes** ([ADR 0016](adr/0016-automatic-blocking.md),
+stage 1). It is off until you do.
+
+![The confirmation with the automatic refresh ticked asks first whether a site is behind a CDN or a proxy, lists the sites the list is built from, says what WPShield will do by itself and then shows who enters and who leaves the rule.](../assets/screenshots/web-automatic-en.png)
+
+- **Check your sites first.** The log of a site behind a CDN or a proxy, such as Cloudflare, shows the proxy's address.
+  Add that site to `http.proxied_sites` in **Settings** before you turn this on, or an attacker can get the proxy
+  blocked, and its visitors with it.
+- **It works while WPShield is open as administrator.** If you work through Remote Desktop, **disconnect** and it stays
+  open. **Signing out** or restarting Windows closes it: the last list keeps blocking, and nothing refreshes it until you
+  open WPShield again.
+- **The command center tells you whether it works.** The **Automatic block** line of the **Web** tile shows the last check.
+  When it needs you, a red line at the top says why, with a button that opens the list.
+- **With a doubt it changes nothing,** and the last list stays:
+
+| What it says | What to do |
+| --- | --- |
+| The rule is not as WPShield left it | Somebody changed it by hand. **Apply now…** shows what would change and puts the list back |
+| There is no rule now | It never creates one, because you may have removed it on purpose. **Apply now…** creates it |
+| The rule names no address | If it is on, it blocks everybody. Run `Disable-NetFirewallRule -DisplayName 'WPShield web'` first |
+| More than 200 new addresses at once | A large attack, or a mistake of WPShield. **Apply now…** shows them |
+| It left out an address somebody logged on from by Remote Desktop | If that was you or someone you know, allow it. If it was not, change that account's password before anything else |
+| Windows' record of Remote Desktop logons does not answer | It must reach back as far as the list. [How to enlarge it](deployment.md) |
+| No site's log is being read | Check in **Protection** that the WPShield service is running |
+
+- **The rule stays on or off,** as you left it. **Copy: switch off** still opens the sites to everybody, and the refresh
+  does not turn the rule on again.
+- **To turn the refresh off,** open **Apply now…** and press **Turn automatic off**. Your rule keeps what it holds.
+  `wpshield settings set proposals.web_auto false --reason "…"` does it too; only the confirmation can turn it on.
+
+It does not stop the first requests of a new address. The log arrives up to a minute late, the list needs two requests, and
+the next check can be 15 minutes away.
 
 ### `wpshield web`
 
@@ -372,7 +407,7 @@ dotnet run --project tools/WPShield.Desktop.Demo -c Release
 ```
 
 The tool generates a temporary evidence store at the current schema and a synthetic audit snapshot.
-It renders command center, Attacks, the block confirmation, Web, Attacks by site, Web block list, its confirmation, Protection, Settings, Audit references and the AI analyst in English and
+It renders command center, Attacks, the block confirmation, Web, Attacks by site, Web block list, its confirmation without and with the automatic refresh, Protection, Settings, Audit references and the AI analyst in English and
 Spanish at 1440 × 900 and 96 DPI (the confirmations at 640 wide). It replaces the PNGs in `docs/assets/screenshots/` after all views
 render and removes the temporary data. The capture contains only WPF content fed by the synthetic
 fixture. It uses the desktop's native light palette. The AI analyst capture is a scripted conversation: two read-only tools run against the synthetic store and the answer is built from the same synthetic failures, so nothing is sent anywhere. The social preview card, `assets/social-preview.png`, is rendered from `tools/social-preview/social-preview.html` at exactly 1280 × 640 in any headless Chromium; render it again after the English analyst capture changes.
@@ -435,7 +470,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 3,982 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 951 for the CLI, 597 for the desktop monitor (three write to a real Windows Firewall and run only in CI), 495 for the gateway, 58 for the network sensor, 14 for the network filter, 184 for the security monitor, 487 for the evidence store, 70 for the IIS log sensor, 220 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 4,061 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 955 for the CLI, 644 for the desktop monitor (three write to a real Windows Firewall and run only in CI), 495 for the gateway, 58 for the network sensor, 14 for the network filter, 185 for the security monitor, 514 for the evidence store, 70 for the IIS log sensor, 220 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

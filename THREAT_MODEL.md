@@ -435,6 +435,13 @@ allow-list and any address with an open Remote Desktop session, checks again on 
 removes one that is not exactly what was asked. The service, the CLI, the MCP server and the analyst cannot reach that
 code. It gives an attacker nothing new: a process that is already elevated can write firewall rules without WPShield.
 
+**One rule can refresh itself, and attackers write the logs it comes from.** Once the operator turns it on, the desktop
+puts the web block list into `WPShield web` every 15 minutes with nobody watching
+([ADR 0016](docs/en/adr/0016-automatic-blocking.md), stage 1). The only thing it takes from the evidence is a canonical
+address, the rule covers TCP 80 and 443 only, and 200 new addresses at once is the most it adds. What remains: an attacker
+who shares an address with real visitors, behind a carrier's NAT or a proxy missing from `http.proxied_sites`, can get
+that address blocked from the sites for about a week.
+
 **Unmitigated.** Availability is the honest gap. If the gateway stops, traffic through it stops. ADR
 0001 chose the IIS-with-ARR path over WPShield owning ports 80 and 443 **specifically** because bypass
 must be a single rewrite-rule toggle rather than a binding change made under pressure — reversibility

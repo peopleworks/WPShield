@@ -36,7 +36,8 @@ internal static class WebCommand
           --markdown      One site report on stdout, without source addresses. Requires --site;
                           cannot be combined with --json or --source.
 
-        EVIDENCE ONLY. Nothing is decided from web evidence in this version and nothing is blocked.
+        EVIDENCE ONLY. The decision engine decides nothing from web evidence. Only your web block list is
+        built from it: wpshield proposals --web.
 
         What is recorded (the service or foreground validation reads each site's W3C log):
           findings       requests a request-path rule flagged, the same rules the gateway runs
@@ -174,7 +175,7 @@ internal static class WebCommand
         output.WriteLine($"Range            {window.Describe()}: {AttacksCommand.Minute(window.From)} to {AttacksCommand.Minute(window.To)} UTC");
         output.WriteLine($"Counted hours    {AttacksCommand.Minute(summary.HoursFrom)} to {AttacksCommand.Minute(summary.HoursTo)} UTC " +
             "(requests are counted per site and hour)");
-        output.WriteLine("Mode             evidence only - nothing is decided from web evidence and nothing is blocked");
+        output.WriteLine("Mode             evidence only - nothing is decided from web evidence; only your web block list is built from it");
         WriteSites(output, sites, site);
         WriteCoverage(output, coverage, site is null ? "Sensor coverage" : "Site coverage");
         output.WriteLine();

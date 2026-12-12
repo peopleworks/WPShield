@@ -354,6 +354,7 @@ wpshield settings history
 | `proposals.review_days` | `90` | next use | Days to the review date written into every generated rule |
 | `proposals.return_days` | `2` | next use | Days with attempts that make a decided target a returner, proposed whether active or not |
 | `proposals.web_days` | `7` | next use | Days of web requests the web block list looks at; an address with none in them leaves the list (ADR 0014, amendment 8) |
+| `proposals.web_auto` | `false` | next use | Whether the open desktop applies the web block list by itself every 15 minutes (ADR 0016, stage 1). Only the confirmation of **Apply now…** turns it on; `false` is accepted anywhere |
 | `proposals.web_min_requests` | `2` | next use | Distinct requests no visitor makes, by site and path, that put an address on the web block list; never fewer than 2 |
 | `firewall.rule_names` | `[]` | next use | Names of your own firewall block rules besides group `WPShield` and names starting with `WPShield`; each matches a rule named so or starting so. Read by `wpshield proposals`, `firewall_blocks` (within 15 minutes) and `wpshield host --live` |
 
@@ -517,8 +518,8 @@ W3C log as it is written, besides the Security log, and runs two things on every
 | `WEB-OBS-002` | A POST to `wp-login.php` | Counted per address and hour |
 | `WEB-OBS-003` | A POST to `xmlrpc.php` | Counted per address and hour |
 
-**Evidence only.** An observation has no score and is never a rule. Nothing from the web logs reaches
-the decision engine; web rules for it come from a week of this evidence, in an amendment to ADR 0009.
+**Evidence only.** An observation has no score and is never a rule. The operator's web block list is built from the rules
+that score 100, never from an observation. Nothing from the web logs reaches the decision engine; web rules for it come from a week of this evidence, in an amendment to ADR 0009.
 
 **What is never read:** the URI query, the referer and the user name. Their columns are skipped by
 position before any string exists for them. The path is stored normalized, never as logged; the user

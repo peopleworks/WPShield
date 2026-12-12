@@ -204,6 +204,10 @@ de un atacante. Cuando no puede usar ese registro, toda conexión cuenta como se
 wevtutil sl Microsoft-Windows-TerminalServices-LocalSessionManager/Operational /ms:16777216
 ```
 
+La [actualización automática de la lista de bloqueo web](referencia-operador.md#mantener-al-día-la-lista-de-bloqueo-web) lee
+el mismo registro. Solo necesita que llegue tantos días atrás como la lista (`proposals.web_days`, 7), así que un registro más
+grande la ayuda en una semana, sin reiniciar.
+
 El recolector nunca crea su directorio: uno creado por él heredaría los permisos de
 `C:\ProgramData`, que dejan leer a todo usuario local. Si el directorio falta, registra una
 advertencia que nombra `wpshield install` y se queda inactivo hasta que el servicio se reinicie. Un

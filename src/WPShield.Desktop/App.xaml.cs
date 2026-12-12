@@ -8,6 +8,12 @@ public partial class App : Application
 {
     private bool reporting;
 
+    /// <summary>
+    /// The automatic refresh of the web block list (ADR 0016, stage 1). Only the running program makes one: a window built by
+    /// a test or by the screenshot tool has none, so neither can reach this computer's firewall.
+    /// </summary>
+    internal WebBlockRefresher? Refresher { get; private set; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         // A read that fails in a way nobody anticipated must not close the monitor. The operator is
@@ -17,6 +23,15 @@ public partial class App : Application
         TaskScheduler.UnobservedTaskException += (_, args) => args.SetObserved();
         AppIcon.ApplyToEveryWindow();
         base.OnStartup(e);
+        Refresher = WebBlockRefresher.ForThisHost();
+        Refresher.Start();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        // Waits for a write under way: ending between removing the old rule and adding the new one would lose both.
+        Refresher?.Dispose();
+        base.OnExit(e);
     }
 
     internal static bool Spanish()

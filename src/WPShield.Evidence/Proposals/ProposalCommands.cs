@@ -90,7 +90,7 @@ public static partial class ProposalCommands
         var unique = WebBlockRule.Writable(addresses);
         var name = WebBlockRule.Name;
         var shape = $"-Direction Inbound -Action Block -Protocol TCP -LocalPort {Ports(WebBlockRule.Ports)} -Profile Any";
-        var description = WebDescription(unique.Count, now, reviewDays, days);
+        var description = WebDescription(unique, now, reviewDays, days);
         var list = "@(" + string.Join(",", unique.Select(address => "'" + address + "'")) + ")";
         var apply =
             $"$wpshieldWeb = {list}; " +
@@ -100,10 +100,17 @@ public static partial class ProposalCommands
         return new(apply, WebBlockRule.SwitchOn, WebBlockRule.SwitchOff, WebBlockRule.RemoveCommand, unique.Count);
     }
 
-    /// <summary>The web rule's description, the same from the script and from the desktop: counts and dates only.</summary>
-    public static string WebDescription(int addresses, DateTimeOffset now, int reviewDays, int days) => string.Create(CultureInfo.InvariantCulture,
-        $"WPShield web block list: {addresses} addresses that sent requests no visitor sends, last {days} days; " +
-        $"made {now.UtcDateTime:yyyy-MM-dd}; review by {ReviewDate(now, reviewDays):yyyy-MM-dd}");
+    /// <summary>
+    /// The web rule's description, the same from the script and from the desktop: a count, dates, and the fingerprint of the
+    /// list, which tells the automatic refresh whether somebody changed the rule since (ADR 0016).
+    /// </summary>
+    public static string WebDescription(IReadOnlyList<string> addresses, DateTimeOffset now, int reviewDays, int days)
+    {
+        ArgumentNullException.ThrowIfNull(addresses);
+        return string.Create(CultureInfo.InvariantCulture,
+            $"WPShield web block list: {addresses.Count} addresses that sent requests no visitor sends, last {days} days; " +
+            $"made {now.UtcDateTime:yyyy-MM-dd}; review by {ReviewDate(now, reviewDays):yyyy-MM-dd}; list {WebBlockRule.Fingerprint(addresses)}");
+    }
 
     /// <summary>The review date written into a rule made today.</summary>
     public static DateOnly ReviewDate(DateTimeOffset now, int reviewDays) => DateOnly.FromDateTime(now.UtcDateTime.AddDays(reviewDays));

@@ -52,7 +52,8 @@ no explicit `from` and `to`. They read the IIS log evidence of
 the desktop: coverage first, with every site the sensor knows and why a site's log was not read;
 requests counted over whole hours; rule findings and the observations `WEB-OBS-001` (a `.php` file
 that answered 2xx and is not a WordPress entry point), `-002` and `-003` (POSTs to `wp-login.php` and
-`xmlrpc.php`). Web evidence is evidence only: nothing is decided or blocked from it. A site is named by
+`xmlrpc.php`). Web evidence never reaches the decision engine; only the
+operator's web block list is built from it. A site is named by
 its ID, the number of its `W3SVC` log folder; `web_summary` lists the IDs the sensor knows.
 
 `web_summary` also answers by site:
@@ -88,6 +89,9 @@ blocks or unblocks.
   whether the `WPShield web` rule held it at the last firewall reading.
 - The rule's state is `on`, `off`, `not_created` or `unknown`. `not_created`, and `in_rule` `no`, are said
   only on a current, complete reading.
+
+- `automatic_refresh` is the operator's switch, `on` or `off` ([ADR 0016](adr/0016-automatic-blocking.md)). `on` does not
+  say that it is working: the store cannot see whether the desktop is open. Nothing here can turn it on or off.
 
 It is built from the store only. Refusals are codes (`allow_list`, `special_address`, `private_range`), and
 `wpshield proposals --web` and the desktop, which also refuse this host's own addresses and any address

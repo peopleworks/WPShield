@@ -14,6 +14,17 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Added
 
+- **The web block list keeps itself up to date** (ADR 0016, stage 1). **Attacks → Web block list → Apply now…** has a new
+  choice: the open desktop then applies the list every 15 minutes, on TCP 80 and 443 only. It is off until you pick it.
+  - **The confirmation lists your sites first** and says what to check: a site behind a CDN or a proxy must be in
+    `http.proxied_sites`.
+  - **With a doubt it changes nothing** and the last list stays: a rule changed by hand, something it cannot read, no log
+    being read, or more than 200 new addresses at once. An address somebody logged on from by Remote Desktop waits for you.
+  - **The command center says whether it works.** The **Web** tile has an **Automatic block** line, and a red line at the top
+    says why when it needs you.
+  - **It runs only while WPShield is open as administrator.** Disconnecting Remote Desktop leaves it open; signing out or
+    restarting Windows closes it, and the last list keeps blocking.
+  - `wpshield proposals --web`, its JSON and the analyst say whether it is on, and never that it is working.
 - **The daily review** (ADR 0010, amendment 12). One page to read every day: what is most critical on the whole server in the
   last 24 hours, not only who attacks it. **Daily review** in the command center, or `wpshield analyst daily`.
   - **The same eight areas every day,** each critical, attention, fine or unknown, so two days can be compared. Fine needs a

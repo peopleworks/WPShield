@@ -469,7 +469,9 @@ rule added to the catalog at 100 counts without a second list.
   Desktop session, and everything when the session table cannot be read. On web ports the session check guards no
   lockout; it stays because a refusal that depends on which rule is asked for is one more thing to get wrong.
 - **Addresses only, never a network.** On web ports a /24 blocks visitors; the roll-up of section 2 does not apply.
-- **Not a decision.** Built from history, like every proposal; nothing reaches the decision engine (ADR 0011).
+- **Not a decision.** Built from history, like every proposal; nothing reaches the decision engine (ADR 0011). *(Since
+  [ADR 0016](0016-automatic-blocking.md), stage 1, the operator can let the open desktop apply the list by itself. It is
+  still not a decision of the engine.)*
 
 **One rule.** `WPShield web`, group `WPShield`, inbound, block, TCP 80 and 443 only, every profile, at most 1,000
 addresses, most distinct requests first. The firewall documents no limit; tools that keep block lists in rules split
@@ -500,7 +502,8 @@ never the block of an address that tries logons:** a logon proposal covered only
 because Remote Desktop is still open to it.
 
 **What it does not do.** It cuts the scanners that come back. It cannot stop the first visit of a new address: the IIS
-log arrives up to a minute late, and the list is only as fresh as the operator's last apply. It does not see a shell
+log arrives up to a minute late, and the list is only as fresh as the last time it was applied: by the operator, or every
+15 minutes once that is turned on (ADR 0016). It does not see a shell
 driven by requests that look ordinary (ADR 0011, amendment 1). Stopping one request as it arrives is the gateway's job.
 
 **Where:** `wpshield proposals --web`, with `--json` and `--commands powershell`. No MCP tool, as section 8 decided; no

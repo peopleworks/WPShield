@@ -1,7 +1,8 @@
 # ADR 0015 — Blocking from the desktop: the operator clicks, WPShield writes one rule
 
 - **Status:** Accepted (2026-12-12). Requested by Pedro Hernández. Amendment 1 (2026-12-12): applying the web block list.
-  Amendment 2 (2026-12-12): the number of rules never refuses a block.
+  Amendment 2 (2026-12-12): the number of rules never refuses a block. Amendment 3 (2026-12-12): one confirmation can turn
+  on the refresh of the web list.
 - **Deciders:** Pedro Hernández (maintainer)
 - **Affects:**
   - the desktop's attack tables, which gain **Block in the firewall…** and **Remove my block…**;
@@ -30,7 +31,7 @@ server or the model. This ADR keeps all three away from it. The second reason is
 
 **An operator picks a target in the desktop, confirms it, and WPShield writes one block rule, reads it back, and removes
 it if it is not exactly what was asked.** Nothing else in WPShield writes to the firewall, and nothing blocks without
-that confirmation.
+that confirmation. *(Amendment 3 makes one exception: the web list, once the operator turns its refresh on.)*
 
 ### 1. What the operator can do
 
@@ -224,8 +225,21 @@ stays the way out if it ever matters.
 **How it is tested.** In memory, past the bound. The CI runner blocks and unblocks an address on a real Windows Firewall
 that holds 300 more rules of the operator's.
 
+## Amendment 3 - one confirmation can turn on the refresh of the web list (2026-12-12, with ADR 0016)
+
+[ADR 0016](0016-automatic-blocking.md), stage 1, decides it and says why. What changes here:
+
+- **The confirmation of amendment 1 gains a choice:** also keep the list up to date by itself, every 15 minutes. It is off
+  until the operator picks it, after seeing the sites the list is built from and what to check first.
+- **It repeats amendment 1 and nothing else.** The same class writes, the same checks run and the same read-back proves it.
+  It can only replace `WPShield web`. Blocking an address, a /24 or a /64 still takes a confirmation each time.
+- **Alone, a warning becomes a refusal.** Amendment 1 shows a person what is odd. With nobody looking, nothing is written
+  and the last list stays.
+- **Section 5 holds, with one more caller.** The refresh is handed one function, the one that refreshes the web rule, and
+  only the program itself starts it. The test that guards the writer checks both.
+
 ## Revisiting this decision
 
 - When the operator has blocked from the desktop for a month: how many rules, how many removed, and how they look in Windows
   Firewall.
-- When the enforcer of ADR 0006 passes its validation. Automatic blocking is a different decision from this one.
+- When the enforcer of ADR 0006 passes its validation. Automatic blocking of logons is a different decision from this one.

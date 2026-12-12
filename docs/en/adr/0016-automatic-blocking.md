@@ -1,7 +1,9 @@
 # ADR 0016 — Automatic blocking: the web list first, then logons
 
-- **Status:** Proposed (2026-12-12). Requested by Pedro Hernández. Nothing here is built, and each stage is accepted
-  separately.
+- **Status:** Requested by Pedro Hernández (2026-12-12). Each stage is accepted separately.
+  - Stage 1: **accepted and built** (2026-12-12), **without the scheduled task**. See
+    [Stage 1 as built](#stage-1-as-built-2026-12-12).
+  - Stage 2: proposed. Nothing of it is built.
 - **Deciders:** Pedro Hernández (maintainer)
 - **Affects, once a stage is accepted:**
   - Stage 1: the desktop, the `WPShield web` rule, one new setting, AGENTS.md and ADR 0015;
@@ -165,6 +167,55 @@ rule.
 - **Stage 1** is one pull request: the refresh, its setting, the brake, the command center's line, the task's command,
   the analyst's wording, tests with every refusal, and both languages of the documentation.
 - **Stage 2** is several, in this order: the validation, PR #86, the guard and its installer, and the mode with its trial.
+
+## Stage 1 as built (2026-12-12)
+
+Pedro Hernández chose to build stage 1 first. Merging it accepts it.
+
+**The scheduled task is not part of it.** It would run as SYSTEM with nobody watching, so it needs its own yes. Until
+then the refresh runs only while the desktop is open as administrator. Disconnecting a Remote Desktop session leaves it
+open. Signing out or restarting Windows closes it, and then the last list keeps blocking until somebody opens WPShield
+again.
+
+**What the proposal left open, and how it was decided:**
+
+- **It never creates the rule.** If `WPShield web` is missing, the operator may have removed it on purpose. Only the
+  confirmation creates it. The same happens if the desktop dies between removing the old rule and adding the new one: the
+  sites are open, and the command center says there is no rule.
+- **A change by hand is seen, not guessed.** The rule's description ends with a fingerprint of its addresses. The refresh
+  replaces the rule only when the addresses still match it and the ports, the profiles and the conditions are the ones
+  WPShield writes. A rule made by an earlier version has no fingerprint, so turning the refresh on writes it once. The
+  switch is not part of it: turning the rule off is not a change by hand.
+- **No site's log being read now stops it.** Nobody can then say that an address stopped attacking. A gap some days ago
+  does not stop it: the worst it does is reopen the sites to one address.
+- **An address somebody logged on from by Remote Desktop waits for a person.** It may be the operator. The confirmation
+  only warns about it; alone, the refresh leaves it out, applies the rest and says which one. The question it asks is
+  smaller than the engine's: a logon within the days the list looks back, not since Windows started. So a log too short
+  for the second usually answers the first. One that cannot answer it stops the refresh.
+- **One writer at a time.** Two WPShield windows, of one session or of several, take turns. Otherwise both could remove the
+  rule and both create one.
+- **Only the confirmation turns it on,** after listing the sites and what to check. `wpshield settings set` and the
+  Settings window refuse `true`, and accept `false` at any time. Turning it off is one click.
+- **On is not the same as working.** The setting says what the operator chose. Only the open desktop knows whether it
+  works, so only the command center says it, and it is green only after a recent refresh that read the rule back. The CLI
+  and the analyst say **on** or **off**, and that they cannot see more.
+- **It retries every 15 minutes** and keeps no memory between attempts. Closing the desktop waits up to 30 seconds for a
+  write that has started.
+- **A Windows Firewall that is off does not stop it,** and the command center says the rule blocks nothing.
+
+**The switch that ADR 0002 asks for is not there.** That ADR wants every block rule removed when the program that keeps
+them stops answering. Nothing does that for `WPShield web`. The rule covers two ports, so it cannot lock the operator out,
+and it already outlives the desktop today, when a person applies it. If the refresh ever covers another port, this has to
+be decided again.
+
+**What it costs:** nobody is told outside the server. When the refresh needs a person, the command center says so, and it
+waits until somebody looks.
+
+**How it is tested.** Over a firewall in memory: every reason above writes nothing, 200 new addresses go in and 201 wait,
+a rule that is off stays off, and nothing is written when nothing changed. A scan fails if the refresh can reach anything
+but the web rule, or if anything but the program itself starts it. The CI runner does one refresh on a real Windows
+Firewall, over a rule the script made, then changes it by hand and checks that the next one leaves it alone. No server has
+run it yet.
 
 ## Revisiting this decision
 

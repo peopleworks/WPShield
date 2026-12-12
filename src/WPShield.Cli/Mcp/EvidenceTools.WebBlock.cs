@@ -19,8 +19,8 @@ namespace WPShield.Cli.Mcp;
 /// </para>
 /// <para>
 /// <b>Never the rule's address list, never a command.</b> An answer carries counts, the state of each address asked about,
-/// and refusal codes. The analyst names the desktop's button and <c>wpshield proposals --web</c>; only the operator
-/// applies the list, from one or the other.
+/// and refusal codes. The analyst names the desktop's button and <c>wpshield proposals --web</c>. It never applies the
+/// list, and it never turns the automatic refresh on or off (ADR 0016).
 /// </para>
 /// </remarks>
 internal sealed partial class EvidenceTools
@@ -34,15 +34,19 @@ internal sealed partial class EvidenceTools
         "special_address, private_range). These are the candidates the store supports: 'wpshield proposals --web' and the " +
         "desktop's Web block list also refuse this host's own addresses and any address holding a Remote Desktop session, " +
         "read live, and may list fewer. in_rule says whether the rule held the address at the last firewall reading: yes, " +
-        "no, or unknown when that reading is not current and complete. The operator applies the list: with Apply now " +
-        "in the desktop's Web block list, which asks for a confirmation, or with the script " +
+        "no, or unknown when that reading is not current and complete. automatic_refresh is the operator's " +
+        "own switch: on means the desktop applies the list by itself every 15 minutes, but only while it is open as " +
+        "administrator, which this answer cannot see, so never say that it is working: judge it by the rule's state and " +
+        "listed_not_in_rule, and send the operator to the command center, which shows the last check. off means the list " +
+        "changes only when the operator applies it: with Apply now in the desktop's Web block list, which asks for a " +
+        "confirmation and can turn the automatic refresh on, or with the script " +
         "'wpshield proposals --web --commands powershell' prints; never write that command yourself. An address with in_rule yes is already blocked on TCP 80 and 443: never recommend blocking it " +
         "there again. Its other ports stay open, as firewall says.";
 
     private const string WebRuleNotCreated = "not_created";
 
     /// <summary>The list, the rule as the snapshot keeps it, and whether "not in the rule" may be said.</summary>
-    private sealed record WebBlockReading(WebBlockSet Set, WebBlockRuleState? Rule, bool Conclusive, OperatorBlockIndex Index)
+    private sealed record WebBlockReading(WebBlockSet Set, WebBlockRuleState? Rule, bool Conclusive, OperatorBlockIndex Index, bool Automatic)
     {
         public WebBlockEntry? For(string address) =>
             Set.Entries.FirstOrDefault(entry => string.Equals(entry.Address, address, StringComparison.Ordinal));
@@ -63,7 +67,8 @@ internal sealed partial class EvidenceTools
                                               (rule.Truncated || rule.Unparsed > 0)) == true;
         var set = new WebBlockQueries(store).Build(Now, ProposalSettings.ReadWeb(settings), StoredRefusal(defense),
             address => WebBlockRule.Holds(rules, address));
-        return new(set, WebBlockRule.Read(rules), rules is not null && Conclusive(index) && !cut, index);
+        return new(set, WebBlockRule.Read(rules), rules is not null && Conclusive(index) && !cut, index,
+            ProposalSettings.ReadWebAuto(settings));
     }
 
     /// <summary>The refusals the store can decide, as codes, in the order the engine checks them.</summary>
@@ -103,6 +108,7 @@ internal sealed partial class EvidenceTools
             ["min_distinct_requests"] = Math.Max(2, set.Options.MinRequests),
             ["web_coverage_gaps"] = set.Coverage.Count(interval => interval.Status != "collected"),
             ["truncated"] = set.Truncated,
+            ["automatic_refresh"] = reading.Automatic ? "on" : "off",
             ["rule"] = WebRuleNode(reading)
         };
     }

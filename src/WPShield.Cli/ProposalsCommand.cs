@@ -49,7 +49,7 @@ internal static class ProposalsCommand
         Web states (--web):
           listed      a rule that refuses a request on its own (score 100) matched at least
                       proposals.web_min_requests distinct requests of its, by site and path, within
-                      proposals.web_days: it goes into the rule the next time you apply the list
+                      proposals.web_days: it goes into the rule the next time the list is applied
           watching    such requests, but fewer distinct ones
           refused     never listed: your allow-list, this host, a private range, an address holding a
                       Remote Desktop session, or everything when the session table cannot be read
@@ -58,7 +58,8 @@ internal static class ProposalsCommand
         blocked, at the next apply; if it comes back, two distinct requests list it again.
 
         Proposals are built over the decision engine's would-block decisions. They are never decisions,
-        never reach the engine, and nothing is blocked unless you run a command.
+        never reach the engine, and this command blocks nobody. The desktop can apply the web list by
+        itself once you turn that on there (ADR 0016).
 
         Exit codes:
           0   answered
@@ -147,10 +148,14 @@ internal static class ProposalsCommand
     private sealed record Document(string Store, ProposalSet Proposals, string? FirewallProblem);
 
     private sealed record WebDocument(string Store, string Rule, IReadOnlyList<int> Ports, WebBlockRuleState? RuleState, WebBlockSet List,
-        string? FirewallProblem);
+        string? FirewallProblem, bool Automatic);
 
     /// <summary>The web block list, the web rule as the firewall holds it, and why the rules could not be read, if they could not.</summary>
-    internal sealed record WebBlockView(WebBlockSet List, WebBlockRuleState? Rule, string? FirewallProblem);
+    /// <param name="Automatic">
+    /// Whether the operator turned the automatic refresh on (<c>proposals.web_auto</c>). Not whether it works: only the open
+    /// desktop knows that.
+    /// </param>
+    internal sealed record WebBlockView(WebBlockSet List, WebBlockRuleState? Rule, string? FirewallProblem, bool Automatic = false);
 
     /// <summary>
     /// The web block list (ADR 0014, amendment 8) as <c>wpshield proposals --web</c> and the desktop's Web view read it: from
@@ -167,7 +172,8 @@ internal static class ProposalsCommand
         var set = new WebBlockQueries(store).Build(now, ProposalSettings.ReadWeb(settings),
             network => pass.Check(network) is { Verdict: not ProtectionVerdict.Decide } refused ? refused.Reason ?? "protected" : null,
             address => WebBlockRule.Holds(rules, address));
-        return new(set, WebBlockRule.Read(rules), rules is null ? firewall.Problem ?? "firewall-unreadable" : null);
+        return new(set, WebBlockRule.Read(rules), rules is null ? firewall.Problem ?? "firewall-unreadable" : null,
+            ProposalSettings.ReadWebAuto(settings));
     }
 
     /// <summary>The live firewall read <c>wpshield proposals</c> uses: every rule, or the reason none could be read.</summary>
@@ -183,10 +189,10 @@ internal static class ProposalsCommand
         if (arguments.Has("--json"))
         {
             output.WriteLine(JsonSerializer.Serialize(new WebDocument(path, WebBlockRule.Name, WebBlockRule.Ports, view.Rule, view.List,
-                view.FirewallProblem)));
+                view.FirewallProblem, view.Automatic)));
             return 0;
         }
-        return WebText(output, path, view.List, view.Rule, view.FirewallProblem);
+        return WebText(output, path, view);
     }
 
     private static string RuleLine(WebBlockRuleState? rule, string? firewallProblem) => rule switch
@@ -201,14 +207,18 @@ internal static class ProposalsCommand
              (rule.Shaped ? "" : "; it is no longer a TCP 80 and 443 block - applying the list restores that")
     };
 
-    private static int WebText(TextWriter output, string path, WebBlockSet set, WebBlockRuleState? rule, string? firewallProblem)
+    private static int WebText(TextWriter output, string path, WebBlockView view)
     {
+        var (set, rule, firewallProblem) = (view.List, view.Rule, view.FirewallProblem);
         var o = set.Options;
-        output.WriteLine("WPShield web block list (ADR 0014, amendment 8) - from the evidence store. Nothing on this server is");
-        output.WriteLine("changed, and WPShield never runs a command: it lists, you block.");
+        output.WriteLine("WPShield web block list (ADR 0014, amendment 8) - from the evidence store. This command changes nothing on");
+        output.WriteLine("this server: it lists, and the list reaches the firewall when it is applied.");
         output.WriteLine($"Evidence store   {NetworkMonitorCommand.ConsoleLabel(path)} (read-only)    now {Minute(set.Now)} UTC");
         output.WriteLine(Invariant($"Last {o.Days} d · at least {o.MinRequests} distinct requests (site and path) that a rule refuses on its own (score 100)"));
         output.WriteLine($"Your rule        '{WebBlockRule.Name}', TCP {string.Join(", ", WebBlockRule.Ports)} only: {RuleLine(rule, firewallProblem)}");
+        output.WriteLine("Automatic        " + (view.Automatic
+            ? Invariant($"on: the desktop applies the list every {WebBlockRule.RefreshEvery.TotalMinutes} minutes while it is open as administrator (its command center shows the last check)")
+            : "off: you apply the list. The desktop can do it for you: Attacks, Web block list, Apply now"));
         output.WriteLine();
         var listed = set.InState(WebBlockStates.Listed).ToArray();
         var fresh = listed.Count(entry => !entry.InRule);

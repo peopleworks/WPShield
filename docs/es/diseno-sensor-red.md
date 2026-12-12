@@ -378,6 +378,7 @@ wpshield settings history
 | `proposals.review_days` | `90` | próximo uso | Días hasta la fecha de revisión escrita en cada regla generada |
 | `proposals.return_days` | `2` | próximo uso | Días con intentos que convierten a un objetivo decidido en reincidente, propuesto esté activo o no |
 | `proposals.web_days` | `7` | próximo uso | Días de peticiones web que consulta la lista de bloqueo web; una dirección sin ninguna en ese plazo sale de la lista (ADR 0014, enmienda 8) |
+| `proposals.web_auto` | `false` | próximo uso | Si el escritorio abierto aplica solo la lista de bloqueo web cada 15 minutos (ADR 0016, etapa 1). Solo lo enciende la confirmación de **Aplicar ahora…**; `false` se acepta en cualquier sitio |
 | `proposals.web_min_requests` | `2` | próximo uso | Peticiones distintas que ningún visitante hace, por sitio y ruta, para entrar en la lista de bloqueo web; nunca menos de 2 |
 | `firewall.rule_names` | `[]` | próximo uso | Nombres de tus propias reglas de bloqueo del firewall, además del grupo `WPShield` y los nombres que empiezan por `WPShield`; cada uno coincide con una regla que se llama así o empieza así. Lo leen `wpshield proposals`, `firewall_blocks` (en un máximo de 15 minutos) y `wpshield host --live` |
 
@@ -554,7 +555,8 @@ cosas a cada petición registrada:
 | `WEB-OBS-002` | Un POST a `wp-login.php` | Recuento por dirección y hora |
 | `WEB-OBS-003` | Un POST a `xmlrpc.php` | Recuento por dirección y hora |
 
-**Solo evidencia.** Una observación no tiene puntuación y nunca es una regla. Nada de los logs web
+**Solo evidencia.** Una observación no tiene puntuación y nunca es una regla. La lista de bloqueo web del operador sale de
+las reglas que puntúan 100, nunca de una observación. Nada de los logs web
 llega al motor de decisiones; las reglas web del motor saldrán de una semana de esta evidencia, en una
 enmienda del ADR 0009.
 

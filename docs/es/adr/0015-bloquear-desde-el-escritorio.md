@@ -1,7 +1,8 @@
 # ADR 0015 — Bloquear desde el escritorio: el operador hace clic, WPShield escribe una regla
 
 - **Estado:** Aceptado (2026-12-12). Solicitado por Pedro Hernández. Enmienda 1 (2026-12-12): aplicar la lista de bloqueo web.
-  Enmienda 2 (2026-12-12): la cantidad de reglas nunca rechaza un bloqueo.
+  Enmienda 2 (2026-12-12): la cantidad de reglas nunca rechaza un bloqueo. Enmienda 3 (2026-12-12): una confirmación puede
+  encender la actualización de la lista web.
 - **Decisores:** Pedro Hernández (mantenedor)
 - **Afecta a:**
   - las tablas de ataques del escritorio, que ganan **Bloquear en el firewall…** y **Quitar mi bloqueo…**;
@@ -31,7 +32,7 @@ motivo es real, y da forma a todo lo que sigue.
 
 **El operador elige un destino en el escritorio, lo confirma, y WPShield escribe una regla de bloqueo, la vuelve a leer y
 la quita si no es exactamente la pedida.** Nada más en WPShield escribe en el firewall, y nada se bloquea sin esa
-confirmación.
+confirmación. *(La enmienda 3 hace una sola excepción: la lista web, cuando el operador enciende su actualización.)*
 
 ### 1. Lo que puede hacer el operador
 
@@ -236,6 +237,20 @@ direcciones (sección 2) queda como salida si algún día importa.
 
 **Cómo se prueba.** En memoria, por encima del límite. La máquina de CI bloquea y desbloquea una dirección en un Firewall
 de Windows real que tiene otras 300 reglas del operador.
+
+## Enmienda 3 - una confirmación puede encender la actualización de la lista web (2026-12-12, con el ADR 0016)
+
+El [ADR 0016](0016-bloqueo-automatico.md), etapa 1, lo decide y explica por qué. Lo que cambia aquí:
+
+- **La confirmación de la enmienda 1 gana una opción:** además, mantener la lista al día sola cada 15 minutos. Está apagada
+  hasta que el operador la elige, después de ver los sitios de los que sale la lista y qué revisar antes.
+- **Repite la enmienda 1 y nada más.** Escribe la misma clase, corren las mismas comprobaciones y la misma relectura lo
+  demuestra. Solo puede reemplazar `WPShield web`. Bloquear una dirección, una /24 o una /64 sigue pidiendo una confirmación
+  cada vez.
+- **A solas, una advertencia se convierte en un rechazo.** La enmienda 1 le muestra a una persona lo que es raro. Si nadie
+  mira, no se escribe nada y queda la última lista.
+- **La sección 5 se mantiene, con alguien más que llama.** La actualización recibe una sola función, la que actualiza la
+  regla web, y solo el propio programa la inicia. La prueba que vigila el código que escribe comprueba las dos cosas.
 
 ## Revisar esta decisión
 
