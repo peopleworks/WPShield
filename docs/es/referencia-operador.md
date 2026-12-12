@@ -108,6 +108,24 @@ los identificadores registrados. **Etiquetar…** y **Permitir…** usan el mism
 elevado y auditado que **Ataques**. La evidencia web sirve para revisión y no genera decisiones
 ni bloqueos.
 
+#### Ataques por sitio
+
+**Ataques por sitio**, arriba a la derecha de la pestaña, responde cuáles de tus sitios reciben más ataques, y cuándo.
+Tiene una fila por sitio de IIS, primero el más atacado, y una celda por hora, o por día UTC en 7 d y 30 d.
+
+![Una fila por sitio de IIS con sus señales de ataque por tipo y una celda sombreada por hora: shop.example recibió la mayoría en una noche, gallery.example ninguna, y un sitio cuyo log no se leyó aparece rayado en vez de vacío.](../assets/screenshots/web-sites-es.png)
+
+- **Señales** son los hallazgos de reglas más los POST a `wp-login.php` y a `xmlrpc.php`, cada uno en su columna.
+  **PHP 2xx** es `WEB-OBS-001`. No se suma a las señales: una sola puede importar más que mil de ellas.
+- **El color** es el orden de magnitud de la celda. Pon el cursor sobre una celda para leer sus números.
+- **Rayado significa que nadie leyó ese log en ese momento.** Nunca es un cero. Un borde discontinuo indica que la hora
+  o el día se leyó en parte, así que su número es un mínimo.
+- **Los totales incluyen las direcciones protegidas,** y la nota dice cuántas señales vinieron de ellas. En un sitio
+  detrás de un proxy, la columna de direcciones queda vacía: todas las de su log son del proxy.
+- **ID** es el número del sitio en IIS, el que usan el analista de IA y la carpeta de logs `W3SVC`.
+- **Haz doble clic en un sitio,** o pulsa Entrar, para ver sus direcciones. Con el clic derecho tienes **Analizar este
+  sitio con IA…**.
+
 ### Bloqueo web en el escritorio
 
 **Ataques → Bloqueo web**, o el ejecutable del escritorio con `--web-block`, muestra la lista que
@@ -347,7 +365,7 @@ dotnet run --project tools/WPShield.Desktop.Demo -c Release
 ```
 
 La herramienta genera un almacén temporal con el esquema actual y un informe de auditoría sintético.
-Renderiza Centro de mando, Ataques, la confirmación de bloqueo, Web, Bloqueo web, Protección, Ajustes, Referencias de auditoría y el Analista de IA en inglés y
+Renderiza Centro de mando, Ataques, la confirmación de bloqueo, Web, Ataques por sitio, Bloqueo web, Protección, Ajustes, Referencias de auditoría y el Analista de IA en inglés y
 español a 1440 × 900 y 96 DPI (la confirmación, a 640 × 420). Reemplaza los PNG de `docs/assets/screenshots/` cuando termina de
 renderizar todas las vistas y elimina los datos temporales. La captura contiene solo el contenido
 WPF alimentado por los datos sintéticos y usa la paleta clara nativa del escritorio. La captura del Analista de IA es una conversación guionizada: dos herramientas de solo lectura consultan la base sintética y la respuesta se arma con esos mismos fallos sintéticos, así que no se envía nada a ningún lado. La tarjeta para redes, `assets/social-preview.png`, se renderiza desde `tools/social-preview/social-preview.html` a exactamente 1280 × 640 en cualquier Chromium sin interfaz; vuelve a renderizarla cuando cambie la captura del analista en inglés.
