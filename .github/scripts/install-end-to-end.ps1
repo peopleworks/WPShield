@@ -71,12 +71,10 @@ Write-Host '--- 3. The IIS permissions'
 # The runner's image has IIS with its logs off.
 Install-WindowsFeature Web-Server, Web-Http-Logging -IncludeManagementTools | Out-Null
 $appcmd = "$env:windir\System32\inetsrv\appcmd.exe"
-& $appcmd list config /section:httpLogging
 & $appcmd set config /section:httpLogging /dontLog:false /commit:apphost | Out-Null
 & $appcmd set site 'Default Web Site' /logFile.enabled:true /logFile.logFormat:W3C | Out-Null
 Start-Service W3SVC
 & $appcmd start site 'Default Web Site' | Out-Null
-& $appcmd list site 'Default Web Site' /config
 1..3 | ForEach-Object { try { Write-Host "request: $((Invoke-WebRequest 'http://localhost/' -UseBasicParsing -TimeoutSec 20).StatusCode)" } catch { Write-Host "request: $_" } }
 netsh http flush logbuffer | Out-Null
 $folder = Join-Path $env:SystemDrive 'inetpub\logs\LogFiles\W3SVC1'
@@ -108,7 +106,7 @@ foreach ($shell in 'powershell.exe', 'pwsh.exe') {
 }
 $since = Get-Date; Restart-Service WPShield
 Check 'with the block, the IIS logs are read' (Wait-Until { (Get-LogSince $since) -match 'Web evidence started.*Sensor=collected' }) (Get-LogSince $since)
-Check 'with the block, the site is read' ((& $wpshield web) -join "`n" -match 'Default Web Site') ((& $wpshield web) -join "`n")
+Check 'with the block, the site is read' ((& $wpshield web) -join "`n" -match '1 known: 1 read, 0 not read') ((& $wpshield web) -join "`n")
 
 Write-Host '--- 4. Removed, and installed as new'
 & $wpshield uninstall --remove-files
