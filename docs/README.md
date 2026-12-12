@@ -58,6 +58,7 @@ Usa este índice para encontrar las guías del operador y las referencias técni
 | ADR 0013 — host facts and the command center · Datos del host y centro de mando | [Host facts and the command center](en/adr/0013-host-facts-and-the-command-center.md) | [Datos del host y centro de mando](es/adr/0013-datos-del-host-y-centro-de-mando.md) |
 | ADR 0014 — analysis and proposals · Análisis y propuestas | [WPShield proposes, the operator blocks](en/adr/0014-analysis-and-proposals.md) | [WPShield propone, el operador bloquea](es/adr/0014-analisis-y-propuestas.md) |
 | ADR 0015 — blocking from the desktop · Bloquear desde el escritorio | [The operator clicks, WPShield writes one rule](en/adr/0015-blocking-from-the-desktop.md) | [El operador hace clic, WPShield escribe una regla](es/adr/0015-bloquear-desde-el-escritorio.md) |
+| ADR 0016 — automatic blocking (proposed) · Bloqueo automático (propuesto) | [The web list first, then logons](en/adr/0016-automatic-blocking.md) | [Primero la lista web, después los inicios de sesión](es/adr/0016-bloqueo-automatico.md) |
 
 The threat model's English original sits at the repository root, because `README.md`, `SECURITY.md`
 and `AGENTS.md` all point readers there; its Spanish translation lives here with the other pairs.
