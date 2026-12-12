@@ -272,8 +272,10 @@ menú muestra los elementos deshabilitados y dice por qué.
   la que imprime `wpshield proposals`. A mano: `Remove-NetFirewallRule -DisplayName 'WPShield block 203.0.113.22'`.
 - **«Listo» significa comprobado.** WPShield lee el firewall después de escribir. Una regla que no es exactamente la
   pedida se quita, y un resultado que no pudo demostrar lo dice.
-- **Se leen hasta 200 reglas tuyas**, así que un bloqueo por encima de esa cifra se rechaza. Bloquea la red completa cuando
-  atacan varias de sus direcciones: una regla en lugar de muchas.
+- **La cantidad de reglas que tienes nunca impide un bloqueo.** WPShield marca las tablas con tus primeras 5.000 reglas.
+  Por encima, el bloqueo funciona igual, y la confirmación avisa de que una tabla puede no mostrarlo. Bloquea la red
+  completa cuando atacan varias de sus direcciones: una regla en lugar de muchas. Solo un firewall con más de 20.000
+  reglas, contando las de Windows, es demasiado: WPShield no puede comprobarlo entero, así que no cambia nada.
 
 La fila queda marcada **Bloqueada por ti** al instante. `wpshield host blocks`, el analista y las demás vistas ven la
 regla en la siguiente lectura del recolector, en menos de 15 minutos.

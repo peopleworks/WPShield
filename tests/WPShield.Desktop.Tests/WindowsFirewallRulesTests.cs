@@ -108,6 +108,41 @@ public sealed class WindowsFirewallRulesTests
         }
     }
 
+    /// <summary>An operator under attack has hundreds of rules: the next attacker is blocked, marked and given up all the same.</summary>
+    [WindowsFirewallWriteFact]
+    public void TheRealFirewallTakesOneMoreRuleAfterHundreds()
+    {
+        const int Rules = 300;
+        const string Target = "203.0.113.7";
+        static string Address(int i) => $"198.18.{i / 250}.{i % 250 + 1}";
+        var real = new WindowsFirewallRules();
+        var action = new FirewallBlocker(real, WPShield.SecurityMonitor.HostProbes.Protection, WPShield.SecurityMonitor.HostProbes.RemoteDesktopLogons,
+            () => new(WPShield.Evidence.Decisions.DefenseOptions.Default, [], 90), () => true, TimeProvider.System);
+        try
+        {
+            for (var i = 0; i < Rules; i++) real.Add(new(FirewallBlocker.RuleName(Address(i)), Address(i), "WPShield desktop: test"));
+
+            // Two readings of the same rules are the same text, which is what lets the store keep them once.
+            string Reading() => WPShield.Evidence.FirewallBlocks.Read(real.Read().Policy, null, DateTimeOffset.UnixEpoch).Payload!.ToJsonString();
+            Assert.Equal(Reading(), Reading());
+
+            var blocked = action.Block(action.Plan([new BlockRequest(Target)]));
+            Assert.Equal((BlockStatus.Done, null), (Assert.Single(blocked.Results).Status, blocked.Results[0].Error));
+            Assert.True(blocked.Blocks!.Complete);
+            Assert.All([Target, Address(0), Address(Rules - 1)], address => Assert.True(blocked.Blocks.For(address)!.Done));
+
+            var removed = action.Remove(action.PlanRemoval([new BlockRequest(Target)]));
+            Assert.Equal(BlockStatus.Done, Assert.Single(removed.Results).Status);
+            Assert.Null(removed.Blocks!.For(Target));
+            Assert.True(removed.Blocks.For(Address(Rules - 1))!.Done);
+        }
+        finally
+        {
+            real.Remove(FirewallBlocker.RuleName(Target));
+            for (var i = 0; i < Rules; i++) real.Remove(FirewallBlocker.RuleName(Address(i)));
+        }
+    }
+
     /// <summary>The rule the operator made with the printed script is replaced on a real firewall, keeps its switch, and holds a full list.</summary>
     [WindowsFirewallWriteFact]
     public void TheRealFirewallTakesTheWebListInPlaceOfTheScriptsRule()

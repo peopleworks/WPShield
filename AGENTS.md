@@ -41,9 +41,10 @@ Before modifying code:
   `WPShield`. It never edits a rule, so a block rule can never be left without an address and block
   everybody. It checks the allow-list, this host and open Remote Desktop sessions live, when the
   confirmation opens and again when it is confirmed, and refuses when one cannot be read. It reads the rule
-  back and removes it unless it is exactly the one asked for. Only `FirewallRules.cs` in the desktop writes,
-  and a test fails if the service, the CLI, the MCP server or the analyst ever names it. No test writes to
-  the firewall of a developer's computer or a server.
+  back and removes it unless it is exactly the one asked for. How many rules WPShield can keep to mark its
+  tables never refuses a block (amendment 2). Only `FirewallRules.cs` in the desktop writes, and a test fails
+  if the service, the CLI, the MCP server or the analyst ever names it. No test writes to the firewall of a
+  developer's computer or a server.
 
   **The same exception covers one list** (ADR 0015, amendment 1): on a confirmation that shows who enters and
   who leaves, the desktop replaces `WPShield web`, inbound TCP 80 and 443 only, with the web block list.

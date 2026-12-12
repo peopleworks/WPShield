@@ -213,19 +213,38 @@ public sealed class FirewallBlockerTests
         Assert.Equal(BlockReason.NameTaken, Assert.Single(blocker.Plan(Asked(Attacker)).Items).Why);
     }
 
-    /// <summary>The read-back keeps 200 rules. One more would be a block nobody could show, so it is refused and said.</summary>
-    [Fact]
-    public void ThereIsNoRoomPastTheRulesWPShieldCanReadBack()
+    /// <summary>
+    /// How many rules WPShield keeps to mark the tables is its own bound. An attacker past it is still blocked, checked and
+    /// undone against the firewall itself, and the confirmation says a table may not show it.
+    /// </summary>
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(25, true)]
+    public void HowManyRulesThereAreNeverRefusesABlock(int past, bool unmarked)
     {
         var firewall = new FakeFirewall();
-        for (var i = 0; i < HostFacts.MaxBlockRules - 1; i++)
-            firewall.Rules.Add(FakeFirewall.Blocking("WPShield block 198.51.100." + i, "198.51.100." + i));
+        for (var i = 0; i < HostFacts.MaxBlockRules + past; i++)
+        {
+            var address = $"198.18.{i / 250}.{i % 250}";
+            firewall.Rules.Add(FakeFirewall.Blocking("WPShield block " + address, address));
+        }
         var blocker = firewall.Blocker();
 
-        var items = blocker.Plan(Asked(Attacker, "203.0.113.8")).Items;
+        var plan = blocker.Plan(Asked(Attacker));
+        Assert.Equal((BlockVerdict.Ready, unmarked), (Assert.Single(plan.Items).Verdict, plan.Unmarked));
+        var blocked = blocker.Block(plan);
+        Assert.Equal(BlockStatus.Done, Assert.Single(blocked.Results).Status);
+        Assert.True(blocked.Blocks!.Complete && blocked.Blocks.For(Attacker)!.Done);
+        Assert.Equal(BlockReason.AlreadyBlocked, Assert.Single(blocker.Plan(Asked(Attacker)).Items).Why);
 
-        Assert.Equal([BlockVerdict.Ready, BlockVerdict.Refused], items.Select(item => item.Verdict));
-        Assert.Equal(BlockReason.NoRoom, items[1].Why);
+        // A wider rule among the last ones is found too: nothing is called free because of how many there are.
+        firewall.Rules.Add(FakeFirewall.Blocking("WPShield office list", "198.51.100.0/255.255.255.0"));
+        Assert.Equal(BlockReason.AlreadyBlocked, Assert.Single(blocker.Plan(Asked("198.51.100.9")).Items).Why);
+        Assert.Equal(BlockReason.HeldByAnotherRule, Assert.Single(blocker.PlanRemoval(Asked("198.51.100.9")).Items).Why);
+
+        Assert.Equal(BlockStatus.Done, Assert.Single(blocker.Remove(blocker.PlanRemoval(Asked(Attacker))).Results).Status);
+        Assert.DoesNotContain(firewall.Rules, rule => rule.Name == "WPShield block " + Attacker);
     }
 
     [Fact]

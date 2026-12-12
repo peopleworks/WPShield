@@ -50,9 +50,10 @@ internal static class HostCommand
           inventory      Non-Microsoft accounts, services or tasks, and what changed. Arguments of
                          services and tasks are never stored or shown, only flags.
           --all          With 'ports': the rules behind every port open to any address, not only the
-                         red ones. With 'blocks': every address and network of each rule, not only the
-                         first 20. With 'inventory tasks': also the Microsoft tasks listed only
-                         because they run a script host, which are otherwise folded into a count.
+                         red ones. With 'blocks': every rule, and every address and network of each, not
+                         only the first 50 and the first 20. With 'inventory tasks': also the
+                         Microsoft tasks listed only because they run a script host, which are
+                         otherwise folded into a count.
           --live         Read the host now instead of the snapshots, and write nothing. For when the
                          collector is not running. Run it elevated.
           --json         One JSON document on stdout. Errors go to stderr.
@@ -67,6 +68,9 @@ internal static class HostCommand
           2   the store cannot be read by this build, or no snapshot was ever taken
           3   there is no evidence store
         """;
+
+    /// <summary>The rules <c>host blocks</c> lists without <c>--all</c>.</summary>
+    private const int MaxRulesListed = 50;
 
     private static readonly string[] Sections = ["health", "sites", "posture", "ports", "sessions", "blocks", "sql", "inventory"];
     private static readonly string[] Flags = ["--live", "--json", "--all"];
@@ -627,7 +631,10 @@ internal static class HostCommand
             return;
         }
         output.WriteLine($"  {"STATE",-9} {"PORTS",-18} {"ENTRIES",7}  NAME");
-        foreach (var rule in blocks.Rules)
+        // Thousands of rules that each block one target would bury the few that need reading: those go first.
+        var rules = all || blocks.Rules.Count <= MaxRulesListed ? blocks.Rules : [.. blocks.Rules
+            .OrderBy(rule => rule is { Blocks: true, PortLimited: false, Unparsed: 0, Truncated: false, RemoteAddresses.Count: 1 }).Take(MaxRulesListed)];
+        foreach (var rule in rules)
         {
             var state = !rule.Enabled ? "disabled" : rule.Block ? "block" : "allow";
             var ports = rule.PortLimited ? $"{ProtocolName(rule.Protocol)} {Text(rule.LocalPorts!)}" : "all";
@@ -643,6 +650,8 @@ internal static class HostCommand
             if (shown.Count < rule.RemoteAddresses.Count)
                 output.WriteLine($"  {"",-9} and {rule.RemoteAddresses.Count - shown.Count} more: wpshield host blocks --all");
         }
+        if (rules.Count < blocks.Rules.Count)
+            output.WriteLine($"  and {blocks.Rules.Count - rules.Count} more rules: wpshield host blocks --all");
     }
 
     /// <summary>

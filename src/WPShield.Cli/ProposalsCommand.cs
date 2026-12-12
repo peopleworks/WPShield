@@ -123,9 +123,9 @@ internal static class ProposalsCommand
                     pass.Check(network) is { Verdict: not ProtectionVerdict.Decide } refused ? refused.Reason ?? "protected" : null;
                 if (web) return Web(output, arguments, path, ReadWeb(store, at, protection(), (rules, firewallProblem)), shell);
                 // The web rule covers TCP 80 and 443 only: it is never the block of an address that tries logons.
-                var logonRules = rules?.Where(rule => !WebBlockRule.Is(rule)).ToArray();
+                var covering = rules is null ? null : OperatorBlocks.Covering(rules.Where(rule => !WebBlockRule.Is(rule)), ruleNames);
                 var set = new ProposalQueries(store).Build(at, options, Refuse,
-                    network => logonRules is null ? null : OperatorBlocks.Covering(logonRules, network, ruleNames));
+                    network => covering?.Invoke(network));
 
                 if (export is not null) return Export(output, error, set, export);
                 if (shell is { } chosen) return Commands(output, set, at, chosen, ports, firewallProblem);

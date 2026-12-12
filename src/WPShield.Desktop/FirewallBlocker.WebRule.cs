@@ -6,7 +6,7 @@ using WPShield.Evidence.Proposals;
 namespace WPShield.Desktop;
 
 /// <summary>Why the web list cannot be applied from here. The window words each one.</summary>
-internal enum WebRuleProblem { NotElevated, SettingsUnreadable, ListUnreadable, FirewallUnreadable, NothingListed, SeveralRules, NotABlock, NoRoom, Changed }
+internal enum WebRuleProblem { NotElevated, SettingsUnreadable, ListUnreadable, FirewallUnreadable, NothingListed, SeveralRules, NotABlock, Changed }
 
 /// <summary>What applying the web list would do.</summary>
 /// <param name="Addresses">Everything the rule will hold.</param>
@@ -121,8 +121,6 @@ internal sealed partial class FirewallBlocker
         var held = named.Count == 1 ? named[0] : null;
         if (held is not null and not { Inbound: true, Allow: false }) return WebRulePlan.Stopped(WebRuleProblem.NotABlock);
         if (confirmed is not null && confirmed.Exists != held is not null) return WebRulePlan.Stopped(WebRuleProblem.Changed);
-        if (held is null && policy.Rules.Count(rule => rule.Inbound && OperatorBlocks.IsOperators(rule, options.RuleNames)) >= HostFacts.MaxBlockRules)
-            return WebRulePlan.Stopped(WebRuleProblem.NoRoom);
 
         WebBlockSet set;
         try
