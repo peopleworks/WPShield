@@ -19,9 +19,9 @@ lo vea. La pregunta es, entonces, cuánto cuesta equivocarse en cada caso.
 | --- | --- | --- |
 | Evidencia | Peticiones que ningún visitante hace, como `/.env` o `/.git/config` | Contraseñas fallidas, que también causan las personas |
 | Un bloqueo equivocado cuesta | Un visitante pierde los sitios | El operador puede perder el servidor |
-| ¿Puede cortar Escritorio remoto? | No | Sí, en el acto (medido más abajo) |
+| ¿Puede cortar Escritorio remoto? | No | Sí. Un bloqueo corta en el acto una conexión abierta (medido más abajo, aún no con una sesión real) |
 | Quién escribe | Existe, y se comprueba con firewalls reales en la CI | En borrador, [PR #86](https://github.com/peopleworks/WPShield/pull/86), con la validación sin terminar |
-| Permiso nuevo | Ninguno | Operadores de configuración de red |
+| Permiso nuevo | Ninguno para el servicio | Operadores de configuración de red (`S-1-5-32-556`) |
 
 Son dos decisiones con riesgos distintos, y por eso este ADR las separa en dos etapas.
 
@@ -58,8 +58,8 @@ TCP 80 y 443, así que nunca puede cortar Escritorio remoto, SQL Server ni SMB.
 
 - **Apagado de fábrica.** El operador lo enciende en la misma confirmación que aplica la lista, y ahí mismo lo apaga. Es
   un ajuste, `proposals.web_auto`, así que cada cambio queda auditado.
-- **Funciona mientras el escritorio está abierto como administrador.** Para un servidor sin nadie conectado, la ventana
-  muestra el comando que crea una tarea programada. Esa tarea la crea el operador, a mano.
+- **Funciona mientras el escritorio está abierto como administrador,** o desde una tarea programada, que se describe a
+  continuación.
 - **Cada vez se hacen todas las comprobaciones del botón,** y no hay nadie para responder a una advertencia. Por eso, ante
   la duda no se escribe nada y queda la última lista: un dato que no se puede leer, una regla que alguien cambió a mano,
   varias reglas con ese nombre o una lista vacía.
@@ -68,6 +68,21 @@ TCP 80 y 443, así que nunca puede cortar Escritorio remoto, SQL Server ni SMB.
 - **El interruptor sigue siendo del operador.** Una regla que él apagó se actualiza y sigue apagada.
 - **Si nada cambió, no se escribe nada.** Reemplazar la regla deja los sitios sin la lista durante lo que tarda una
   lectura del firewall.
+
+**La tarea programada.** En un servidor sin nadie conectado, este es el mecanismo de verdad. Sin ella, tras un reinicio
+no se actualiza nada hasta que alguien abre el escritorio. Por eso merece su propia respuesta:
+
+- **Qué se ejecuta:** el programa de escritorio con un argumento. Actualiza la lista una vez, sin ventana, y termina.
+  Sigue siendo el único programa que puede escribir una regla.
+- **Con qué cuenta:** SYSTEM, así que no se guarda ninguna contraseña. Lee `proposals.web_auto` cada vez y no hace nada si
+  está apagado.
+- **Quién la crea:** el operador, a mano, con el comando que muestra la ventana. La ventana solo lo muestra cuando nadie
+  más que los administradores puede escribir en la carpeta del programa. Si no, cualquier usuario local podría reemplazar
+  un programa que ejecuta SYSTEM.
+- **Qué es, dicho claramente:** un programa elevado que escribe reglas del firewall sin que nadie mire, a partir de una
+  lista que sale de logs que escriben los atacantes. El ADR 0015 rechazó "que escriba el servicio" por parecerse a esto.
+  Las diferencias son que no escucha a nadie, que se ejecuta una vez y termina, y que lo único que toma de la evidencia es
+  una dirección canónica, para una regla en dos puertos. Si no basta, la etapa 1 se puede aceptar sin la tarea.
 
 **Lo que se cede, dicho claramente.** Una regla del firewall sobrevive al programa que la escribió. Si la actualización se
 detiene, la última lista sigue bloqueando hasta que alguien la aplique de nuevo o apague la regla. El ADR 0006 evita eso a
@@ -107,6 +122,8 @@ todo y vuelve a Monitor. Un operador que se dejó fuera vuelve a entrar con solo
    Escritorio remoto funciona con la cuenta del servicio. Si no funciona, ningún inicio de sesión se puede bloquear con
    seguridad.
 4. La dirección del propio operador en `defense.allow`.
+5. Los objetivos `would-block` de Monitor, revisados en busca de sistemas del propio operador. Una aplicación con una
+   contraseña vieja de SQL Server parece un ataque, y perdería todos los puertos.
 
 ### Lo que ninguna etapa hace
 
@@ -121,13 +138,18 @@ todo y vuelve a Monitor. Un operador que se dejó fuera vuelve a entrar con solo
 | --- | --- | --- |
 | ADR 0015, decisión y sección 5; AGENTS.md | Nada se bloquea sin una confirmación cada vez | 1: una confirmación enciende la actualización de la lista web, y solo eso |
 | AGENTS.md, lecturas en vivo | El escritorio lee las reglas y las sesiones solo cuando alguien lo pide | 1: también en cada actualización |
-| ADR 0014, enmienda 8 | La lista está tan al día como la última vez que el operador la aplicó | 1 |
-| ADR 0009, secciones 4 y 6 | `defense.mode` solo acepta `monitor` | 2: acepta `block` cuando el guardián está instalado y responde |
+| AGENTS.md: "History, never the source of a block" | Nada convierte por sí solo los registros guardados en un bloqueo | 1: la lista web sí. Sale de los hallazgos guardados de los últimos 7 días |
+| ADR 0014, enmienda 8 | "No es una decisión", y está tan al día como la última vez que el operador la aplicó | 1: el programa la aplica solo |
+| ADR 0011, decisión | La evidencia web se aplica con el ADR 0006, tras una enmienda al ADR 0009 | 1: con la regla `WPShield web` |
+| ADR 0002 | WPShield no escribe por sí solo reglas del firewall, y la herramienta que lo haga necesita un interruptor de hombre muerto que las quite | 1: una regla en dos puertos, sin ese interruptor, porque no puede dejar fuera al operador |
+| ROADMAP.md, declaración inicial | Ninguna etapa del proyecto cambia reglas del firewall automáticamente | 1: salvo esa regla |
+| ADR 0009, sección 6 | `defense.mode` solo acepta `monitor`, y cambia en el siguiente inicio | 2: acepta `block` cuando el guardián está instalado y responde. La prueba tiene que terminar sin reiniciar, así que cambia en el acto |
 | ADR 0006 | Conectar el motor necesita un ADR aparte | 2: este |
 | AGENTS.md, instalador | `wpshield install` puede tocar exactamente un servicio | 2: exactamente dos, los dos nombrados por constantes |
 
-**No cambia:** Monitor es el valor de fábrica. La historia guardada nunca se convierte en un bloqueo del motor, la
-evidencia web nunca llega a él, y el servicio, la CLI, el servidor MCP y el analista nunca escriben una regla del firewall.
+**No cambia:** nada se bloquea solo hasta que el operador lo enciende. El motor de decisiones sigue tomando solo inicios
+de sesión en vivo, nunca historia guardada ni evidencia web. El servicio, la CLI, el servidor MCP y el analista nunca
+escriben una regla del firewall.
 
 ## Alternativas consideradas
 
@@ -138,7 +160,8 @@ evidencia web nunca llega a él, y el servicio, la CLI, el servidor MCP y el ana
 - **El aplicador dentro del servicio WPShield.** Más simple: un servicio y ninguna tubería. Rechazada mientras el grupo
   que necesita también pueda abrir puertos. Se revisará si Windows puede conceder solo el permiso de WFP; no se probó a
   cambiar la lista de acceso propia de WFP.
-- **Que el servicio actualice la lista web.** Rechazada por el mismo motivo.
+- **Que el servicio actualice la lista web.** Rechazada por el mismo motivo. El servicio funciona todo el tiempo y, con el
+  gateway en la ruta, responde a Internet. Una tarea que se ejecuta una vez y termina no hace ninguna de las dos cosas.
 - **La lista web también en el guardián.** Mejor en un sentido, porque esos bloqueos morirían con el proceso. Vale la pena
   cuando la etapa 2 sea de confianza. Hasta entonces haría esperar a la lista web.
 - **Bloquear con una sola petición, o con reglas de 30 puntos.** Rechazada. Un enlace viejo bloquearía a un visitante.

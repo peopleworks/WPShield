@@ -19,9 +19,9 @@ what each kind of wrong block costs.
 | --- | --- | --- |
 | Evidence | Requests no visitor makes, such as `/.env` or `/.git/config` | Failed passwords, which people also cause |
 | A wrong block costs | One visitor loses the sites | The operator can lose the server |
-| Can it cut Remote Desktop? | No | Yes, at once (measured below) |
+| Can it cut Remote Desktop? | No | Yes. A block cuts an open connection at once (measured below, not yet on a real session) |
 | Writer | Exists, checked against real firewalls in CI | In draft [PR #86](https://github.com/peopleworks/WPShield/pull/86), validation unfinished |
-| New permission | None | Network Configuration Operators |
+| New permission | None for the service | Network Configuration Operators (`S-1-5-32-556`) |
 
 They are two decisions with different risks, so this ADR makes them two stages.
 
@@ -58,8 +58,7 @@ can never cut Remote Desktop, SQL Server or SMB.
 
 - **Off by default.** The operator turns it on in the same confirmation that applies the list, and turns it off there.
   It is a setting, `proposals.web_auto`, so every change is audited.
-- **It runs while the desktop is open as administrator.** For a server nobody is logged on to, the window shows the
-  command that creates a scheduled task for it. The operator creates that task by hand.
+- **It runs while the desktop is open as administrator,** or from a scheduled task, described next.
 - **Every check of the button runs each time,** and nobody is there to answer a warning. So a doubt means nothing is
   written and the last list stays: a fact that cannot be read, a rule somebody changed by hand, several rules with the
   name, or an empty list.
@@ -68,6 +67,19 @@ can never cut Remote Desktop, SQL Server or SMB.
 - **The switch stays the operator's.** A rule he turned off is refreshed and stays off.
 - **Nothing is written when nothing changed.** Replacing the rule leaves the sites without the list for as long as one
   reading of the firewall takes.
+
+**The scheduled task.** On a server nobody is logged on to, this is the real mechanism. Without it, nothing refreshes
+after a restart until somebody opens the desktop. So it deserves its own answer:
+
+- **What runs:** the desktop program with one argument. It refreshes the list once, without a window, and exits. It stays
+  the only program that can write a rule.
+- **As whom:** SYSTEM, so no password is stored. It reads `proposals.web_auto` every time and does nothing when it is off.
+- **Who creates it:** the operator, by hand, with the command the window shows. The window shows it only when nobody but
+  administrators can write to the program's folder. Otherwise any local user could replace a program that SYSTEM runs.
+- **What it is, plainly:** an elevated program that writes firewall rules with nobody watching, from a list built out of
+  logs that attackers write. ADR 0015 rejected "the service writes" for being close to this. The differences are that it
+  listens to nobody, that it runs once and ends, and that the only thing it takes from the evidence is a canonical
+  address, for one rule on two ports. If that is not enough, stage 1 can be accepted without the task.
 
 **What it gives up, plainly.** A firewall rule outlives the program that wrote it. If the refresh stops, the last list
 keeps blocking until somebody applies it again or turns the rule off. ADR 0006 avoids that on purpose. It is acceptable
@@ -105,6 +117,8 @@ to Monitor. An operator who locked himself out gets back in by waiting.
 3. The `protected` and `refused` decisions of the real host read by reason. They show whether the check of Remote
    Desktop sessions works under the service's account. If it does not, no logon can be blocked safely.
 4. The operator's own address in `defense.allow`.
+5. Monitor's `would-block` targets reviewed for the operator's own systems. An application with an old SQL Server password
+   looks like an attack, and it would lose every port.
 
 ### What neither stage does
 
@@ -119,13 +133,18 @@ to Monitor. An operator who locked himself out gets back in by waiting.
 | --- | --- | --- |
 | ADR 0015, decision and section 5; AGENTS.md | Nothing blocks without a confirmation each time | 1: one confirmation turns on the refresh of the web list, and only that |
 | AGENTS.md, live reads | The desktop reads the rules and sessions only when a person asks | 1: also on each refresh |
-| ADR 0014, amendment 8 | The list is only as fresh as the operator's last apply | 1 |
-| ADR 0009, sections 4 and 6 | `defense.mode` accepts only `monitor` | 2: accepts `block` when the guard is installed and answers |
+| AGENTS.md: "History, never the source of a block" | Nothing turns stored records into a block by itself | 1: the web list does. It is built from the stored findings of the last 7 days |
+| ADR 0014, amendment 8 | "Not a decision", and only as fresh as the operator's last apply | 1: the program applies it alone |
+| ADR 0011, decision | Web evidence is enforced through ADR 0006, after an amendment to ADR 0009 | 1: through the `WPShield web` rule instead |
+| ADR 0002 | WPShield writes no firewall rules by itself, and a tool that does needs a dead-man's switch that removes them | 1: one rule on two ports, without that switch, because it cannot lock the operator out |
+| ROADMAP.md, opening statement | No milestone changes firewall rules automatically | 1: except that rule |
+| ADR 0009, section 6 | `defense.mode` accepts only `monitor`, and changes at the next start | 2: accepts `block` when the guard is installed and answers. The trial has to end without a restart, so it changes at once |
 | ADR 0006 | Connecting the engine needs a separate ADR | 2: this one |
 | AGENTS.md, installer | `wpshield install` may touch exactly one service | 2: exactly two, both named by constants |
 
-**Unchanged:** Monitor is the default. Stored history never becomes a block of the engine, web evidence never reaches it,
-and the service, the CLI, the MCP server and the analyst never write a firewall rule.
+**Unchanged:** nothing blocks by itself until the operator turns it on. The decision engine still takes only live logons,
+never stored history and never web evidence. The service, the CLI, the MCP server and the analyst never write a firewall
+rule.
 
 ## Alternatives considered
 
@@ -135,7 +154,8 @@ and the service, the CLI, the MCP server and the analyst never write a firewall 
   the program, the restart and the operator's way back in.
 - **The enforcer inside the WPShield service.** Simpler: one service and no pipe. Rejected while the group it needs can
   also open ports. Revisit if Windows can grant the WFP permission alone; changing WFP's own access list was not tried.
-- **The service refreshes the web list.** Rejected for the same reason.
+- **The service refreshes the web list.** Rejected for the same reason. The service runs all the time, and with the
+  gateway in the path it answers the Internet. A task that runs once and ends does neither.
 - **The web list in the guard too.** Better in one way, because those blocks would die with the process. Worth doing once
   stage 2 is trusted. Until then it would make the web list wait.
 - **Blocking on one request, or on rules that score 30.** Rejected. One stale link would block a visitor.
