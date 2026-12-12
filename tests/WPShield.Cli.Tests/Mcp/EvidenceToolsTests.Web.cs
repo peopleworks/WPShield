@@ -157,6 +157,8 @@ public sealed partial class EvidenceToolsTests
 
         Assert.Equal((21, 31, true), (sites.Count, (int)attacked["sites_with_signals"]!, (bool)attacked["truncated"]!));
         Assert.Equal((50, 24), ((long)sites[^1]!["site_id"]!, (long)sites[^1]!["observations"]!));
+        // Its one stored row is not a second count beside the 24.
+        Assert.Empty(sites[^1]!["rules"]!.AsArray());
         var rule = Assert.Single(sites[0]!["rules"]!.AsArray())!;
         Assert.Equal(("EXPOSE-PATH-001", 60, 2, 1), ((string)rule["id"]!, (int)rule["score"]!, (long)rule["requests"]!, (long)rule["answered_2xx"]!));
 

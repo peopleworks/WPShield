@@ -789,6 +789,30 @@ public sealed class AnalystWindowTests
             finally { owner.Close(); }
         });
 
+    /// <summary>The attack map hands over its own range, so the question is about what the operator was looking at.</summary>
+    [Fact]
+    public Task OpeningFromASiteKeepsTheMapsRangeInANewWindow() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            Assert.Equal(AnalystQuestions.Ranges, Enum.GetValues<AttackRange>().Select(StoredAttackBoard.Name));
+            using var fixture = new Fixture { Key = TestKey };
+            fixture.Enable();
+            var owner = new Window();
+            owner.Show();
+            try
+            {
+                AnalystWindow? view = null;
+                AnalystWindow.Open(owner, null, "site-attacks", () => view = fixture.Create(), (7, StoredAttackBoard.Name(AttackRange.Month)));
+                Assert.NotNull(view);
+                await view.LoadAsync();
+                Assert.True(Chip(view, "site-attacks").IsChecked);
+                Assert.Equal(("7", "30d"), (view.SiteBox.Text, (string)view.Ranges.SelectedItem));
+                Assert.StartsWith("For IIS site 7, over the last 30d:", view.FreeBox.Text, StringComparison.Ordinal);
+                Assert.Empty(fixture.Provider.Started);
+            }
+            finally { owner.Close(); }
+        });
+
     [Fact]
     public Task LegacyDigestsAppearAsOneTurnAndReadingDoesNotMigrateTheStore() =>
         DesktopDispatcher.RunAsync(async () =>

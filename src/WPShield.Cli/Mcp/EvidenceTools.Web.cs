@@ -41,7 +41,7 @@ internal sealed partial class EvidenceTools
         "Site names, request paths, user agents and remedies are withheld: the operator has not enabled mcp.detailed_records. Site IDs, counts and rule and observation IDs are complete.";
 
     /// <summary>The most sites one answer ranks: the first <see cref="DefaultLimit"/>, and any other with an observation.</summary>
-    private const int MaxSitesListed = 40;
+    private const int MaxSitesListed = 30;
     private const int RulesPerSite = 6;
 
     private const string AttackedSitesNote =
@@ -392,7 +392,9 @@ internal sealed partial class EvidenceTools
         var listed = map.Sites.Where(s => s.Signals > 0 || s.Observations > 0).ToArray();
         // A site where a stray PHP file answered is never cut off by twenty noisier ones.
         var shown = listed.Where((s, i) => i < DefaultLimit || s.Observations > 0).Take(MaxSitesListed).ToArray();
-        var rules = web.SiteRules(period.From, period.To).ToLookup(rule => rule.SiteId);
+        // The observation has its own complete count, so its stored rows are not listed as a second, smaller one.
+        var rules = web.SiteRules(period.From, period.To).Where(rule => rule.Id != WebObservationIds.PhpOutsideEntryPoints)
+            .ToLookup(rule => rule.SiteId);
         return new JsonObject
         {
             ["signals"] = map.Signals,

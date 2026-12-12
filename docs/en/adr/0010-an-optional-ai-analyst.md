@@ -546,8 +546,8 @@ exists, and nothing else about it changes.
 
 ## Amendment 10 - the analyst answers by site (2026-12-12, requested by Pedro Hernández)
 
-Asked which site took the most dangerous attacks, the analyst had to say that it could not know. No answer added findings
-up by site, the newest twenty findings all came from one scanner, and the analyst was not offered the web tools'
+Asked which site took the most dangerous attacks, the analyst could only say that it could not know. No answer added
+findings up by site, the newest twenty can all come from one scanner, and the analyst was not offered the web tools'
 `site`.
 
 - **No new tool.** `web_summary` gains three parts:

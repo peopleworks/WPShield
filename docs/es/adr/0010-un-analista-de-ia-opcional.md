@@ -576,9 +576,9 @@ saber que existe, y nada más cambia para él.
 
 ## Enmienda 10 - el analista responde por sitio (2026-12-12, a petición de Pedro Hernández)
 
-Cuando le preguntaron qué sitio recibió los ataques más peligrosos, el analista tuvo que decir que no podía saberlo. Ninguna
-respuesta sumaba los hallazgos por sitio, los veinte más recientes eran todos de un mismo escáner, y al analista no se le
-ofrecía el `site` de las herramientas web.
+A la pregunta de qué sitio recibe los ataques más peligrosos, el analista solo podía decir que no lo sabía. Ninguna
+respuesta sumaba los hallazgos por sitio, los veinte más recientes pueden ser todos de un mismo escáner, y al analista no
+se le ofrecía el `site` de las herramientas web.
 
 - **Ninguna herramienta nueva.** `web_summary` gana tres partes:
   - `attacked_sites`: los sitios ordenados por señales, con las reglas de cada uno, su puntuación y cuántas peticiones
