@@ -520,6 +520,23 @@ public sealed class AnalystRunnerTests : IDisposable
         }
     }
 
+    /// <summary>ADR 0015: the analyst can name the desktop's block action, knows its marks lag, and never writes the command.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThePromptNamesTheDesktopsBlockAndNeverWritesItsCommand(bool spanish)
+    {
+        foreach (var role in Enum.GetValues<AnalystRole>())
+        {
+            var prompt = AnalystPrompts.System(role, spanish, AnalystSettings.DefaultMaxToolCalls);
+            Assert.Contains("choose Block in the firewall", prompt, StringComparison.Ordinal);
+            Assert.Contains("never write a firewall command yourself", prompt, StringComparison.Ordinal);
+            Assert.Contains("up to 15 minutes later", prompt, StringComparison.Ordinal);
+            Assert.Contains("None of your tools blocks, unblocks, allows or changes anything", prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain("NetFirewallRule", prompt, StringComparison.Ordinal);
+        }
+    }
+
     /// <summary>
     /// ADR 0014, amendment 8: the analyst knows the web block list, points at the command that prints it, and never writes
     /// the firewall command or re-blocks what the web rule already holds.

@@ -24,8 +24,10 @@ internal sealed partial class EvidenceTools
         "profiles, so it may still reach the others), partly (only some of its addresses), not_blocked (no rule of the " +
         "operator's covers it, said only on a complete, current reading) or unknown. network_firewall is the same for the " +
         "source's /24 or /64. When firewall_reading.current_and_complete is false, every mark is what an older or incomplete " +
-        "reading knew: say so, and do not treat blocked as proof the rule is still there. It describes what the operator did " +
-        "by hand; WPShield never changes the firewall, and evidence from before a rule was made still shows the target.";
+        "reading knew: say so, and do not treat blocked as proof the rule is still there. It describes what the operator did, " +
+        "with a command or with the desktop's right-click Block in the firewall (ADR 0015), which asks for a confirmation; " +
+        "nothing in WPShield blocks by itself, and you cannot. A rule made since the reading, up to 15 minutes ago, is not in " +
+        "it yet, and evidence from before a rule was made still shows the target.";
 
     /// <summary>The reading every mark in an answer comes from.</summary>
     private OperatorBlockIndex Blocks(EvidenceStore store) => OperatorBlockIndex.ReadFrom(store, Now);

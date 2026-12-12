@@ -116,6 +116,7 @@ public partial class AttacksWindow
         FirewallMarks.MuteBlockedRows(WebRows);
         GridTable.Attach(WebRows, "web", spanish);
         AttachAnalystAction<WebRow>(WebRows, row => row.Source.Address);
+        AttachBlockActions<WebRow>(WebRows, Request, RequestNetwork);
         BindWebSites([]);
         RenderWebUnread(L("Reading the evidence store…", "Leyendo el almacén de evidencia…"));
         evidenceLive.Tick += (_, _) =>

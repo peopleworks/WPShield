@@ -109,7 +109,7 @@ public partial class AttacksWindow : Window
         LogonFeeds.Watch, new EvidenceAttackStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated),
         new EvidenceSettingsStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, EvidenceAccess.CurrentUser),
         new EvidenceWebStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, () => DateTimeOffset.UtcNow,
-            ProposalsCommand.ReadFirewallRules, WPShield.SecurityMonitor.HostProbes.Protection))
+            ProposalsCommand.ReadFirewallRules, WPShield.SecurityMonitor.HostProbes.Protection), blocker: FirewallBlocker.ForThisHost())
     {
     }
 
@@ -125,7 +125,7 @@ public partial class AttacksWindow : Window
 
     internal AttacksWindow(bool spanish, Func<DateTimeOffset, AuthFailureSnapshot> read,
         Func<Action<AuthFailure>, Action<string, string>, IDisposable> watch, IAttackStore? store, ISettingsStore? settings,
-        EvidenceWebStore? webStore = null, TimeProvider? clock = null)
+        EvidenceWebStore? webStore = null, TimeProvider? clock = null, FirewallBlocker? blocker = null)
     {
         this.spanish = spanish;
         this.read = read;
@@ -134,6 +134,7 @@ public partial class AttacksWindow : Window
         this.settings = settings;
         this.webStore = webStore;
         this.clock = clock ?? TimeProvider.System;
+        this.blocker = blocker;
         InitializeComponent();
         SetViewHeading();
         Live.Content = L("Live", "En vivo");
@@ -168,6 +169,7 @@ public partial class AttacksWindow : Window
         FirewallMarks.MuteBlockedRows(Rows);
         GridTable.Attach(Rows, "attacks", spanish, Search, refilter: Render);
         AttachAnalystAction<AttackSource>(Rows, row => row.Address);
+        AttachBlockActions<AttackSource>(Rows, Request, RequestNetwork);
         RangeWeek.ToolTip = RangeMonth.ToolTip = L("Checking the WPShield evidence store…", "Comprobando el almacén de evidencia de WPShield…");
         RangeDay.IsChecked = true;
         flush.Tick += OnFlush;
@@ -509,6 +511,7 @@ public partial class AttacksWindow : Window
             var mark = blocks.For(row.Address);
             return row with
             {
+                Type = TypeText(row.LogonTypes, spanish),
                 Decision = AttackDecisions.Mark(active, row.Address, spanish, now),
                 Firewall = FirewallMarks.Text(mark, spanish),
                 Blocked = FirewallMarks.Hides(blocks, mark)
@@ -740,8 +743,7 @@ public partial class AttacksWindow : Window
             ? new[] { L("Single attempts are not kept for this period.", "Los intentos individuales no se guardan para este periodo.") }
             : detail.Recent.Select(f =>
                 $"{f.Timestamp.ToString(time, CultureInfo.InvariantCulture)}   {(f.Account.Length > 0 ? DisplayText.Clean(f.Account, 32) : "—")}   ·   {AuthReason(f.Reason)}" +
-                (f.Channel == AttemptPairing.SqlServerChannel ? $"   ·   {LogonTypes(AttackBoard.SqlServerType)}"
-                    : f.LogonType is int t ? $"   ·   {LogonTypes(t.ToString(CultureInfo.InvariantCulture))}" : "")).ToArray();
+                (AttackBoard.Type(f) is { } type ? $"   ·   {LogonTypes(type)}" : "")).ToArray();
         RenderDecisions(address);
     }
 
@@ -878,6 +880,7 @@ public partial class AttacksWindow : Window
             "Asigna o reemplaza la etiqueta propia de esta dirección en labels.addresses. Necesita un motivo, que queda registrado con quién hizo el cambio.");
         AllowButton.ToolTip = why ?? allowed ?? L("Adds this exact address, never its network, to defense.allow, after a confirmation.",
             "Añade esta dirección exacta, nunca su red, a defense.allow, tras una confirmación.");
+        RenderBlockButton(address);
         ActionNote.Text = why ?? allowed ?? "";
         ActionNote.Visibility = ActionNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (editingAddress is not null && editingAddress != canonical) CloseEditor();
@@ -1112,12 +1115,32 @@ public partial class AttacksWindow : Window
     private string LogonTypes(string types) => string.Join(", ", types.Split(", ", StringSplitOptions.RemoveEmptyEntries).Select(t => t switch
     {
         "2" => L("local", "local"),
-        "3" => L("network (NLA or SMB)", "red (NLA o SMB)"),
+        "3" => L("network (Remote Desktop with NLA, or SMB)", "red (Escritorio remoto con NLA, o SMB)"),
         "8" => L("network, clear text (IIS basic)", "red en texto claro (IIS básica)"),
-        "10" => L("remote desktop", "escritorio remoto"),
+        AttackBoard.RemoteDesktopType => L("Remote Desktop", "Escritorio remoto"),
         AttackBoard.SqlServerType => "SQL Server",
         _ => L("type ", "tipo ") + t
     })) is { Length: > 0 } text ? text : "—";
+
+    /// <summary>
+    /// The Type column: the same tokens, short. Windows' number 3 is only ever "RDP or SMB" - a wrong password over Remote
+    /// Desktop with Network Level Authentication and one over SMB read alike - unless Remote Desktop's own log confirms it.
+    /// </summary>
+    internal static string TypeText(string types, bool spanish)
+    {
+        if (types == StoredAttackBoard.NotAsked) return types;
+        var tokens = types.Split(", ", StringSplitOptions.RemoveEmptyEntries);
+        // Beside a confirmed RDP, "RDP or SMB" would read as a contradiction: the rest is some other or unconfirmed network logon.
+        var confirmed = tokens.Contains(AttackBoard.RemoteDesktopType);
+        return string.Join(", ", tokens.Select(t => t switch
+        {
+            "2" => "Local",
+            "3" => confirmed ? spanish ? "red" : "network" : spanish ? "RDP o SMB" : "RDP or SMB",
+            "8" => spanish ? "IIS básica" : "IIS basic",
+            AttackBoard.RemoteDesktopType or AttackBoard.SqlServerType => t,
+            _ => (spanish ? "Tipo " : "Type ") + t
+        }));
+    }
 
     internal static string AuthReason(string code, bool spanish) => code switch
     {

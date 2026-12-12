@@ -80,6 +80,7 @@ public partial class AttacksWindow
             new SortDescription(nameof(WebBlockRow.AddressSortKey), ListSortDirection.Ascending));
         GridTable.Attach(WebBlockRows, "web-block", spanish);
         AttachAnalystAction<WebBlockRow>(WebBlockRows, row => row.Address);
+        AttachBlockActions<WebBlockRow>(WebBlockRows, Request, network: null);
         RenderWebBlockUnread(L("Reading the firewall rules and the evidence store…", "Leyendo las reglas del firewall y el almacén de evidencia…"));
     }
 
@@ -128,8 +129,8 @@ public partial class AttacksWindow
     private string WebBlockRuleCaption => L($"Your rule '{WebBlockRule.Name}' · TCP 80 and 443 only, so it can never cut Remote Desktop, SMB or SQL Server",
         $"Tu regla '{WebBlockRule.Name}' · solo TCP 80 y 443, así que nunca corta Escritorio remoto, SMB ni SQL Server");
 
-    private string WebBlockFooterText => L("WPShield proposes; you block. It never runs a command or changes the firewall: the script and the switch are yours to read and run.",
-        "WPShield propone; tú bloqueas. Nunca ejecuta un comando ni cambia el firewall: el script y el interruptor son tuyos para leer y ejecutar.");
+    private string WebBlockFooterText => L("WPShield proposes; you block. The script and the switch are yours to read and run. Right-click an address to block it on every port, with a confirmation.",
+        "WPShield propone; tú bloqueas. El script y el interruptor son tuyos para leer y ejecutar. Haz clic derecho en una dirección para bloquearla en todos los puertos, tras una confirmación.");
 
     private void RenderWebBlockUnread(string message)
     {
@@ -273,30 +274,7 @@ public partial class AttacksWindow
 
     private static SolidColorBrush Brush(string color) => (SolidColorBrush)new BrushConverter().ConvertFrom(color)!;
 
-    /// <summary>Why an address is refused, in the operator's language. The reasons are WPShield's own words, never attacker text.</summary>
-    internal string RefusalText(string reason)
-    {
-        var clean = DisplayText.Clean(reason, 200);
-        if (!spanish) return clean;
-        string Detail(string prefix) => clean.Length > prefix.Length ? clean[prefix.Length..].Trim() : "";
-        return clean switch
-        {
-            _ when clean.StartsWith("on the allow-list", StringComparison.Ordinal) => "en la lista de permitidas " + Detail("on the allow-list"),
-            _ when clean.StartsWith("in the private range", StringComparison.Ordinal) =>
-                "en un rango privado (defense.include_private es false)",
-            "a loopback address" => "una dirección de loopback",
-            "the unspecified address" => "la dirección no especificada",
-            "a link-local address" => "una dirección de enlace local",
-            "an address of this host" => "una dirección de este host",
-            "contains an address of this host" => "contiene una dirección de este host",
-            "the host's own addresses could not be read" => "no se pudieron leer las direcciones de este host",
-            "holds a Remote Desktop session" => "tiene una sesión de Escritorio remoto",
-            _ when clean.StartsWith("the Remote Desktop connections could not be read", StringComparison.Ordinal) =>
-                "no se pudieron leer las conexiones de Escritorio remoto",
-            _ when clean.StartsWith("connected to Remote Desktop", StringComparison.Ordinal) => "conectada a Escritorio remoto",
-            _ => clean
-        };
-    }
+    internal string RefusalText(string reason) => ProtectionReason.Text(reason, spanish);
 
     /// <summary>Copies the switch. Text only: the operator pastes and runs it.</summary>
     private void OnWebBlockCopy(object sender, RoutedEventArgs e)

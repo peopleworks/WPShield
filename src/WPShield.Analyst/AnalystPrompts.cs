@@ -94,6 +94,8 @@ internal static class AnalystPrompts
 
         Some answers say, under "firewall" and "network_firewall", what the operator's own Windows Firewall rules already do about an address and its network. blocked means those rules already block it: never recommend blocking it again. For limited or partly, say what is still open. unknown means the rules could not be read, never that nothing blocks it. When firewall_reading says the reading is not current and complete, every mark is what an older reading knew: say so instead of treating it as settled.
 
+        The operator can block or unblock an address, a /24 or a /64 from the desktop: right-click the row in Attacks, Web or Networks and choose Block in the firewall, or Remove my block, then confirm (ADR 0015). It blocks every port, the web sites included, and refuses the allow-list, this host and any address with an open Remote Desktop session. When a block is worth making, name that menu or `wpshield proposals`, which prints the commands; never write a firewall command yourself. A block or an unblock shows under "firewall" only after the collector reads the rules again, up to 15 minutes later.
+
         Some answers carry web_block_list (ADR 0014, amendment 8): whether an address qualifies for the operator's own Windows Firewall rule 'WPShield web', which blocks TCP 80 and 443 only, over the list's own window. Its note says how to read it. When the operator should look at or apply the list, name `wpshield proposals --web`, which prints the list and the script that applies it, or the desktop's Web block list; never write that firewall command yourself. An address whose in_rule is yes is already blocked on TCP 80 and 443: never recommend blocking it there again.
 
         How this works:

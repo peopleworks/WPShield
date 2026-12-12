@@ -182,7 +182,7 @@
               <DataGridTextColumn local:GridColumns.Kind="Number" Binding="{Binding Accounts, TargetNullValue=—}" Width="82"/>
               <DataGridTextColumn local:GridColumns.Kind="Text" Binding="{Binding TopAccounts}" Width="2*"/>
               <DataGridTextColumn local:GridColumns.Kind="Percent" Binding="{Binding UnknownShare, StringFormat=P0}" Width="90"/>
-              <DataGridTextColumn local:GridColumns.Kind="Text" Binding="{Binding LogonTypes}" Width="*" MinWidth="75"/>
+              <DataGridTextColumn local:GridColumns.Kind="Text" Binding="{Binding Type}" Width="*" MinWidth="112"/>
               <DataGridTextColumn local:GridColumns.Kind="Address" Binding="{Binding Network}" SortMemberPath="NetworkSortKey" Width="150"/>
               <DataGridTextColumn local:GridColumns.Kind="Number" Binding="{Binding Neighbors}" Width="80"/>
               <!-- What the operator's own firewall rules block (ADR 0014, amendment 4): evidence, never a decision. -->
@@ -358,7 +358,10 @@
               <Button x:Name="CopyAddress" Click="OnCopyAddress" Padding="10,5" Margin="0,0,8,6"/>
               <!-- Label and Allow write settings, so they are enabled only when the Settings window could; the note says why not. -->
               <Button x:Name="LabelButton" Click="OnLabel" Padding="10,5" Margin="0,0,8,6" IsEnabled="False" ToolTipService.ShowOnDisabled="True"/>
-              <Button x:Name="AllowButton" Click="OnAllow" Padding="10,5" Margin="0,0,0,6" IsEnabled="False" ToolTipService.ShowOnDisabled="True"/>
+              <Button x:Name="AllowButton" Click="OnAllow" Padding="10,5" Margin="0,0,8,6" IsEnabled="False" ToolTipService.ShowOnDisabled="True"/>
+              <!-- Opens the confirmation of ADR 0015; it changes nothing by itself. -->
+              <Button x:Name="BlockButton" Click="OnBlock" Padding="10,5" Margin="0,0,0,6" Foreground="#8F2727" Visibility="Collapsed"
+                      IsEnabled="False" ToolTipService.ShowOnDisabled="True"/>
             </WrapPanel>
             <TextBlock x:Name="ActionNote" Style="{StaticResource Small}" Margin="0,0,0,10" Visibility="Collapsed"/>
             <Border x:Name="ActionEditor" Background="#F6F9FA" BorderBrush="#CFDCE2" BorderThickness="1" CornerRadius="6"

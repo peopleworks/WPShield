@@ -44,6 +44,9 @@ public static class HostProbes
 
     /// <summary>The remote addresses established to the Remote Desktop port, read from the port's registry value.</summary>
     public static RemoteDesktopSnapshot RemoteDesktop() => RemoteDesktopConnections.Read();
+
+    /// <summary>The addresses Windows recorded a Remote Desktop logon from since it started, or why that record cannot say.</summary>
+    public static RemoteDesktopLogons RemoteDesktopLogons() => RemoteDesktopLogonLog.Read();
 }
 
 /// <summary>

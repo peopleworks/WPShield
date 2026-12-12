@@ -44,7 +44,7 @@ internal static class AnalystMenu
         item.IsEnabled = item.Tag is not null;
     }
 
-    private static object? RowAt(DataGrid grid, ContextMenuEventArgs e) =>
+    internal static object? RowAt(DataGrid grid, ContextMenuEventArgs e) =>
         e.CursorLeft < 0 && e.CursorTop < 0 ? grid.SelectedItem
             : e.OriginalSource is DependencyObject origin && ItemsControl.ContainerFromElement(grid, origin) is DataGridRow source
                 ? source.Item : null;

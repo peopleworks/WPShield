@@ -38,7 +38,7 @@ public sealed record BlockMark(BlockCoverage Coverage, string Rule, string? Port
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Evidence only.</b> It describes what the operator did by hand. Nothing here reaches the decision engine or its
+/// <b>Evidence only.</b> It describes what the operator did. Nothing here reaches the decision engine or its
 /// protected list, and nothing here changes the firewall.
 /// </para>
 /// <para>
