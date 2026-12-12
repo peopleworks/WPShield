@@ -22,5 +22,8 @@ public sealed record IisLogSite(long Id, string Name, string? LogDirectory, bool
 /// </param>
 public sealed record IisLogConfiguration(IReadOnlyList<IisLogSite> Sites, string? Problem, string? CentralLogging)
 {
+    /// <summary>The problem of an account that may not list the folder IIS keeps its configuration in.</summary>
+    public const string FolderNotReadable = "config-folder-not-readable";
+
     public static IisLogConfiguration Unreadable(string problem) => new([], problem, null);
 }

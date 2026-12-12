@@ -169,6 +169,8 @@ internal static class AuditFactsReader
     public static AuditFacts Read()
     {
         var elevated = ReadElevation();
+        if (Web.IisConfigurationFolder.IsRefused())
+            return new AuditFacts(elevated, false, "This account may not read the folder IIS keeps its configuration in.", [], [], null);
 
         try
         {

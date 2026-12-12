@@ -84,6 +84,8 @@ Después, elevado:
 wpshield install --path C:\staging\wpshield --config C:\staging\appsettings.Local.json
 ```
 
+`--path .` y una ruta que termina en `\` son válidas. El paquete debe estar en una carpeta propia, fuera de la instalación.
+
 Lo que hace:
 
 - **Se niega a correr si `--install-path` o `--log-path` está dentro de un directorio que IIS sirve**, antes
@@ -104,6 +106,17 @@ Lo que hace:
   y las entradas heredadas se descartan en vez de copiarse, porque copiarlas conserva exactamente el
   acceso amplio que esto quita.
 - Configura el servicio para reiniciarse tras una caída: 5s, 15s, 60s.
+
+**Sobre un servicio que ya existe**, además:
+
+- **Le cambia la cuenta, sea como sea el servicio.** Un servicio con permiso para interactuar con el escritorio solo puede
+  correr como LocalSystem, y Windows rechaza la cuenta nueva con el error 87. La instalación quita ese permiso en el
+  mismo paso.
+- **Hace que arranque con Windows,** si estaba deshabilitado o en manual, y dice cómo estaba.
+- **Conserva su configuración.** Si `--config` trae un `appsettings.Local.json` distinto, el que había queda al lado como
+  `appsettings.Local.json.<hora UTC>.bak`.
+
+`wpshield status` muestra la cuenta, cuándo arranca el servicio y dónde está instalado.
 
 Los principales se conceden por SID conocido, no por nombre. `BUILTIN\Administrators` es
 `BUILTIN\Administradores` en un Windows en español, y un script que concede por nombre allí no concede
@@ -202,21 +215,33 @@ ubicación de la base de datos. [Configuración del operador](configuracion-oper
 
 #### Permisos de lectura opcionales para IIS
 
-`wpshield install` imprime estas concesiones. Un administrador las aplica solo a los recursos
-elegidos para el servicio. En una configuración local de IIS, la lectura de los archivos indicados
-puede habilitar el descubrimiento de sitios, sus ajustes de logs y parte del inventario. Revisa
-primero el contenido y los permisos de los archivos. Una configuración compartida o redirigida puede
-requerir acceso a otros archivos. El permiso de lectura y acceso por sitio permite leer los logs W3C
-existentes y los que se creen para ese sitio. Sustituye la carpeta de ejemplo por la carpeta
-`W3SVC<id>` del sitio. Los comandos usan el SID del servicio.
+Sin ellos el servicio no puede saber qué sitios existen ni leer sus logs W3C, y `wpshield web` queda vacío.
+`wpshield install` imprime este bloque y nunca lo ejecuta. Da al servicio acceso de lectura, por SID, a la configuración
+de IIS y a la carpeta de logs de cada sitio. Revíselo y péguelo completo en un PowerShell elevado. Funciona en Windows
+PowerShell 5.1 y en PowerShell 7.
 
 ```powershell
-$wpshieldServiceSid = ([System.Security.Principal.NTAccount]'NT SERVICE\WPShield').Translate([System.Security.Principal.SecurityIdentifier]).Value
-icacls "$env:windir\System32\inetsrv\config\applicationHost.config" /grant ("*{0}:R" -f $wpshieldServiceSid)
-icacls "$env:windir\System32\inetsrv\config\redirection.config" /grant ("*{0}:R" -f $wpshieldServiceSid)
-$wpshieldSiteLogFolder = 'C:\IISLogs\W3SVC123'
-icacls $wpshieldSiteLogFolder /grant ("*{0}:(OI)(CI)RX" -f $wpshieldServiceSid)
+$wpSid = ([System.Security.Principal.NTAccount]'NT SERVICE\WPShield').Translate([System.Security.Principal.SecurityIdentifier]).Value
+$wpConfig = "$env:windir\System32\inetsrv\config"
+icacls $wpConfig /grant "*${wpSid}:(RX)"
+icacls "$wpConfig\applicationHost.config" /grant "*${wpSid}:(R)"
+icacls "$wpConfig\redirection.config" /grant "*${wpSid}:(R)"
+$wpSites = ([xml](Get-Content "$wpConfig\applicationHost.config" -Raw)).configuration.'system.applicationHost'.sites
+$wpDefault = if ($wpSites.siteDefaults.logFile.directory) { $wpSites.siteDefaults.logFile.directory } else { '%SystemDrive%\inetpub\logs\LogFiles' }
+$wpFolders = foreach ($site in $wpSites.site) { $root = if ($site.logFile.directory) { $site.logFile.directory } else { $wpDefault }; Join-Path ([Environment]::ExpandEnvironmentVariables($root)) "W3SVC$($site.id)" }
+$wpFolders | Where-Object { Test-Path $_ } | ForEach-Object { icacls $_ /grant "*${wpSid}:(OI)(CI)RX" }
 ```
+
+Después, `Restart-Service WPShield`, para ver el resultado enseguida y no dentro de 15 minutos.
+
+- **El primer `icacls`, sobre la carpeta, hace falta.** IIS vigila su carpeta de configuración mientras lee los archivos
+  que contiene. Solo con los dos archivos no rechaza al servicio: nunca le responde. Medido en Windows Server 2022 y 2025.
+- **`applicationHost.config` describe todos los sitios del servidor.** Microsoft lo reserva a los administradores. Una
+  contraseña que contenga está cifrada, pero los nombres, las rutas y los enlaces no.
+- **Para menos sitios,** omita las últimas cuatro líneas y conceda `(OI)(CI)RX` en cada carpeta `W3SVC<id>` que elija.
+- **Un sitio agregado después** también necesita el permiso en su carpeta: ejecute el bloque otra vez.
+- **Una configuración compartida** está en otra carpeta, y el servicio también necesita leerla.
+
 
 El servicio registra los logs sin cobertura y los datos que no pudo leer con su motivo. Comprueba
 el efecto de cada concesión en los estados registrados. Los datos que requieren más acceso, como una

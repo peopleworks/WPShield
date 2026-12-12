@@ -261,6 +261,50 @@ public sealed class WebLogSensorTests : IDisposable
     }
 
     [Fact]
+    public void AFolderTheServiceMayNotReadIsNamedInTheRemedy()
+    {
+        harness.Site(4);
+        harness.Sensor.Start(harness.Store, Now).Stop(Now);
+        harness.Configuration = IisLogConfiguration.Unreadable(IisLogConfiguration.FolderNotReadable);
+
+        harness.Sensor.Start(harness.Store, Now.AddMinutes(5));
+
+        Assert.Contains("configuration folder as well as its files", Assert.Single(harness.Queries.Sites()).Remedy, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// IIS does not refuse an account that may read its files and not their folder: it never answers. The site list is read
+    /// on the loop that records the logons, so waiting for it stopped all collection.
+    /// </summary>
+    [Fact]
+    public void ASiteListThatNeverComesBackIsAGapAndNeverStopsTheCollector()
+    {
+        using var answer = new ManualResetEventSlim();
+        var reads = 0;
+        harness.Site(4);
+        harness.Append(4, W3c.Header(Now.AddMinutes(-5)));
+        var sensor = new WebLogSensor(() =>
+        {
+            Interlocked.Increment(ref reads);
+            answer.Wait(TimeSpan.FromMinutes(1));
+            return harness.Configuration;
+        }, () => [], harness.Logger)
+        { SitesBudget = TimeSpan.FromMilliseconds(50) };
+
+        var session = sensor.Start(harness.Store, Now);
+        session.Tick(Now + WebLogSensor.RefreshInterval);
+
+        Assert.Empty(session.SiteStates);
+        Assert.Contains(harness.Queries.Coverage(Now.AddHours(-1), Now.AddHours(1)),
+            c => c.Source == WebEvidenceWriter.SensorSource && c.Status == "unavailable" && c.Reason == "iis-configuration-unreadable");
+        Assert.Equal(1, Volatile.Read(ref reads));
+
+        answer.Set();
+        for (var i = 2; i < 200 && session.SiteStates.Count == 0; i++) session.Tick(Now + i * WebLogSensor.RefreshInterval);
+        Assert.Single(session.SiteStates);
+    }
+
+    [Fact]
     public void CentralLoggingIsReportedAsUnsupported()
     {
         harness.Site(4);

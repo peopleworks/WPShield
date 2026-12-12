@@ -36,6 +36,10 @@ internal interface IInstallEnvironment
     void CreateDirectory(string path);
     void CopyTree(string source, string destination);
     void CopyFile(string source, string destination);
+
+    /// <summary>Whether two files hold the same bytes.</summary>
+    bool SameContents(string left, string right);
+
     int CountFiles(string path);
     void DeleteDirectory(string path);
 
@@ -52,6 +56,7 @@ internal interface IInstallEnvironment
     void SetServiceBinaryPath(string name, string binaryPath);
     void EnableServiceSid(string name);
     void SetServiceIdentity(string name, string account);
+    void SetServiceStartsWithWindows(string name);
     void ConfigureServiceRecovery(string name);
     void StartService(string name);
     SecurityIdentifier ResolveServiceSid(string name);
@@ -107,18 +112,23 @@ internal sealed class InstallEnvironment(TextWriter output) : IInstallEnvironmen
 
     public void CopyTree(string source, string destination)
     {
+        // Relative to the source, never the source's text replaced inside the path: "." is inside every file name that has
+        // an extension, and a trailing separator made the destination "WPShieldWPShield.Gateway.exe".
         foreach (var directory in Directory.GetDirectories(source, "*", SearchOption.AllDirectories))
         {
-            Directory.CreateDirectory(directory.Replace(source, destination, StringComparison.OrdinalIgnoreCase));
+            Directory.CreateDirectory(Path.Combine(destination, Path.GetRelativePath(source, directory)));
         }
 
         foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
         {
-            File.Copy(file, file.Replace(source, destination, StringComparison.OrdinalIgnoreCase), overwrite: true);
+            File.Copy(file, Path.Combine(destination, Path.GetRelativePath(source, file)), overwrite: true);
         }
     }
 
     public void CopyFile(string source, string destination) => File.Copy(source, destination, overwrite: true);
+
+    public bool SameContents(string left, string right) =>
+        File.ReadAllBytes(left).AsSpan().SequenceEqual(File.ReadAllBytes(right));
 
     public int CountFiles(string path) =>
         Directory.Exists(path) ? Directory.GetFiles(path, "*", SearchOption.AllDirectories).Length : 0;
@@ -272,7 +282,7 @@ internal sealed class InstallEnvironment(TextWriter output) : IInstallEnvironmen
             account = key?.GetValue("ObjectName") as string;
             imagePath = key?.GetValue("ImagePath") as string;
 
-            return new InstalledService(state, account, imagePath);
+            return new InstalledService(state, account, imagePath, controller.StartType);
         }
         catch (InvalidOperationException)
         {
@@ -322,11 +332,21 @@ internal sealed class InstallEnvironment(TextWriter output) : IInstallEnvironmen
     /// A virtual service account: Windows manages it, it has no password, and it cannot log on.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// No <c>password=</c> token at all. Passing one with an empty value is what Windows PowerShell
     /// 5.1 silently dropped, and a virtual account has no password to give it.
+    /// </para>
+    /// <para>
+    /// <c>type= own</c> goes with the account, in the same call. A service allowed to interact with the desktop can only
+    /// run as LocalSystem, and Windows refuses the account alone with error 87 (measured on Windows Server 2022 and 2025).
+    /// That is how an install over a service registered by hand stopped here, at LocalSystem.
+    /// </para>
     /// </remarks>
     public void SetServiceIdentity(string name, string account) =>
-        Sc("Setting the service identity", "config", name, "obj=", account);
+        Sc("Setting the service identity", "config", name, "type=", "own", "obj=", account);
+
+    public void SetServiceStartsWithWindows(string name) =>
+        Sc("Setting the service to start with Windows", "config", name, "start=", "auto");
 
     public void ConfigureServiceRecovery(string name) =>
         Sc("Configuring recovery actions", "failure", name, "reset=", "86400",

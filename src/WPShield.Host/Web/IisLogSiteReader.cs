@@ -17,6 +17,7 @@ internal static class IisLogSiteReader
 {
     public static IisLogConfiguration Read()
     {
+        if (IisConfigurationFolder.IsRefused()) return IisLogConfiguration.Unreadable(IisConfigurationFolder.NotListable);
         try
         {
             using var manager = new ServerManager();

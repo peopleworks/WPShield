@@ -1,3 +1,4 @@
+using System.ServiceProcess;
 using WPShield.Cli;
 
 namespace WPShield.Cli.Tests;
@@ -111,6 +112,64 @@ public sealed class StatusCommandTests
         Assert.Contains("not valid JSON", writer.ToString(), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The path of a service registered by hand, with no quotes. Cut at its first space it was <c>C:\Program</c>, and this
+    /// verb reported an installation at <c>C:\</c>.
+    /// </summary>
+    [Theory]
+    [InlineData(@"C:\Program Files\WPShield\WPShield.Gateway.exe", true)]
+    [InlineData(@"C:\Program Files\WPShield\WPShield.Gateway.exe --urls x", true)]
+    [InlineData(@"""C:\Program Files\WPShield\WPShield.Gateway.exe""", false)]
+    [InlineData(@"""C:\Program Files\WPShield\WPShield.Gateway.exe"" --urls x", false)]
+    public void TheProgramIsReadWholeWithAndWithoutQuotes(string registered, bool unquoted) =>
+        Assert.Equal((@"C:\Program Files\WPShield\WPShield.Gateway.exe", unquoted), InstallationReport.Executable(registered));
+
+    [Fact]
+    public void APathWithoutSpacesNeedsNoQuotes()
+    {
+        Assert.Equal((@"C:\WPShield\WPShield.Gateway.exe", false), InstallationReport.Executable(@"C:\WPShield\WPShield.Gateway.exe --x"));
+        Assert.Equal((null, false), InstallationReport.Executable(" "));
+    }
+
+    [Fact]
+    public void AnUnquotedServicePath_IsAFinding()
+    {
+        var writer = new StringWriter();
+
+        Assert.Equal(StatusCommand.ExitDegraded, StatusCommand.Run(Build(unquoted: true), writer));
+        Assert.Contains("no quotes", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(ServiceStartMode.Disabled, "never: it is disabled")]
+    [InlineData(ServiceStartMode.Manual, "only when somebody starts it")]
+    public void AServiceThatDoesNotStartWithWindows_IsAFinding(ServiceStartMode mode, string said)
+    {
+        var writer = new StringWriter();
+
+        Assert.Equal(StatusCommand.ExitDegraded, StatusCommand.Run(Build(startMode: mode), writer));
+        Assert.Contains(said, writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("start= auto", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>With no log directory to look at, the line used to say that only administrators could read it.</summary>
+    [Fact]
+    public void ALogDirectoryNobodyLookedAt_IsNotCalledRestricted()
+    {
+        var writer = new StringWriter();
+
+        StatusCommand.Run(new InstallationReport
+        {
+            ServiceInstalled = true,
+            ServiceState = "Stopped",
+            ServiceAccount = InstallationReport.ExpectedAccount,
+            StartMode = ServiceStartMode.Automatic
+        }, writer);
+
+        Assert.DoesNotContain("administrators and the service account only", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("log readable by    unknown", writer.ToString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void EveryFindingIsCounted()
     {
@@ -133,13 +192,17 @@ public sealed class StatusCommandTests
         bool operatorConfigurationPresent = true,
         string? newestLogFile = "wpshield-20260908.jsonl",
         IReadOnlyList<string>? broadAccess = null,
-        IReadOnlyList<string>? problems = null)
+        IReadOnlyList<string>? problems = null,
+        ServiceStartMode? startMode = ServiceStartMode.Automatic,
+        bool unquoted = false)
     {
         return new InstallationReport
         {
             ServiceInstalled = true,
             ServiceState = "Running",
             ServiceAccount = account,
+            StartMode = startMode,
+            UnquotedServicePath = unquoted,
             InstallDirectory = @"C:\Program Files\WPShield",
             ConfiguredLogDirectory = @"C:\ProgramData\WPShield\logs",
             ConfiguredUrls = "http://127.0.0.1:10000",
