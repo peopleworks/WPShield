@@ -298,6 +298,10 @@ public sealed class InstallerTests
         Assert.Equal(set, environment.Mutations.Contains("SetServiceStartsWithWindows"));
         Assert.Equal(set, environment.Lines.Any(line => line.Contains($"it was {before}", StringComparison.Ordinal)));
         Assert.DoesNotContain("CreateService", environment.Mutations);
+        // Anything that can fail between registering the service and restricting the directories leaves them open.
+        if (set)
+            Assert.True(environment.Mutations.IndexOf("SetServiceStartsWithWindows") >
+                environment.Mutations.FindLastIndex(m => m.StartsWith("HardenDirectory", StringComparison.Ordinal)));
     }
 
     [Fact]

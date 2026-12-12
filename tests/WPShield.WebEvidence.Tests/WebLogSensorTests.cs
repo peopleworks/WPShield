@@ -297,6 +297,7 @@ public sealed class WebLogSensorTests : IDisposable
         Assert.Empty(session.SiteStates);
         Assert.Contains(harness.Queries.Coverage(Now.AddHours(-1), Now.AddHours(1)),
             c => c.Source == WebEvidenceWriter.SensorSource && c.Status == "unavailable" && c.Reason == "iis-configuration-unreadable");
+        session = sensor.Start(harness.Store, Now.AddMinutes(20));
         Assert.Equal(1, Volatile.Read(ref reads));
 
         answer.Set();
