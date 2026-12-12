@@ -167,16 +167,31 @@ internal static class DemoData
                     false, Now.AddMinutes(-3)));
                 continue;
             }
-            coverage.BeginCoverage(WebEvidenceWriter.SiteSource(site), from, Now);
+            // One site's log went unread for a while, so the map by site shows a gap and an hour read in part.
+            if (site == 3)
+            {
+                coverage.BeginCoverage(WebEvidenceWriter.SiteSource(site), from, Hour.AddHours(-9).AddMinutes(25));
+                coverage.BeginCoverage(WebEvidenceWriter.SiteSource(site), Hour.AddHours(-6), Now);
+            }
+            else coverage.BeginCoverage(WebEvidenceWriter.SiteSource(site), from, Now);
             states.Add(new(site, name, "collected", null, null, false, Now.AddMinutes(-3)));
             for (var hoursAgo = 20; hoursAgo >= 0; hoursAgo--)
             {
                 var hour = Hour.AddHours(-hoursAgo);
-                var requests = 105 + (site * 47 + 19 * hoursAgo) % 280;
-                var flagged = (site + hoursAgo) % 9 == 0 || hoursAgo <= 2;
+                if (site == 3 && hoursAgo is 7 or 8) continue;
+                // Attacks are not spread evenly: one site takes a long XML-RPC run, another a slow login attack, one nothing.
+                var (loginRun, xmlrpcRun) = (site, hoursAgo) switch
+                {
+                    (2, >= 5 and <= 13) => (0, 380 + 210 * (hoursAgo % 5)),
+                    (2, _) => (6 + hoursAgo % 7, 18 + hoursAgo * 3),
+                    (7, _) => (31 + hoursAgo * 5 % 37, 0),
+                    _ => (0, 0)
+                };
+                var requests = 105 + (site * 47 + 19 * hoursAgo) % 280 + loginRun + xmlrpcRun;
+                var flagged = site != 9 && ((site + hoursAgo) % 9 == 0 || hoursAgo <= 2 || loginRun + xmlrpcRun > 0);
                 var observed = site == 1 && hoursAgo == 0;
-                var login = flagged ? 3 + (site + hoursAgo) % 11 : 0;
-                var xmlrpc = flagged ? (site + 2 * hoursAgo) % 5 : 0;
+                var login = flagged ? 3 + (site + hoursAgo) % 11 + loginRun : 0;
+                var xmlrpc = flagged ? (site + 2 * hoursAgo) % 5 + xmlrpcRun : 0;
                 totals.Add(new(site, hour, requests, 2 + login, 0, flagged ? 1 : 0, observed ? 1 : 0, login, xmlrpc, requests * 510L));
                 if (!flagged) continue;
 

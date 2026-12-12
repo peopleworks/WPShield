@@ -574,6 +574,29 @@ saber que existe, y nada más cambia para él.
   del operador, en qué orden y cuáles revisar antes.
 - **No sale nada nuevo.** Los nombres de las reglas siguen necesitando `mcp.host_details`, y sus direcciones nunca salen.
 
+## Enmienda 10 - el analista responde por sitio (2026-12-12, a petición de Pedro Hernández)
+
+A la pregunta de qué sitio recibe los ataques más peligrosos, el analista solo podía decir que no lo sabía. Ninguna
+respuesta sumaba los hallazgos por sitio, los veinte más recientes pueden ser todos de un mismo escáner, y al analista no
+se le ofrecía el `site` de las herramientas web.
+
+- **Ninguna herramienta nueva.** `web_summary` gana tres partes:
+  - `attacked_sites`: los sitios ordenados por señales, con las reglas de cada uno, su puntuación y cuántas peticiones
+    respondió;
+  - `php_files_that_answered`: los archivos que hay detrás de `WEB-OBS-001`, por sitio;
+  - `counted_only`: lo que tiene un conteo y ninguna fila propia.
+- **`site` sin coste.** El proveedor limita los parámetros opcionales, 24 entre todas las herramientas, y su propia guía
+  dice que un parámetro con un valor por defecto razonable se haga obligatorio. Por eso el `site` de las herramientas web
+  es obligatorio para el analista, y 0 significa todos los sitios. Un cliente MCP lo sigue viendo como opcional.
+- **El volumen no es el peligro.** Un párrafo nuevo, fuera de las reglas numeradas, que no cambian, pide los dos órdenes:
+  los sitios con más señales y los que más merecen una revisión, que son los que respondieron. Una respuesta no prueba que
+  un sitio esté comprometido, y el analista dice qué comprobar.
+- **Una pregunta guiada,** **Sitios más atacados**, lo pregunta. En el escritorio, **Ataques por sitio** tiene **Analizar
+  este sitio con IA…**.
+- **No sale nada nuevo.** Los conteos, los ID de sitio, los ID de reglas y las direcciones ya salían. Los nombres de sitio
+  y las rutas siguen necesitando `mcp.detailed_records`; sin ellos el analista da el ID, y el escritorio muestra el nombre
+  al lado.
+
 ## Cuándo revisar esta decisión
 
 - Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el

@@ -206,12 +206,18 @@
               <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
               <RowDefinition Height="160"/><RowDefinition/><RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <StackPanel Orientation="Horizontal" Margin="0,8,0,4">
-              <Label x:Name="WebSiteLabel" Target="{Binding ElementName=WebSite}" Padding="0,5,8,5"/>
-              <ComboBox x:Name="WebSite" MinWidth="210" MaxWidth="480" DisplayMemberPath="Name"
-                        SelectedValuePath="Id" SelectionChanged="OnWebSiteChanged"/>
-              <CheckBox x:Name="WebPendingOnly" VerticalAlignment="Center" Margin="16,0,0,0" Click="OnPendingOnly"/>
-            </StackPanel>
+            <DockPanel Margin="0,8,0,4">
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <RadioButton x:Name="WebAddressesMode" Style="{StaticResource Range}" GroupName="WebMode" Checked="OnWebMode"/>
+                <RadioButton x:Name="WebSitesMode" Style="{StaticResource Range}" GroupName="WebMode" Checked="OnWebMode"/>
+              </StackPanel>
+              <StackPanel x:Name="WebFilters" Orientation="Horizontal">
+                <Label x:Name="WebSiteLabel" Target="{Binding ElementName=WebSite}" Padding="0,5,8,5"/>
+                <ComboBox x:Name="WebSite" MinWidth="210" MaxWidth="480" DisplayMemberPath="Name"
+                          SelectedValuePath="Id" SelectionChanged="OnWebSiteChanged"/>
+                <CheckBox x:Name="WebPendingOnly" VerticalAlignment="Center" Margin="16,0,0,0" Click="OnPendingOnly"/>
+              </StackPanel>
+            </DockPanel>
             <Border Grid.Row="1" Margin="0,4,0,0" Background="#FFF4DF" BorderBrush="#E9C27A"
                     BorderThickness="1" CornerRadius="8" Padding="14,8">
               <DockPanel>
@@ -226,7 +232,7 @@
             <ItemsControl x:Name="WebCards" Grid.Row="2" Margin="0,10,0,10" ItemTemplate="{StaticResource MetricCard}">
               <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="6"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             </ItemsControl>
-            <Border Grid.Row="3" Style="{StaticResource Card}">
+            <Border x:Name="WebChartCard" Grid.Row="3" Style="{StaticResource Card}">
               <Grid>
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <DockPanel>
@@ -250,10 +256,27 @@
                   <TextBlock x:Name="WebChartStart" FontSize="12" Foreground="#486475"/></DockPanel>
               </Grid>
             </Border>
-            <Border Grid.Row="4" Margin="0,10,0,0" BorderBrush="#CFDCE2" BorderThickness="1" Background="White" CornerRadius="6" ClipToBounds="True">
+            <Border x:Name="WebRowsCard" Grid.Row="4" Margin="0,10,0,0" BorderBrush="#CFDCE2" BorderThickness="1" Background="White"
+                    CornerRadius="6" ClipToBounds="True">
               <Grid>
                 <DockPanel><DataGrid x:Name="WebRows" SelectionChanged="OnWebRowSelected"/></DockPanel>
                 <TextBlock x:Name="WebEmpty" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           IsHitTestVisible="False" TextWrapping="Wrap" TextAlignment="Center" Margin="25"/>
+              </Grid>
+            </Border>
+            <!-- "Attacks by site": the attack map, one row per IIS site, in place of the chart and the address table. -->
+            <Border x:Name="WebSitesCard" Grid.Row="3" Grid.RowSpan="2" BorderBrush="#CFDCE2" BorderThickness="1" Background="White"
+                    CornerRadius="6" ClipToBounds="True" Visibility="Collapsed">
+              <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                <WrapPanel Margin="12,9,12,5">
+                  <TextBlock x:Name="WebSitesTitle" FontWeight="SemiBold" Margin="0,0,22,2"/>
+                  <StackPanel x:Name="WebSitesLegend" Orientation="Horizontal" Margin="0,0,0,2"/>
+                </WrapPanel>
+                <DockPanel Grid.Row="1">
+                  <DataGrid x:Name="SiteRows" MouseDoubleClick="OnSiteDoubleClick" PreviewKeyDown="OnSiteKey"/>
+                </DockPanel>
+                <TextBlock x:Name="WebSitesEmpty" Grid.Row="1" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"
                            IsHitTestVisible="False" TextWrapping="Wrap" TextAlignment="Center" Margin="25"/>
               </Grid>
             </Border>

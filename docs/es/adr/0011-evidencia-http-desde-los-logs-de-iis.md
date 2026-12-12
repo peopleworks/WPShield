@@ -235,7 +235,9 @@ nada. La primera semana medirá cuánto tráfico legítimo atrapa.
 - **Ningún registro web llega al motor de decisiones**, ni en vivo ni de la puesta al día, y una prueba
   lo comprueba. El indicador `live` de un hallazgo se conserva para la enmienda del ADR 0009 que algún
   día pueda usarlo.
-- **La pestaña Web del escritorio** lee mediante `WebEvidenceQueries`.
+- **La pestaña Web del escritorio** lee mediante `WebEvidenceQueries`. **Ataques por sitio** (2026-12-12) lee los totales
+  por hora de cada sitio y decide la cobertura de cada celda con los intervalos del log de ese sitio, así que un log que
+  nadie leyó nunca es un cero.
 - **Las herramientas MCP, como se construyeron (2026-11-25).** `web_summary`, `web_top_sources` y
   `web_findings` leen solo `WebEvidenceQueries` y aceptan los rangos que acepta `wpshield web`. Una
   cuarta herramienta, `address_report`, reúne en una sola respuesta los inicios de sesión fallidos de

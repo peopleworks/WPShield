@@ -778,6 +778,37 @@ public sealed class AnalystWindowTests
                 await view.PreviewReady;
                 Assert.True(Chip(view, "investigate-target").IsChecked);
                 Assert.Equal("203.0.113.7", view.TargetBox.Text);
+
+                // And one on a site of the attack map, with that site and the map's range.
+                AnalystWindow.Open(owner, null, "site-attacks", () => throw new InvalidOperationException("A second window."), (7, "7d"));
+                await view.PreviewReady;
+                Assert.True(Chip(view, "site-attacks").IsChecked);
+                Assert.StartsWith("For IIS site 7, over the last 7d:", view.FreeBox.Text, StringComparison.Ordinal);
+                Assert.Empty(fixture.Provider.Started);
+            }
+            finally { owner.Close(); }
+        });
+
+    /// <summary>The attack map hands over its own range, so the question is about what the operator was looking at.</summary>
+    [Fact]
+    public Task OpeningFromASiteKeepsTheMapsRangeInANewWindow() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            Assert.Equal(AnalystQuestions.Ranges, Enum.GetValues<AttackRange>().Select(StoredAttackBoard.Name));
+            using var fixture = new Fixture { Key = TestKey };
+            fixture.Enable();
+            var owner = new Window();
+            owner.Show();
+            try
+            {
+                AnalystWindow? view = null;
+                AnalystWindow.Open(owner, null, "site-attacks", () => view = fixture.Create(), (7, StoredAttackBoard.Name(AttackRange.Month)));
+                Assert.NotNull(view);
+                await view.LoadAsync();
+                Assert.True(Chip(view, "site-attacks").IsChecked);
+                Assert.Equal(("7", "30d"), (view.SiteBox.Text, (string)view.Ranges.SelectedItem));
+                Assert.StartsWith("For IIS site 7, over the last 30d:", view.FreeBox.Text, StringComparison.Ordinal);
+                Assert.Empty(fixture.Provider.Started);
             }
             finally { owner.Close(); }
         });

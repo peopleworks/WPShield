@@ -6,7 +6,8 @@ namespace WPShield.Desktop;
 
 internal sealed record StoredWebEvidence(EvidenceWindow Window, long? SiteId, IReadOnlyList<WebSiteCoverage> Sites,
     CoverageReport Coverage, CoverageReport? SiteCoverage, WebSummary Summary, IReadOnlyList<WebSource> Sources,
-    IReadOnlyList<WebBucket> Timeline, AddressLabels Labels, bool HasData, OperatorBlockIndex? Blocks = null);
+    IReadOnlyList<WebBucket> Timeline, AddressLabels Labels, bool HasData, OperatorBlockIndex? Blocks = null,
+    WebSiteMap? SiteMap = null);
 
 internal sealed record StoredWebDetail(IReadOnlyList<WebRuleCount> Counts, IReadOnlyList<WebFindingRecord> Findings);
 
@@ -22,7 +23,8 @@ internal sealed class EvidenceWebStore(string path, Func<bool> elevated, Func<Da
     internal const int SourceLimit = 500;
     internal const int DetailLimit = 100;
 
-    internal StoredWebEvidence Read(AttackRange range, long? siteId)
+    /// <param name="bySite">Also reads the attack map by site, which only the "Attacks by site" mode shows.</param>
+    internal StoredWebEvidence Read(AttackRange range, long? siteId, bool bySite = false)
     {
         using var store = EvidenceAccess.OpenReadOnly(path, elevated());
         var window = EvidenceRanges.Window(StoredAttackBoard.Name(range), now());
@@ -59,7 +61,8 @@ internal sealed class EvidenceWebStore(string path, Func<bool> elevated, Func<Da
         }
         return new(window, siteId, sites, coverage, logCoverage, summary,
             queries.TopSources(window.From, window.To, siteId, SourceLimit), timeline, AddressLabels.Read(store), hasData,
-            OperatorBlockIndex.ReadFrom(store, now()));
+            OperatorBlockIndex.ReadFrom(store, now()),
+            bySite ? queries.SiteMap(window.From, window.To, daily: StoredAttackBoard.IsStored(range)) : null);
     }
 
     /// <summary>

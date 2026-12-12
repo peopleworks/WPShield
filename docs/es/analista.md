@@ -208,6 +208,7 @@ presupuesto de tokens de entrada de pago que la CLI.
 | Resumen | Periodo; qué pasó, qué cambió y qué debería revisar el operador |
 | Concentración por origen | Periodo; qué redes y direcciones concentran más inicios de sesión fallidos y señales de ataque web, cuáles aparecen en ambos grupos y qué huecos afectan la clasificación |
 | Investigar un origen | Dirección IP, red IPv4 `/24` o IPv6 `/64` sin bits de host; historial y decisiones registradas sobre el origen |
+| Sitios más atacados | Periodo; qué sitios de IIS recibieron más señales de ataque y cuáles las más peligrosas, qué intentaron, desde cuántas direcciones, si el sitio respondió y qué revisar primero |
 | Ataques a un sitio de IIS | ID numérico del sitio de IIS y periodo; qué se sondeó, qué recibió `2xx` y qué debería revisar el responsable |
 | Qué bloquear ahora | Periodo; qué orígenes siguen atacando por Escritorio remoto, SQL Server o la web y aún no bloquean tus reglas, en qué orden y qué revisar antes. El analista nombra **Bloquear en el firewall…** del escritorio y nunca bloquea ni escribe el comando ([ADR 0015](adr/0015-bloquear-desde-el-escritorio.md)) |
 | Lista de bloqueo web | Sin datos de entrada; qué direcciones califican para tu regla `WPShield web`, cuántas no tiene aún, si está encendida y qué revisar antes de aplicarla. El analista nombra `wpshield proposals --web` y nunca escribe el comando del firewall ([ADR 0014, enmienda 9](adr/0014-analisis-y-propuestas.md)) |
@@ -220,7 +221,8 @@ La plantilla de sitio incluye solo el ID, nunca el nombre; las herramientas sigu
 ajustes de privacidad a sus resultados. Haga clic derecho en una fila de **Ataques**, **Web**,
 **Bloqueo web**, **Redes** (una red o una de sus direcciones) o **Protección** y elija **Analizar con IA…** para
 rellenar el origen sin iniciar un análisis. La opción se desactiva si la fila no tiene un objetivo que
-la guía acepte: una dirección, una /24 o una /64. En **Puertos locales**, **Analizar la exposición con
+la guía acepte: una dirección, una /24 o una /64. En **Web → Ataques por sitio**, **Analizar este sitio con IA…**
+rellena el ID del sitio y el periodo. En **Puertos locales**, **Analizar la exposición con
 IA…** elige **Salud y exposición del host**.
 
 Inicie cada turno con **Enviar** o con Intro en el cuadro de texto; Mayús+Intro añade una línea.
@@ -377,9 +379,10 @@ escritura actualiza el archivo y conserva los informes existentes.
   aplica el valor por defecto de la herramienta: el rango explícito `from`/`to` solo en
   `attacks_summary`, `top_sources`, `attack_timeline` y `coverage` (las demás aceptan rangos con
   nombre); `limit` solo en `top_sources` (20 filas en las demás); sin `bucket` en la línea de tiempo (se
-  elige según el rango); sin `site` en las herramientas web (todos los sitios, y cada fila nombra el ID
-  de su sitio); y sin filtro de dirección en `web_findings`, porque `address_report` responde sobre una
-  dirección. Las herramientas del host añaden un parámetro opcional, el rango de `rdp_sessions`: cuatro
+  elige según el rango); y sin filtro de dirección en `web_findings`, porque `address_report` responde
+  sobre una dirección. El `site` de las herramientas web es un parámetro obligatorio para el analista, con
+  0 para todos los sitios: solo los parámetros opcionales cuentan para los 24, así que preguntar por un
+  sitio no gasta ninguno. Las herramientas del host añaden un parámetro opcional, el rango de `rdp_sessions`: cuatro
   no aceptan ninguno y el `kind` de `host_inventory` es obligatorio. En total son 24 parámetros
   opcionales en 20 herramientas, justo los dos límites, así que una herramienta o un parámetro nuevos
   tendrán que hacer sitio antes, y una prueba hace fallar la compilación antes de que falle una petición.

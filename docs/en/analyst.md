@@ -198,6 +198,7 @@ the day's runs and the same paid input-token budget as the CLI.
 | Digest | Range; what happened, what changed, and what the operator should review |
 | Concentration by source | Range; which networks and addresses account for most failed logons and web attack signals, which appear in both, and what gaps affect the ranking |
 | Investigate a source | IP address, IPv4 `/24` or IPv6 `/64` network with no host bits; the source's history and recorded decisions |
+| Most attacked sites | Range; which IIS sites took most attack signals and which the most dangerous ones, what was tried, from how many addresses, whether the site answered, and what to check first |
 | Attacks on an IIS site | Numeric IIS site ID and range; what was probed, what received `2xx`, and what the maintainer should check |
 | What to block next | Range; which sources still attack by Remote Desktop, SQL Server or the web and are not blocked by your own rules, in what order, and what to check first. The analyst names the desktop's **Block in the firewall…** and never blocks or writes the command ([ADR 0015](adr/0015-blocking-from-the-desktop.md)) |
 | Web block list | No inputs; which addresses qualify for your `WPShield web` rule, how many it does not hold yet, whether it is on, and what to look at before applying it. The analyst names `wpshield proposals --web` and never writes the firewall command ([ADR 0014, amendment 9](adr/0014-analysis-and-proposals.md)) |
@@ -210,7 +211,8 @@ template includes the ID only, never the site name; the tools still apply both p
 their results. Right-click a row in **Attacks**, **Web**, **Web block list**, **Networks** (a network or
 one of its addresses) or **Protection** and choose **Analyze with AI…** to prefill the source without starting
 a run. The item is disabled for a row whose target the guide does not accept: anything but an
-address, a /24 or a /64. In **Local ports**, **Analyze exposure with AI…** chooses **Host health and
+address, a /24 or a /64. In **Web → Attacks by site**, **Analyze this site with AI…** fills the site's ID and the
+range. In **Local ports**, **Analyze exposure with AI…** chooses **Host health and
 exposure**.
 
 Start each turn yourself with **Send** or Enter in the composer; Shift+Enter adds a line. Opening
@@ -354,8 +356,9 @@ The next writer upgrades the file in place and keeps the existing reports.
   offered fewer parameters than an MCP client and the tool's own default applies to the rest: the
   explicit `from`/`to` range only on `attacks_summary`, `top_sources`, `attack_timeline` and `coverage`
   (the others take named ranges); `limit` only on `top_sources` (20 rows elsewhere); no timeline
-  `bucket` (chosen from the range); no `site` on the web tools (every site, each row names its site ID);
-  and no address filter on `web_findings`, because `address_report` answers one address. The host tools
+  `bucket` (chosen from the range); and no address filter on `web_findings`, because `address_report`
+  answers one address. The web tools' `site` is a required parameter for the analyst, with 0 for every
+  site: only optional parameters count against the 24, so asking about one site costs none. The host tools
   add one optional parameter, the range of `rdp_sessions`: four take none and `host_inventory`'s `kind`
   is required. That is 24 optional parameters across 20 tools - both limits exactly, so a tool or a
   parameter added later has to make room first, and a test fails the build before a request would fail.

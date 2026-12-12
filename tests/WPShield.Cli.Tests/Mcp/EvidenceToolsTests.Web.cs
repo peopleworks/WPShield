@@ -86,6 +86,102 @@ public sealed partial class EvidenceToolsTests
         Assert.Equal("invalid-argument", (string)zero["code"]!);
     }
 
+    [Fact]
+    public void TheWebSummaryRanksTheAttackedSitesAndOneSiteDoesNot()
+    {
+        Seed(extra: store =>
+        {
+            SeedWeb(store);
+            var hour = new DateTimeOffset(Now.Year, Now.Month, Now.Day, Now.Hour - 1, 0, 0, TimeSpan.Zero);
+            var writer = new WebEvidenceWriter(store);
+            writer.Write(new WebBatch([],
+                [new WebSiteCounts(7, hour, 500, 5, 0, 0, 0, 8, 140, 1000), new WebSiteCounts(7, hour.AddHours(-3), 500, 5, 0, 0, 0, 0, 200, 1000)],
+                [new WebSourceCounts(7, hour, "203.0.113.90", 148, 5, 0, 0, 8, 140, hour, hour, null)], []));
+        });
+        var tools = Tools();
+
+        var attacked = Ok(tools.WebSummary("24h"))["result"]!["attacked_sites"]!;
+
+        Assert.Equal((400, 2, false), ((long)attacked["signals"]!, (int)attacked["sites_with_signals"]!, (bool)attacked["truncated"]!));
+        var sites = attacked["sites"]!.AsArray();
+        Assert.Equal([7, 1], sites.Select(s => (long)s!["site_id"]!));
+        var first = sites[0]!;
+        Assert.Equal((348, 8, 340, 0.87), ((long)first["signals"]!, (long)first["wp_login_posts"]!, (long)first["xmlrpc_posts"]!, (double)first["share_of_signals"]!));
+        Assert.Equal(200, (long)first["peak"]!["signals"]!);
+        // Counted, with no interval that vouches for its log: a minimum, never "complete".
+        Assert.Equal("partial", (string)first["coverage"]!);
+        Assert.Equal("complete", (string)sites[1]!["coverage"]!);
+        // Two findings, forty login and ten XML-RPC POSTs; the office address is inside the total and counted apart.
+        Assert.Equal((52, 1, 2), ((long)sites[1]!["signals"]!, (long)sites[1]!["signals_from_protected_addresses"]!, (long)sites[1]!["attacking_addresses"]!));
+        Assert.Null(Ok(tools.WebSummary("24h", site: 1))["result"]!["attacked_sites"]);
+    }
+
+    [Fact]
+    public void ASiteWhereOnlyAStrayPhpFileAnsweredIsListedWithNoPeak()
+    {
+        Seed(extra: store =>
+        {
+            var hour = new DateTimeOffset(Now.Year, Now.Month, Now.Day, Now.Hour - 1, 0, 0, TimeSpan.Zero);
+            new WebEvidenceWriter(store).Write(new WebBatch([],
+                [new WebSiteCounts(5, hour, 90, 0, 0, 0, 3, 0, 0, 1000), new WebSiteCounts(6, hour, 90, 0, 0, 0, 0, 0, 0, 1000)], [], []));
+        });
+
+        var attacked = Ok(Tools().WebSummary("24h"))["result"]!["attacked_sites"]!;
+
+        Assert.Equal((0, 0), ((long)attacked["signals"]!, (int)attacked["sites_with_signals"]!));
+        var only = Assert.Single(attacked["sites"]!.AsArray())!;
+        Assert.Equal((5, 3, 0), ((long)only["site_id"]!, (long)only["observations"]!, (double)only["share_of_signals"]!));
+        Assert.Null(only["peak"]);
+    }
+
+    /// <summary>On a host with many sites, the one where a stray PHP file answered is the one that must not fall off the list.</summary>
+    [Fact]
+    public void ASiteWhereAPhpFileAnsweredIsNeverCutOffByNoisierSites()
+    {
+        Seed(extra: store =>
+        {
+            var hour = new DateTimeOffset(Now.Year, Now.Month, Now.Day, Now.Hour - 1, 0, 0, TimeSpan.Zero);
+            var counts = Enumerable.Range(1, 30).Select(i => new WebSiteCounts(i, hour, 900, 0, 0, 500 - i, 0, 0, 0, 1000))
+                .Append(new WebSiteCounts(50, hour, 90, 0, 0, 1, 24, 0, 0, 1000)).ToArray();
+            var answered = new WebHit(WebObservationIds.PhpOutsideEntryPoints, 0);
+            WebFinding Row(long site, string path, int status, WebHit hit) =>
+                new(hour.AddMinutes(5), site, "203.0.113.7", "GET", path, status, [hit], "agent", true, false, null);
+            new WebEvidenceWriter(store).Write(new WebBatch(
+                [Row(50, "/wp-content/plugins/synthetic/a.php", 200, answered), Row(1, "/.env", 404, new("EXPOSE-PATH-001", 60)),
+                 Row(1, "/a/.env", 200, new("EXPOSE-PATH-001", 60))], counts, [], []));
+        });
+
+        var answer = Ok(Tools().WebSummary("24h"));
+        var attacked = answer["result"]!["attacked_sites"]!;
+        var sites = attacked["sites"]!.AsArray();
+
+        Assert.Equal((21, 31, true), (sites.Count, (int)attacked["sites_with_signals"]!, (bool)attacked["truncated"]!));
+        Assert.Equal((50, 24), ((long)sites[^1]!["site_id"]!, (long)sites[^1]!["observations"]!));
+        // Its one stored row is not a second count beside the 24.
+        Assert.Empty(sites[^1]!["rules"]!.AsArray());
+        var rule = Assert.Single(sites[0]!["rules"]!.AsArray())!;
+        Assert.Equal(("EXPOSE-PATH-001", 60, 2, 1), ((string)rule["id"]!, (int)rule["score"]!, (long)rule["requests"]!, (long)rule["answered_2xx"]!));
+
+        var files = answer["result"]!["php_files_that_answered"]!;
+        var file = Assert.Single(files["files"]!.AsArray())!;
+        Assert.Equal((50, 1, "203.0.113.7"), ((long)file["site_id"]!, (long)file["requests"]!, (string)file["address"]!));
+        Assert.True((bool)files["paths_withheld"]!);
+        Assert.Null(file["path"]);
+        Assert.DoesNotContain("synthetic", answer.ToJsonString(), StringComparison.Ordinal);
+        // 23 of the 24 answers have no row: the list says so instead of looking complete.
+        Assert.Equal(23, (long)answer["result"]!["counted_only"]!["observations"]!);
+    }
+
+    [Fact]
+    public void AnAttackedSitesNameLeavesOnlyWithDetailedRecords()
+    {
+        Seed(detailedRecords: true, extra: SeedWeb);
+        var detailed = Ok(Tools().WebSummary("24h"))["result"]!["attacked_sites"]!["sites"]![0]!;
+
+        Assert.Equal("wordpress-one.example", (string)detailed["name"]!["untrusted"]!);
+        // SiteNamesAndRemediesLeaveOnlyWithDetailedRecords searches the whole answer for the same name without the setting.
+    }
+
     [Theory]
     [InlineData("90d")]
     [InlineData("2h")]

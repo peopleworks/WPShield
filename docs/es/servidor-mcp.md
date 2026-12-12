@@ -30,6 +30,7 @@ esta página, es la [ADR 0008](adr/0008-servidor-mcp-de-solo-lectura.md).
 | "¿Qué direcciones están etiquetadas como nuestras?" | `address_labels` |
 | "¿Qué mostraron hoy los logs de IIS? ¿Respondió un PHP que no debía? ¿Qué logs de sitios no se leyeron?" | `web_summary` |
 | "¿Quién sondeó los sitios esta semana? ¿Quién martilleó `wp-login.php`?" | `web_top_sources` |
+| "¿Cuáles de mis sitios recibieron más ataques? ¿A cuáles respondió el sitio? ¿Qué PHP suelto respondió, y dónde?" | `web_summary`, sin `site` para la clasificación |
 | "¿Cuáles fueron los hallazgos web más recientes del sitio 4?" "¿Qué pidió 203.0.113.7?" | `web_findings` |
 | "Cuéntame todo sobre 203.0.113.7: inicios de sesión, web, decisiones, lista de permitidos." | `address_report` |
 | "¿Qué direcciones califican para mi lista de bloqueo web? ¿Está encendida `WPShield web`? ¿Cuáles no tiene aún?" | `web_summary` (conteos), `web_top_sources` y `address_report` (cada dirección) |
@@ -55,6 +56,16 @@ las observaciones `WEB-OBS-001` (un archivo `.php` que respondió 2xx y no es un
 WordPress), `-002` y `-003` (POST a `wp-login.php` y a `xmlrpc.php`). La evidencia web es solo
 evidencia: nada se decide ni se bloquea a partir de ella. Un sitio se nombra por su ID, el número de su
 carpeta de log `W3SVC`; `web_summary` lista los ID que conoce el sensor.
+
+`web_summary` responde también por sitio:
+
+- `attacked_sites`, cuando no se da un `site`, clasifica los 20 sitios más atacados. De cada uno da las señales por tipo,
+  sus reglas con su puntuación y cuántas peticiones respondió el sitio (`answered_2xx`), las direcciones, la hora o el
+  día de su pico y si su log se leyó entero. Después aparece cualquier otro sitio donde respondió un `.php` suelto.
+- `php_files_that_answered` enumera los archivos que hay detrás de `WEB-OBS-001`, por sitio. La ruta y el nombre del
+  sitio necesitan `mcp.detailed_records`.
+- `counted_only` dice cuántos hallazgos y observaciones tienen un conteo y ninguna fila, para que una lista de reglas
+  nunca se tome por el total.
 
 `address_report` responde sobre una dirección desde todas las fuentes en una sola llamada: sus inicios
 de sesión fallidos, las decisiones sobre ella o su /24 o /64 y la que está en vigor ahora, sus conteos

@@ -30,6 +30,7 @@ decisions WPShield made. The decision behind it, and everything this page summar
 | "Which addresses are labelled as ours?" | `address_labels` |
 | "What did the IIS logs show today? Did a PHP file answer that should not have? Which sites' logs were not read?" | `web_summary` |
 | "Who probed the sites this week? Who hammered `wp-login.php`?" | `web_top_sources` |
+| "Which of my sites were attacked most? Which attacks did a site answer? Which stray PHP file answered, and where?" | `web_summary`, with no `site` for the ranking |
 | "What were the newest web findings on site 4?" "What did 203.0.113.7 request?" | `web_findings` |
 | "Tell me everything about 203.0.113.7: logons, web, decisions, allow-list." | `address_report` |
 | "Which addresses qualify for my web block list? Is `WPShield web` on? Which ones does it not hold yet?" | `web_summary` (counts), `web_top_sources` and `address_report` (each address) |
@@ -53,6 +54,16 @@ requests counted over whole hours; rule findings and the observations `WEB-OBS-0
 that answered 2xx and is not a WordPress entry point), `-002` and `-003` (POSTs to `wp-login.php` and
 `xmlrpc.php`). Web evidence is evidence only: nothing is decided or blocked from it. A site is named by
 its ID, the number of its `W3SVC` log folder; `web_summary` lists the IDs the sensor knows.
+
+`web_summary` also answers by site:
+
+- `attacked_sites`, when no `site` is given, ranks the 20 most attacked sites. For each it gives the signals by kind, its
+  rules with their score and how many requests the site answered (`answered_2xx`), the addresses, the hour or day of
+  its peak, and whether its log was read whole. Any other site where a stray `.php` file answered is listed after them.
+- `php_files_that_answered` lists the files behind `WEB-OBS-001`, by site. The path and the site name need
+  `mcp.detailed_records`.
+- `counted_only` says how many findings and observations have a count and no row, so a list of rules is never
+  mistaken for the whole.
 
 `address_report` answers one address from every source in one call: its failed logons, the decisions
 about it or its /24 or /64 and the one in force now, its web counts and newest findings, its label, and

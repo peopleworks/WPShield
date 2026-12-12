@@ -18,7 +18,7 @@ internal static class Screenshots
     private const int Height = 900;
     private const int Dpi = 96;
     private static readonly string[] Languages = ["en", "es"];
-    private static readonly string[] Views = ["command-center", "attacks", "block", "web", "web-block", "protection", "settings", "audit-references", "analyst"];
+    private static readonly string[] Views = ["command-center", "attacks", "block", "web", "web-sites", "web-block", "protection", "settings", "audit-references", "analyst"];
     private static readonly TimeProvider Clock = new DemoClock();
 
     internal static readonly IReadOnlyList<string> Filenames =
@@ -65,6 +65,15 @@ internal static class Screenshots
                 web.OpenWebView();
                 await web.LoadWebAsync();
                 RequireContent(web.WebRows.HasItems, "Web");
+            });
+            var sites = Attacks();
+            await Capture(sites, Output("web-sites"), async () =>
+            {
+                await sites.LoadAsync();
+                sites.OpenWebView();
+                sites.WebSitesMode.IsChecked = true;
+                await sites.LoadWebAsync();
+                RequireContent(sites.SiteRows.HasItems, "Attacks by site");
             });
             var block = Attacks();
             await Capture(block, Output("web-block"), async () =>
