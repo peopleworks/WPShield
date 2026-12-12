@@ -78,6 +78,10 @@ public partial class AttacksWindow : Window
     private OperatorBlockIndex blocksRead = OperatorBlockIndex.None;
     private bool pendingOnly;
     private EvidenceProblem? storeProblem;
+
+    /// <summary>What the last live read could not see, kept because the store's answer about SQL Server arrives on its own.</summary>
+    private IReadOnlyList<string> coverageMessages = [];
+    private SqlAuditState sqlAudit = SqlAuditState.Unread;
     private bool defaultApplied;
     private string? storedError;
     private StoredDetail? storedDetail;
@@ -258,6 +262,8 @@ public partial class AttacksWindow : Window
             labels = status.Labels;
             decisions = status.Decisions;
             TakeBlocks(status.Blocks);
+            sqlAudit = status.SqlAudit ?? SqlAuditState.Unread;
+            RenderBanner();
             ShowStore(null);
             if (!defaultApplied)
             {
@@ -415,9 +421,23 @@ public partial class AttacksWindow : Window
                 $" ({Reason(rdp.Reason)}). " + L("Attempts recorded without an address stay unattributed.",
                     "Los intentos registrados sin dirección quedan sin atribuir."));
         if (SqlServerCoverage(snapshot, spanish) is { } sqlServer) messages.Add(sqlServer);
-        Banner.Visibility = messages.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        BannerText.Text = string.Join("  ", messages);
+        coverageMessages = messages;
         ElevateButton.Visibility = elevate ? Visibility.Visible : Visibility.Collapsed;
+        RenderBanner();
+    }
+
+    /// <summary>
+    /// What this view cannot see: the logs it could not read, and SQL Server instances set not to write failed logins,
+    /// whose attempts no log holds. Only a known silence is said here; an unknown one is the Protection window's to explain.
+    /// </summary>
+    private void RenderBanner()
+    {
+        var text = string.Join("  ", coverageMessages);
+        // On its own line: it is about SQL Server's setting, not about the logs above it.
+        if (sqlAudit.State == SqlAuditState.NotWritten)
+            text += (text.Length > 0 ? "\n" : "") + ProtectionStatus.SqlSilent(sqlAudit, spanish) + " " + ProtectionStatus.SqlAuditRemedy(spanish);
+        BannerText.Text = text;
+        Banner.Visibility = BannerText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>

@@ -7,7 +7,7 @@ namespace WPShield.Desktop;
 /// <summary>What opening the store told the window: the labels, the range to open with, and the decisions in force.</summary>
 /// <param name="Blocks">What the operator's own firewall rules block; <see langword="null"/> means not read.</param>
 internal sealed record AttackStoreStatus(AddressLabels Labels, string DefaultRange, ActiveDecisions Decisions,
-    OperatorBlockIndex? Blocks = null);
+    OperatorBlockIndex? Blocks = null, SqlAuditState? SqlAudit = null);
 
 /// <summary>One read of the evidence store for a 7-day or 30-day range, kept until the next refresh.</summary>
 /// <param name="LastHour">Attempts in the last hour, or <see langword="null"/> when the service recorded none of it.</param>
@@ -48,7 +48,7 @@ internal sealed class EvidenceAttackStore(string path, Func<bool> elevated) : IA
     {
         using var store = EvidenceAccess.OpenReadOnly(path, elevated());
         return new(AddressLabels.Read(store), AttacksCommand.DefaultRange(new EvidenceSettings(store)),
-            new EvidenceQueries(store).ActiveDecisions(now), OperatorBlockIndex.ReadFrom(store, now));
+            new EvidenceQueries(store).ActiveDecisions(now), OperatorBlockIndex.ReadFrom(store, now), SqlAuditState.ReadFrom(store, now));
     }
 
     public IReadOnlyList<DecisionRecord> Decisions(string address, DateTimeOffset from, DateTimeOffset to)

@@ -90,13 +90,18 @@ internal sealed class CommandCenterTiles(bool spanish)
         var exactHour = logons.LastHour.Detailed && (coverage != CoverageReport.None || logons.LastHour.Attempts > 0);
         // The counts add SQL Server logins to Windows logons, so the status names which of them were recorded: an hour
         // whose SQL Server logins went unread must never read as one in which nobody tried them.
+        // And reading the log whole says nothing about an instance set not to write to it.
         var sql = logons.SqlHourCoverage?.State ?? CoverageReport.None;
+        var auditing = SqlAuditState.From(read.Fact(HostFacts.SqlAudit), read.At);
         var status = coverage != CoverageReport.Full ? L("Last hour · coverage incomplete", "Última hora · cobertura incompleta")
-            : sql == CoverageReport.Full ? L("Last hour · Windows and SQL Server", "Última hora · Windows y SQL Server")
             : sql == CoverageReport.None ? L("Last hour · Windows logons only", "Última hora · solo inicios de Windows")
+            : auditing.State == SqlAuditState.NotWritten ? L("Last hour · SQL Server writes no failures", "Última hora · SQL Server no escribe los fallidos")
+            : sql == CoverageReport.Full ? auditing.Vouches ? L("Last hour · Windows and SQL Server", "Última hora · Windows y SQL Server")
+                : L("Last hour · SQL Server setting not known", "Última hora · ajuste de SQL Server desconocido")
             : L("Last hour · SQL Server coverage incomplete", "Última hora · cobertura de SQL Server incompleta");
         return new(CommandSection.Attacks, title, status,
-            coverage == CoverageReport.Full && sql != CoverageReport.Partial ? CommandTone.Neutral : CommandTone.Grey,
+            coverage == CoverageReport.Full && sql != CoverageReport.Partial && (sql == CoverageReport.None || auditing.Vouches)
+                ? CommandTone.Neutral : CommandTone.Grey,
         [
             new(L("Failed attempts", "Intentos fallidos"), exactHour ? Number(logons.LastHour.Attempts) : NoData),
             new(L("7-day hourly average", "Media por hora de 7 días"), baseline, Tooltip:
