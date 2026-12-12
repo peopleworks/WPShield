@@ -222,7 +222,8 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
 - **Host facts (ADR 0013) are snapshots the collector takes; their readers never trigger a live read.**
   `wpshield host --live` reads them from the host directly. `wpshield proposals` and the desktop's Web block
   list read the firewall rules and Remote Desktop sessions live, only when a person asks (the tab on opening
-  and on Refresh, never on the live tick). All of them write nothing. The MCP tools and the analyst never
+  and on Refresh, never on the live tick). All of them write nothing. The desktop's block confirmation reads the
+  same two live, and is the only reader whose answer leads to a write (ADR 0015). The MCP tools and the analyst never
   read the host live: they answer from what the store holds. Schema 3 added the `host_*` tables.
   Every fact carries its status, and anything but `ok` names a reason and a remedy: unknown is never shown
   as none. Reads run in the background within a time budget; nothing they read reaches the decision engine.
