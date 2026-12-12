@@ -87,34 +87,23 @@ public static partial class ProposalCommands
     /// </remarks>
     public static WebRuleCommands ForWebRule(IReadOnlyList<string> addresses, DateTimeOffset now, int reviewDays, int days)
     {
-        ArgumentNullException.ThrowIfNull(addresses);
-        if (addresses.Count == 0)
-            throw new ArgumentException("An empty web list is never written: a block rule with no remote address blocks every address.",
-                nameof(addresses));
-        if (addresses.Count > WebBlockRule.MaxAddresses)
-            throw new ArgumentException($"The web rule holds at most {WebBlockRule.MaxAddresses} addresses.", nameof(addresses));
-        var canonical = new List<string>(addresses.Count);
-        foreach (var address in addresses)
-        {
-            if (!AddressRanges.TryParseCanonical(address, out var network) ||
-                network.PrefixLength != (network.BaseAddress.AddressFamily == AddressFamily.InterNetwork ? 32 : 128))
-                throw new ArgumentException("The web rule only ever holds single canonical addresses.", nameof(addresses));
-            canonical.Add(AddressRanges.Text(network));
-        }
-        var unique = canonical.Distinct(StringComparer.Ordinal).ToArray();
+        var unique = WebBlockRule.Writable(addresses);
         var name = WebBlockRule.Name;
         var shape = $"-Direction Inbound -Action Block -Protocol TCP -LocalPort {Ports(WebBlockRule.Ports)} -Profile Any";
-        var description = string.Create(CultureInfo.InvariantCulture,
-            $"WPShield web block list: {unique.Length} addresses that sent requests no visitor sends, last {days} days; " +
-            $"made {now.UtcDateTime:yyyy-MM-dd}; review by {ReviewDate(now, reviewDays):yyyy-MM-dd}");
+        var description = WebDescription(unique.Count, now, reviewDays, days);
         var list = "@(" + string.Join(",", unique.Select(address => "'" + address + "'")) + ")";
         var apply =
             $"$wpshieldWeb = {list}; " +
             $"if (Get-NetFirewallRule -DisplayName '{name}' -ErrorAction SilentlyContinue) " +
             $"{{ Set-NetFirewallRule -DisplayName '{name}' {shape} -RemoteAddress $wpshieldWeb -Description '{description}' }} " +
             $"else {{ New-NetFirewallRule -DisplayName '{name}' -Group '{Group}' {shape} -RemoteAddress $wpshieldWeb -Description '{description}' }}";
-        return new(apply, WebBlockRule.SwitchOn, WebBlockRule.SwitchOff, WebBlockRule.RemoveCommand, unique.Length);
+        return new(apply, WebBlockRule.SwitchOn, WebBlockRule.SwitchOff, WebBlockRule.RemoveCommand, unique.Count);
     }
+
+    /// <summary>The web rule's description, the same from the script and from the desktop: counts and dates only.</summary>
+    public static string WebDescription(int addresses, DateTimeOffset now, int reviewDays, int days) => string.Create(CultureInfo.InvariantCulture,
+        $"WPShield web block list: {addresses} addresses that sent requests no visitor sends, last {days} days; " +
+        $"made {now.UtcDateTime:yyyy-MM-dd}; review by {ReviewDate(now, reviewDays):yyyy-MM-dd}");
 
     /// <summary>The review date written into a rule made today.</summary>
     public static DateOnly ReviewDate(DateTimeOffset now, int reviewDays) => DateOnly.FromDateTime(now.UtcDateTime.AddDays(reviewDays));

@@ -40,6 +40,22 @@ public sealed class WebBlockListTests : IDisposable
 
     private static WebBlockEntry Only(WebBlockSet set, string address) => Assert.Single(set.Entries, e => e.Address == address);
 
+    /// <summary>How Windows writes a list back (measured on a rule object): an IPv4 address with its mask, an IPv6 one as a range of itself.</summary>
+    [Theory]
+    [InlineData("203.0.113.7/255.255.255.255,2001:db8::7-2001:db8::7", true)]
+    [InlineData("2001:db8::7,203.0.113.7/32,203.0.113.7", true)]
+    [InlineData("203.0.113.7", false)]
+    [InlineData("203.0.113.7,2001:db8::7,203.0.113.8", false)]
+    [InlineData("203.0.113.7,2001:db8::7,203.0.113.0/255.255.255.0", false)]
+    [InlineData("203.0.113.6-203.0.113.7,2001:db8::7", false)]
+    [InlineData("203.0.113.7,2001:db8::7,*", false)]
+    [InlineData("203.0.113.7,2001:db8::7,LocalSubnet", false)]
+    [InlineData("*", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void ARuleHoldsAListExactlyOrItDoesNot(string? remote, bool exactly) =>
+        Assert.Equal(exactly, WebBlockRule.HoldsExactly(remote, ["203.0.113.7", "2001:db8::7"]));
+
     [Fact]
     public void AnAddressIsListedAfterTwoDistinctRequestsBySiteOrPath()
     {

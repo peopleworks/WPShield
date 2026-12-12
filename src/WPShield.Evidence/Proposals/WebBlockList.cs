@@ -112,7 +112,7 @@ public static class WebBlockRule
         var found = rules.Where(rule => rule.Inbound && Is(rule)).ToArray();
         if (found.Length == 0) return new(false, false, 0, true, 0, false);
         var addresses = found.SelectMany(rule => Entries(rule.RemoteAddresses)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-        var shaped = found.All(rule => !rule.Allow && rule.Protocol == 6 && PortsOf(rule.LocalPorts).SetEquals(Ports));
+        var shaped = found.All(Shaped);
         var everyAddress = found.Any(rule => rule.Enabled && !rule.Allow && EveryAddress(rule.RemoteAddresses));
         return new(true, found.Any(rule => rule.Enabled), addresses, shaped, found.Length, everyAddress);
     }
@@ -126,10 +126,6 @@ public static class WebBlockRule
         Entries(remote).Any(entry => entry == "*" || entry.Equals("Any", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Whether the web rule names <paramref name="address"/>, enabled or not. A rule that means every address - none written,
-    /// <c>*</c> or <c>Any</c> - names none: that state is reported on its own, never as holding the list.
-    /// </summary>
-    /// <summary>
     /// The operator's rules as the newest <c>firewall_blocks</c> snapshot keeps them, for a reader that never reads the
     /// firewall itself (the analyst). The snapshot writes a rule with no remote address as <c>*</c>, so a rule that blocks
     /// every address still reads as one; a rule whose entries were cut off is <see cref="HostBlockRule.Truncated"/>, and
@@ -142,9 +138,58 @@ public static class WebBlockRule
             string.Join(",", rule.RemoteAddresses), rule.Profiles, Application: null, Name: rule.Name, Group: rule.Group))];
     }
 
+    /// <summary>
+    /// Whether the web rule names <paramref name="address"/>, enabled or not. A rule that means every address - none written,
+    /// <c>*</c> or <c>Any</c> - names none: that state is reported on its own, never as holding the list.
+    /// </summary>
     public static bool Holds(IReadOnlyList<FirewallRule>? rules, IPNetwork address) =>
         rules is not null && rules.Any(rule => rule.Inbound && Is(rule) && !EveryAddress(rule.RemoteAddresses) &&
                                                OperatorBlocks.Covers(rule.RemoteAddresses, address));
+
+    /// <summary>
+    /// The addresses a web rule may be written with, canonical and without repeats, or an exception. <b>Never none:</b>
+    /// Windows takes an empty list, or a lone comma, without an error and keeps it as <c>*</c>, which blocks everybody.
+    /// </summary>
+    /// <exception cref="ArgumentException">There is none, there are too many, or one is not a single canonical address.</exception>
+    public static IReadOnlyList<string> Writable(IReadOnlyList<string> addresses)
+    {
+        ArgumentNullException.ThrowIfNull(addresses);
+        if (addresses.Count == 0)
+            throw new ArgumentException("An empty web list is never written: a block rule with no remote address blocks every address.",
+                nameof(addresses));
+        if (addresses.Count > MaxAddresses)
+            throw new ArgumentException($"The web rule holds at most {MaxAddresses} addresses.", nameof(addresses));
+        var canonical = new List<string>(addresses.Count);
+        foreach (var address in addresses)
+        {
+            if (!AddressRanges.TryParseCanonical(address, out var network) ||
+                network.PrefixLength != (network.BaseAddress.AddressFamily == AddressFamily.InterNetwork ? 32 : 128))
+                throw new ArgumentException("The web rule only ever holds single canonical addresses.", nameof(addresses));
+            canonical.Add(AddressRanges.Text(network));
+        }
+        return [.. canonical.Distinct(StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// What a rule's remote addresses name, without repeats: one address in canonical form, however Windows wrote it (an IPv4
+    /// address comes back with its mask, an IPv6 one as a range of itself), and anything else as Windows wrote it.
+    /// </summary>
+    public static IReadOnlyList<string> Named(string? remote) =>
+        [.. (remote ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(entry => OperatorBlocks.Ranges([entry]) is [var only] && only.First.Equals(only.Last)
+                ? AddressRanges.Text(AddressRanges.Single(only.First)) : entry)
+            .Distinct(StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>Whether a rule's remote addresses are exactly <paramref name="addresses"/>: none missing, and nothing else.</summary>
+    public static bool HoldsExactly(string? remote, IReadOnlyList<string> addresses) =>
+        !EveryAddress(remote) && Named(remote).ToHashSet(StringComparer.Ordinal).SetEquals(Writable(addresses));
+
+    /// <summary>Whether a rule is an inbound block of TCP 80 and 443 and nothing else.</summary>
+    public static bool Shaped(FirewallRule rule)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        return rule is { Inbound: true, Allow: false, Protocol: 6 } && PortsOf(rule.LocalPorts).SetEquals(Ports);
+    }
 
     private static IEnumerable<string> Entries(string? remote) =>
         string.IsNullOrWhiteSpace(remote) ? [] : remote.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Take(10_000);
