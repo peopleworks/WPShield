@@ -153,7 +153,7 @@ public sealed class WindowsFirewallRulesTests
     private static void PowerShell(string command)
     {
         using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe",
-            ["-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference = 'Stop'; " + command + " | Out-Null"])
+            ["-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference = 'Stop'; " + command])
         { UseShellExecute = false, RedirectStandardError = true })!;
         var error = process.StandardError.ReadToEnd();
         Assert.True(process.WaitForExit(60_000), "PowerShell did not finish.");

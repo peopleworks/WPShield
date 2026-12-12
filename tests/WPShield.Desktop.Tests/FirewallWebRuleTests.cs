@@ -184,6 +184,36 @@ public sealed class FirewallWebRuleTests
         Assert.Empty(firewall.Writes);
     }
 
+    /// <summary>Somebody added an address by hand while the confirmation was open: it would leave without having been shown.</summary>
+    [Fact]
+    public void AnAddressTheRuleGainedMeanwhileIsNeverUnblockedUnseen()
+    {
+        var firewall = new FakeFirewall { Rules = { Held() } };
+        var blocker = firewall.Blocker();
+        var plan = blocker.PlanWeb(Listed(Both, New));
+        var changed = Held(Old + "," + Both + ",203.0.113.99");
+        firewall.Rules[0] = changed;
+
+        var outcome = blocker.ApplyWeb(plan, Listed(Both, New));
+
+        Assert.Equal((BlockStatus.Skipped, WebRuleProblem.Changed), (outcome.Status, outcome.Plan.Problem));
+        Assert.Empty(firewall.Writes);
+        Assert.Equal(changed, Web(firewall));
+    }
+
+    /// <summary>An address the rule holds that stopped qualifying was shown, so it leaves and is counted.</summary>
+    [Fact]
+    public void AHeldAddressThatStopsQualifyingLeavesAndIsCounted()
+    {
+        var firewall = new FakeFirewall { Rules = { Held() } };
+        var blocker = firewall.Blocker();
+
+        var outcome = blocker.ApplyWeb(blocker.PlanWeb(Listed(Old, Both, New)), () => View([Both, New], [Old]));
+
+        Assert.Equal((BlockStatus.Done, 1), (outcome.Status, outcome.LeftOut));
+        Assert.True(WebBlockRule.HoldsExactly(Web(firewall).RemoteAddresses, [Both, New]));
+    }
+
     [Theory]
     [InlineData("*")]
     [InlineData("")]

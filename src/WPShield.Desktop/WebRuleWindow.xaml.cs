@@ -217,8 +217,8 @@ public partial class WebRuleWindow : Window
                 $"La regla llamada '{WebBlockRule.Name}' no es un bloqueo de entrada, así que WPShield no la toca. Cámbiale el nombre o quítala primero."),
             WebRuleProblem.NoRoom => L($"You already have {HostFacts.MaxBlockRules} rules, the most WPShield can read back. Remove old rules first.",
                 $"Ya tienes {HostFacts.MaxBlockRules} reglas, el máximo que WPShield puede releer. Quita reglas viejas primero."),
-            WebRuleProblem.Changed => L("The rule was created or removed while this was open. Nothing was changed: close this and open it again.",
-                "La regla se creó o se quitó mientras esto estaba abierto. No se cambió nada: cierra esto y ábrelo de nuevo."),
+            WebRuleProblem.Changed => L("Something else changed the rule while this was open. Nothing was changed from here: close this and open it again.",
+                "Algo más cambió la regla mientras esto estaba abierto. Desde aquí no se cambió nada: cierra esto y ábrelo de nuevo."),
             _ => L($"The firewall rules could not be read{why}. Nothing is changed.", $"No se pudieron leer las reglas del firewall{why}. No se cambia nada.")
         };
     }

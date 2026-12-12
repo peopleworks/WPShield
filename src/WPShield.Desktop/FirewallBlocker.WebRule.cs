@@ -47,8 +47,9 @@ internal sealed record WebRuleOutcome(BlockStatus Status, WebRulePlan Plan, int 
 /// back, and never a block of everybody.
 /// </para>
 /// <para>
-/// <b>Only what was shown is blocked.</b> The list is read again when it is confirmed. An address that stopped qualifying
-/// is left out, and one listed since waits for the next time.
+/// <b>Only what was shown happens.</b> The list and the rule are read again when it is confirmed. An address that stopped
+/// qualifying is left out, and one listed since waits for the next time. A rule that gained addresses meanwhile is not
+/// replaced: they would lose their block without anybody having seen it.
 /// </para>
 /// </remarks>
 internal sealed partial class FirewallBlocker
@@ -140,14 +141,18 @@ internal sealed partial class FirewallBlocker
         var addresses = set.RuleAddresses().Where(address => shown?.Contains(address) != false).ToArray();
         if (addresses.Length == 0) return WebRulePlan.Stopped(WebRuleProblem.NothingListed);
 
-        old = held;
         var every = held is not null && WebBlockRule.EveryAddress(held.RemoteAddresses);
         IReadOnlyList<string> holds = held is null || every ? [] : WebBlockRule.Named(held.RemoteAddresses);
         var added = addresses.Except(holds, StringComparer.Ordinal).ToArray();
+        // An address confirmed to stay or enter that no longer qualifies leaves too: it was shown, and the outcome counts it.
+        string[] leaving = [.. holds.Except(addresses, StringComparer.Ordinal)];
+        if (confirmed is not null && leaving.Except(confirmed.Leaving, StringComparer.Ordinal).Except(confirmed.Addresses, StringComparer.Ordinal).Any())
+            return WebRulePlan.Stopped(WebRuleProblem.Changed);
+        old = held;
         var enabled = held?.Enabled ?? true;
         var recorded = added.Length == 0 ? null : logons();
         var known = recorded?.LoggedOn?.Select(address => AddressRanges.Text(AddressRanges.Single(address))).ToHashSet(StringComparer.Ordinal);
-        return new(addresses, added, [.. holds.Except(addresses, StringComparer.Ordinal)], held is not null, enabled, every,
+        return new(addresses, added, leaving, held is not null, enabled, every,
             held is not null && IsWeb(held, addresses, enabled), set.Truncated || set.Coverage.Any(interval => interval.Status != "collected"),
             (policy.ActiveProfiles & policy.Disabled) != 0, known is null ? [] : [.. added.Where(known.Contains)],
             recorded is { LoggedOn: null } ? recorded.Problem ?? "unknown" : null, set.Options.Days);
