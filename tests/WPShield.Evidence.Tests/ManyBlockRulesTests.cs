@@ -117,7 +117,7 @@ public sealed class ManyBlockRulesTests : IDisposable
     {
         using var store = Open();
         var writer = new HostFactsWriter(store);
-        for (var i = 0; i < 12; i++) writer.Write(Reading(Now.AddMinutes(15 * i), [.. Enumerable.Range(i, 500).Select(Made)]));
+        for (var i = 0; i < 12; i++) writer.Write(Reading(Now.Add(i * Step), [.. Enumerable.Range(i, 500).Select(Made)]));
         var one = store.Scalar<long>("SELECT MAX(LENGTH(payload)) FROM host_snapshots;");
 
         HostFactsWriter.Prune(store, Now.AddHours(3), 4 * one);
