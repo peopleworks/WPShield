@@ -31,6 +31,12 @@ public sealed class WebLogSensor
 
     public static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(15);
 
+    /// <summary>
+    /// The longest the site list is waited for. The list is read on the loop that records the logons too, and IIS has been
+    /// seen never to answer an account it only half trusts.
+    /// </summary>
+    internal TimeSpan SitesBudget { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>How often the logs are read. HTTP.sys flushes its buffer about once a minute anyway.</summary>
     public static readonly TimeSpan ReadInterval = TimeSpan.FromSeconds(10);
 
@@ -110,6 +116,7 @@ public sealed class WebLogSession
     private DateTimeOffset lastCoverage;
     private DateTimeOffset lastReport;
     private bool sitesChanged;
+    private Task<IisLogConfiguration>? pendingSites;
     private long untracked;
     private long reportedUntracked;
     private Counts window;
@@ -158,18 +165,31 @@ public sealed class WebLogSession
     //  The site list
     // =============================================================================================
 
+    /// <summary>
+    /// The site list, waited for no longer than the budget. A read that has not come back is left running and asked about
+    /// again next time, so there is never more than one, and the answer it may still give is used.
+    /// </summary>
+    private IisLogConfiguration ReadSites()
+    {
+        pendingSites ??= Task.Run(owner.Sites);
+        try
+        {
+            if (!pendingSites.Wait(owner.SitesBudget)) return IisLogConfiguration.Unreadable("no-answer");
+            var answer = pendingSites.Result ?? IisLogConfiguration.Unreadable("no-answer");
+            pendingSites = null;
+            return answer;
+        }
+        catch (AggregateException exception)
+        {
+            pendingSites = null;
+            return IisLogConfiguration.Unreadable(exception.GetBaseException().GetType().Name);
+        }
+    }
+
     private void Refresh(DateTimeOffset now)
     {
         lastRefresh = now;
-        IisLogConfiguration configuration;
-        try
-        {
-            configuration = owner.Sites() ?? IisLogConfiguration.Unreadable("no-answer");
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            configuration = IisLogConfiguration.Unreadable(exception.GetType().Name);
-        }
+        var configuration = ReadSites();
 
         try
         {
@@ -186,7 +206,9 @@ public sealed class WebLogSession
         {
             var reason = configuration.Problem is not null ? "iis-configuration-unreadable" : "central-logging-mode";
             SetSensor(now, Unavailable, reason);
-            var remedy = configuration.Problem is not null
+            var remedy = configuration.Problem is IisLogConfiguration.FolderNotReadable
+                ? $"Grant the {WebLogSensor.ServiceAccount} SID read access to the IIS configuration folder as well as its files. See the optional grants in the deployment guide."
+                : configuration.Problem is not null
                 ? "Confirm IIS is installed and check the service's IIS configuration read access. See the optional grants in the deployment guide."
                 : "Use per-site W3C logs for this collector. IIS currently writes one central log.";
             Report(-1, reason, remedy);

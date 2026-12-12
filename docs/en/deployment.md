@@ -83,6 +83,8 @@ Then, elevated:
 wpshield install --path C:\staging\wpshield --config C:\staging\appsettings.Local.json
 ```
 
+`--path .` and a path that ends in `\` are fine. The package must be in a folder of its own, outside the installation.
+
 What it does:
 
 - **Refuses to run if `--install-path` or `--log-path` is inside a directory IIS serves**, before it has
@@ -103,6 +105,16 @@ What it does:
   inherited entries are discarded rather than copied, because copying them keeps exactly the broad
   access this removes.
 - Configures the service to restart itself after a crash: 5s, 15s, 60s.
+
+**Over a service that already exists** it also:
+
+- **Sets the account, whatever the service was.** A service allowed to interact with the desktop can only run as
+  LocalSystem, and Windows refuses the new account with error 87. The install clears that permission in the same step.
+- **Makes it start with Windows,** when it was disabled or manual, and says what it was.
+- **Keeps your configuration.** If `--config` brings a different `appsettings.Local.json`, the one that was there stays
+  beside it as `appsettings.Local.json.<UTC time>.bak`.
+
+`wpshield status` shows the account, when the service starts and where it is installed.
 
 Principals are granted by well-known SID, not by name. `BUILTIN\Administrators` is
 `BUILTIN\Administradores` on a Spanish Windows, and a script that grants by name silently grants
@@ -197,20 +209,33 @@ location. [Operator configuration](operator-configuration.md#evidence-store)
 
 #### Optional IIS read grants
 
-`wpshield install` prints these grants. An administrator applies them only to the resources
-chosen for the service. For a local IIS configuration, read access to the named files can unlock
-site discovery, log settings and portions of the site inventory. Review the files' contents and
-ACLs first. Shared or redirected configuration can require different file access. Per-site read
-and traversal let the service read existing and newly created W3C logs for that site. Replace the
-example folder with the site's actual `W3SVC<id>` folder. These commands use the service SID.
+Without these the service cannot say which sites exist or read their W3C logs, and `wpshield web` stays empty.
+`wpshield install` prints this block and never runs it. It gives the service read access, by SID, to the IIS
+configuration and to the log folder of every site. Review it, then paste it whole in an elevated PowerShell. It works in
+Windows PowerShell 5.1 and in PowerShell 7.
 
 ```powershell
-$wpshieldServiceSid = ([System.Security.Principal.NTAccount]'NT SERVICE\WPShield').Translate([System.Security.Principal.SecurityIdentifier]).Value
-icacls "$env:windir\System32\inetsrv\config\applicationHost.config" /grant ("*{0}:R" -f $wpshieldServiceSid)
-icacls "$env:windir\System32\inetsrv\config\redirection.config" /grant ("*{0}:R" -f $wpshieldServiceSid)
-$wpshieldSiteLogFolder = 'C:\IISLogs\W3SVC123'
-icacls $wpshieldSiteLogFolder /grant ("*{0}:(OI)(CI)RX" -f $wpshieldServiceSid)
+$wpSid = ([System.Security.Principal.NTAccount]'NT SERVICE\WPShield').Translate([System.Security.Principal.SecurityIdentifier]).Value
+$wpConfig = "$env:windir\System32\inetsrv\config"
+icacls $wpConfig /grant "*${wpSid}:(RX)"
+icacls "$wpConfig\applicationHost.config" /grant "*${wpSid}:(R)"
+icacls "$wpConfig\redirection.config" /grant "*${wpSid}:(R)"
+$wpSites = ([xml](Get-Content "$wpConfig\applicationHost.config" -Raw)).configuration.'system.applicationHost'.sites
+$wpDefault = if ($wpSites.siteDefaults.logFile.directory) { $wpSites.siteDefaults.logFile.directory } else { '%SystemDrive%\inetpub\logs\LogFiles' }
+$wpFolders = foreach ($site in $wpSites.site) { $root = if ($site.logFile.directory) { $site.logFile.directory } else { $wpDefault }; Join-Path ([Environment]::ExpandEnvironmentVariables($root)) "W3SVC$($site.id)" }
+$wpFolders | Where-Object { Test-Path $_ } | ForEach-Object { icacls $_ /grant "*${wpSid}:(OI)(CI)RX" }
 ```
+
+Then `Restart-Service WPShield`, to see the result at once instead of within 15 minutes.
+
+- **The first `icacls`, on the folder, is needed.** IIS watches its configuration folder while it reads the files in it.
+  With the two files alone it does not refuse the service: it never answers. Measured on Windows Server 2022 and 2025.
+- **`applicationHost.config` describes every site on the server.** Microsoft keeps it for administrators. A password in it
+  is encrypted, but names, paths and bindings are not.
+- **For fewer sites,** leave out the last four lines and grant `(OI)(CI)RX` on each `W3SVC<id>` folder you choose.
+- **A site added later** needs its folder granted too: run the block again.
+- **A shared configuration** lives in another folder, and the service needs read access there too.
+
 
 The service records uncovered logs and unavailable facts with a reason. Use the recorded statuses
 to verify the effect of each grant. Facts that need wider access, such as a complete IIS posture

@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Security.AccessControl;
+using System.ServiceProcess;
 using WPShield.Cli.Preflight;
 using WPShield.Evidence;
 using WPShield.SecurityMonitor;
@@ -103,6 +105,7 @@ internal sealed class Installer(IInstallEnvironment environment, InstallOptions 
         }
 
         Step("3. Copy the build");
+        KeepTheOperatorConfiguration();
         Do($"copy the published build into {_options.InstallPath}", () =>
         {
             _environment.CopyTree(_options.SourcePath, _options.InstallPath);
@@ -140,6 +143,18 @@ internal sealed class Installer(IInstallEnvironment environment, InstallOptions 
         Do("enable the per-service SID", () => _environment.EnableServiceSid(ServiceName));
         Do($"set the service identity to {VirtualAccount}",
             () => _environment.SetServiceIdentity(ServiceName, VirtualAccount));
+
+        // A new service already starts with Windows. One that was there keeps what it had, and a disabled one refuses to
+        // start at all: the install would end with nothing recording, and after the next restart nothing would say so.
+        if (existing is { StartMode: not ServiceStartMode.Automatic })
+        {
+            Do($"set {ServiceName} to start with Windows (it was {existing.StartMode?.ToString() ?? "unknown"})", () =>
+            {
+                _environment.SetServiceStartsWithWindows(ServiceName);
+                Say($"{ServiceName} starts with Windows now (it was {existing.StartMode?.ToString() ?? "unknown"})");
+            });
+        }
+
         Do("configure restart-on-failure: 5s, 15s, 60s",
             () => _environment.ConfigureServiceRecovery(ServiceName));
 
@@ -211,6 +226,14 @@ internal sealed class Installer(IInstallEnvironment environment, InstallOptions 
         {
             throw new CliArgumentException(
                 $"{_options.SourcePath} does not look like a WPShield build: it has no {ExecutableName}. Nothing was changed.");
+        }
+
+        // Copying a folder into itself or into one of its own folders stops half-way, with the service already stopped.
+        if (PreflightRunner.PathIsInside(_options.InstallPath, _options.SourcePath))
+        {
+            throw new CliArgumentException(
+                $"The build at {_options.SourcePath} cannot be installed into itself ({_options.InstallPath}). " +
+                "Unpack the build in a folder of its own and run the install from there. Nothing was changed.");
         }
 
         // A published build must not carry operator topology. The publish verb refuses to produce
@@ -290,6 +313,29 @@ internal sealed class Installer(IInstallEnvironment environment, InstallOptions 
             "served directory. Nothing was changed.");
     }
 
+    /// <summary>
+    /// Keeps the operator's configuration beside the one that replaces it. The file names the sites and their private ports
+    /// and nothing else holds it, so an install given the wrong file must not be what loses it. The copy stays in the
+    /// installation folder, under the same permissions.
+    /// </summary>
+    private void KeepTheOperatorConfiguration()
+    {
+        var installed = Path.Combine(_options.InstallPath, OverlayFileName);
+        if (!_environment.FileExists(installed)) return;
+
+        var carried = Path.Combine(_options.SourcePath, OverlayFileName);
+        var replacement = !string.IsNullOrWhiteSpace(_options.ConfigurationPath) ? _options.ConfigurationPath
+            : _environment.FileExists(carried) ? carried : null;
+        if (replacement is null || _environment.SameContents(installed, replacement)) return;
+
+        var kept = $"{installed}.{DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}.bak";
+        Do($"keep the current configuration as {kept}", () =>
+        {
+            _environment.CopyFile(installed, kept);
+            Say($"the configuration that was there is kept as {kept}");
+        });
+    }
+
     private void WriteClosingNotes(bool configurationInstalled)
     {
         _environment.Report(string.Empty);
@@ -325,14 +371,15 @@ internal sealed class Installer(IInstallEnvironment environment, InstallOptions 
 
     private void WriteOptionalIisReadGrants()
     {
-        Say("     Optional IIS read grants. Run only the grants for files or a site log folder you choose.");
-        Say("""     $wpshieldServiceSid = ([System.Security.Principal.NTAccount]'NT SERVICE\WPShield').Translate([System.Security.Principal.SecurityIdentifier]).Value""");
-        Say("     The IIS configuration read grant can unlock site discovery and the site inventory.");
-        Say("""     icacls "$env:windir\System32\inetsrv\config\applicationHost.config" /grant ("*{0}:R" -f $wpshieldServiceSid)""");
-        Say("""     icacls "$env:windir\System32\inetsrv\config\redirection.config" /grant ("*{0}:R" -f $wpshieldServiceSid)""");
-        Say("     The log folder grant unlocks W3C log collection for the chosen site. Replace the example path.");
-        Say("""     $wpshieldSiteLogFolder = 'C:\IISLogs\W3SVC123'""");
-        Say("""     icacls $wpshieldSiteLogFolder /grant ("*{0}:(OI)(CI)RX" -f $wpshieldServiceSid)""");
+        Say("     Optional: let the service read the IIS configuration and the logs of every site. Paste the whole");
+        Say("     block in an elevated PowerShell. Without the first icacls, on the folder, IIS never answers the service.");
+        foreach (var command in IisReadGrants.Commands)
+        {
+            Say($"     {command}");
+        }
+
+        Say("     For fewer sites, leave out the last four lines and grant (OI)(CI)RX on each W3SVC<id> folder you choose.");
+        Say("     A site added later needs its folder granted too.");
     }
 
     private void Step(string title)

@@ -65,6 +65,17 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Fixed
 
+- **Installing over a service that already exists works.** An install over one registered by hand, as an interactive
+  service, stopped at step 4 with error 87 and left it at LocalSystem. Now it takes the WPShield account, starts with
+  Windows, and a configuration that is replaced stays beside the new one as `appsettings.Local.json.<UTC time>.bak`.
+  `--path .` and a path that ends in `\` put every file where it belongs. They did not.
+- **The IIS permissions in the guide work the first time.** They named two files and not the folder that holds them, and
+  with those two alone **IIS never answers the service**. The site list is read on the loop that records the logons, so
+  that could stop all collection, with nothing in the log. The block is complete now and covers every site, the service
+  names the permission that is missing, and it waits for IIS 30 seconds at most.
+- **`wpshield status`** reads a service path that has no quotes, instead of reporting an installation at `C:\`. It also says
+  when the service does not start with Windows, and no longer calls a log directory restricted when nobody looked at it.
+- The package is installed for real in CI, on Windows Server 2022 and 2025, over an existing service and as new.
 - **A noisy scan no longer hides the file that answered it** (ADR 0011). The IIS log sensor kept 200 findings per
   address, site and hour and only counted the rest, so a scanner could spend them on `.env` requests and the stray
   PHP file that answered next (`WEB-OBS-001`) was a number with no path. Each rule or observation ID now keeps up to

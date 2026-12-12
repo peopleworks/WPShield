@@ -59,7 +59,8 @@ internal interface IHostFacts
     GroupMembership EventLogReadersMembership();
 }
 
-internal sealed record InstalledService(string State, string? Account, string? ImagePath);
+/// <param name="StartMode">When Windows starts it; <see langword="null"/> when it was not read.</param>
+internal sealed record InstalledService(string State, string? Account, string? ImagePath, ServiceStartMode? StartMode = null);
 
 /// <summary>
 /// A directory as the preflight cares about it: does it exist, and can an unprivileged account read

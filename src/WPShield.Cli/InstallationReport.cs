@@ -4,6 +4,7 @@ using System.Security.Principal;
 using System.ServiceProcess;
 using System.Text.Json;
 using Microsoft.Win32;
+using WPShield.Evidence;
 
 namespace WPShield.Cli;
 
@@ -46,21 +47,32 @@ internal sealed class InstallationReport
     public bool ServiceInstalled { get; init; }
     public string? ServiceState { get; init; }
     public string? ServiceAccount { get; init; }
+
+    /// <summary>When Windows starts the service, or <see langword="null"/> when it was not read.</summary>
+    public ServiceStartMode? StartMode { get; init; }
+
+    /// <summary>
+    /// Whether the registered path has a space and no quotes. Windows then tries <c>C:\Program.exe</c> before the real one.
+    /// </summary>
+    public bool UnquotedServicePath { get; init; }
     public string? InstallDirectory { get; init; }
     public string? ConfiguredLogDirectory { get; init; }
     public string? ConfiguredUrls { get; init; }
     public bool OperatorConfigurationPresent { get; init; }
     public string? NewestLogFile { get; init; }
     public DateTimeOffset? NewestLogWritten { get; init; }
-    public IReadOnlyList<string> LogDirectoryBroadAccess { get; init; } = [];
+
+    /// <summary>The broad groups that can read the log directory, or <see langword="null"/> when nobody could look.</summary>
+    public IReadOnlyList<string>? LogDirectoryBroadAccess { get; init; }
     public IReadOnlyList<string> Problems { get; init; } = [];
 
     public static InstallationReport Gather()
     {
         var problems = new List<string>();
 
-        var (installed, state) = ReadServiceState();
-        var (imagePath, account) = ReadServiceRegistration();
+        var (installed, state, startMode) = ReadServiceState();
+        var (registeredPath, account) = ReadServiceRegistration();
+        var (imagePath, unquoted) = Executable(registeredPath);
         var installDirectory = imagePath is null ? null : SafeDirectoryName(imagePath);
 
         string? logDirectory = null;
@@ -86,7 +98,7 @@ internal sealed class InstallationReport
 
         string? newestLog = null;
         DateTimeOffset? newestWritten = null;
-        IReadOnlyList<string> broadAccess = [];
+        IReadOnlyList<string>? broadAccess = null;
 
         if (logDirectory is not null && Directory.Exists(logDirectory))
         {
@@ -116,6 +128,8 @@ internal sealed class InstallationReport
             ServiceInstalled = installed,
             ServiceState = state,
             ServiceAccount = account,
+            StartMode = startMode,
+            UnquotedServicePath = unquoted,
             InstallDirectory = installDirectory,
             ConfiguredLogDirectory = logDirectory,
             ConfiguredUrls = urls,
@@ -127,17 +141,17 @@ internal sealed class InstallationReport
         };
     }
 
-    private static (bool Installed, string? State) ReadServiceState()
+    private static (bool Installed, string? State, ServiceStartMode? StartMode) ReadServiceState()
     {
         try
         {
             using var controller = new ServiceController(ServiceName);
-            return (true, controller.Status.ToString());
+            return (true, controller.Status.ToString(), controller.StartType);
         }
         catch (InvalidOperationException)
         {
             // The only way ServiceController reports "no such service".
-            return (false, null);
+            return (false, null, null);
         }
     }
 
@@ -163,7 +177,7 @@ internal sealed class InstallationReport
 
             var imagePath = key.GetValue("ImagePath") as string;
             var account = key.GetValue("ObjectName") as string;
-            return (Unquote(imagePath), account);
+            return (imagePath, account);
         }
         catch (Exception exception) when (exception is System.Security.SecurityException or UnauthorizedAccessException)
         {
@@ -222,7 +236,7 @@ internal sealed class InstallationReport
         }
     }
 
-    private static IReadOnlyList<string> ReadBroadAccess(string directory, List<string> problems)
+    private static string[]? ReadBroadAccess(string directory, List<string> problems)
     {
         try
         {
@@ -256,7 +270,7 @@ internal sealed class InstallationReport
             exception is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
         {
             problems.Add($"The log directory permissions could not be read: {exception.Message}");
-            return [];
+            return null;
         }
     }
 
@@ -272,27 +286,18 @@ internal sealed class InstallationReport
         }
     }
 
-    private static string? Unquote(string? value)
+    /// <summary>
+    /// The program a service's registered path names, and whether that path has a space and no quotes.
+    /// </summary>
+    /// <remarks>
+    /// Cutting an unquoted path at its first space read <c>C:\Program Files\WPShield\WPShield.Gateway.exe</c> as
+    /// <c>C:\Program</c>: this verb then reported an installation at <c>C:\</c> and looked for its configuration there.
+    /// </remarks>
+    internal static (string? Path, bool Unquoted) Executable(string? registered)
     {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return null;
-        }
-
-        var trimmed = value.Trim();
-        if (trimmed.StartsWith('"'))
-        {
-            var end = trimmed.IndexOf('"', 1);
-            if (end > 1)
-            {
-                return trimmed[1..end];
-            }
-        }
-
-        // An unquoted ImagePath ends at the first space, which is also how the service control
-        // manager reads it.
-        var space = trimmed.IndexOf(' ');
-        return space > 0 ? trimmed[..space] : trimmed;
+        if (string.IsNullOrWhiteSpace(registered)) return (null, false);
+        var (path, _) = CommandFlags.Split(registered);
+        return (path, path is not null && path.Contains(' ', StringComparison.Ordinal) && !registered.TrimStart().StartsWith('"'));
     }
 
     private static string? SafeDirectoryName(string path)

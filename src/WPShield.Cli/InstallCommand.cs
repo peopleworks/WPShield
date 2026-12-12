@@ -15,12 +15,16 @@ internal static class InstallCommand
           --log-path <dir>        Where the gateway writes its log. Default
                                   C:\ProgramData\WPShield\logs. This path is WRITTEN INTO the
                                   installed appsettings.json, not merely created.
-          --config <file>         An appsettings.Local.json to copy into the installation.
+          --config <file>         An appsettings.Local.json to copy into the installation. One that is
+                                  there and differs is kept beside it as appsettings.Local.json.<UTC>.bak.
           --start                 Start the service when the install finishes. Off by default.
           --dry-run               Print every step without doing any of it. Does not require
                                   elevation.
           --allow-web-root-paths  Install even though a path is inside a directory IIS serves.
                                   Warns instead of refusing. There is no good reason to do this.
+
+        OVER A SERVICE THAT ALREADY EXISTS it updates the program, sets the account to
+        NT SERVICE\WPShield and sets the service to start with Windows if it did not.
 
         WHAT IT DELIBERATELY DOES NOT DO:
           It does not touch IIS. No binding, no rewrite rule, no application pool, no proxy setting.
@@ -67,12 +71,13 @@ internal static class InstallCommand
             throw new CliArgumentException("--path is required: the published build to install.");
         }
 
+        var configuration = arguments.Get("--config");
         var options = new InstallOptions
         {
-            SourcePath = source,
-            InstallPath = arguments.Get("--install-path", @"C:\Program Files\WPShield"),
-            LogPath = arguments.Get("--log-path", @"C:\ProgramData\WPShield\logs"),
-            ConfigurationPath = arguments.Get("--config"),
+            SourcePath = FullPath("--path", source),
+            InstallPath = FullPath("--install-path", arguments.Get("--install-path", @"C:\Program Files\WPShield")),
+            LogPath = FullPath("--log-path", arguments.Get("--log-path", @"C:\ProgramData\WPShield\logs")),
+            ConfigurationPath = string.IsNullOrWhiteSpace(configuration) ? null : FullPath("--config", configuration),
             AllowWebRootPaths = arguments.Flag("--allow-web-root-paths"),
             Start = arguments.Flag("--start"),
             DryRun = arguments.Flag("--dry-run")
@@ -83,6 +88,22 @@ internal static class InstallCommand
         output.WriteLine($"Host: {Environment.MachineName}");
 
         return new Installer(new InstallEnvironment(output), options).Run();
+    }
+
+    /// <summary>
+    /// The whole path of what was typed, with no separator at the end. <c>.</c> and <c>C:\build\</c> are what an operator
+    /// types, and what is printed, registered and put in an ACL must be the folder they mean.
+    /// </summary>
+    internal static string FullPath(string option, string path)
+    {
+        try
+        {
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            throw new CliArgumentException($"{option} is not a path Windows accepts: {exception.Message}");
+        }
     }
 }
 
@@ -135,8 +156,8 @@ internal static class UninstallCommand
 
         var options = new UninstallOptions
         {
-            InstallPath = arguments.Get("--install-path", @"C:\Program Files\WPShield"),
-            LogPath = arguments.Get("--log-path", @"C:\ProgramData\WPShield\logs"),
+            InstallPath = InstallCommand.FullPath("--install-path", arguments.Get("--install-path", @"C:\Program Files\WPShield")),
+            LogPath = InstallCommand.FullPath("--log-path", arguments.Get("--log-path", @"C:\ProgramData\WPShield\logs")),
             RemoveFiles = arguments.Flag("--remove-files"),
             RemoveLogs = arguments.Flag("--remove-logs"),
             Force = arguments.Flag("--force"),
