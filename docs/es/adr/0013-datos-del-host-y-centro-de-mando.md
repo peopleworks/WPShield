@@ -505,6 +505,66 @@ El instalador imprime los [permisos de lectura opcionales por SID](../despliegue
 El operador aplica las concesiones que elija. La evidencia web y las instantáneas del host quedan
 fuera del motor de decisiones.
 
+## Enmienda 2 - si SQL Server escribe sus inicios fallidos (2026-12-12, a petición de Pedro Hernández)
+
+Fusionarla la acepta. Cierra el primer límite conocido de la [ADR 0009, enmienda 3](0009-decidir-que-bloquear.md): una
+instancia configurada para no registrar los inicios fallidos no escribe ningún 18456, y WPShield la mostraba como una
+instancia que nadie ataca.
+
+**Un dato nuevo, `sql_login_audit`.** De cada instancia del motor de base de datos del servidor: su nombre, su auditoría de
+inicios de sesión (`none`, `successful`, `failed`, `both` o `unknown`) y si su servicio está en marcha. Se lee cada 15 minutos
+del registro de Windows, en sus vistas de 64 y 32 bits: `Instance Names\SQL` en `HKLM\SOFTWARE\Microsoft\Microsoft SQL Server`
+y después un solo valor, `AuditLevel`, de cada instancia. No se abre ninguna conexión a SQL Server ni se lee nada más de la
+instancia. Como máximo, 50 instancias. El esquema del almacén no cambia.
+
+**Qué significa el valor.** Son dos marcas: 1 registra los inicios correctos y 2 los fallidos, así que 0 es ninguno y 3 ambos
+([`AuditLevel` de SQL Server](https://learn.microsoft.com/en-us/dotnet/api/microsoft.sqlserver.management.smo.auditlevel)). En el PC donde se construyó, el valor 2 escribe el
+18456 y ningún 18453 ni 18454, ni siquiera tras un inicio correcto; los otros tres valores salen de esa página y no se
+midieron. **Un valor que falta, que no es un número o que está fuera de 0 a 3 es `unknown`,** nunca encendido ni apagado.
+
+**Un solo criterio para todos los lectores** (`SqlAuditState`), para que el escritorio, la CLI y el analista no puedan
+contradecirse:
+
+| Estado | Cuándo |
+| --- | --- |
+| `failures-not-written` | Al menos una instancia que no consta como detenida está configurada para no escribir los fallidos. Se mantiene aunque la lectura sea vieja o parcial, con su hora |
+| `failures-written` | Todas las instancias en marcha los escriben, según una lectura completa y reciente |
+| `no-instance` | No hay ninguna instancia en marcha, según una lectura completa y reciente |
+| `unknown` | Nunca leído, denegado, parcial o con más de tres veces su cadencia |
+
+Solo `failures-written` y `no-instance` permiten decir que una lista vacía de inicios de SQL Server es tranquilidad. Una
+instancia detenida no se juzga, porque nadie puede iniciar sesión en ella.
+
+**Junto a la cobertura, nunca dentro.** `sql-logons` dice que el registro de aplicación se leyó; esto dice que SQL Server
+escribe en él. Una instantánea habla del momento en que se tomó: ningún intervalo pasado se vuelve a marcar.
+
+**Dónde se ve.**
+
+- **Protección:** el chip **Inicios de sesión de SQL Server** solo está en verde con una respuesta buena y reciente. Antes lo
+  estaba siempre que se leía el registro, y su ayuda llamaba tranquilo a un registro vacío.
+- **Ataques:** un aviso nombra las instancias que no escriben nada, con el remedio, en todos los periodos.
+- **Centro de mando:** la tarjeta dice `SQL Server no escribe los fallidos` o `ajuste de SQL Server desconocido`.
+- **CLI:** `wpshield host sql` (y `--live`), un aviso bajo la línea de SQL Server de `wpshield attacks` y
+  `sqlServerLoginAuditing` en su JSON.
+- **El log del servicio** lo dice una vez cuando cambia el número de esas instancias, en conteos.
+- **El analista y MCP:** cada entrada `sql-logons` de la cobertura lleva `login_auditing`: el estado y los conteos. **El
+  nombre de una instancia nunca sale,** diga lo que diga `mcp.host_details`. `address_report` también nombra esa fuente, que
+  antes omitía. Una pregunta guiada, **Puntos ciegos**, pide todo esto. Ninguna herramienta nueva.
+
+**WPShield nunca lo cambia.** El remedio es un texto para una persona: Propiedades del servidor > Seguridad, y allí la
+auditoría de inicio de sesión (*Login auditing*), en SQL Server Management Studio. SQL Server no lo aplica [hasta que se reinicia](https://learn.microsoft.com/en-us/ssms/configure-login-auditing-sql-server-management-studio),
+y eso desconecta a todas las aplicaciones; el remedio lo dice.
+
+**Límites conocidos.**
+
+- Es el ajuste **configurado**. Entre el cambio y el reinicio, SQL Server sigue haciendo lo de antes y WPShield ya lee el valor
+  nuevo.
+- Una instancia arrancada con `-n` no escribe en el registro de aplicación, y un mensaje del servidor puede configurarse para
+  no registrarse. Ninguna de las dos cosas se lee.
+- Se **espera** que la cuenta del servicio pueda leer estas claves: en el PC donde se construyó, `BUILTIN\Users` puede.
+  Confírmalo con el estado registrado, como las filas de la enmienda 1. Una clave denegada es `unknown`, y
+  `wpshield host sql --live`, elevado, la lee.
+
 ## Cuándo revisar esta decisión
 
 - Tras dos semanas en el servidor del incidente: la CPU y el tiempo del recolector por instantánea,

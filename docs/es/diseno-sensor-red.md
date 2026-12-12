@@ -189,9 +189,10 @@ la causa y el remedio (para un registro de seguridad ilegible: añadir `NT SERVI
 del registro de eventos y reiniciar el servicio, o ejecutar `wpshield evidence collect` con elevación
 si no hay servicio); en gris si no se registra nada o no se pudo leer el almacén. **Inicios de sesión
 de SQL Server** se gana igual, con su propia cobertura (origen `sql-logons`) y nunca con la del
-recolector de Windows: en verde mientras registra (también en un servidor sin SQL Server, donde el
-registro de aplicación se lee y no tiene nada que registrar), en ámbar con la causa y el remedio si
-no se puede leer el registro, y en gris si no se registra nada o el recolector en marcha es anterior
+recolector de Windows, y con
+[si SQL Server escribe sus inicios fallidos](datos-del-host.md#escribe-sql-server-sus-inicios-fallidos): en verde mientras se
+lee el registro y todas las instancias en marcha los escriben, o no hay ninguna; en ámbar con la causa y el remedio si no se
+puede leer el registro, si una instancia está configurada para no escribirlos o si ese ajuste no se conoce; y en gris si no se registra nada o el recolector en marcha es anterior
 al monitor. **Solicitudes a los sitios (gateway)** aparece punteado y deshabilitado, marcado
 **planificado**: la [ADR 0007](adr/0007-almacen-local-de-evidencia.md) lo nombra como fuente futura
 del almacén de evidencia, pero aún no se registra en él, así que el motor no lo ve.
@@ -308,7 +309,9 @@ indica `--range`, se usa el ajuste `attacks.default_range`. Cada respuesta dice 
   Un rango que nadie registró es `no data` (código de salida 2, `null` en JSON), nunca cero.
 - **SQL Server:** si los inicios de sesión de SQL Server se registraron en todo el rango, en parte o
   en nada (`sqlServerCoverage` en JSON). Se cuentan junto con los de Windows, y un tiempo que su
-  sensor no registró no tiene ninguno, que no es lo mismo que nadie lo intentara. Sus últimos intentos
+  sensor no registró no tiene ninguno, que no es lo mismo que nadie lo intentara. Un aviso debajo dice
+  cuándo una instancia está configurada para no escribir los fallidos, o cuándo no se sabe
+  (`sqlServerLoginAuditing` en JSON). Sus últimos intentos
   dicen `SQL Server` donde un intento de Windows da su tipo de inicio.
 - **Range:** desde 24 horas, un rango empieza en una hora completa (30 días, en un día UTC
   completo), así que nunca es más corto que su nombre y los totales por hora cuadran exactamente.

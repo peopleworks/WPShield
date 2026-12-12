@@ -296,8 +296,8 @@ igual que la de Windows.
 **Límites conocidos.**
 
 - Una instancia cuya auditoría de inicios de sesión no registra los fallidos no escribe ningún 18456,
-  y el sensor no puede distinguir eso de una instancia tranquila. Un dato del host que lea ese ajuste
-  queda pendiente.
+  y el sensor no puede distinguir eso de una instancia tranquila. El dato del host `sql_login_audit` lee
+  ese ajuste y todo el que lee estos registros lo dice ([ADR 0013, enmienda 2](0013-datos-del-host-y-centro-de-mando.md)).
 - Una instancia traducida escribe los motivos en su idioma: cada intento es `other`, que cuenta para
   `HOST-AUTH-001` y `HOST-AUTH-003` y nunca para `HOST-AUTH-002` ni `HOST-AUTH-004`.
 - Los intentos mientras un login está bloqueado (18486) y los logins caducados o que deben cambiar la

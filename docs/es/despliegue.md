@@ -159,7 +159,8 @@ grupo, y solo los que llegan por la red: uno desde el propio host no se lee. Tie
 cobertura (`sql-logons`), así que un registro de aplicación ilegible es un hueco solo de SQL Server,
 que se reintenta cada minuto y nunca detiene la recolección de inicios de Windows. Una instancia solo
 escribe el 18456 mientras su auditoría de inicios de sesión registra los fallidos, que es lo
-predeterminado en SQL Server; WPShield nunca cambia ese ajuste.
+predeterminado en SQL Server; WPShield nunca cambia ese ajuste, y `wpshield host sql` dice si
+[cada instancia los escribe](datos-del-host.md#escribe-sql-server-sus-inicios-fallidos).
 [ADR 0009, enmienda 3](adr/0009-decidir-que-bloquear.md)
 
 Para leer el evento 4625 de Seguridad, añade la cuenta del servicio a **Lectores del registro de
