@@ -301,6 +301,8 @@ pending under M2.7. [Security monitor design](docs/en/security-monitor-design.md
 - [x] Record failed SQL Server logins from the network, from every instance, into the evidence store
       with a coverage of their own, and let the decision engine count them in Monitor.
       [ADR 0009, amendment 3](docs/en/adr/0009-deciding-what-to-block.md)
+- [x] Warn when a SQL Server instance is set not to write its failed logins, which looks like one nobody
+      attacks. Read-only, in every surface and for the analyst. [ADR 0013, amendment 2](docs/en/adr/0013-host-facts-and-the-command-center.md)
 - [x] Inspect site-scoped W3C records for IIS login evidence, including unknown attribution and
       corroborated Windows logon failures. [Offline reader](docs/en/iis-login-evidence.md)
 - [ ] Corroborate service activity and authentication outcomes with Windows Security and richer SQL Server audit

@@ -556,6 +556,26 @@ public sealed class AnalystRunnerTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// ADR 0013, amendment 2: a SQL Server that writes no failed logins must never be reported as a quiet one, and the
+    /// analyst says what correcting it costs.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThePromptNeverCallsASilentSqlServerQuiet(bool spanish)
+    {
+        foreach (var role in Enum.GetValues<AnalystRole>())
+        {
+            var prompt = AnalystPrompts.System(role, spanish, AnalystSettings.DefaultMaxToolCalls);
+            Assert.Contains("login_auditing", prompt, StringComparison.Ordinal);
+            Assert.Contains("failures-not-written", prompt, StringComparison.Ordinal);
+            Assert.Contains("never call SQL Server quiet", prompt, StringComparison.Ordinal);
+            Assert.Contains("`wpshield host sql`", prompt, StringComparison.Ordinal);
+            Assert.Contains("only when it restarts, which disconnects every application", prompt, StringComparison.Ordinal);
+        }
+    }
+
     /// <summary>A fixed clock whose timer fires only when <see cref="Elapse"/> is called.</summary>
     private sealed class ManualTimeout : TimeProvider
     {

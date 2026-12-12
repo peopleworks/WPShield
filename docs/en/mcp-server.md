@@ -24,7 +24,7 @@ decisions WPShield made. The decision behind it, and everything this page summar
 | "When did the attempts peak?" | `attack_timeline` |
 | "Was the collector running all of yesterday? Is that quiet hour real?" | `coverage` |
 | "Why was this address blocked? What did WPShield decide today?" | `decisions` |
-| "Is SQL Server being attacked?" | `attacks_summary`, `top_sources`, `source_history`; their coverage names `sql-logons` beside `auth-failures` |
+| "Is SQL Server being attacked?" | `attacks_summary`, `top_sources`, `source_history`; their coverage names `sql-logons` beside `auth-failures`, and its `login_auditing` says whether SQL Server is set to write its failed logins at all |
 | "What other evidence is there - refused HTTP requests, FTP logons?" | `evidence_kinds`, `evidence_events` |
 | "What is the retention? May you show account names?" | `list_settings` |
 | "Which addresses are labelled as ours?" | `address_labels` |
@@ -150,7 +150,7 @@ IIS setting, DNS record, certificate, firewall rule, service or port.
 
 | Setting `mcp.detailed_records` | Sent to the assistant's model provider |
 | --- | --- |
-| `false` (default) | Counts, source addresses and their networks, timelines, coverage, block decisions, settings, address labels; for web evidence, site IDs, rule and observation IDs, methods and statuses |
+| `false` (default) | Counts, source addresses and their networks, timelines, coverage (with how many SQL Server instances run and how many do not write their failed logins, never their names), block decisions, settings, address labels; for web evidence, site IDs, rule and observation IDs, methods and statuses |
 | `true` | All of the above, plus the account names that were tried, single attempts and events, and who requested each decision and who changed each setting (with `false` these show as `"withheld"`, because they are often your own account names; a decision the engine made names its evidence channel, `security-4625` or `rdpcorets-140`, which names nobody and is always shown); and for web evidence, IIS site names, the normalized request paths and user agents of findings, and the remedy for a site whose log was not read (it can name a folder on the server) |
 
 | Setting `mcp.host_details` | Sent by the host tools ([ADR 0013](adr/0013-host-facts-and-the-command-center.md)) |

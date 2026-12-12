@@ -31,7 +31,7 @@ public sealed class ProtectionStatusTests
     {
         var collector = ProtectionStatus.Collector(Read());
 
-        var recording = ProtectionStatus.SqlLogins(Read() with { SqlCoverage = [SqlRow("collected", Now.AddHours(-3), Now)] }, collector, Running, false);
+        var recording = ProtectionStatus.SqlLogins(Read() with { SqlCoverage = [SqlRow("collected", Now.AddHours(-3), Now)], SqlAudit = Audit(2) }, collector, Running, false);
         Assert.Equal((Tone.Green, "recording"), (recording.Tone, recording.Status));
         Assert.Contains("18456", recording.Tooltip, StringComparison.Ordinal);
         Assert.Contains("a quiet log, not a blind sensor", recording.Tooltip, StringComparison.Ordinal);
@@ -49,6 +49,41 @@ public sealed class ProtectionStatusTests
         }, collector, Running, true);
         Assert.Equal((Tone.Amber, "registrando, con un problema"), (retrying.Tone, retrying.Status));
         Assert.Contains("cada minuto", retrying.Tooltip, StringComparison.Ordinal);
+    }
+
+    private static SqlAuditState Audit(object? level, bool running = true, int minutesAgo = 5) =>
+        SqlAuditState.From(SqlLoginAudit.Read([new("SALES", level, running)], null, Now.AddMinutes(-minutesAgo)), Now);
+
+    /// <summary>
+    /// Reading the log is not enough for green: an instance set not to write its failed logins leaves nothing to read
+    /// (ADR 0013, amendment 2). Amber says so, with the instance and the remedy, and an unknown setting is never green.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheSqlServerChipIsGreenOnlyWhenSqlServerWritesItsFailedLogins(bool spanish)
+    {
+        var collector = ProtectionStatus.Collector(Read());
+        SensorChip Chip(SqlAuditState? audit) => ProtectionStatus.SqlLogins(
+            Read() with { SqlCoverage = [SqlRow("collected", Now.AddHours(-3), Now)], SqlAudit = audit }, collector, Running, spanish);
+
+        var silent = Chip(Audit(0));
+        Assert.Equal((Tone.Amber, spanish ? "SQL Server no escribe los fallidos" : "SQL Server writes no failures"), (silent.Tone, silent.Status));
+        Assert.Contains("SALES", silent.Tooltip, StringComparison.Ordinal);
+        Assert.Contains(spanish ? "desconecta a todas las aplicaciones" : "disconnects every application", silent.Tooltip, StringComparison.Ordinal);
+        Assert.DoesNotContain(spanish ? "registro tranquilo" : "quiet log", silent.Tooltip, StringComparison.Ordinal);
+
+        foreach (var audit in new[] { null, Audit(null), Audit(2, minutesAgo: 300) })
+        {
+            var unknown = Chip(audit);
+            Assert.Equal((Tone.Amber, spanish ? "registrando, ajuste desconocido" : "recording, setting not known"), (unknown.Tone, unknown.Status));
+            Assert.Contains("wpshield host sql --live", unknown.Tooltip, StringComparison.Ordinal);
+            Assert.DoesNotContain(spanish ? "registro tranquilo" : "quiet log", unknown.Tooltip, StringComparison.Ordinal);
+        }
+
+        var none = Chip(Audit(0, running: false));
+        Assert.Equal(Tone.Green, none.Tone);
+        Assert.Contains(spanish ? "No hay ninguna instancia" : "No SQL Server instance is running", none.Tooltip, StringComparison.Ordinal);
     }
 
     [Fact]

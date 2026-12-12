@@ -277,7 +277,8 @@ like the Windows one.
 **Known limits.**
 
 - An instance whose login auditing records no failed logins writes no 18456, and the sensor cannot
-  tell that from a quiet instance. A host fact that reads the setting is a follow-up.
+  tell that from a quiet instance. The host fact `sql_login_audit` reads the setting and every reader of
+  these records says it ([ADR 0013, amendment 2](0013-host-facts-and-the-command-center.md)).
 - A translated instance writes its reasons in its own language: every attempt is `other`, which
   counts for `HOST-AUTH-001` and `HOST-AUTH-003` and never for `HOST-AUTH-002` or `HOST-AUTH-004`.
 - Attempts while a login is locked out (18486), and logins that expired or must change their password

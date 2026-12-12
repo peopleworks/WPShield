@@ -46,7 +46,8 @@ internal static class AttacksCommand
             are exact; account names, logon types and single attempts are no longer kept.
           - Time the collector did not record is listed as "no data", never counted as zero.
           - SQL Server logins have a coverage line of their own: time their sensor did not record
-            holds none of them, which is not the same as nobody trying.
+            holds none of them, which is not the same as nobody trying. It also says when an
+            instance is set not to write failed logins ('wpshield host sql'): then there are none to read.
           - Account names were chosen by the attacker. Control and format characters are replaced.
           - Labels (the labels.addresses setting) name an address. They never allow or block it.
 
@@ -116,7 +117,11 @@ internal static class AttacksCommand
                 var context = new Context(path, window, new EvidenceQueries(store), AddressLabels.Read(store), RawDays(settings), json);
                 var rows = context.Queries.Coverage(window.From, window.To);
                 var coverage = CoverageReport.Analyse(rows, window.From, window.To);
-                context = context with { SqlServer = CoverageReport.Analyse(rows, window.From, window.To, EvidenceWriter.SqlServerSource) };
+                context = context with
+                {
+                    SqlServer = CoverageReport.Analyse(rows, window.From, window.To, EvidenceWriter.SqlServerSource),
+                    SqlAudit = SqlAuditState.ReadFrom(store, window.To)
+                };
                 return source is null
                     ? Sources(output, context, coverage, top)
                     : History(output, context, coverage, source);
@@ -149,8 +154,9 @@ internal static class AttacksCommand
         settings.Get("retention.raw_days") is JsonValue value && value.TryGetValue<int>(out var days) ? days : null;
 
     /// <param name="SqlServer">The SQL Server sensor's own coverage of the range (ADR 0009, amendment 3).</param>
+    /// <param name="SqlAudit">Whether SQL Server is set to write the logins that coverage vouches for (ADR 0013, amendment 2).</param>
     private sealed record Context(string Path, EvidenceWindow Window, EvidenceQueries Queries, AddressLabels Labels, int? RawDays, bool Json,
-        CoverageReport? SqlServer = null);
+        CoverageReport? SqlServer = null, SqlAuditState? SqlAudit = null);
 
     private static int Sources(TextWriter output, Context context, CoverageReport coverage, int top)
     {
@@ -170,7 +176,7 @@ internal static class AttacksCommand
                         Share(summary.UnknownAccount, summary.Attempts), summary.Detailed ? summary.TopAccount : null),
                 noData ? null : rows.Select(r => new SourceDto(r.Address, context.Labels.For(r.Address), r.Attempts, r.UnknownAccount,
                     Share(r.UnknownAccount, r.Attempts) ?? 0, r.Accounts, r.Network, r.Neighbors, r.First, r.Last)).ToArray(),
-                SqlServerCoverage(context)), JsonOptions));
+                SqlServerCoverage(context), SqlServerAuditing(context)), JsonOptions));
             return noData ? 2 : 0;
         }
 
@@ -239,7 +245,7 @@ internal static class AttacksCommand
                     history.Detailed ? history.Accounts.Select(a => new AccountDto(a.Account, a.Count)).ToArray() : null,
                     history.Detailed ? history.Recent.Select(f => new AttemptDto(f.Timestamp, f.Account, f.Reason, f.LogonType, f.Port, f.Channel)).ToArray() : null,
                     history.Timeline.Select(b => new BucketDto(b.Start, b.End, b.Attempts, b.UnknownAccount, b.Covered)).ToArray()),
-                SqlServerCoverage(context)), JsonOptions));
+                SqlServerCoverage(context), SqlServerAuditing(context)), JsonOptions));
             return noData ? 2 : 0;
         }
 
@@ -313,12 +319,25 @@ internal static class AttacksCommand
                 break;
         }
         if (context.SqlServer is { } sql)
+        {
+            var audit = context.SqlAudit ?? SqlAuditState.Unread;
             output.WriteLine(sql.State switch
             {
+                // Read whole, but whether anything is written there is another question: only a current answer vouches.
+                CoverageReport.Full when !audit.Vouches => "SQL Server       the log was read for the whole range",
                 CoverageReport.Full => "SQL Server       logins recorded for the whole range",
                 CoverageReport.None => "SQL Server       logins not recorded in this range: none are counted, which is not the same as none tried",
                 _ => "SQL Server       logins recorded for part of the range: the rest holds none, which is not the same as none tried"
             });
+            if (audit.State == SqlAuditState.NotWritten)
+            {
+                output.WriteLine($"                 WARNING: {audit.Silent.Count} of {audit.Running} running instance(s) set not to write failed logins ({audit.ReadAtText}).");
+                output.WriteLine("                 Attempts on them are never recorded, so none here is not the same as none tried: wpshield host sql");
+            }
+            else if (!audit.Vouches)
+                output.WriteLine("                 Whether SQL Server is set to write failed logins is not known " +
+                    (audit.ReadAt is null ? "(not read yet)" : $"(last read {audit.ReadAtText})") + ": wpshield host sql");
+        }
         output.WriteLine();
     }
 
@@ -378,9 +397,17 @@ internal static class AttacksCommand
 
     private static CoverageDto? SqlServerCoverage(Context context) => context.SqlServer is { } sql ? Coverage(sql) : null;
 
+    private static SqlAuditDto SqlServerAuditing(Context context)
+    {
+        var audit = context.SqlAudit ?? SqlAuditState.Unread;
+        return new(audit.State, audit.ReadAt, audit.Stale, audit.Running, audit.NotWriting, audit.Unknown);
+    }
+
     // The JSON shapes. Projected rather than serialising the query records: those carry value-tuple
     // lists and IPAddress values, which System.Text.Json writes as {} or worse.
     private sealed record CoverageDto(string State, IReadOnlyList<GapDto> Gaps, int GapsOmitted);
+
+    private sealed record SqlAuditDto(string State, DateTimeOffset? ReadAt, bool Stale, int? InstancesRunning, int? InstancesNotWriting, int? InstancesUnknown);
 
     private sealed record GapDto(DateTimeOffset From, DateTimeOffset To, string? Status, string? Reason);
 
@@ -390,7 +417,8 @@ internal static class AttacksCommand
         string Network, long Neighbors, DateTimeOffset First, DateTimeOffset Last);
 
     private sealed record SourcesDocument(string Store, string Range, DateTimeOffset From, DateTimeOffset To, bool Detailed,
-        CoverageDto Coverage, SummaryDto Summary, IReadOnlyList<SourceDto>? Sources, CoverageDto? SqlServerCoverage);
+        CoverageDto Coverage, SummaryDto Summary, IReadOnlyList<SourceDto>? Sources, CoverageDto? SqlServerCoverage,
+        SqlAuditDto SqlServerLoginAuditing);
 
     private sealed record AccountDto(string Account, long Count);
 
@@ -403,5 +431,5 @@ internal static class AttacksCommand
         IReadOnlyList<BucketDto> Timeline);
 
     private sealed record HistoryDocument(string Store, string Range, DateTimeOffset From, DateTimeOffset To, bool Detailed,
-        CoverageDto Coverage, HistoryDto Source, CoverageDto? SqlServerCoverage);
+        CoverageDto Coverage, HistoryDto Source, CoverageDto? SqlServerCoverage, SqlAuditDto SqlServerLoginAuditing);
 }

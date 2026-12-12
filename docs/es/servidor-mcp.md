@@ -24,7 +24,7 @@ esta página, es la [ADR 0008](adr/0008-servidor-mcp-de-solo-lectura.md).
 | "¿Cuándo hubo más intentos?" | `attack_timeline` |
 | "¿El recolector funcionó todo el día de ayer? ¿Esa hora tranquila es real?" | `coverage` |
 | "¿Por qué se bloqueó esta dirección? ¿Qué decidió WPShield hoy?" | `decisions` |
-| "¿Están atacando SQL Server?" | `attacks_summary`, `top_sources`, `source_history`; su cobertura nombra `sql-logons` junto a `auth-failures` |
+| "¿Están atacando SQL Server?" | `attacks_summary`, `top_sources`, `source_history`; su cobertura nombra `sql-logons` junto a `auth-failures`, y su `login_auditing` dice si SQL Server está configurado para escribir sus inicios fallidos |
 | "¿Qué otra evidencia hay: solicitudes HTTP rechazadas, inicios de sesión de FTP?" | `evidence_kinds`, `evidence_events` |
 | "¿Cuál es la retención? ¿Puedes mostrar nombres de cuenta?" | `list_settings` |
 | "¿Qué direcciones están etiquetadas como nuestras?" | `address_labels` |
@@ -162,7 +162,7 @@ ni puertos.
 
 | Ajuste `mcp.detailed_records` | Se envía al proveedor del modelo del asistente |
 | --- | --- |
-| `false` (por defecto) | Conteos, direcciones de origen y sus redes, líneas de tiempo, cobertura, decisiones de bloqueo, ajustes, etiquetas de direcciones; de la evidencia web, ID de sitio, ID de reglas y observaciones, métodos y estados |
+| `false` (por defecto) | Conteos, direcciones de origen y sus redes, líneas de tiempo, cobertura (con cuántas instancias de SQL Server hay en marcha y cuántas no escriben sus inicios fallidos, nunca sus nombres), decisiones de bloqueo, ajustes, etiquetas de direcciones; de la evidencia web, ID de sitio, ID de reglas y observaciones, métodos y estados |
 | `true` | Todo lo anterior, más los nombres de cuenta probados, los intentos y eventos sueltos, y quién pidió cada decisión y quién cambió cada ajuste (con `false` aparecen como `"withheld"`, porque suelen ser nombres de cuentas propias; una decisión del motor nombra su canal de evidencia, `security-4625` o `rdpcorets-140`, que no identifica a nadie y siempre se muestra); y de la evidencia web, los nombres de los sitios de IIS, las rutas normalizadas y los agentes de usuario de los hallazgos, y el remedio de un sitio cuyo log no se leyó (puede nombrar una carpeta del servidor) |
 
 | Ajuste `mcp.host_details` | Lo que envían las herramientas del host ([ADR 0013](adr/0013-datos-del-host-y-centro-de-mando.md)) |

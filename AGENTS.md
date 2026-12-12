@@ -223,6 +223,9 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
   Windows logon collection, and no reader may let the Windows collector's coverage vouch for it. A
   SQL Server login is never paired with a Windows record, and in the engine an account belongs to its
   service while an address adds up across both.
+  **Reading the log whole proves nothing about an instance that writes nothing to it:** no reader calls an
+  empty list of SQL Server logins quiet unless `SqlAuditState.Vouches` (ADR 0013, amendment 2). WPShield
+  reads that setting and never changes it, and an instance's name never leaves the host.
 - **The gateway and the sensor run one rule catalog,** `RequestPathRuleCatalog`. A path rule is added
   there, once; both registration tests compare it with the rules the packages contain.
 - **Host facts (ADR 0013) are snapshots the collector takes; their readers never trigger a live read.**

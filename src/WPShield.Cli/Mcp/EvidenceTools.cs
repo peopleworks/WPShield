@@ -130,7 +130,7 @@ internal sealed partial class EvidenceTools
                 result["most_tried_account"] = Untrusted(summary.TopAccount, EvidenceText.MaxAccountLength);
             if (!access.DetailedRecords) notes.Add(WithheldBySetting);
             if (!summary.Detailed) notes.Add(PrunedFromStore);
-            body["coverage"] = CoverageStatement(queries, period);
+            body["coverage"] = CoverageStatement(store, queries, period);
             body["detail"] = DetailStatement(summary.Detailed);
             body["result"] = result;
         });
@@ -167,7 +167,7 @@ internal sealed partial class EvidenceTools
                 AddFirewallReading(body, notes, blocks);
                 if (!summary.Detailed)
                     notes.Add("distinct_accounts_tried is null: the detailed rows for this period were pruned and hourly aggregates do not keep it.");
-                body["coverage"] = CoverageStatement(queries, period);
+                body["coverage"] = CoverageStatement(store, queries, period);
                 body["detail"] = DetailStatement(summary.Detailed);
                 body["result"] = new JsonObject
                 {
@@ -231,7 +231,7 @@ internal sealed partial class EvidenceTools
                 if (!allowed) notes.Add(WithheldBySetting);
                 if (!history.Detailed) notes.Add(PrunedFromStore);
                 notes.Add("first_seen_ever and days_seen_ever cover everything the store still holds for this address, not only this range.");
-                body["coverage"] = CoverageStatement(queries, period);
+                body["coverage"] = CoverageStatement(store, queries, period);
                 body["detail"] = DetailStatement(history.Detailed);
                 body["result"] = result;
             });
@@ -250,7 +250,7 @@ internal sealed partial class EvidenceTools
                 notes.Add("A bucket with covered=false was not entirely recorded: its count is a lower bound, and a zero there does not mean no attacks.");
                 if (size < TimeSpan.FromHours(1))
                     notes.Add("Buckets under an hour are counted from detailed rows; where those were pruned the bucket is marked covered=false.");
-                body["coverage"] = CoverageStatement(queries, period);
+                body["coverage"] = CoverageStatement(store, queries, period);
                 body["result"] = node;
             });
         });
@@ -263,7 +263,7 @@ internal sealed partial class EvidenceTools
             var queries = new EvidenceQueries(store);
             var rows = queries.Coverage(period.From, period.To);
             var summary = queries.Summary(period.From, period.To);
-            body["coverage"] = CoverageStatement(queries, period, rows);
+            body["coverage"] = CoverageStatement(store, queries, period, rows);
             body["detail"] = DetailStatement(summary.Detailed);
             body["result"] = new JsonObject
             {
@@ -528,11 +528,41 @@ internal sealed partial class EvidenceTools
     /// than two minutes is the collector not having extended its interval yet, as
     /// <see cref="EvidenceQueries"/> also allows, and is not reported.
     /// </summary>
-    private static JsonObject CoverageStatement(EvidenceQueries queries, TimeRange period, IReadOnlyList<EvidenceCoverage>? rows = null)
+    private JsonObject CoverageStatement(EvidenceStore store, EvidenceQueries queries, TimeRange period, IReadOnlyList<EvidenceCoverage>? rows = null)
     {
         rows ??= queries.Coverage(period.From, period.To);
         // Both logon sources are always named: a store or a range the SQL Server sensor never recorded says so.
-        return CoverageStatement(rows, period, rows.Select(r => r.Source).Prepend(EvidenceWriter.SqlServerSource).Prepend(EvidenceWriter.RawSource));
+        return WithSqlAuditing(store, CoverageStatement(rows, period, rows.Select(r => r.Source).Prepend(EvidenceWriter.SqlServerSource).Prepend(EvidenceWriter.RawSource)));
+    }
+
+    /// <summary>
+    /// Adds to the SQL Server sensor's coverage whether SQL Server is set to write the logins it reads (ADR 0013,
+    /// amendment 2): a log read whole proves nothing about an instance that writes nothing to it. From the newest stored
+    /// snapshot, never a live read, and counts only: an instance's name is a host detail and 'wpshield host sql' shows it.
+    /// </summary>
+    private JsonObject WithSqlAuditing(EvidenceStore store, JsonObject coverage)
+    {
+        var sql = ((JsonArray)coverage["sources"]!).OfType<JsonObject>().FirstOrDefault(source => (string?)source["source"] == EvidenceWriter.SqlServerSource);
+        if (sql is null) return coverage;
+        var audit = SqlAuditState.ReadFrom(store, Now);
+        sql["login_auditing"] = new JsonObject
+        {
+            ["state"] = audit.State,
+            ["instances_running"] = audit.Running,
+            ["instances_not_writing_failures"] = audit.NotWriting,
+            ["instances_unknown"] = audit.Unknown,
+            ["read_at"] = audit.ReadAt is { } at ? Iso(at) : null,
+            ["stale"] = audit.Stale,
+            ["note"] = audit.State switch
+            {
+                SqlAuditState.NotWritten => "At least one running SQL Server instance is set not to write failed logins. Attempts on it are never recorded, " +
+                    "however complete this source is: no SQL Server logins here does not mean nobody tried. The operator can see which one with 'wpshield host sql'.",
+                SqlAuditState.Written => "Every running SQL Server instance is set to write its failed logins. This is the setting as configured: SQL Server applies it when it starts.",
+                SqlAuditState.NoInstance => "No SQL Server instance is running on this server, so there are no logins to record.",
+                _ => "Whether SQL Server is set to write failed logins is not known, so no SQL Server logins here does not prove that nobody tried."
+            }
+        };
+        return coverage;
     }
 
     /// <summary>The same statement for the sources named, in that order, whether or not they recorded anything.</summary>

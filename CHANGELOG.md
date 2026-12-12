@@ -14,6 +14,16 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Added
 
+- **A warning when SQL Server writes no failed logins** (ADR 0013, amendment 2). An instance whose login auditing is off looks
+  like one nobody attacks, because it leaves nothing for WPShield to read. The service now reads the setting of every
+  instance, every 15 minutes, and never changes it.
+  - **`wpshield host sql`** shows each instance and how to correct the setting by hand. SQL Server applies it only when it
+    restarts, which disconnects every application.
+  - **Protection, Attacks, the command center and `wpshield attacks`** say it. The **SQL Server logins** chip is green only
+    when every running instance writes its failed logins, or none runs. **It was green before on a server whose SQL Server
+    wrote nothing.** A setting nobody could read is amber, never green.
+  - **The analyst** hears it beside the coverage, in counts, and never calls a SQL Server like that quiet. A new guided
+    question, **Blind spots**, asks what WPShield could not see. No new tool, and an instance's name never leaves.
 - **Apply the web block list with a button** (ADR 0015, amendment 1). **Attacks → Web block list → Apply now…** puts the
   list into your `WPShield web` rule after a confirmation, with no script to save and run.
   - **The confirmation shows who enters and who leaves.** An address that leaves can reach your sites again.
@@ -67,7 +77,7 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Known limitations
 
-- An instance whose login auditing does not record failed logins writes nothing to read, and the SQL Server sensor cannot tell that from a quiet instance. A translated instance's reasons all read `other`: they count as failures, never as names that exist or not. Lockouts (18486) and expired logins (18487, 18488) are not read yet. Past the detailed retention, the hourly aggregates no longer say which service an attempt came from.
+- WPShield reads SQL Server's login auditing as configured, and SQL Server applies a change only when it restarts. The newest reading speaks for every range, so days before you corrected the setting still read as recorded (ADR 0013, amendment 2). A translated instance's reasons all read `other`: they count as failures, never as names that exist or not. Lockouts (18486) and expired logins (18487, 18488) are not read yet. Past the detailed retention, the hourly aggregates no longer say which service an attempt came from.
 
 ## [0.3.0] - 2026-12-09
 

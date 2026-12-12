@@ -21,10 +21,12 @@ namespace WPShield.Desktop;
 /// <param name="Day">The newest decision records of the last 24 hours, at most <see cref="EvidenceProtectionStore.Shown"/> plus one.</param>
 /// <param name="DayCoverage">The collector's coverage of the last 24 hours (<see cref="CoverageReport"/> state).</param>
 /// <param name="SqlCoverage">The SQL Server sensor's coverage rows of every status that overlap the last minutes; its own, never the logon collector's.</param>
+/// <param name="SqlAudit">Whether SQL Server is set to write the logins that sensor reads (ADR 0013, amendment 2).</param>
 internal sealed record ProtectionRead(DateTimeOffset At, IReadOnlyList<EvidenceCoverage> RecentCoverage, ActiveDecisions Active,
     IReadOnlyDictionary<string, long> DayCounts, IReadOnlyDictionary<string, long> MonthCounts,
     IReadOnlyList<DecisionRecord> Day, IReadOnlyList<DecisionRecord> Month, string DayCoverage, string MonthCoverage,
-    JsonNode? Mode, JsonNode? Labels, OperatorBlockIndex? Blocks = null, IReadOnlyList<EvidenceCoverage>? SqlCoverage = null);
+    JsonNode? Mode, JsonNode? Labels, OperatorBlockIndex? Blocks = null, IReadOnlyList<EvidenceCoverage>? SqlCoverage = null,
+    SqlAuditState? SqlAudit = null);
 
 /// <summary>The evidence store as the Protection window asks it: one read-only open per refresh, closed again at once.</summary>
 internal interface IProtectionStore
@@ -55,7 +57,7 @@ internal sealed class EvidenceProtectionStore(string path, Func<bool> elevated) 
             CoverageReport.Analyse(queries.Coverage(day, now), day, now).State,
             CoverageReport.Analyse(queries.Coverage(month, now), month, now).State,
             settings.Get(DefenseSettings.Mode), settings.Get(AddressLabels.SettingKey), OperatorBlockIndex.ReadFrom(store, now),
-            recent.Where(c => c.Source == EvidenceWriter.SqlServerSource).ToArray());
+            recent.Where(c => c.Source == EvidenceWriter.SqlServerSource).ToArray(), SqlAuditState.ReadFrom(store, now));
     }
 }
 
@@ -319,8 +321,9 @@ internal static class ProtectionStatus
 
     /// <summary>
     /// The SQL Server sensor's chip (ADR 0009, amendment 3), earned from its own coverage exactly like the logon chip and
-    /// never from the logon collector's. A host without SQL Server reads an Application log with nothing to record, and
-    /// says so: a quiet log, not a blind sensor.
+    /// never from the logon collector's. Reading the log is not enough for green: an instance set not to write its failed
+    /// logins leaves nothing to read, so the chip also needs a current answer that every running one writes them
+    /// (<see cref="SqlAuditState"/>). Only then is an empty list a quiet log and not a blind sensor.
     /// </summary>
     internal static SensorChip SqlLogins(ProtectionRead? read, CollectorReading collector, ServiceReading service, bool spanish)
     {
@@ -337,12 +340,7 @@ internal static class ProtectionStatus
                 .Select(c => c.Reason ?? c.Status).Distinct(StringComparer.Ordinal).Take(3).ToArray());
         return sql switch
         {
-            { State: CollectorState.Recording, Problems.Count: 0 } => new(name, Tone.Green, L(spanish, "recording", "registrando"),
-                L(spanish, $"Application log event 18456 recorded within the last two minutes: coverage reaches {Time(until)} UTC. Only logins " +
-                        "from the network are recorded. A host without SQL Server has nothing to record, and nothing appearing is a quiet log, not a blind sensor.",
-                    $"Evento 18456 del registro de aplicación registrado en los dos últimos minutos: la cobertura llega hasta {Time(until)} UTC. Solo se " +
-                        "registran los que llegan por la red. Un servidor sin SQL Server no tiene nada que registrar, y que no aparezca nada es un registro " +
-                        "tranquilo, no un sensor a ciegas.")),
+            { State: CollectorState.Recording, Problems.Count: 0 } => SqlRecording(name, until, read.SqlAudit ?? SqlAuditState.Unread, spanish),
             { State: CollectorState.Recording } => new(name, Tone.Amber, L(spanish, "recording, with a problem", "registrando, con un problema"),
                 L(spanish, "Recording, but coverage reports a problem: ", "Registrando, pero la cobertura indica un problema: ") + Problems(sql, service, spanish)),
             { Problems.Count: > 0 } => new(name, Tone.Amber, L(spanish, "configured but blind", "configurado pero a ciegas"),
@@ -359,6 +357,48 @@ internal static class ProtectionStatus
                         "No se registra nada, y nunca se registraron inicios de sesión de SQL Server en este almacén."))
         };
     }
+
+    /// <summary>The log is being read. Whether that means anything depends on SQL Server writing its failed logins to it.</summary>
+    private static SensorChip SqlRecording(string name, DateTimeOffset? until, SqlAuditState audit, bool spanish)
+    {
+        var read = L(spanish, $"The Application log was read within the last two minutes: coverage reaches {Time(until)} UTC. Only logins from the network are recorded (event 18456). ",
+            $"El registro de aplicación se leyó en los dos últimos minutos: la cobertura llega hasta {Time(until)} UTC. Solo se registran los que llegan por la red (evento 18456). ");
+        var when = audit.ReadAt is { } at ? Time(at) + " UTC" : "";
+        return audit.State switch
+        {
+            SqlAuditState.Written => new(name, Tone.Green, L(spanish, "recording", "registrando"), read +
+                L(spanish, $"Every running SQL Server instance is set to write its failed logins (read {when}), so nothing appearing is a quiet log, not a blind sensor. SQL Server applies a change to that setting only when it restarts.",
+                    $"Todas las instancias de SQL Server en marcha están configuradas para escribir sus inicios fallidos (leído {when}), así que si no aparece nada es un registro tranquilo, no un sensor a ciegas. SQL Server no aplica un cambio de ese ajuste hasta que se reinicia.")),
+            SqlAuditState.NoInstance => new(name, Tone.Green, L(spanish, "recording", "registrando"), read +
+                L(spanish, $"No SQL Server instance is running on this server (read {when}), so there is nothing to record.",
+                    $"No hay ninguna instancia de SQL Server en marcha en este servidor (leído {when}), así que no hay nada que registrar.")),
+            SqlAuditState.NotWritten => new(name, Tone.Amber, L(spanish, "SQL Server writes no failures", "SQL Server no escribe los fallidos"),
+                SqlSilent(audit, spanish) + " " + SqlAuditRemedy(spanish)),
+            _ => new(name, Tone.Amber, L(spanish, "recording, setting not known", "registrando, ajuste desconocido"), read +
+                (audit.ReadAt is null
+                    ? L(spanish, "Whether SQL Server is set to write its failed logins has not been read yet: the service reads it within minutes of starting, and one older than this desktop does not read it. ",
+                        "Aún no se ha leído si SQL Server está configurado para escribir sus inicios fallidos: el servicio lo lee a los pocos minutos de arrancar, y uno anterior a este monitor no lo lee. ")
+                    : L(spanish, $"Whether every SQL Server instance is set to write its failed logins is not known (last read {when}). ",
+                        $"No se sabe si todas las instancias de SQL Server están configuradas para escribir sus inicios fallidos (última lectura {when}). ")) +
+                L(spanish, "Until it is, nothing appearing does not mean nobody tried. 'wpshield host sql --live' reads it now.",
+                    "Mientras tanto, que no aparezca nada no significa que nadie lo intentara. 'wpshield host sql --live' lo lee ahora."))
+        };
+    }
+
+    /// <summary>Which instances write no failed logins, in words. The desktop stays on this host, so it names them.</summary>
+    internal static string SqlSilent(SqlAuditState audit, bool spanish)
+    {
+        var names = string.Join(", ", audit.Silent.Take(3).Select(instance => DisplayText.Clean(instance.Name, 32))) +
+            (audit.Silent.Count > 3 ? ", …" : "");
+        return L(spanish, $"SQL Server is set not to write failed logins on {audit.Silent.Count} of {audit.Running} running instance(s) ({names}; read {Time(audit.ReadAt)} UTC). Attempts on it are never recorded: seeing none does not mean nobody tried.",
+            $"SQL Server está configurado para no escribir los inicios fallidos en {audit.Silent.Count} de {audit.Running} instancia(s) en marcha ({names}; leído {Time(audit.ReadAt)} UTC). Los intentos contra ella nunca se registran: que no aparezca ninguno no significa que nadie lo intentara.");
+    }
+
+    internal static string SqlAuditRemedy(bool spanish) => spanish
+        // The Management Studio's Spanish labels changed between versions, so the English name goes beside the description.
+        ? "A mano, en SQL Server Management Studio: Propiedades del servidor > Seguridad, y en la auditoría de inicio de sesión (Login auditing) " +
+          "elija la opción que registra los fallidos (Failed logins only). SQL Server no lo aplica hasta que se reinicia, y eso desconecta a todas las aplicaciones: elija un momento tranquilo."
+        : SqlLoginAudit.Remedy;
 
     private static string Problems(CollectorReading collector, ServiceReading service, bool spanish) =>
         string.Join(" ", collector.Problems.Select(p => Describe(p, spanish) + "." + (Remedy(p, service, spanish) is { } fix ? " " + fix : "")));

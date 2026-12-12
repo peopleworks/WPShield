@@ -147,7 +147,10 @@ public sealed class CommandCenterTests
     [InlineData("none", "Last hour · Windows logons only", false)]
     [InlineData("partial", "Last hour · SQL Server coverage incomplete", false)]
     [InlineData("full", "Última hora · Windows y SQL Server", true)]
-    public Task TheAttacksTileSaysWhetherSqlServerLoginsWereRecordedForTheHour(string sql, string status, bool spanish) =>
+    [InlineData("full", "Last hour · SQL Server writes no failures", false, 0)]
+    [InlineData("partial", "Última hora · SQL Server no escribe los fallidos", true, 1)]
+    [InlineData("full", "Last hour · SQL Server setting not known", false, null)]
+    public Task TheAttacksTileSaysWhetherSqlServerLoginsWereRecordedForTheHour(string sql, string status, bool spanish, int? level = 2) =>
         Verify(store =>
         {
             var writer = new EvidenceWriter(store);
@@ -156,12 +159,13 @@ public sealed class CommandCenterTests
             if (sql == "partial") writer.BeginCoverage(EvidenceWriter.SqlServerSource, Now.AddMinutes(-20), Now);
             writer.Append([new AuthFailure(Now.AddMinutes(-2), AttemptPairing.SecurityChannel, IPAddress.Parse("203.0.113.7"),
                 null, "fixture-account", "bad-password", 3, 1)]);
+            if (level is { } value) new HostFactsWriter(store).Write(SqlLoginAudit.Read([new("MSSQLSERVER", value, true)], null, Now));
         }, (view, _) =>
         {
             var attacks = Tile(view, CommandSection.Attacks);
             Assert.Equal(spanish ? "Ataques a inicios de sesión" : "Logon attacks", attacks.Title);
             Assert.Equal(status, attacks.Status);
-            Assert.Equal(sql == "partial" ? CommandTone.Grey : CommandTone.Neutral, attacks.Tone);
+            Assert.Equal(sql == "partial" || level != 2 ? CommandTone.Grey : CommandTone.Neutral, attacks.Tone);
             Assert.Equal("1", Metric(attacks, spanish ? "Intentos fallidos" : "Failed attempts").Value);
         }, spanish);
 

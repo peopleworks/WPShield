@@ -473,6 +473,66 @@ The installer prints the optional [read grants by SID](../deployment.md#optional
 An operator applies the grants they choose. Web evidence and host snapshots stay outside the
 decision engine.
 
+## Amendment 2 - whether SQL Server writes its failed logins (2026-12-12, requested by Pedro Hernández)
+
+Merging it accepts it. It closes the first known limit of [ADR 0009, amendment 3](0009-deciding-what-to-block.md): an
+instance set not to record failed logins writes no 18456, and WPShield showed it like an instance nobody attacks.
+
+**A new fact, `sql_login_audit`.** For every Database Engine instance on the host: its name, its login auditing (`none`,
+`successful`, `failed`, `both` or `unknown`) and whether its service runs. Read every 15 minutes from the registry, in its
+64-bit and 32-bit views: `Instance Names\SQL` under `HKLM\SOFTWARE\Microsoft\Microsoft SQL Server`, then one value,
+`AuditLevel`, of each instance. No connection is made to SQL Server and nothing else of an instance is read. At most 50
+instances. The store's schema does not change.
+
+**What the value means.** It is a set of two flags: 1 records successful logins and 2 failed ones, so 0 is neither and 3 is
+both ([SQL Server's `AuditLevel`](https://learn.microsoft.com/en-us/dotnet/api/microsoft.sqlserver.management.smo.auditlevel)). On the PC where this was built the value 2 writes 18456 and
+no 18453 or 18454, even after a successful login; the other three values come from that page and were not measured. **A
+missing value, one that is not a number or one outside 0 to 3 is `unknown`,** never on and never off.
+
+**One judgement for every reader** (`SqlAuditState`), so the desktop, the CLI and the analyst cannot disagree:
+
+| State | When |
+| --- | --- |
+| `failures-not-written` | At least one instance not known to be stopped is set not to write failed logins. Kept when the reading is old or partial, with its time |
+| `failures-written` | Every running instance writes them, by a complete and current reading |
+| `no-instance` | No instance runs here, by a complete and current reading |
+| `unknown` | Never read, refused, partial, or older than three times its cadence |
+
+Only `failures-written` and `no-instance` let a reader say that an empty list of SQL Server logins is a quiet one. A stopped
+instance is not judged, because nobody can log in to it, and neither is a name an uninstall left without a service.
+
+**Beside coverage, never inside it.** `sql-logons` says that the Application log was read; this says that SQL Server writes
+to it. A snapshot speaks for the moment it was taken: no past interval is marked again.
+
+**Where it shows.**
+
+- **Protection:** the **SQL Server logins** chip is green only with a current good answer. It was green whenever the log was
+  read, and its tooltip called an empty log quiet.
+- **Attacks:** a banner names the instances that write nothing, with the remedy, in every range.
+- **Command center:** the tile says `SQL Server writes no failures` or `SQL Server setting not known`.
+- **CLI:** `wpshield host sql` (and `--live`), a warning under the SQL Server line of `wpshield attacks`, and
+  `sqlServerLoginAuditing` in its JSON.
+- **The service's log** says it once when the number of such instances changes, in counts.
+- **The analyst and MCP:** every `sql-logons` coverage entry carries `login_auditing`: the state and the counts. **An
+  instance's name never leaves,** whatever `mcp.host_details` says. `address_report` names that source too, which it left
+  out. A guided question, **Blind spots**, asks for all of it. No new tool.
+
+**WPShield never changes it.** The remedy is text for a person: the server's Properties > Security > Login auditing, in SQL
+Server Management Studio. SQL Server applies it only [after a restart](https://learn.microsoft.com/en-us/ssms/configure-login-auditing-sql-server-management-studio),
+which disconnects every application, and the remedy says so.
+
+**Known limits.**
+
+- It is the setting **as configured**. Between a change and the restart, SQL Server still does what it did before, and
+  WPShield already reads the new value.
+- The newest reading speaks for every range. Once the setting is corrected, a 30-day range reads as recorded over days when
+  SQL Server wrote nothing: WPShield does not mark them, so remember the date you corrected it.
+- An instance started with `-n` does not write to the Application log, and a server message can be set not to be logged.
+  Neither is read.
+- The service account is **expected** to read these keys: on the PC where this was built, `BUILTIN\Users` can. Confirm it
+  from the recorded status, like the rows of amendment 1. A refused key is `unknown`, and `wpshield host sql --live`,
+  elevated, reads it.
+
 ## Revisiting this decision
 
 - After two weeks on the incident host: the collector's CPU and time per snapshot, the store's

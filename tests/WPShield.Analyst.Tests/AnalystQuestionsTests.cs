@@ -3,9 +3,9 @@ namespace WPShield.Analyst.Tests;
 public sealed class AnalystQuestionsTests
 {
     [Fact]
-    public void TheCatalogComposesAllEightQuestionsInBothLanguages()
+    public void TheCatalogComposesEveryQuestionInBothLanguages()
     {
-        Assert.Equal(["digest", "who-concentrates", "investigate-target", "attacked-sites", "site-attacks", "what-to-block", "web-block", "host-health", "decisions-review", "free"],
+        Assert.Equal(["digest", "who-concentrates", "investigate-target", "attacked-sites", "site-attacks", "what-to-block", "web-block", "host-health", "blind-spots", "decisions-review", "free"],
             AnalystQuestions.Catalog.Select(template => template.Id));
         foreach (var template in AnalystQuestions.Catalog)
         {

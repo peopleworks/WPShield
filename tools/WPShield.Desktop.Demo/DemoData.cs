@@ -241,6 +241,7 @@ internal static class DemoData
         // The operator's own block rules: one network whole and one address, so the views show both kinds of mark and
         // "Pending only" has something to set aside. The would-block network stays unblocked: it is what is left to do.
         writer.Write(FirewallBlocks.Read(new FirewallPolicy(1, 0, 0, FirewallRules), null, Now.AddMinutes(-4)));
+        writer.Write(SqlLoginAudit.Read([new("MSSQLSERVER", 2, true)], null, Now.AddMinutes(-4)));
         writer.Write(HostFactReading.Of(HostFacts.Sites, null, Now.AddMinutes(-4), new HostSites(
             Sites.Select((name, i) => new HostSite(i + 1, name, "Started", [new("https", 443, name, false)],
                 $"demo-pool-{i % 10 + 1}", i % 10 < 6 ? "SpecificUser" : "ApplicationPoolIdentity", i % 10 < 6)).ToArray())));

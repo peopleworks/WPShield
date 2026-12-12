@@ -213,6 +213,7 @@ presupuesto de tokens de entrada de pago que la CLI.
 | Qué bloquear ahora | Periodo; qué orígenes siguen atacando por Escritorio remoto, SQL Server o la web y aún no bloquean tus reglas, en qué orden y qué revisar antes. El analista nombra **Bloquear en el firewall…** del escritorio y nunca bloquea ni escribe el comando ([ADR 0015](adr/0015-bloquear-desde-el-escritorio.md)) |
 | Lista de bloqueo web | Sin datos de entrada; qué direcciones califican para tu regla `WPShield web`, cuántas no tiene aún, si está encendida y qué revisar antes de aplicarla. El analista nombra el **Aplicar ahora…** del escritorio o `wpshield proposals --web`, y nunca escribe el comando del firewall ([ADR 0014, enmienda 9](adr/0014-analisis-y-propuestas.md)) |
 | Salud y exposición del host | Sin datos de entrada; salud del host, qué deja abierto el firewall a cualquier dirección y cambios en cuentas, servicios y tareas |
+| Puntos ciegos | Periodo; qué registraron los inicios de sesión de Windows, los de SQL Server y los registros de IIS y dónde no hay nada, si SQL Server está configurado para escribir sus inicios fallidos y qué corregir a mano ([ADR 0013, enmienda 2](adr/0013-datos-del-host-y-centro-de-mando.md)) |
 | Revisar decisiones en Monitor | Periodo; qué orígenes vuelven al caducar sus decisiones y cuáles de los protegidos merecen revisión |
 | Tu propia pregunta | Texto libre de hasta 2.000 caracteres; no incluya credenciales ni otros secretos |
 
@@ -261,7 +262,7 @@ pida el modelo. Esos resultados son exactamente los que devolvería el servidor 
 
 | `mcp.detailed_records` | Se envía al proveedor |
 | --- | --- |
-| `false` (por defecto) | Conteos, direcciones de origen y sus redes, cronologías, cobertura, decisiones de bloqueo, ajustes y sus etiquetas de direcciones, que nombran sus propias direcciones |
+| `false` (por defecto) | Conteos, direcciones de origen y sus redes, cronologías, cobertura (con cuántas instancias de SQL Server hay en marcha y cuántas no escriben sus inicios fallidos, nunca sus nombres), decisiones de bloqueo, ajustes y sus etiquetas de direcciones, que nombran sus propias direcciones |
 | `true` | Todo lo anterior, más los nombres de cuenta probados (entre ellos cuentas reales de este servidor), intentos y eventos sueltos, y quién pidió cada decisión y quién cambió cada ajuste |
 
 Las herramientas del host siguen `mcp.host_details`, que es aparte y también vale `false` por defecto:

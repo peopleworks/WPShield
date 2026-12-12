@@ -34,24 +34,26 @@ public sealed class HostFactsSensorTests : IDisposable
         using var store = EvidenceStore.OpenForWriting(StorePath);
         var session = Sensor(source).Start(store, StorePath, Now);
 
-        // One read per tick, in priority order; ten jobs at start.
-        for (var i = 0; i < 10; i++) session.Tick(Now.AddSeconds(i));
+        // One read per tick, in priority order; eleven jobs at start.
+        for (var i = 0; i < 11; i++) session.Tick(Now.AddSeconds(i));
         Assert.Equal(1, source.Calls[HostFacts.Health]);
         Assert.Equal(1, source.Calls["restarts"]);
         Assert.Equal(1, source.Calls[HostFacts.Sites]);
         Assert.Equal(1, source.Calls[HostFacts.Blocks]);
+        Assert.Equal(1, source.Calls[HostFacts.SqlAudit]);
         Assert.Equal(1, source.Calls[HostFacts.Inventory + "/" + HostFacts.Tasks]);
-        Assert.Equal(9, session.Written);
+        Assert.Equal(10, session.Written);
 
         // Five minutes on: health again, nothing else.
         for (var i = 0; i < 3; i++) session.Tick(Now.AddMinutes(5).AddSeconds(i));
         Assert.Equal(2, source.Calls[HostFacts.Health]);
         Assert.Equal(1, source.Calls[HostFacts.Sites]);
 
-        // Fifteen minutes on: sites, ports, block rules, sessions and restarts too; posture and inventory wait for six hours.
-        for (var i = 0; i < 7; i++) session.Tick(Now.AddMinutes(15).AddSeconds(i));
+        // Fifteen minutes on: sites, ports, block rules, SQL Server's auditing, sessions and restarts too; posture and inventory wait for six hours.
+        for (var i = 0; i < 8; i++) session.Tick(Now.AddMinutes(15).AddSeconds(i));
         Assert.Equal(2, source.Calls[HostFacts.Sites]);
         Assert.Equal(2, source.Calls[HostFacts.Blocks]);
+        Assert.Equal(2, source.Calls[HostFacts.SqlAudit]);
         Assert.Equal(2, source.Calls["restarts"]);
         Assert.Equal(1, source.Calls[HostFacts.Posture]);
     }
@@ -63,17 +65,45 @@ public sealed class HostFactsSensorTests : IDisposable
         var source = new FakeHostFactSource();
         using var store = EvidenceStore.OpenForWriting(StorePath);
         var session = Sensor(source).Start(store, StorePath, Now);
-        for (var i = 0; i < 10; i++) session.Tick(Now.AddSeconds(i));
+        for (var i = 0; i < 11; i++) session.Tick(Now.AddSeconds(i));
         Assert.Empty(source.RuleNames!);
         var first = new HostFactsQueries(store).Latest(HostFacts.Blocks)!.Value<HostFirewallBlocks>()!;
         Assert.Equal(["WPShield_RDP_BLOCK"], first.Rules.Select(rule => rule.Name));
 
         new EvidenceSettings(store).Set(OperatorRuleSettings.Names, """["block rdp"]""", "test", "Name my older rule", Now);
-        for (var i = 0; i < 7; i++) session.Tick(Now.AddMinutes(15).AddSeconds(i));
+        for (var i = 0; i < 8; i++) session.Tick(Now.AddMinutes(15).AddSeconds(i));
 
         Assert.Equal(["block rdp"], source.RuleNames);
         var second = new HostFactsQueries(store).Latest(HostFacts.Blocks)!.Value<HostFirewallBlocks>()!;
         Assert.Equal(["WPShield_RDP_BLOCK", "Block RDP attackers"], second.Rules.Select(rule => rule.Name));
+    }
+
+    /// <summary>
+    /// The sensor beside it logs that SQL Server logins are being recorded, so the service's log says once, and only when it
+    /// changes, that an instance writes none. Counts and the command, never the instance's name.
+    /// </summary>
+    [Fact]
+    public void ASilentSqlServerIsLoggedOnceWithoutItsNameAndSoIsItsReturn()
+    {
+        var source = new FakeHostFactSource { SqlAuditLevel = 0, TakenAt = Now };
+        using var store = EvidenceStore.OpenForWriting(StorePath);
+        var session = Sensor(source).Start(store, StorePath, Now);
+        bool Silent(string entry) => entry.Contains("set not to write failed logins", StringComparison.Ordinal);
+
+        for (var i = 0; i < 11; i++) session.Tick(Now.AddSeconds(i));
+        source.TakenAt = Now.AddMinutes(15);
+        for (var i = 0; i < 8; i++) session.Tick(Now.AddMinutes(15).AddSeconds(i));
+
+        Assert.StartsWith("1 of 1 running SQL Server instances", Assert.Single(logger.Entries, Silent), StringComparison.Ordinal);
+        Assert.Equal(SqlAuditState.NotWritten, SqlAuditState.ReadFrom(store, Now.AddMinutes(16)).State);
+
+        source.SqlAuditLevel = 2;
+        source.TakenAt = Now.AddMinutes(30);
+        for (var i = 0; i < 8; i++) session.Tick(Now.AddMinutes(30).AddSeconds(i));
+
+        Assert.Single(logger.Entries, Silent);
+        Assert.Single(logger.Entries, entry => entry.Contains("set to write its failed logins again", StringComparison.Ordinal));
+        Assert.DoesNotContain(logger.Entries, entry => entry.Contains("SYNTHETICDB", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -149,7 +179,7 @@ public sealed class HostFactsSensorTests : IDisposable
         for (var i = 0; i < HostFactsSession.Jobs.Count; i++) session.Tick(Now.AddSeconds(i));
 
         var queries = new HostFactsQueries(store);
-        Assert.Equal(9, session.Written);
+        Assert.Equal(10, session.Written);
         Assert.All(queries.LatestAll(), reading =>
         {
             Assert.Equal(HostFactStatus.NeedsElevation, reading.Status);
@@ -157,7 +187,7 @@ public sealed class HostFactsSensorTests : IDisposable
             Assert.Contains("--live", reading.Remedy, StringComparison.Ordinal);
             Assert.Null(reading.Payload);
         });
-        Assert.Equal(9, queries.LatestAll().Count);
+        Assert.Equal(10, queries.LatestAll().Count);
         Assert.Null(queries.RestartsReadUntil());
         Assert.Contains(logger.Entries, line => line.Contains("restarts is needs-elevation", StringComparison.Ordinal));
     }
@@ -188,7 +218,7 @@ public sealed class HostFactsSensorTests : IDisposable
         var source = new FakeHostFactSource();
         using var store = EvidenceStore.OpenForWriting(StorePath);
         var session = Sensor(source).Start(store, StorePath, Now);
-        for (var i = 0; i < 10; i++) session.Tick(Now.AddSeconds(i));
+        for (var i = 0; i < 11; i++) session.Tick(Now.AddSeconds(i));
 
         source.Tasks = [.. source.Tasks, new HostTask(@"\Updater.example", "ready", "SYSTEM", null, null, @"C:\ProgramData\x\u.exe",
             HostSignature.Unsigned, null, [CommandFlags.HasArguments, CommandFlags.EncodedCommand])];
@@ -291,6 +321,15 @@ internal sealed class FakeHostFactSource : IHostFactSource
         return FirewallBlocks.Read(new FirewallPolicy(1, 0, 0,
             [new FirewallRule(true, true, false, 6, "3389", "203.0.113.0/24", 7, null, "WPShield_RDP_BLOCK"),
              new FirewallRule(true, true, false, 256, null, "198.51.100.0/24", 7, null, "Block RDP attackers")]), null, TakenAt, ruleNames);
+    }
+
+    /// <summary>The raw login auditing value of the one synthetic SQL Server instance.</summary>
+    public int SqlAuditLevel { get; set; } = 2;
+
+    public HostFactReading ReadSqlAudit(CancellationToken cancellationToken)
+    {
+        Count(HostFacts.SqlAudit);
+        return SqlLoginAudit.Read([new SqlInstanceReading("SYNTHETICDB", SqlAuditLevel, true)], null, TakenAt);
     }
 
     public HostFactReading ReadSessions(DateTimeOffset since, CancellationToken cancellationToken)

@@ -203,6 +203,7 @@ the day's runs and the same paid input-token budget as the CLI.
 | What to block next | Range; which sources still attack by Remote Desktop, SQL Server or the web and are not blocked by your own rules, in what order, and what to check first. The analyst names the desktop's **Block in the firewall…** and never blocks or writes the command ([ADR 0015](adr/0015-blocking-from-the-desktop.md)) |
 | Web block list | No inputs; which addresses qualify for your `WPShield web` rule, how many it does not hold yet, whether it is on, and what to look at before applying it. The analyst names the desktop's **Apply now…** or `wpshield proposals --web`, and never writes the firewall command ([ADR 0014, amendment 9](adr/0014-analysis-and-proposals.md)) |
 | Host health and exposure | No inputs; host health, what the firewall leaves open to any address, and changes to accounts, services and tasks |
+| Blind spots | Range; what Windows logons, SQL Server logins and the IIS logs recorded and where they recorded nothing, whether SQL Server is set to write its failed logins, and what to correct by hand ([ADR 0013, amendment 2](adr/0013-host-facts-and-the-command-center.md)) |
 | Review Monitor decisions | Range; which sources return after decisions expire and which protected sources deserve review |
 | Your own question | Free text up to 2,000 characters; do not include credentials or other secrets |
 
@@ -246,7 +247,7 @@ host](mcp-server.md#what-leaves-the-host)), so `mcp.detailed_records` decides fo
 
 | `mcp.detailed_records` | Sent to the provider |
 | --- | --- |
-| `false` (default) | Counts, source addresses and their networks, timelines, coverage, block decisions, settings, and your address labels - which name your own addresses |
+| `false` (default) | Counts, source addresses and their networks, timelines, coverage (with how many SQL Server instances run and how many do not write their failed logins, never their names), block decisions, settings, and your address labels - which name your own addresses |
 | `true` | All of the above, plus the account names that were tried (real accounts on this server among them), single attempts and events, and who requested each decision and who changed each setting |
 
 The host tools follow `mcp.host_details`, which is separate and also `false` by default: without it

@@ -28,7 +28,7 @@ internal static class HostCommand
         wpshield host - what this server is: the host facts of ADR 0013, from the snapshots the evidence
         collector takes. Read-only; nothing on this server is changed.
 
-        Usage: wpshield host [health|sites|posture|ports|sessions|blocks|inventory <accounts|services|tasks>]
+        Usage: wpshield host [health|sites|posture|ports|sessions|blocks|sql|inventory <accounts|services|tasks>]
                              [--all] [--live] [--json] [--store PATH]
 
           (no section)   One screen: every fact with its age and status.
@@ -45,6 +45,8 @@ internal static class HostCommand
           blocks         Your own Windows Firewall rules - group WPShield, or a name that starts with
                          WPShield - and what each blocks: its ports and its addresses and networks.
                          Read-only: WPShield never creates, changes or removes a rule.
+          sql            SQL Server instances, and whether each one is set to write the failed logins
+                         WPShield reads. One that is not looks like one nobody attacks.
           inventory      Non-Microsoft accounts, services or tasks, and what changed. Arguments of
                          services and tasks are never stored or shown, only flags.
           --all          With 'ports': the rules behind every port open to any address, not only the
@@ -57,7 +59,7 @@ internal static class HostCommand
           --store PATH   The evidence store. Default: %ProgramData%\WPShield\evidence\wpshield-evidence.db
 
         The WPShield service takes the snapshots: health every 5 minutes,
-        sites, ports, sessions and your block rules every 15, posture and inventory every 6 hours.
+        sites, ports, sessions, your block rules and SQL Server's login auditing every 15, posture and inventory every 6 hours.
 
         Exit codes:
           0   answered
@@ -66,7 +68,7 @@ internal static class HostCommand
           3   there is no evidence store
         """;
 
-    private static readonly string[] Sections = ["health", "sites", "posture", "ports", "sessions", "blocks", "inventory"];
+    private static readonly string[] Sections = ["health", "sites", "posture", "ports", "sessions", "blocks", "sql", "inventory"];
     private static readonly string[] Flags = ["--live", "--json", "--all"];
     private static readonly string[] Valued = ["--store"];
     internal const int RowsShown = 60;
@@ -168,6 +170,7 @@ internal static class HostCommand
         "ports" => HostFacts.Ports,
         "sessions" => HostFacts.Sessions,
         "blocks" => HostFacts.Blocks,
+        "sql" => HostFacts.SqlAudit,
         _ => HostFacts.Inventory
     };
 
@@ -223,6 +226,7 @@ internal static class HostCommand
             readings.Add(Guard(HostFacts.Sessions, null, () => source.ReadSessions(at - HostFacts.SessionWindow, token)));
         if (fact is null or HostFacts.Blocks)
             readings.Add(Guard(HostFacts.Blocks, null, () => source.ReadBlocks(RuleNames(path, elevated()), token)));
+        if (fact is null or HostFacts.SqlAudit) readings.Add(Guard(HostFacts.SqlAudit, null, () => source.ReadSqlAudit(token)));
         foreach (var inventoryKind in fact is null ? HostFacts.InventoryKinds : fact == HostFacts.Inventory ? [kind!] : [])
         {
             readings.Add(Guard(HostFacts.Inventory, inventoryKind, () =>
@@ -310,7 +314,7 @@ internal static class HostCommand
                 if (snapshot.Status != HostFactStatus.Ok) output.WriteLine($"  {"",-16} {Problem(snapshot)}");
             }
             output.WriteLine();
-            output.WriteLine("Details: wpshield host health | sites | posture | ports | sessions | blocks | inventory <accounts|services|tasks>");
+            output.WriteLine("Details: wpshield host health | sites | posture | ports | sessions | blocks | sql | inventory <accounts|services|tasks>");
             return;
         }
 
@@ -344,6 +348,9 @@ internal static class HostCommand
             case "blocks":
                 Blocks(output, reading.Value<HostFirewallBlocks>(), all);
                 if (!live && queries is not null) SeenAgain(output, queries.BlocksFollowUp(at), all);
+                break;
+            case "sql":
+                SqlInstances(output, reading, at);
                 break;
             default:
                 Inventory(output, reading, queries?.InventoryChanges(at.AddDays(-7), at.AddSeconds(1), kind), all);
@@ -404,6 +411,11 @@ internal static class HostCommand
                 return $"{b.Rules.Count} of your rules, {blocking.Length} blocking {blocking.Sum(rule => rule.RemoteAddresses.Count)} " +
                        $"addresses or networks; limited to some ports: {blocking.Count(rule => rule.PortLimited)}" +
                        (b.Rules.Sum(rule => rule.Unparsed) is > 0 and var unknown ? $"; entries WPShield cannot check: {unknown}" : "");
+            case HostFacts.SqlAudit when snapshot.Value<HostSqlAudit>() is { } sql:
+                var audit = SqlAuditState.From(snapshot, now);
+                return sql.Instances.Count == 0 ? "no SQL Server instance is installed"
+                    : $"{sql.Instances.Count} SQL Server instance(s), {audit.Running} running; set not to write failed logins: {audit.Silent.Count}" +
+                      (audit.Unknown > 0 ? $"; setting not known: {audit.Unknown}" : "");
             case HostFacts.Sessions when snapshot.Value<HostSessions>() is { } r:
                 return $"{r.Current.Count} sessions ({r.Current.Count(c => c.State == "active")} active); {r.Recent.Count} RDP logons in 7 days " +
                        $"from {r.Recent.Select(x => x.Address).OfType<string>().Distinct().Count()} addresses";
@@ -568,6 +580,39 @@ internal static class HostCommand
         if (hidden > 0)
             output.WriteLine($"  The rules behind the other {hidden} listener(s) open to any address: wpshield host ports --all");
     }
+
+    /// <summary>Each SQL Server instance and what it is set to write. A silent one is not a quiet one, and it says so.</summary>
+    private static void SqlInstances(TextWriter output, HostFactReading reading, DateTimeOffset at)
+    {
+        if (reading.Value<HostSqlAudit>() is not { } sql) return;
+        if (sql.Instances.Count == 0)
+        {
+            output.WriteLine("  No SQL Server instance is installed on this server.");
+            return;
+        }
+        output.WriteLine($"  {"STATE",-9} {"LOGIN AUDITING",-28} {"FAILED LOGINS",-14} INSTANCE");
+        foreach (var instance in sql.Instances)
+            output.WriteLine($"  {(instance.Running is null ? "unknown" : instance.Running.Value ? "running" : "stopped"),-9} " +
+                $"{AuditingText(instance.Auditing),-28} {(instance.WritesFailures is null ? "unknown" : instance.WritesFailures.Value ? "written" : "NOT WRITTEN"),-14} " +
+                Text(instance.Name));
+        output.WriteLine();
+        output.WriteLine("  This is the setting as configured. SQL Server applies it when it starts, so a change made since then is not in force yet.");
+        if (SqlAuditState.From(reading, at).Silent.Count > 0)
+        {
+            output.WriteLine("  NOT WRITTEN: attempts on that instance are never recorded. Seeing none is not the same as nobody trying.");
+            output.WriteLine("  Remedy, by hand. WPShield never changes it.");
+            output.WriteLine("  " + SqlLoginAudit.Remedy);
+        }
+    }
+
+    private static string AuditingText(string auditing) => auditing switch
+    {
+        SqlLoginAudit.Failed => "failed logins only",
+        SqlLoginAudit.Both => "failed and successful logins",
+        SqlLoginAudit.Successful => "successful logins only",
+        SqlLoginAudit.Nothing => "none",
+        _ => "unknown"
+    };
 
     /// <summary>The operator's own rules. Their addresses are the operator's to read; the console is theirs.</summary>
     private static void Blocks(TextWriter output, HostFirewallBlocks? blocks, bool all)
