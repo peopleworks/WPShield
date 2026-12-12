@@ -67,7 +67,8 @@ public static class SqlLoginAudit
         var kept = instances.Take(HostFacts.MaxSqlInstances).Select(instance =>
         {
             var setting = instance.Problem is null ? Setting(instance.Level) : Unknown;
-            if (setting == Unknown) problems.Add(instance.Problem ?? (instance.Level is null ? "audit-level-missing" : "audit-level-unexpected"));
+            // An instance known to be stopped is not judged, so its missing setting is not a gap: an uninstall leaves exactly that.
+            if (setting == Unknown && instance.Running != false) problems.Add(instance.Problem ?? (instance.Level is null ? "audit-level-missing" : "audit-level-unexpected"));
             return new HostSqlInstance(HostFacts.Clean(instance.Name), setting, instance.Running);
         }).ToArray();
         var value = new HostSqlAudit(kept);

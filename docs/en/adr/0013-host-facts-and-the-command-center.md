@@ -499,7 +499,7 @@ missing value, one that is not a number or one outside 0 to 3 is `unknown`,** ne
 | `unknown` | Never read, refused, partial, or older than three times its cadence |
 
 Only `failures-written` and `no-instance` let a reader say that an empty list of SQL Server logins is a quiet one. A stopped
-instance is not judged, because nobody can log in to it.
+instance is not judged, because nobody can log in to it, and neither is a name an uninstall left without a service.
 
 **Beside coverage, never inside it.** `sql-logons` says that the Application log was read; this says that SQL Server writes
 to it. A snapshot speaks for the moment it was taken: no past interval is marked again.
@@ -525,6 +525,8 @@ which disconnects every application, and the remedy says so.
 
 - It is the setting **as configured**. Between a change and the restart, SQL Server still does what it did before, and
   WPShield already reads the new value.
+- The newest reading speaks for every range. Once the setting is corrected, a 30-day range reads as recorded over days when
+  SQL Server wrote nothing: WPShield does not mark them, so remember the date you corrected it.
 - An instance started with `-n` does not write to the Application log, and a server message can be set not to be logged.
   Neither is read.
 - The service account is **expected** to read these keys: on the PC where this was built, `BUILTIN\Users` can. Confirm it

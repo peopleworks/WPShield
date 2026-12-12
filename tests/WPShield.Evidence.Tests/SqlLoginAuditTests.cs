@@ -66,6 +66,13 @@ public sealed class SqlLoginAuditTests
         Assert.Equal(SqlAuditState.Written, State(Instance(2), Instance(0, running: false, name: "OLD")).State);
         Assert.Equal(SqlAuditState.NoInstance, State(Instance(0, running: false)).State);
         Assert.Equal(SqlAuditState.NotWritten, State(Instance(0, running: null)).State);
+
+        // What an uninstall leaves behind, a name with no service and no setting, must not keep the host at "unknown" for good.
+        var leftover = SqlLoginAudit.Read([Instance(2), Instance(null, running: false, name: "OLD")], null, Now);
+        Assert.Equal(HostFactStatus.Ok, leftover.Status);
+        Assert.Equal(SqlLoginAudit.Unknown, leftover.Value<HostSqlAudit>()!.Instances[1].Auditing);
+        Assert.Equal(SqlAuditState.Written, SqlAuditState.From(leftover, Now).State);
+        Assert.Equal(SqlAuditState.NoInstance, State(Instance(null, running: false)).State);
     }
 
     [Fact]

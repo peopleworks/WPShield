@@ -41,6 +41,21 @@ public sealed partial class EvidenceToolsTests
         }
     }
 
+    /// <summary>The rule is about the host, not about six tools: no tool names an instance, whatever the operator allowed.</summary>
+    [Fact]
+    public void NoToolEverNamesASqlServerInstance()
+    {
+        Seed(detailedRecords: true, extra: store =>
+        {
+            new EvidenceSettings(store).Set("mcp.host_details", "true", "admin-synthetic", "allow host details", Now);
+            new HostFactsWriter(store).Write(SqlLoginAudit.Read([new("SECRETSALES", 0, true)], null, Now.AddMinutes(-5)));
+        });
+        var tools = Tools();
+
+        foreach (var (name, call) in AllTools)
+            Assert.False(Ok(call(tools)).ToJsonString().Contains("SECRETSALES", StringComparison.Ordinal), name);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

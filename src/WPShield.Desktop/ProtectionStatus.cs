@@ -367,8 +367,8 @@ internal static class ProtectionStatus
         return audit.State switch
         {
             SqlAuditState.Written => new(name, Tone.Green, L(spanish, "recording", "registrando"), read +
-                L(spanish, $"Every running SQL Server instance is set to write its failed logins (read {when}), so nothing appearing is a quiet log, not a blind sensor.",
-                    $"Todas las instancias de SQL Server en marcha están configuradas para escribir sus inicios fallidos (leído {when}), así que si no aparece nada es un registro tranquilo, no un sensor a ciegas.")),
+                L(spanish, $"Every running SQL Server instance is set to write its failed logins (read {when}), so nothing appearing is a quiet log, not a blind sensor. SQL Server applies a change to that setting only when it restarts.",
+                    $"Todas las instancias de SQL Server en marcha están configuradas para escribir sus inicios fallidos (leído {when}), así que si no aparece nada es un registro tranquilo, no un sensor a ciegas. SQL Server no aplica un cambio de ese ajuste hasta que se reinicia.")),
             SqlAuditState.NoInstance => new(name, Tone.Green, L(spanish, "recording", "registrando"), read +
                 L(spanish, $"No SQL Server instance is running on this server (read {when}), so there is nothing to record.",
                     $"No hay ninguna instancia de SQL Server en marcha en este servidor (leído {when}), así que no hay nada que registrar.")),

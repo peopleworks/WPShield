@@ -533,7 +533,8 @@ contradecirse:
 | `unknown` | Nunca leído, denegado, parcial o con más de tres veces su cadencia |
 
 Solo `failures-written` y `no-instance` permiten decir que una lista vacía de inicios de SQL Server es tranquilidad. Una
-instancia detenida no se juzga, porque nadie puede iniciar sesión en ella.
+instancia detenida no se juzga, porque nadie puede iniciar sesión en ella, ni tampoco un nombre que una desinstalación dejó
+sin servicio.
 
 **Junto a la cobertura, nunca dentro.** `sql-logons` dice que el registro de aplicación se leyó; esto dice que SQL Server
 escribe en él. Una instantánea habla del momento en que se tomó: ningún intervalo pasado se vuelve a marcar.
@@ -559,6 +560,9 @@ y eso desconecta a todas las aplicaciones; el remedio lo dice.
 
 - Es el ajuste **configurado**. Entre el cambio y el reinicio, SQL Server sigue haciendo lo de antes y WPShield ya lee el valor
   nuevo.
+- La lectura más reciente habla por todos los periodos. Una vez corregido el ajuste, un periodo de 30 días sale como
+  registrado en días en los que SQL Server no escribió nada: WPShield no los marca, así que recuerda la fecha en que lo
+  corregiste.
 - Una instancia arrancada con `-n` no escribe en el registro de aplicación, y un mensaje del servidor puede configurarse para
   no registrarse. Ninguna de las dos cosas se lee.
 - Se **espera** que la cuenta del servicio pueda leer estas claves: en el PC donde se construyó, `BUILTIN\Users` puede.
