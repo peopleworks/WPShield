@@ -69,6 +69,8 @@
     <DockPanel DockPanel.Dock="Top" Margin="0,0,8,10">
       <Button x:Name="RefreshButton" DockPanel.Dock="Right" Click="OnRefresh" VerticalAlignment="Center"
               Background="#145856" Foreground="White" BorderThickness="0" Padding="15,8" FontWeight="SemiBold"/>
+      <Button x:Name="DailyButton" DockPanel.Dock="Right" Click="OnDaily" VerticalAlignment="Center" Margin="0,0,8,0"
+              Background="White" Foreground="#145856" BorderBrush="#145856" BorderThickness="1" Padding="15,7" FontWeight="SemiBold"/>
       <StackPanel>
         <TextBlock x:Name="Heading" FontSize="30" FontWeight="SemiBold"/>
         <TextBlock x:Name="ReadingTime" Foreground="#486475" FontSize="12"/>

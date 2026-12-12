@@ -14,6 +14,13 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Added
 
+- **The daily review** (ADR 0010, amendment 12). One page to read every day: what is most critical on the whole server in the
+  last 24 hours, not only who attacks it. **Daily review** in the command center, or `wpshield analyst daily`.
+  - **The same eight areas every day,** each critical, attention, fine or unknown, so two days can be compared. Fine needs a
+    current and complete reading, and the number of attacks is never critical by itself.
+  - **The AI analyst tile says when the last one was made,** and whether it was partial.
+  - In the desktop nothing is sent until you press **Send**. It is a model's opinion, and it changes nothing.
+  - For assistants, `host_inventory` takes `all`: accounts, services and tasks in counts with what changed. No new tool.
 - **A warning when SQL Server writes no failed logins** (ADR 0013, amendment 2). An instance whose login auditing is off looks
   like one nobody attacks, because it leaves nothing for WPShield to read. The service now reads the setting of every
   instance, every 15 minutes, and never changes it.

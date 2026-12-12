@@ -1,3 +1,5 @@
+using WPShield.Evidence;
+
 namespace WPShield.Analyst.Tests;
 
 public sealed class AnalystQuestionsTests
@@ -5,7 +7,7 @@ public sealed class AnalystQuestionsTests
     [Fact]
     public void TheCatalogComposesEveryQuestionInBothLanguages()
     {
-        Assert.Equal(["digest", "who-concentrates", "investigate-target", "attacked-sites", "site-attacks", "what-to-block", "web-block", "host-health", "blind-spots", "decisions-review", "free"],
+        Assert.Equal(["daily", "digest", "who-concentrates", "investigate-target", "attacked-sites", "site-attacks", "what-to-block", "web-block", "host-health", "blind-spots", "decisions-review", "free"],
             AnalystQuestions.Catalog.Select(template => template.Id));
         foreach (var template in AnalystQuestions.Catalog)
         {
@@ -27,6 +29,36 @@ public sealed class AnalystQuestionsTests
                     Assert.Contains("42", question.Text, StringComparison.Ordinal);
             }
         }
+    }
+
+    /// <summary>It asks for one fixed day and nothing else, so a day can be compared with another.</summary>
+    [Fact]
+    public void TheDailyReviewAlwaysLooksAtOneDay()
+    {
+        var daily = Assert.Single(AnalystQuestions.Catalog, template => template.Id == AnalystQuestions.DailyId);
+
+        Assert.Equal(new(AnalystRole.Daily, "24h", "Write the daily review for the last 24 hours."), daily.Compose(new(null, "", "", ""), spanish: false));
+        Assert.Equal("It is 2026-12-12T08:00:00Z. Write the daily review for the last 24h.",
+            AnalystPrompts.FirstMessage(AnalystRole.Daily, "24h", null, new(2026, 12, 12, 8, 0, 0, TimeSpan.Zero)));
+    }
+
+    /// <summary>Its readings must fit the default limit with one call unused, or WPShield would mark every daily review as partial.</summary>
+    [Theory]
+    [InlineData(false, "CRITICAL", "UNKNOWN", "Signs of a break-in; Remote Desktop and SQL Server; Web sites; Your blocks; Open ports; IIS settings; Health and updates; What WPShield recorded")]
+    [InlineData(true, "CRÍTICO", "SIN DATOS", "Señales de intrusión; Escritorio remoto y SQL Server; Sitios web; Tus bloqueos; Puertos abiertos; Configuración de IIS; Salud y actualizaciones; Lo que WPShield registró")]
+    public void TheDailyReviewFixesItsReadingsAreasAndStates(bool spanish, string critical, string unknown, string areas)
+    {
+        var prompt = AnalystPrompts.System(AnalystRole.Daily, spanish, AnalystSettings.DefaultMaxToolCalls);
+
+        Assert.Contains(areas, prompt, StringComparison.Ordinal);
+        Assert.Contains($"- {critical}: ", prompt, StringComparison.Ordinal);
+        Assert.Contains($"How many attacks there were is never {critical} by itself", prompt, StringComparison.Ordinal);
+        Assert.Contains($"- {unknown}: it was not read, or the reading is stale", prompt, StringComparison.Ordinal);
+        Assert.Contains("Make these 9 calls first, together in one round when you can: coverage (24h), web_summary (24h, every site), host_inventory (all), ", prompt, StringComparison.Ordinal);
+        Assert.Contains("at most 2 closer looks", prompt, StringComparison.Ordinal);
+        Assert.Contains($"A withheld name is not {unknown}", prompt, StringComparison.Ordinal);
+        Assert.True(AnalystPrompts.DailyPlan.Count + AnalystPrompts.DailyCloserLooks < AnalystSettings.DefaultMaxToolCalls);
+        Assert.DoesNotContain("daily review", AnalystPrompts.System(AnalystRole.Digest, spanish, AnalystSettings.DefaultMaxToolCalls), StringComparison.Ordinal);
     }
 
     [Theory]

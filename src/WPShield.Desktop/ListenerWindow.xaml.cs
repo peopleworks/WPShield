@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using WPShield.Analyst;
 using WPShield.Cli;
 
 namespace WPShield.Desktop;
@@ -37,6 +38,7 @@ public partial class ListenerWindow : Window
         HomeButton.Content = L("Command center", "Centro de mando");
         ListenersButton.Content = L("Local ports", "Puertos locales");
         Home.OpenTile = OpenCommandTile;
+        Home.OpenDaily = () => AnalystWindow.Open(this, spanish, guide: AnalystQuestions.DailyId);
         Title = "WPShield | " + HomeButton.Content;
         Heading.Text = L("Local ports", "Puertos locales");
         SourceLabel.Text = L("Network monitor  /  Windows", "Monitor de red  /  Windows");

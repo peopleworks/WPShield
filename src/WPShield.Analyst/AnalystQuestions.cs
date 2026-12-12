@@ -39,6 +39,7 @@ internal sealed record AnalystQuestionTemplate(string Id, string TitleEn, string
         return new(Role, Role switch
         {
             AnalystRole.Digest => input.Range,
+            AnalystRole.Daily => AnalystQuestions.DailyRange,
             AnalystRole.Investigate => target,
             _ => null
         }, question);
@@ -49,8 +50,16 @@ internal static class AnalystQuestions
 {
     public static IReadOnlyList<string> Ranges { get; } = Array.AsReadOnly<string>(["1h", "6h", "24h", "7d", "30d"]);
 
+    /// <summary>The daily review always looks at one day.</summary>
+    public const string DailyRange = "24h";
+
+    /// <summary>The template the desktop's command center opens.</summary>
+    public const string DailyId = "daily";
+
     public static IReadOnlyList<AnalystQuestionTemplate> Catalog { get; } = Array.AsReadOnly<AnalystQuestionTemplate>(
     [
+        new(DailyId, "Daily review", "Revisión diaria", AnalystRole.Daily, QuestionParameter.None,
+            "Write the daily review for the last 24 hours.", "Escribe la revisión diaria de las últimas 24 horas."),
         new("digest", "Digest", "Resumen", AnalystRole.Digest, QuestionParameter.Range,
             "Write the digest for the last {range}.", "Escribe el resumen de las últimas {range}."),
         new("who-concentrates", "Concentration by source", "Concentración por origen", AnalystRole.Ask, QuestionParameter.Range,

@@ -369,28 +369,62 @@ internal sealed partial class EvidenceTools
     public ToolAnswer HostInventory(string kind) => Guard("host_inventory", () =>
     {
         var parsed = kind?.Trim().ToLowerInvariant();
+        if (parsed == EveryInventory) return HostInventories();
         if (!HostFacts.IsInventoryKind(parsed))
-            throw new ToolArgumentException("kind", "kind is accounts, services or tasks.", kind);
+            throw new ToolArgumentException("kind", "kind is accounts, services, tasks or all.", kind);
         return HostAnswer("host_inventory", null, (store, host, body, notes) =>
         {
             var reading = host.Latest(HostFacts.Inventory, parsed);
             body["coverage"] = new JsonObject { ["snapshots"] = new JsonArray(SnapshotNode(HostFacts.Inventory, parsed, reading)) };
             body["detail"] = HostDetailStatement();
-            var result = parsed switch
-            {
-                HostFacts.Accounts => AccountsNode(reading?.Value<HostAccounts>()),
-                HostFacts.Services => ServicesNode(reading?.Value<HostServices>()),
-                _ => TasksNode(reading?.Value<HostTasks>())
-            };
-            result["kind"] = parsed;
-            result["changes_last_7_days"] = ChangesNode(host, parsed!);
-            body["result"] = result;
+            body["result"] = InventoryNode(host, parsed!, reading);
             notes.Add("Only items that are not Microsoft's are listed; a Microsoft-signed item that runs a script host or carries a flag is listed too.");
             notes.Add("Arguments are never stored or returned. flags say what they contained: encoded-command, contains-url, user-writable-path, has-arguments.");
             if (parsed == HostFacts.Accounts)
                 notes.Add("full_name_targeted says whether attackers tried a local account's full name. The collector compares the names in memory and stores only the yes or no and the count; null means it could not tell, never no.");
         });
     });
+
+    private const string EveryInventory = "all";
+
+    /// <summary>The three inventories in counts with what changed, in one answer: the daily review asks for it instead of three.</summary>
+    private ToolAnswer HostInventories() => HostAnswer("host_inventory", null, (_, host, body, notes) =>
+    {
+        var readings = HostFacts.InventoryKinds.Select(kind => (Kind: kind, Reading: host.Latest(HostFacts.Inventory, kind))).ToArray();
+        body["coverage"] = new JsonObject
+        {
+            ["snapshots"] = new JsonArray([.. readings.Select(item => (JsonNode)SnapshotNode(HostFacts.Inventory, item.Kind, item.Reading))])
+        };
+        body["detail"] = HostDetailStatement();
+        var result = new JsonObject { ["kind"] = EveryInventory, ["read"] = true };
+        foreach (var (kind, reading) in readings)
+        {
+            var node = InventoryNode(host, kind, reading);
+            // The list itself is what its own kind answers; here it would be most of the answer.
+            node.Remove(kind);
+            node.Remove("truncated");
+            node.Remove("kind");
+            // True only when the three were: one that nobody could read must not hide behind the others.
+            if (!(bool)node["read"]!) result["read"] = false;
+            result[kind] = node;
+        }
+        body["result"] = result;
+        notes.Add("Counts and the changes of the last 7 days only. Ask for accounts, services or tasks to see the items. flagged and unsigned count items that are often legitimate: what changed matters more than how many there are.");
+        notes.Add("read false means the inventory was never read or could not be: what changed there is unknown, never nothing.");
+    });
+
+    private JsonObject InventoryNode(HostFactsQueries host, string kind, HostFactReading? reading)
+    {
+        var node = kind switch
+        {
+            HostFacts.Accounts => AccountsNode(reading?.Value<HostAccounts>()),
+            HostFacts.Services => ServicesNode(reading?.Value<HostServices>()),
+            _ => TasksNode(reading?.Value<HostTasks>())
+        };
+        node["kind"] = kind;
+        node["changes_last_7_days"] = ChangesNode(host, kind);
+        return node;
+    }
 
     private JsonObject AccountsNode(HostAccounts? accounts)
     {

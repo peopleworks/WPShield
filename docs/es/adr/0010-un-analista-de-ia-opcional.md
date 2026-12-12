@@ -603,6 +603,39 @@ El escritorio ya puede aplicar la lista de bloqueo web tras una confirmación. L
 `web_block_list` nombran ese botón, **Aplicar ahora…**, y el script para un servidor sin escritorio. El analista no gana
 ninguna herramienta ni parámetro, sigue sin escribir ningún comando y sin aplicar nada, y no sale nada nuevo.
 
+## Enmienda 12 - la revisión diaria (2026-12-12, solicitada por Pedro Hernández)
+
+**Por qué.** Un operador al que atacan todo el día pidió una página para leer cada mañana: qué es lo más crítico de todo el
+servidor. El resumen responde otra pregunta, quién atacó y qué cambió. Nunca dice que un archivo PHP suelto respondió, que
+apareció una tarea o que un puerto está abierto.
+
+**Qué.** Un papel nuevo, `daily`: **Revisión diaria** en el escritorio, la primera de las preguntas guiadas y encima de las
+tarjetas del centro de mando, y `wpshield analyst daily`. No pide datos y siempre mira 24 horas.
+
+- **La misma tabla cada día.** Ocho áreas fijas, cada una con un estado: crítico, atención, bien o sin datos. Se pueden
+  comparar dos días, y un área no puede desaparecer porque el modelo no tuvo nada que decir.
+- **El «bien» se gana.** Exige una lectura vigente y completa. Todo lo caducado, parcial o no leído es sin datos, como en
+  todos los lectores desde el ADR 0007. Un nombre retenido por los ajustes de privacidad no lo es: deciden los conteos y los
+  cambios.
+- **El volumen nunca es crítico por sí solo.** Si lo fuera, lo sería cada día, y el operador dejaría de leer. Deciden qué
+  obtuvo respuesta, qué entró y qué está abierto. Una debilidad que ya estaba conserva su estado, en una línea.
+- **Planea nueve lecturas y dos más como máximo**, por debajo del límite de 12 que viene por defecto, porque una ejecución que
+  usa justo su límite se marca como parcial (enmienda 6). Para hacer sitio, `host_inventory` acepta un cuarto valor, `all`:
+  los tres inventarios en conteos con sus cambios y sin lista. El analista no gana ninguna herramienta ni parámetro opcional.
+- **La sigue iniciando una persona.** El botón abre el analista con la pregunta elegida, y el operador pulsa Enviar. Una
+  ejecución programada sigue siendo una tarea que el operador crea a mano (sección 8). WPShield no la crea.
+- **El centro de mando muestra cuándo se hizo la última**, leído del almacén de informes. Una ejecución que falló o se canceló
+  no cuenta, una que quedó cortada cuenta como parcial, y un almacén que nadie pudo leer es *Desconocido*, nunca *Ninguna todavía*. La tarjeta sigue gris: una opinión
+  nunca es una luz verde.
+
+**Qué no hace.** Los estados son la opinión de un modelo, no un veredicto de WPShield: nada los vuelve a leer, colorea una
+tarjeta con ellos ni actúa por ellos. El formato se pide, no se impone. No sale nada nuevo del servidor: responden las mismas
+herramientas, con los mismos dos ajustes de privacidad. La ejecución puede gastar más tokens de entrada que un resumen,
+porque lee más.
+
+**Lo que no se construyó.** Enviar la revisión por correo o a un chat: pondría una descripción de los puntos débiles del
+servidor en un sitio que WPShield no protege. Eso necesita su propia decisión.
+
 ## Cuándo revisar esta decisión
 
 - Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el

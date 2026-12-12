@@ -103,8 +103,8 @@ when it is not `ok`. A remedy, and a reason that is not a fixed code, can name a
 follow `mcp.host_details`: without it only the reason code is returned and the remedy reads
 ``withheld (mcp.host_details); run `wpshield host` on the server to see it``. A fact the collector has not read yet is `no-snapshot-yet` and its values are
 `null`: unknown, never none. Four of them take no argument; `rdp_sessions` takes `24h` or `7d` (default
-`7d`, all the snapshot holds) and `host_inventory` takes a required `kind`: `accounts`, `services` or
-`tasks`. None takes a path, a name or a command. Exposure verdicts are "by the Windows Firewall rules"
+`7d`, all the snapshot holds) and `host_inventory` takes a required `kind`: `accounts`, `services`,
+`tasks`, or `all`: the three at once in counts, with the changes of the last 7 days and no list. None takes a path, a name or a command. Exposure verdicts are "by the Windows Firewall rules"
 and never "reachable"; the patch level is what Windows reports, never a verdict of "outdated"; and the
 inventory never holds a command line's arguments, only flags for what they contained.
 `listening_ports` names, for each listener open to any address, the firewall rules that open it

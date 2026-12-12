@@ -54,6 +54,23 @@ public sealed class AnalystReportStoreTests : IDisposable
         Assert.Equal(2, store.Count());
     }
 
+    /// <summary>A daily review that failed or was cancelled reviewed nothing, so it is never the last one.</summary>
+    [Fact]
+    public void TheLastDailyReviewIsTheNewestWithAnAnswer()
+    {
+        using var store = AnalystReportStore.Open(directory.ReportStore);
+        Assert.Null(store.LatestAnswered(AnalystRole.Daily));
+        foreach (var (hours, role, status) in new[]
+                 {
+                     (-30, AnalystRole.Daily, ReportStatus.Completed), (-6, AnalystRole.Daily, ReportStatus.Truncated),
+                     (-5, AnalystRole.Daily, ReportStatus.Failed), (-4, AnalystRole.Digest, ReportStatus.Completed)
+                 })
+            store.Finish(store.Begin(Start(Fixtures.Now.AddHours(hours)) with { Role = role, Subject = "24h", Question = null }),
+                new ReportEnd(Fixtures.Now.AddHours(hours), status, Text: "synthetic"));
+
+        Assert.Equal((Fixtures.Now.AddHours(-6), false), store.LatestAnswered(AnalystRole.Daily));
+    }
+
     [Fact]
     public void AtMostOneThousandReportsAreKept()
     {

@@ -110,7 +110,7 @@ así que siguen `mcp.host_details`: sin él solo se devuelve el código del moti
 `wpshield host` en el servidor para verlo). Un dato que el recolector aún no ha leído aparece como `no-snapshot-yet` y sus valores
 son `null`: desconocido, nunca ninguno. Cuatro no aceptan argumentos; `rdp_sessions` acepta `24h` o `7d`
 (por defecto `7d`, todo lo que guarda la foto) y `host_inventory` exige un `kind`: `accounts`,
-`services` o `tasks`. Ninguna acepta una ruta, un nombre ni un comando. Los veredictos de exposición son
+`services`, `tasks` o `all`: las tres a la vez en conteos, con los cambios de los últimos 7 días y sin la lista. Ninguna acepta una ruta, un nombre ni un comando. Los veredictos de exposición son
 "según las reglas del Firewall de Windows" y nunca "alcanzable"; el nivel de parches es lo que Windows
 dice de sí mismo, nunca un veredicto de "desactualizado"; y el inventario nunca guarda los argumentos de
 un comando, solo marcas de lo que contenían. `listening_ports` nombra, para cada puerto abierto a

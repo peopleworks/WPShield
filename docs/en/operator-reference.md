@@ -28,6 +28,7 @@
 | How do I name my office's address? | Open **Settings** in the desktop monitor, or `wpshield settings set labels.addresses --value-file labels.json --reason "..."` | Labels appear next to matching addresses in `wpshield attacks` and the Attacks view; they never allow or block. The window edits every setting without a JSON file; **My current connection** adds the address this server sees for your Remote Desktop session. Changing a setting needs elevation and a reason, is recorded with who and why, and says when it takes effect. [Settings window](network-sensor-design.md#settings-window) · [Settings](network-sensor-design.md#settings) |
 | Who is trying to log in to this server? | Open **Attacks** in the desktop monitor | Failed Remote Desktop, SMB and network logons, and failed SQL Server logins from the network, from the last 24 hours, then live: totals, a timeline, one row per source address and a slide-in detail with the accounts tried and other attackers in the same network. Needs administrator rights to read the Security log, and says so instead of showing an empty board. [Attacks view](network-sensor-design.md#attacks) |
 | Can I ask an assistant who attacked this server? | `wpshield mcp`, started by Claude Desktop or Claude Code | A read-only MCP server over the evidence store: totals, top sources, one address's history, a timeline, coverage and block decisions, the IIS log evidence, whether your own firewall rules already block each source, and the host facts (health and unexpected restarts, IIS sites and posture, listening ports, RDP sessions, accounts, services and tasks) from the collector's snapshots. Opens no port and changes nothing. The assistant must run elevated on the server, and its answers go to its model provider; account names only if you allow them (`mcp.detailed_records`), and this server's own names only if you allow them (`mcp.host_details`). [MCP server](mcp-server.md) |
+| What is most critical on this server today? | Press **Daily review** in the desktop's command center, or run `wpshield analyst daily` | The AI analyst looks at eight areas of the whole server over the last 24 hours and gives each one a state, the most critical first. An area nobody could read says so. In the desktop nothing is sent until you press **Send**. It is an opinion, not evidence, and needs the analyst turned on. [The daily review](analyst.md#the-daily-review) |
 | Can WPShield itself write me a digest of the attacks? | Open **Analyst** in the desktop, or run `wpshield analyst digest` after `wpshield analyst status` | An optional AI analyst, off by default, with Anthropic, OpenAI, Ollama or the PeopleWorks Relay. Ollama needs no key. Other providers read it from your account's environment or Windows Credential Manager. The desktop previews guided questions before you choose to send them. Evidence goes to the provider you choose. It never blocks or changes anything, and each report is an opinion, not evidence. Requires elevation. [AI analyst](analyst.md) · [OpenAI setup](analyst.md#openai-setup) · [Ollama setup](analyst.md#ollama-setup) |
 | How busy is one network adapter? | Open **Adapter traffic** in the desktop monitor | Compare received and sent bytes per second for one Windows interface. Works without Npcap. [Adapter traffic](network-sensor-design.md#adapter-traffic) |
 | How much traffic involves selected TCP or UDP ports? | Open **Port traffic** in the desktop monitor | Type ports or add them from the port list, then select a capture adapter. The chart shows observed IP bytes per second and coverage for each interval. Requires Npcap and administrator privileges. [Traffic history](network-sensor-design.md#traffic-history) |
@@ -51,8 +52,8 @@ sends bounded previous question and answer text to the selected provider and con
 the daily budget. [Conversations and disclosure](analyst.md#conversations)
 
 Answers are requested in the order **Short answer → Findings → What to check → Coverage**. The
-desktop collapses coverage without removing it. Interactive `ask`, `digest`, `investigate` and
-`show` format the answer; use `--plain` or redirect stdout to keep the previous text output.
+desktop collapses coverage without removing it. Interactive `ask`, `daily`, `digest`, `investigate`
+and `show` format the answer; use `--plain` or redirect stdout to keep the previous text output.
 [Answer format](analyst.md#answer-format)
 
 ### Desktop command center
@@ -75,7 +76,9 @@ view reads the store every 30 seconds while visible and pauses when minimized. U
   moved off administrator identities. Exposure reports the verdict **by the Windows Firewall rules**.
   Missing and unreadable facts show their status, and snapshots past their next scheduled read show
   **STALE** with their age.
-- **AI analyst** opens the same window as the main navigation. Check the provider, today's budget
+- **AI analyst** opens the same window as the main navigation. Its tile says when the last
+  [daily review](analyst.md#the-daily-review) was made, and **Daily review**, above the tiles, opens the analyst
+  with it chosen. Check the provider, today's budget
   and what leaves the host before sending a question. **Analyze with AI…** on an Attacks, Web,
   Networks or Protection row fills in its source without sending anything, and **Analyze exposure
   with AI…** on a local port chooses the exposure guide. The conversation list and
@@ -432,7 +435,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 3,969 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 948 for the CLI, 591 for the desktop monitor (three write to a real Windows Firewall and run only in CI), 495 for the gateway, 58 for the network sensor, 14 for the network filter, 184 for the security monitor, 487 for the evidence store, 70 for the IIS log sensor, 216 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 3,982 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 951 for the CLI, 597 for the desktop monitor (three write to a real Windows Firewall and run only in CI), 495 for the gateway, 58 for the network sensor, 14 for the network filter, 184 for the security monitor, 487 for the evidence store, 70 for the IIS log sensor, 220 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

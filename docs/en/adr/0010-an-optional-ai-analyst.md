@@ -571,6 +571,37 @@ The desktop can now apply the web block list after a confirmation. The instructi
 button, **Apply now…**, and the script for a host without the desktop. The analyst gains no tool and no parameter, still
 writes no command and applies nothing, and nothing new leaves.
 
+## Amendment 12 - the daily review (2026-12-12, requested by Pedro Hernández)
+
+**Why.** An operator who is attacked all day asked for one page to read every morning: what is most critical on the whole
+server. The digest answers another question, who attacked and what changed. It never says that a stray PHP file answered,
+that a task appeared, or that a port is open.
+
+**What.** A new role, `daily`: **Daily review** in the desktop, first among the guided questions and above the command
+center's tiles, and `wpshield analyst daily`. It takes no input and always looks at 24 hours.
+
+- **The same table every day.** Eight fixed areas, each with one state: critical, attention, fine or unknown. Two days can
+  be compared, and an area cannot disappear because the model had nothing to say.
+- **Fine has to be earned.** It needs a current and complete reading. Anything stale, partial or not read is unknown, as in
+  every reader since ADR 0007. A name withheld by the disclosure settings is not: the counts and the changes decide.
+- **Volume is never critical by itself.** If it were, every day would be, and the operator would stop reading. What got an
+  answer, what got in and what is open decide the state. A weakness that was already there keeps its state in one line.
+- **It plans nine readings and at most two more**, under the default limit of 12, because a run that uses exactly its limit
+  is marked partial (amendment 6). To make room, `host_inventory` takes a fourth value, `all`: the three inventories in
+  counts with their changes, and no list. The analyst gains no tool and no optional parameter.
+- **A person still starts it.** The button opens the analyst with the question chosen, and the operator presses Send. A
+  scheduled run is still a task the operator creates by hand (section 8). WPShield does not create it.
+- **The command center shows when the last one was made**, from the report store. A run that failed or was cancelled does not
+  count, one that was cut short counts as partial, and a report store nobody could read is *Unknown*, never *None yet*. The tile stays grey: an opinion is never a
+  green light.
+
+**What it does not do.** The states are a model's opinion, not a verdict of WPShield: nothing reads them back, colours a tile
+with them or acts on them. The format is asked for and not enforced. Nothing new leaves the host: the same tools answer, with
+the same two disclosure settings. The run can cost more input tokens than a digest, because it reads more of them.
+
+**Not built.** Sending the review by email or to a chat: it would put a description of the server's weak points in a place
+WPShield does not protect. That needs its own decision.
+
 ## Revisiting this decision
 
 - After phase 1 has run for two weeks on the incident host: compare the digests with what the

@@ -263,8 +263,9 @@ across all tools and 16 union-typed ones, and the web tools of ADR 0011 still ha
 
 - `host_health`, `iis_sites`, `iis_posture` and `listening_ports` take **no parameters**;
 - `rdp_sessions` takes one optional **named** range (`24h` or `7d`);
-- `host_inventory` takes one **required** enum, `kind` (`accounts`, `services` or `tasks`). It is one
-  tool instead of three, and a required enum costs nothing against the optional budget;
+- `host_inventory` takes one **required** enum, `kind` (`accounts`, `services` or `tasks`; `all` since
+  [ADR 0010](0010-an-optional-ai-analyst.md), amendment 12). It is one tool instead of three, and a required enum costs
+  nothing against the optional budget;
 - none takes a path, a name, a command or a query;
 - explicit `from`/`to` ranges are not offered. If one is ever needed, the analyst's reduction keeps
   it off, as `ExplicitRangeTools` does today;

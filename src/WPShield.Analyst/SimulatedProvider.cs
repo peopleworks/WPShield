@@ -29,14 +29,20 @@ internal sealed class SimulatedProvider(Func<int, IReadOnlyList<AnalystToolOutco
     /// Three tool calls (coverage, a summary and the top sources for the range), then a fixed text that
     /// says no model read anything. Counts nothing against a budget but the run itself.
     /// </summary>
-    public static SimulatedProvider Demonstration(string range) => new((index, outcomes, _) => Task.FromResult(index switch
+    public static SimulatedProvider Demonstration(string range) => Demonstration(
+        Call("sim-1", "coverage", new JsonObject { ["range"] = range }),
+        Call("sim-2", "attacks_summary", new JsonObject { ["range"] = range }),
+        Call("sim-3", "top_sources", new JsonObject { ["range"] = range, ["limit"] = 5 }));
+
+    /// <summary>The same, with every reading the daily review plans.</summary>
+    public static SimulatedProvider DailyDemonstration() => Demonstration([.. AnalystPrompts.DailyPlan.Select((reading, index) =>
+        Call($"sim-{index + 1}", reading.Tool, JsonNode.Parse(reading.Arguments)!.AsObject()))]);
+
+    private static SimulatedProvider Demonstration(params AnalystToolCall[] calls) => new((index, outcomes, _) => Task.FromResult(index switch
     {
-        0 => Turn("tool_use", "",
-            Call("sim-1", "coverage", new JsonObject { ["range"] = range }),
-            Call("sim-2", "attacks_summary", new JsonObject { ["range"] = range }),
-            Call("sim-3", "top_sources", new JsonObject { ["range"] = range, ["limit"] = 5 })),
+        0 => Turn("tool_use", "", calls),
         _ => Turn("end_turn",
-            "Simulated run: no model read this evidence and nothing left the host. The loop called three read-only tools, " +
+            $"Simulated run: no model read this evidence and nothing left the host. The loop called {outcomes.Count} read-only tools, " +
             $"which answered {outcomes.Count(o => !o.IsError)} times with data and {outcomes.Count(o => o.IsError)} times with an error. " +
             "Their answers are in the store's tool-call record, not interpreted here. Choose a provider and set its key to get an analysis.")
     }));

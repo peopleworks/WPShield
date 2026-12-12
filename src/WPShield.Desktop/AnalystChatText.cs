@@ -83,6 +83,7 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
         var question = report.Question ?? report.Role switch
         {
             "digest" when report.Subject is { } range => L($"Write the digest for the last {range}.", $"Escribe el resumen de las últimas {range}."),
+            "daily" when report.Subject is { } day => L($"Write the daily review for the last {day}.", $"Escribe la revisión diaria de las últimas {day}."),
             "investigate" when report.Subject is { } target => L($"Investigate {target}.", $"Investiga {target}."),
             _ => Role(report.Role)
         };
@@ -397,6 +398,7 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
     internal string Role(string? role) => role switch
     {
         "digest" => L("Digest", "Resumen"),
+        "daily" => L("Daily review", "Revisión diaria"),
         "investigate" => L("Investigation", "Investigación"),
         _ => L("Question", "Pregunta")
     };
