@@ -551,7 +551,7 @@ The IIS log of site 7 is not read (access-denied). Grant the NT SERVICE\WPShield
 | `logging-disabled`, `log-format-not-w3c` | Set in IIS Manager, Logging, by hand. |
 | `no-http-binding` | An FTP-only site: ignored, never counted as unread. |
 | `central-logging-mode` | IIS writes one file for every site, which this version does not read. |
-| `iis-configuration-unreadable` | Run elevated; the IIS configuration is read, never written. |
+| `iis-configuration-unreadable` | The service may not read the IIS configuration, or its folder, or IIS did not answer in 30 seconds. Apply the [read grants](deployment.md#optional-iis-read-grants). In the foreground, run elevated. It is read, never written. |
 
 Every few minutes the collector logs counts. The summary carries no paths, addresses or user agents.
 

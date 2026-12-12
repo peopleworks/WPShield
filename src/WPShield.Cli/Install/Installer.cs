@@ -143,18 +143,6 @@ internal sealed class Installer(IInstallEnvironment environment, InstallOptions 
         Do("enable the per-service SID", () => _environment.EnableServiceSid(ServiceName));
         Do($"set the service identity to {VirtualAccount}",
             () => _environment.SetServiceIdentity(ServiceName, VirtualAccount));
-
-        // A new service already starts with Windows. One that was there keeps what it had, and a disabled one refuses to
-        // start at all: the install would end with nothing recording, and after the next restart nothing would say so.
-        if (existing is { StartMode: not ServiceStartMode.Automatic })
-        {
-            Do($"set {ServiceName} to start with Windows (it was {existing.StartMode?.ToString() ?? "unknown"})", () =>
-            {
-                _environment.SetServiceStartsWithWindows(ServiceName);
-                Say($"{ServiceName} starts with Windows now (it was {existing.StartMode?.ToString() ?? "unknown"})");
-            });
-        }
-
         Do("configure restart-on-failure: 5s, 15s, 60s",
             () => _environment.ConfigureServiceRecovery(ServiceName));
 
@@ -191,6 +179,18 @@ internal sealed class Installer(IInstallEnvironment environment, InstallOptions 
         });
 
         Step("6. Start");
+        // After the directories are restricted, so a failure here leaves nothing open. A new service already starts with
+        // Windows. One that was there keeps what it had, and a disabled one refuses to start at all: the install would end
+        // with nothing recording.
+        if (existing is { StartMode: not ServiceStartMode.Automatic })
+        {
+            Do($"set {ServiceName} to start with Windows (it was {existing.StartMode?.ToString() ?? "unknown"})", () =>
+            {
+                _environment.SetServiceStartsWithWindows(ServiceName);
+                Say($"{ServiceName} starts with Windows now (it was {existing.StartMode?.ToString() ?? "unknown"})");
+            });
+        }
+
         var configurationInstalled =
             !string.IsNullOrWhiteSpace(_options.ConfigurationPath) ||
             _environment.FileExists(Path.Combine(_options.InstallPath, OverlayFileName));
