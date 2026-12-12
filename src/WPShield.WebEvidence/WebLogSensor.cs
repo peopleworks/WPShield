@@ -48,8 +48,18 @@ public sealed class WebLogSensor
     /// <summary>Addresses counted per hour in memory; past this, an address's counts are not kept and the period is limited.</summary>
     public const int MaxTrackedSources = 200_000;
 
-    /// <summary>Finding rows kept per address, site and hour; past this they are counted, not stored.</summary>
+    /// <summary>
+    /// Finding rows kept per address, site and hour; past this they are counted, not stored, except for
+    /// <see cref="ReservedRowsPerId"/>.
+    /// </summary>
     public const int MaxFindingRowsPerSourceHour = 200;
+
+    /// <summary>
+    /// Rows each rule or observation ID may still fill in that hour once the others spent
+    /// <see cref="MaxFindingRowsPerSourceHour"/>. Without them a noisy scan decides what is remembered: 200 requests for
+    /// <c>.env</c>, and the stray PHP file that answered next is a number with no path.
+    /// </summary>
+    public const int ReservedRowsPerId = 50;
 
     public const string ServiceAccount = @"NT SERVICE\WPShield";
 
@@ -675,10 +685,10 @@ public sealed class WebLogSession
         }
 
         if (!evaluation.Stored) return;
-        if (counts is not null && counts.StoredRows >= WebLogSensor.MaxFindingRowsPerSourceHour) return;
-        if (counts is not null) counts.StoredRows++;
+        var hits = evaluation.Hits;
+        if (counts is not null && !counts.TakeRow(hits)) return;
         batch.Findings.Add(new WebFinding(request.Timestamp, tail.Site.Id, address, request.Method, evaluation.Path, request.Status,
-            evaluation.Hits, request.UserAgent, live, tail.Proxied, protection));
+            hits, request.UserAgent, live, tail.Proxied, protection));
     }
 
     /// <summary>
@@ -811,6 +821,8 @@ public sealed class WebLogSession
     private sealed class SourceCounts(DateTimeOffset first, string? protection)
     {
         private Delta written = new(0, 0, 0, 0, 0, 0);
+        private Dictionary<string, int>? rowsById;
+        private int rows;
 
         public long Requests { get; private set; }
         public long ClientErrors { get; private set; }
@@ -821,8 +833,6 @@ public sealed class WebLogSession
         public DateTimeOffset First { get; private set; } = first;
         public DateTimeOffset Last { get; private set; } = first;
         public string? Protection { get; } = protection;
-        public int StoredRows { get; set; }
-
         /// <summary>An address is kept when it fired something, or sent many client errors.</summary>
         public bool Qualifies => Findings + Observations + LoginPosts + XmlrpcPosts > 0 || ClientErrors > WebEvidenceWriter.ClientErrorThreshold;
 
@@ -836,6 +846,17 @@ public sealed class WebLogSession
             if (evaluation.XmlrpcPost) XmlrpcPosts++;
             if (request.Timestamp < First) First = request.Timestamp;
             if (request.Timestamp > Last) Last = request.Timestamp;
+        }
+
+        /// <summary>Whether this finding still gets a row of its own, and takes it when it does.</summary>
+        public bool TakeRow(IReadOnlyList<WebHit> hits)
+        {
+            rowsById ??= new(StringComparer.Ordinal);
+            if (rows >= WebLogSensor.MaxFindingRowsPerSourceHour &&
+                hits.All(hit => rowsById.GetValueOrDefault(hit.Id) >= WebLogSensor.ReservedRowsPerId)) return false;
+            rows++;
+            foreach (var hit in hits) rowsById[hit.Id] = rowsById.GetValueOrDefault(hit.Id) + 1;
+            return true;
         }
 
         /// <summary>What is not stored yet, or <see langword="null"/> when nothing is new.</summary>

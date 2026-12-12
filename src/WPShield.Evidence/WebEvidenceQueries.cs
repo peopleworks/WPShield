@@ -127,9 +127,9 @@ public sealed partial class WebEvidenceQueries
     }
 
     /// <summary>
-    /// Requests per rule and per observation in a range. Rules and <c>WEB-OBS-001</c> come from the stored
-    /// findings (exact); <c>WEB-OBS-002</c> and <c>-003</c>, which are counted rather than stored, from the
-    /// hourly counts (whole hours).
+    /// Requests per rule and per observation in a range. Rules come from the stored findings: exact, except that
+    /// the sensor stops storing rows for an address that floods one site in an hour, so a rule's count is then a minimum.
+    /// Observations come from the hourly counts, which are complete and cover whole hours, as in <see cref="Summary"/>.
     /// </summary>
     public IReadOnlyList<WebRuleCount> RuleCounts(DateTimeOffset from, DateTimeOffset to, long? siteId = null, string? address = null)
     {
@@ -148,13 +148,16 @@ public sealed partial class WebEvidenceQueries
         var (fh, th) = Hours(from, to);
         var table = address is null ? "web_hourly_sites" : "web_hourly_sources";
         using (var command = store.Command($"""
-            SELECT COALESCE(SUM(login_posts), 0), COALESCE(SUM(xmlrpc_posts), 0) FROM {table} WHERE hour >= $f AND hour < $t{filter};
+            SELECT COALESCE(SUM(login_posts), 0), COALESCE(SUM(xmlrpc_posts), 0), COALESCE(SUM(observations), 0) FROM {table} WHERE hour >= $f AND hour < $t{filter};
             """, null, ("$f", fh), ("$t", th), ("$site", siteId), ("$address", address)))
         using (var reader = command.ExecuteReader())
         {
             reader.Read();
             if (reader.GetInt64(0) > 0) counts[WebObservationIds.LoginPost] = reader.GetInt64(0);
             if (reader.GetInt64(1) > 0) counts[WebObservationIds.XmlrpcPost] = reader.GetInt64(1);
+            // The rows prove at least their own number: an address the sensor had no room to count has rows and no counts.
+            var answered = Math.Max(reader.GetInt64(2), counts.GetValueOrDefault(WebObservationIds.PhpOutsideEntryPoints));
+            if (answered > 0) counts[WebObservationIds.PhpOutsideEntryPoints] = answered;
         }
 
         return counts.Select(pair => new WebRuleCount(pair.Key, pair.Value, pair.Key.StartsWith(ObservationPrefix, StringComparison.Ordinal)))

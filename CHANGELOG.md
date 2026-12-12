@@ -45,6 +45,11 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Fixed
 
+- **A noisy scan no longer hides the file that answered it** (ADR 0011). The IIS log sensor kept 200 findings per
+  address, site and hour and only counted the rest, so a scanner could spend them on `.env` requests and the stray
+  PHP file that answered next (`WEB-OBS-001`) was a number with no path. Each rule or observation ID now keeps up to
+  50 rows of its own. `WEB-OBS-001` is also counted from the complete hourly totals, so the list by ID agrees with
+  the summary. Rows already lost stay lost; if that hour's IIS log is still there, it has the paths.
 - **`wpshield host blocks` no longer stops with "The range must end after it starts"** right after the
   collector starts. The first reading of your rules spans no time, and the seen-again section read the
   evidence over that empty range. It now says your rules were read once and that seen again starts with
