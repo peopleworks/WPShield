@@ -34,7 +34,7 @@ function Assert-Service([string]$When) {
     Check "$When`: cannot interact with the desktop" (-not $service.DesktopInteract) $service.DesktopInteract
     Check "$When`: its path has quotes" ($service.PathName -eq "`"$installed\WPShield.Gateway.exe`"") $service.PathName
     Check "$When`: answers, with no site routes" (Wait-Until { (Get-Health) -match '"sites":0' }) (Get-Health)
-    Check "$When`: nothing landed beside the folder" (-not (Get-ChildItem 'C:\Program Files' -Filter 'WPShield?*')) ''
+    Check "$When`: nothing landed beside the folder" (-not ($beside = Get-ChildItem 'C:\Program Files' | Where-Object { $_.Name -like 'WPShield?*' })) "$beside"
     $healthy = Wait-Until { & $wpshield status | Out-Null; $LASTEXITCODE -eq 0 } 60
     Check "$When`: status calls it healthy" $healthy ((& $wpshield status) -join "`n")
 }
@@ -71,10 +71,11 @@ Write-Host '--- 3. The IIS permissions'
 if (-not (Get-WindowsFeature Web-Server).Installed) { Install-WindowsFeature Web-Server -IncludeManagementTools | Out-Null }
 Start-Service W3SVC
 & "$env:windir\System32\inetsrv\appcmd.exe" start site 'Default Web Site' | Out-Null
-1..3 | ForEach-Object { try { Invoke-WebRequest 'http://localhost/' -UseBasicParsing -TimeoutSec 20 | Out-Null } catch { } }
+& "$env:windir\System32\inetsrv\appcmd.exe" list site
+1..3 | ForEach-Object { try { Write-Host "request: $((Invoke-WebRequest 'http://localhost/' -UseBasicParsing -TimeoutSec 20).StatusCode)" } catch { Write-Host "request: $_" } }
 netsh http flush logbuffer | Out-Null
 $folder = Join-Path $env:SystemDrive 'inetpub\logs\LogFiles\W3SVC1'
-Check 'the site has a log folder' (Wait-Until { Test-Path $folder } 60) $folder
+Check 'the site has a log folder' (Wait-Until { Test-Path $folder } 60) "$(Get-ChildItem (Split-Path $folder) -ErrorAction SilentlyContinue) $(Get-Service W3SVC, HTTP | Out-String)"
 $sid = ([System.Security.Principal.NTAccount]'NT SERVICE\WPShield').Translate([System.Security.Principal.SecurityIdentifier]).Value
 
 # The two files without the folder: what the guide said before. IIS does not answer, and the collector must not wait for it.
