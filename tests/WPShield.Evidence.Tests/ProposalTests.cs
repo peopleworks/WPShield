@@ -363,6 +363,30 @@ public sealed class ProposalTests : IDisposable
         Assert.Equal(SettingEffect.NextUse, definition.Effect);
     }
 
+    /// <summary>
+    /// What proves a rule the desktop wrote (ADR 0015): the target and nothing else, however Windows writes it. A rule with no
+    /// address, or with <c>*</c>, blocks everybody, so it can never pass for one that blocks a single target.
+    /// </summary>
+    [Theory]
+    [InlineData("203.0.113.7", "203.0.113.7/32", true)]
+    [InlineData("203.0.113.7/255.255.255.255", "203.0.113.7/32", true)]
+    [InlineData("203.0.113.7-203.0.113.7", "203.0.113.7/32", true)]
+    [InlineData("203.0.113.0/255.255.255.0", "203.0.113.0/24", true)]
+    [InlineData("203.0.113.0/24", "203.0.113.0/24", true)]
+    [InlineData("2001:db8::7/128", "2001:db8::7/128", true)]
+    [InlineData("2001:db8:1:2::/64", "2001:db8:1:2::/64", true)]
+    [InlineData(null, "203.0.113.7/32", false)]
+    [InlineData("", "203.0.113.7/32", false)]
+    [InlineData("*", "203.0.113.7/32", false)]
+    [InlineData("Any", "203.0.113.7/32", false)]
+    [InlineData("LocalSubnet", "203.0.113.7/32", false)]
+    [InlineData("203.0.113.0/24", "203.0.113.7/32", false)]
+    [InlineData("203.0.113.7", "203.0.113.0/24", false)]
+    [InlineData("203.0.113.8", "203.0.113.7/32", false)]
+    [InlineData("203.0.113.7,198.51.100.1", "203.0.113.7/32", false)]
+    public void OnlyTheTargetAloneIsExactlyTheTarget(string? written, string target, bool exactly) =>
+        Assert.Equal(exactly, OperatorBlocks.IsExactly(written, IPNetwork.Parse(target)));
+
     [Fact]
     public void ARuleCoversATargetOnlyWhenItBlocksAllOfIt()
     {

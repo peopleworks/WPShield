@@ -18,7 +18,7 @@ internal static class Screenshots
     private const int Height = 900;
     private const int Dpi = 96;
     private static readonly string[] Languages = ["en", "es"];
-    private static readonly string[] Views = ["command-center", "attacks", "web", "web-block", "protection", "settings", "audit-references", "analyst"];
+    private static readonly string[] Views = ["command-center", "attacks", "block", "web", "web-block", "protection", "settings", "audit-references", "analyst"];
     private static readonly TimeProvider Clock = new DemoClock();
 
     internal static readonly IReadOnlyList<string> Filenames =
@@ -43,13 +43,21 @@ internal static class Screenshots
 
             AttacksWindow Attacks() => new(spanish, DemoData.RecentLogons, (_, _) => new NoWatch(),
                 new EvidenceAttackStore(store, () => true), settings, new EvidenceWebStore(store, () => true, Clock.GetUtcNow,
-                    () => (DemoData.FirewallRules, null), DemoData.Protection), Clock);
+                    () => (DemoData.FirewallRules, null), DemoData.Protection), Clock, blocker: DemoFirewall.Blocker(Clock));
             var attacks = Attacks();
             await Capture(attacks, Output("attacks"), async () =>
             {
                 await attacks.LoadAsync();
                 RequireContent(attacks.Rows.HasItems, "Attacks");
             });
+            // What the right-click opens: one address ready, one refused because its network is blocked already.
+            var confirmation = new BlockWindow(spanish, DemoFirewall.Blocker(Clock),
+                [.. new[] { "203.0.113.22", "198.51.100.41" }.Select(address => new BlockRequest(address, Logons: 412, First: DemoData.Now.AddDays(-6), Last: DemoData.Now.AddMinutes(-9)))], removing: false);
+            await Capture(confirmation, Output("block"), async () =>
+            {
+                await confirmation.LoadAsync();
+                RequireContent(confirmation.Confirm.IsEnabled, "Block");
+            }, 640, 420);
             var web = Attacks();
             await Capture(web, Output("web"), async () =>
             {
@@ -104,7 +112,7 @@ internal static class Screenshots
         }
     }
 
-    private static async Task Capture(Window window, string path, Func<Task> load)
+    private static async Task Capture(Window window, string path, Func<Task> load, int width = Width, int height = Height)
     {
         // Render the root visual only. A transparent, non-activating window gives WPF its normal
         // Loaded events and templates without capturing any pixels or chrome from the desktop.
@@ -114,8 +122,8 @@ internal static class Screenshots
         {
             Child = content,
             Background = window.Background,
-            Width = Width,
-            Height = Height,
+            Width = width,
+            Height = height,
             Language = XmlLanguage.GetLanguage(CultureInfo.CurrentUICulture.Name)
         };
         TextOptions.SetTextRenderingMode(surface, TextRenderingMode.Grayscale);
@@ -125,8 +133,9 @@ internal static class Screenshots
         var host = new Canvas { IsHitTestVisible = false };
         host.Children.Add(surface);
         window.Content = host;
-        window.Width = Width;
-        window.Height = Height;
+        window.SizeToContent = SizeToContent.Manual;
+        window.Width = width;
+        window.Height = height;
         window.WindowStyle = WindowStyle.None;
         window.ResizeMode = ResizeMode.NoResize;
         window.ShowActivated = false;
@@ -137,7 +146,7 @@ internal static class Screenshots
             window.Show();
             await load();
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            var bitmap = new RenderTargetBitmap(Width, Height, Dpi, Dpi, PixelFormats.Pbgra32);
+            var bitmap = new RenderTargetBitmap(width, height, Dpi, Dpi, PixelFormats.Pbgra32);
             bitmap.Render(surface);
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(new FormatConvertedBitmap(bitmap, PixelFormats.Bgr24, null, 0)));

@@ -14,6 +14,12 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Added
 
+- **Block an attacker from the desktop with a right-click** (ADR 0015). In Attacks, Web, Web block list and Networks, **Block in the firewall…**, **Block its network…** and **Remove my block…** create or remove one inbound block rule in your Windows Firewall, in group `WPShield`, after a confirmation.
+  - **This changes a rule of the project:** firewall changes stay manual except for this action. The service, the CLI, the MCP server and the analyst still cannot change the firewall, and a test enforces it.
+  - It refuses your allow-list, this host, private ranges, anything wider than a /24 or a /64 and any target with an open Remote Desktop session, checks again when you confirm, and blocks nothing when one of those cannot be read. It warns when somebody logged on by Remote Desktop from there.
+  - It reads the rule back after writing, removes one that is not exactly what was asked, and marks the row at once.
+  - **The analyst:** it names the menu when a block is worth making, never writes the command, and has a new guided question, **What to block next**.
+- **The Type column says what was attacked:** `RDP`, `SQL`, or `RDP or SMB` when Windows logged type 3 and nothing tells them apart. It used to show the logon type's number. Remote Desktop's own record (140) is what confirms `RDP`.
 - **The web block list in the desktop and the analyst** (ADR 0014, amendment 9; ADR 0010, amendment 8).
   - **The desktop:** **Attacks → Web block list** shows the list `wpshield proposals --web` prints, read live when the
     tab opens and on Refresh, never on the live tick. It has the rule's state (red when it blocks every address),

@@ -527,6 +527,23 @@ added, so the strict-schema budget is unchanged.
   it is on, and what to look at before applying it.
 - **The disclosure says so:** the list of what leaves now names whether an address is on the web block list.
 
+## Amendment 9 - the analyst names the desktop's block (2026-12-12, with ADR 0015)
+
+The operator can now block from the desktop with a right-click and a confirmation (ADR 0015). The analyst has to know it
+exists, and nothing else about it changes.
+
+- **The analyst still only reads.** It gains no tool and no parameter. It cannot block, and the confirmation is outside
+  the model.
+- **The instructions say what to recommend.** A new paragraph outside the numbered rules, which stay as they were, says
+  that:
+  - when a block is worth making, the analyst names the menu or `wpshield proposals`, and never writes the command;
+  - it blocks every port, the web sites included;
+  - a block or an unblock shows under `firewall` only after the collector's next reading, up to 15 minutes later.
+- **The `firewall` note** says the same, for any client of the MCP server.
+- **A guided question,** **What to block next**, asks which sources still attack and are not blocked by the operator's
+  rules, in what order, and which to check first.
+- **Nothing new leaves.** The rules' names still need `mcp.host_details`, and their addresses never leave.
+
 ## Revisiting this decision
 
 - After phase 1 has run for two weeks on the incident host: compare the digests with what the

@@ -106,6 +106,7 @@ public partial class AttacksWindow
         FirewallMarks.MuteBlockedRows(NetworkRows);
         GridTable.Attach(NetworkRows, "networks", spanish);
         AttachAnalystAction<NetworkRow>(NetworkRows, row => row.Network);
+        AttachBlockActions<NetworkRow>(NetworkRows, Request, network: null);
         NetworkLogonsMode.IsChecked = true;
 
         AddNetworkColumn(NetworkDetailRows, L("Address", "Dirección"), L("Address", "Dirección"), nameof(NetworkAddressRow.Address),
@@ -120,6 +121,7 @@ public partial class AttacksWindow
         FirewallMarks.MuteBlockedRows(NetworkDetailRows);
         GridTable.Attach(NetworkDetailRows, "network-addresses", spanish);
         AttachAnalystAction<NetworkAddressRow>(NetworkDetailRows, row => row.Address);
+        AttachBlockActions<NetworkAddressRow>(NetworkDetailRows, Request, network: null);
         RenderNetworksUnread(L("Reading the evidence store…", "Leyendo el almacén de evidencia…"));
     }
 

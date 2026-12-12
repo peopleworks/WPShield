@@ -116,6 +116,7 @@ public partial class AttacksWindow
         FirewallMarks.MuteBlockedRows(WebRows);
         GridTable.Attach(WebRows, "web", spanish);
         AttachAnalystAction<WebRow>(WebRows, row => row.Source.Address);
+        AttachBlockActions<WebRow>(WebRows, Request, RequestNetwork);
         BindWebSites([]);
         RenderWebUnread(L("Reading the evidence store…", "Leyendo el almacén de evidencia…"));
         evidenceLive.Tick += (_, _) =>
@@ -359,8 +360,8 @@ public partial class AttacksWindow
         if (!data.HasData) WebFooter.Text = EvidenceOnly;
     }
 
-    private string EvidenceOnly => L("Evidence only: WPShield decides and blocks nothing from web evidence. The Web block list tab proposes addresses for your own firewall rule.",
-        "Solo evidencia: WPShield no decide ni bloquea nada a partir de la evidencia web. La pestaña Bloqueo web propone direcciones para tu propia regla del firewall.");
+    private string EvidenceOnly => L("Evidence only: WPShield decides and blocks nothing by itself from web evidence. The Web block list tab proposes addresses for your own firewall rule.",
+        "Solo evidencia: WPShield no decide ni bloquea nada por su cuenta a partir de la evidencia web. La pestaña Bloqueo web propone direcciones para tu propia regla del firewall.");
 
     private void RenderWebUnread(string message)
     {

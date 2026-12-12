@@ -34,6 +34,16 @@ Before modifying code:
   automatically", which was already not literally true: `wpshield install` creates the WPShield
   service, sets its identity and rewrites two directories' ACLs, and always did. What the old line
   was protecting was never the list - it was the sixty-five other applications on a shared host.
+
+  **One exception for firewall rules, and only from the desktop**
+  ([ADR 0015](docs/en/adr/0015-blocking-from-the-desktop.md)): the operator picks an address, a /24 or a
+  /64 and confirms it, and WPShield creates or removes the one inbound block rule named after it, in group
+  `WPShield`. It never edits a rule, so a block rule can never be left without an address and block
+  everybody. It checks the allow-list, this host and open Remote Desktop sessions live, when the
+  confirmation opens and again when it is confirmed, and refuses when one cannot be read. It reads the rule
+  back and removes it unless it is exactly the one asked for. Only `FirewallRules.cs` in the desktop writes,
+  and a test fails if the service, the CLI, the MCP server or the analyst ever names it. No test writes to
+  the firewall of a developer's computer or a server.
 - Never log credentials, cookies, authorization headers, nonces, tokens, full query strings, or complete request bodies.
 - Reject unknown hosts; do not configure a default backend.
 - Remove the whole untrusted forwarding set, not only `X-Forwarded-For`, `-Proto` and `-Host`. It
@@ -212,7 +222,8 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
 - **Host facts (ADR 0013) are snapshots the collector takes; their readers never trigger a live read.**
   `wpshield host --live` reads them from the host directly. `wpshield proposals` and the desktop's Web block
   list read the firewall rules and Remote Desktop sessions live, only when a person asks (the tab on opening
-  and on Refresh, never on the live tick). All of them write nothing. The MCP tools and the analyst never
+  and on Refresh, never on the live tick). All of them write nothing. The desktop's block confirmation reads the
+  same two live, and is the only reader whose answer leads to a write (ADR 0015). The MCP tools and the analyst never
   read the host live: they answer from what the store holds. Schema 3 added the `host_*` tables.
   Every fact carries its status, and anything but `ok` names a reason and a remedy: unknown is never shown
   as none. Reads run in the background within a time budget; nothing they read reaches the decision engine.

@@ -20,7 +20,12 @@ jobs:
           dotnet-version: '10.0.x'
       - run: dotnet restore WPShield.slnx
       - run: dotnet build WPShield.slnx --configuration Release --no-restore
+      # The runner is disposable and elevated, so this is the one place where the desktop's block action is proved
+      # against a real Windows Firewall: a documentation address is blocked, read back and unblocked (ADR 0015).
+      # Anywhere else the variable is not set and that test is skipped.
       - run: dotnet test WPShield.slnx --configuration Release --no-build
+        env:
+          WPSHIELD_FIREWALL_WRITE_TEST: '1'
 
   # WPShield.Abstractions and WPShield.Core are required to stay free of ASP.NET Core,
   # YARP, IIS and Windows dependencies. That claim is only credible if it is verified,

@@ -35,7 +35,26 @@ public sealed class AttackBoardTests
         Assert.Equal(1, view.WithoutAddress);
         var row = Assert.Single(view.Rows);
         Assert.Equal(2, row.Attempts);
-        Assert.Equal("10, " + AttackBoard.SqlServerType, row.LogonTypes);
+        Assert.Equal(AttackBoard.RemoteDesktopType + ", " + AttackBoard.SqlServerType, row.LogonTypes);
+    }
+
+    /// <summary>
+    /// With Network Level Authentication a Remote Desktop attempt is a 4625 of logon type 3, as an SMB one is. Remote Desktop's
+    /// own record of the same attempt is what tells them apart, so it survives the pairing in either order of arrival.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void ATypeThreeAttemptRemoteDesktopRecordedTooIsRemoteDesktop(double seconds)
+    {
+        var board = new AttackBoard();
+        board.Reset([Security(10, "203.0.113.5", type: 3), Rdp(10, "203.0.113.5", seconds), Security(5, "198.51.100.9", type: 3)], Now.AddHours(-24));
+
+        var rows = board.View(Now, AttackRange.Day, "").Rows.ToDictionary(row => row.Address);
+
+        Assert.Equal((1, AttackBoard.RemoteDesktopType), (rows["203.0.113.5"].Attempts, rows["203.0.113.5"].LogonTypes));
+        Assert.Equal("admin", rows["203.0.113.5"].TopAccounts);
+        Assert.Equal("3", rows["198.51.100.9"].LogonTypes);
     }
 
     [Fact]

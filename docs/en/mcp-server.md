@@ -64,7 +64,9 @@ some ports, protocols or profiles, `partly`, `not_blocked` or `unknown`, with a 
 gives the read time. `not_blocked` is said only on a complete reading from the last 45 minutes in
 which every entry was understood. The
 rule's name comes back only with `mcp.host_details`, and the rules' address lists never leave
-([ADR 0014, amendment 6](adr/0014-analysis-and-proposals.md)).
+([ADR 0014, amendment 6](adr/0014-analysis-and-proposals.md)). A block made from the desktop
+([ADR 0015](adr/0015-blocking-from-the-desktop.md)) appears at the collector's next reading, within 15 minutes. No tool
+blocks or unblocks.
 
 `web_summary`, `web_top_sources` and `address_report` also carry `web_block_list`: the web block list of
 [ADR 0014, amendments 8 and 9](adr/0014-analysis-and-proposals.md) over its own window, the last

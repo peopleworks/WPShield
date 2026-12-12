@@ -21,7 +21,9 @@ store. [Desktop guide](docs/en/operator-reference.md#desktop-command-center) · 
 
 The desktop’s **Attacks** view shows failed RDP, SMB and other network logons, and failed SQL Server logins, from the last 24 hours and updates live. The **7 d** and **30 d** views use the evidence store. Address labels help identify known sources in the desktop and in `wpshield attacks`. [Attacks guide](docs/en/network-sensor-design.md#attacks)
 
-A **Firewall** column in Attacks, Web, Networks and Protection says which rows your own Windows Firewall rules already block, and **Pending only** sets them aside, so the Networks 80/20 shows what to block next. `wpshield host blocks` reads your rules back and lists the covered addresses that were seen again afterwards. WPShield reads your rules; it never changes them. [What you already blocked](docs/en/operator-reference.md#what-you-already-blocked)
+A **Firewall** column in Attacks, Web, Networks and Protection says which rows your own Windows Firewall rules already block, and **Pending only** sets them aside, so the Networks 80/20 shows what to block next. `wpshield host blocks` reads your rules back and lists the covered addresses that were seen again afterwards. [What you already blocked](docs/en/operator-reference.md#what-you-already-blocked)
+
+**Right-click an attacker to block it.** After a confirmation, WPShield creates one block rule for that address or its /24 or /64, in your Windows Firewall group `WPShield`, and reads it back. It refuses your allow-list, this host and any address with an open Remote Desktop session, and **Remove my block…** undoes it. Nothing blocks by itself: the service, the CLI and the analyst cannot change the firewall. [Block from the desktop](docs/en/operator-reference.md#block-from-the-desktop)
 
 ![The Attacks view groups failed logons by source and network, with labels and would-block decisions beside the matching addresses, and mutes the rows your own firewall rules already block.](docs/assets/screenshots/attacks-en.png)
 
@@ -34,7 +36,7 @@ The desktop’s **Web** tab shows which IIS logs were read, groups findings by a
 
 The **Web block list** tab proposes the addresses that keep sending requests no visitor sends, such as `/.env` or a
 script under `uploads`, for one firewall rule of yours, `WPShield web`. It blocks TCP 80 and 443 only. The tab gives you
-a script to save and run, and a switch to copy; WPShield never runs them. `wpshield proposals --web` prints the same list.
+a script to save and run, and a switch to copy. `wpshield proposals --web` prints the same list.
 [Web block list](docs/en/operator-reference.md#desktop-web-block-list)
 
 In the lab, the gateway sits in front of IIS and runs in **Monitor** by default. It records findings for executable uploads, `web.config` and suspicious request paths. [Gateway reference](docs/en/gateway-reference.md)
@@ -125,7 +127,7 @@ the gateway in the traffic path.
 | Decisions in Monitor | Records `would-block` decisions; no enforcement ([ADR 0009](docs/en/adr/0009-deciding-what-to-block.md)). |
 | MCP server | Read-only queries over the local evidence store ([ADR 0008](docs/en/adr/0008-read-only-mcp-server.md)). |
 | Optional AI analyst | Off by default; reads evidence and offers advice, never acts ([ADR 0010](docs/en/adr/0010-an-optional-ai-analyst.md)). |
-| Proposals and your blocks | `wpshield proposals` lists what to block yourself, with each command and its undo; WPShield never runs them. Your own block rules are read back, marked in every view and the analyst, and checked against what was seen after them ([ADR 0014](docs/en/adr/0014-analysis-and-proposals.md)). |
+| Proposals and your blocks | `wpshield proposals` lists what to block yourself, with each command and its undo, and the desktop blocks one with a right-click and a confirmation ([ADR 0015](docs/en/adr/0015-blocking-from-the-desktop.md)). Your own block rules are read back, marked in every view and the analyst, and checked against what was seen after them ([ADR 0014](docs/en/adr/0014-analysis-and-proposals.md)). |
 | Validation | Windows build and tests; portable projects also tested on Linux ([CI](.github/workflows/build.yml)). |
 
 See the [roadmap](ROADMAP.md) for milestones, validation and production activation criteria.

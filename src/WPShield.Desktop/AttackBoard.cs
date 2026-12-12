@@ -25,11 +25,13 @@ internal sealed record AttackBucket(DateTimeOffset Start, DateTimeOffset End, in
 /// empty when none, "—" when the store could not be read.
 /// </param>
 /// <param name="UnknownAttempts">Attempts on account names that do not exist, as a count; <c>UnknownShare</c> is the same as a share.</param>
+/// <param name="LogonTypes">What its attempts were aimed at, as tokens (<see cref="AttackBoard.Type"/>), comma-separated.</param>
+/// <param name="Type">The same in the operator's words, which is what the table shows.</param>
 /// <param name="Firewall">What the operator's own firewall rules do about the address (<see cref="FirewallMarks"/>); empty when nothing.</param>
 /// <param name="Blocked">Blocked whole, on every port, by a complete reading: the row is muted and "Pending only" sets it aside.</param>
 internal sealed record AttackSource(string Address, int Attempts, DateTimeOffset First, DateTimeOffset Last,
     int? Accounts, string TopAccounts, double UnknownShare, string LogonTypes, string Network, int Neighbors, string Label = "",
-    string Decision = "", int UnknownAttempts = 0, string Firewall = "", bool Blocked = false)
+    string Decision = "", int UnknownAttempts = 0, string Firewall = "", bool Blocked = false, string Type = "")
 {
     /// <summary>What the address column sorts by: the address as a number (<see cref="AddressOrder"/>).</summary>
     public string AddressSortKey => AddressOrder.Key(Address);
@@ -77,11 +79,14 @@ internal sealed class AttackBoard
 {
     internal const int Capacity = 100_000;
 
-    /// <summary>
-    /// The token a source's logon types carry when any of its attempts was a SQL Server login, which has no logon type. The
-    /// table shows the tokens as they are, beside the logon type numbers, so it reads as a word.
-    /// </summary>
+    /// <summary>The token a source's logon types carry when any of its attempts was a SQL Server login, which has no logon type.</summary>
     internal const string SqlServerType = "SQL";
+
+    /// <summary>
+    /// The token for an attempt Remote Desktop recorded itself, or with its own logon type 10. The number 3 alone is any
+    /// network logon: Remote Desktop with Network Level Authentication, SMB and others.
+    /// </summary>
+    internal const string RemoteDesktopType = "RDP";
     internal static readonly TimeSpan SameAttempt = AttemptPairing.Window;
     private readonly List<AuthFailure> failures = [];
     private DateTimeOffset? coveredFrom;
@@ -105,7 +110,13 @@ internal sealed class AttackBoard
         var partner = FindPartner(failure, index);
         if (partner >= 0)
         {
-            if (!AttemptPairing.KeepIncoming(failure, failures[partner])) return;
+            var survivor = AttemptPairing.Survivor(failure, failures[partner]);
+            if (!AttemptPairing.KeepIncoming(failure, failures[partner]))
+            {
+                failures[partner] = survivor;
+                return;
+            }
+            failure = survivor;
             failures.RemoveAt(partner);
             if (partner < index) index--;
         }
@@ -215,15 +226,21 @@ internal sealed class AttackBoard
     {
         var accounts = events.Where(f => f.Account.Length > 0).GroupBy(f => f.Account, StringComparer.OrdinalIgnoreCase)
             .OrderByDescending(g => g.Count()).Select(g => g.Key).ToArray();
-        var types = events.Where(f => f.LogonType is not null).Select(f => f.LogonType!.Value).Distinct().Order()
-            .Select(t => t.ToString(CultureInfo.InvariantCulture))
-            .Concat(events.Any(f => f.Channel == AttemptPairing.SqlServerChannel) ? [SqlServerType] : []);
+        var types = events.Select(Type).OfType<string>().Distinct().Order(StringComparer.Ordinal).OrderBy(TypeOrder);
         var network = Network(events[0].Address!);
         var unknown = events.Count(f => f.Reason == "unknown-account");
         return new(address, events.Count, events.Min(f => f.Timestamp), events.Max(f => f.Timestamp), accounts.Length,
             string.Join(", ", accounts.Take(3)), (double)unknown / events.Count,
             string.Join(", ", types), network, Math.Max(0, networks.GetValueOrDefault(network) - 1), UnknownAttempts: unknown);
     }
+
+    /// <summary>What one attempt was aimed at, as a token: <c>RDP</c>, <c>SQL</c> or the logon type's number.</summary>
+    internal static string? Type(AuthFailure failure) =>
+        failure.Channel == AttemptPairing.SqlServerChannel ? SqlServerType
+        : failure.ByRemoteDesktop || failure.Channel == AttemptPairing.RdpChannel || failure.LogonType == 10 ? RemoteDesktopType
+        : failure.LogonType?.ToString(CultureInfo.InvariantCulture);
+
+    private static int TypeOrder(string token) => token switch { RemoteDesktopType => 0, SqlServerType => 1, _ => 2 };
 
     /// <summary>The operator's label for an address, cleaned for the window; empty when there is none.</summary>
     internal static string LabelFor(AddressLabels? labels, string address) =>

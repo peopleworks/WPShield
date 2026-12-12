@@ -18,7 +18,7 @@ internal static class ProposalsCommand
 {
     public const string Help = """
         wpshield proposals - what WPShield proposes you block (ADR 0014), from the evidence store. Reads only:
-        WPShield prints the commands, and you run them yourself. It never changes the firewall.
+        WPShield prints the commands, and you run them yourself. This command never changes the firewall.
 
         Usage: wpshield proposals [--commands powershell|netsh] [--ports <list>] [--export cidr|csv]
                                   [--store PATH] [--json]

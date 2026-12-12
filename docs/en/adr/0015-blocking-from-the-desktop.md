@@ -1,0 +1,136 @@
+# ADR 0015 — Blocking from the desktop: the operator clicks, WPShield writes one rule
+
+- **Status:** Proposed (2026-12-12). Requested by Pedro Hernández; merging it accepts it.
+- **Deciders:** Pedro Hernández (maintainer)
+- **Affects:**
+  - the desktop's attack tables, which gain **Block in the firewall…** and **Remove my block…**;
+  - AGENTS.md, whose rule that firewall changes stay manual gains this one exception.
+
+  **Not affected:** the WPShield service, the CLI, the MCP server, the analyst, the decision engine (ADR 0009) and the
+  enforcer (ADR 0006). None of them can change the firewall.
+
+## Context
+
+ADR 0014 gave the operator proposals, commands and a read-back, and left the firewall to him. Every block is still the
+same routine: see the address in a table, copy it, open a console, paste a command. He asked for the last step to be a
+right-click, with the block in the `WPShield` group like the ones he makes himself.
+
+ADR 0014 rejected "WPShield writes the rules" for two reasons, and left the door open for "a confirmation outside the
+model":
+
+- an elevated tool that writes firewall rules is a lever an attacker wants;
+- one wrong rule locks the operator out.
+
+The first is weaker than it looked for this case. Writing a rule needs elevation, and a process that is already elevated
+can write any rule without WPShield. What would be a new lever is a *remote* path to the writer: the service, the MCP
+server or the model. This ADR keeps all three away from it. The second reason is real, and it shapes everything below.
+
+## Decision
+
+**An operator picks a target in the desktop, confirms it, and WPShield writes one block rule, reads it back, and removes
+it if it is not exactly what was asked.** Nothing else in WPShield writes to the firewall, and nothing blocks without
+that confirmation.
+
+### 1. What the operator can do
+
+On the right-click menu of **Attacks**, **Web**, **Web block list**, **Networks** and a network's addresses:
+
+- **Block … in the firewall…**: the row, or every selected row.
+- **Block its network …**: the /24 or /64 of the address.
+- **Remove my block of …**: the way back.
+
+A source's detail has the same action as a button. Each one opens a confirmation that shows the targets, what will happen
+to each, and how to undo it. The confirm button is never the default button, so **Enter** does not block anything. One
+confirmation covers at most 50 targets.
+
+Without administrator rights the items are visible and disabled, and say why.
+
+### 2. The rule
+
+The one `wpshield proposals` already prints (ADR 0014, section 4):
+
+- one rule per target, named `WPShield block <target>`, in group `WPShield`;
+- inbound, block, every protocol, port and profile;
+- a description with the counts the table showed, the day and a review date. Never an account name, a path or a label.
+
+**A rule is created or removed, never edited.** One shared rule for every address would look tidier, but it has to be
+refilled, and a refill that goes wrong can leave a block rule with no address. That rule blocks everybody. One rule per
+target has no such state, and undoing it is removing it.
+
+**It blocks everything from there, the web sites included.** The confirmation says so. `WPShield web` (ADR 0014,
+amendment 8) is still the rule for an address that should lose only the sites.
+
+### 3. Never against the operator
+
+The checks are the engine's and the proposals' (ADR 0009, section 4; ADR 0014, section 3), read live:
+
+- **Refused:** the allow-list, private and special addresses, this host's own addresses, and any target that holds an
+  open Remote Desktop session. Nothing wider than a /24 or a /64.
+- **A fact nobody could read refuses.** When the sessions, the rules or the settings cannot be read, nothing is blocked.
+- **They run twice:** when the confirmation opens, and again when it is confirmed, because a session can open in between.
+- **Warned, not refused:** a target from which somebody logged on by Remote Desktop since Windows started. It may be the
+  operator's own home or the attacker who got in, and only the operator knows. When that record cannot be read, the
+  confirmation says it is unknown.
+- **Said:** a firewall that is off in the active profile, where a rule blocks nothing.
+
+**What it does not know:** who is connected to SQL Server or to a site. An operator who mistyped a SQL Server password
+from his office appears in the table like anybody else. The allow-list is what protects that address.
+
+### 4. Write, read back, revert
+
+1. The rule is built as an object outside the policy. Its address is set and read back there. An empty, `*` or different
+   address stops it before anything is in force.
+2. The rule is added.
+3. Every rule is read again. **Done** is said only when there is exactly one rule with that name and it is exactly the
+   one asked for.
+4. Anything else is removed, and the removal is read back too. What cannot be proved is reported as unknown, with the
+   command to look at by hand. It is never called done.
+
+Windows removes a rule by name, whatever its direction. So a name that is already taken is refused, and a name held by
+two rules is left for the operator. A rule of his that holds other addresses too is never removed.
+
+The block index reads at most 200 rules of the operator's (ADR 0014, amendment 3). A block past that could not be shown,
+so it is refused, with the advice to block whole networks.
+
+### 5. Who can reach the writer
+
+- The code that writes is one internal class of the desktop, and one class calls it. Nothing references the desktop.
+- A test scans every source file and fails if the firewall's rule object, or the writer, is named anywhere else. Another
+  keeps the proposal code free of any way to run a command (ADR 0014, section 4).
+- **The analyst and the MCP server still only read.** The analyst can say what to block and name the menu. It never
+  writes the command, and the confirmation is outside the model.
+- The decision engine stays in Monitor. A decision never becomes a rule.
+
+### 6. Where it is recorded
+
+In the rule itself: its name, its description and its group. Windows also writes every rule change to its own firewall
+log. The collector reads the rule within 15 minutes, as it reads the ones the operator makes by hand. The desktop marks
+the rows at once from the reading it made after writing, and keeps the newest of the two.
+
+There is no new writer to the evidence store, no new table and no migration.
+
+## Consequences
+
+- A block takes a right-click and a confirmation, and is the same rule as before.
+- AGENTS.md changes: firewall rules stay manual except for this action.
+- The desktop, when elevated, can now change the server. Before, it could change only WPShield's settings.
+- Tests run against a firewall in memory. One test writes to a real Windows Firewall, with a documentation address, and
+  only where `WPSHIELD_FIREWALL_WRITE_TEST=1` marks the computer as disposable: the CI runner. No developer's computer
+  and no server is written to by running the tests.
+
+## Alternatives considered
+
+- **One rule with every address.** Rejected for now: see section 2. It scales further (a rule holds thousands of
+  addresses), so it is worth revisiting if 200 rules stop being enough.
+- **Running `New-NetFirewallRule`.** Rejected. It puts a shell between the confirmation and the rule, and the result has
+  to be read back anyway.
+- **Letting the service write, with the desktop asking it.** Rejected. The service would need administrator rights, and
+  a local channel to it would be the lever this ADR avoids.
+- **Blocking when the analyst recommends it.** Rejected. The evidence contains text the attacker wrote.
+- **Buttons to apply and switch `WPShield web`.** Deferred. The same writer could do it, but that rule is refilled, so it
+  needs its own answer to the empty rule.
+
+## Revisiting this decision
+
+- When the operator has blocked from the desktop for a month: how many rules, how many removed, and whether 200 is near.
+- When the enforcer of ADR 0006 passes its validation. Automatic blocking is a different decision from this one.

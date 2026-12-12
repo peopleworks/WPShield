@@ -18,7 +18,15 @@ namespace WPShield.Evidence;
 /// </param>
 /// <param name="Reason">A stable code: <c>unknown-account</c>, <c>bad-password</c>, <c>locked-out</c>...</param>
 public sealed record AuthFailure(DateTimeOffset Timestamp, string Channel, IPAddress? Address, int? Port,
-    string Account, string Reason, int? LogonType, long RecordId);
+    string Account, string Reason, int? LogonType, long RecordId)
+{
+    /// <summary>
+    /// Remote Desktop's own log recorded this same attempt (<see cref="AttemptPairing.Survivor"/>). A 4625 alone cannot
+    /// say so: with Network Level Authentication it carries logon type 3, as an SMB or any other network logon does.
+    /// Kept in memory only; the evidence store does not hold it.
+    /// </summary>
+    public bool ByRemoteDesktop { get; init; }
+}
 
 /// <summary>
 /// One attempt can be recorded twice. With NLA, Windows writes 4625 without the client address and
@@ -77,6 +85,10 @@ public static class AttemptPairing
         return incomingIsSecurity ? security.Address is not null : security.Address is null;
     }
 
+    /// <summary>The record that stands for both, knowing that Remote Desktop recorded the attempt.</summary>
+    public static AuthFailure Survivor(AuthFailure incoming, AuthFailure partner) =>
+        (KeepIncoming(incoming, partner) ? incoming : partner) with { ByRemoteDesktop = true };
+
     /// <summary>Pairs a time-ordered batch one to one and returns the survivors in time order.</summary>
     public static IReadOnlyList<AuthFailure> Pair(IEnumerable<AuthFailure> failures)
     {
@@ -89,9 +101,14 @@ public static class AttemptPairing
                 if (IsSameAttempt(kept[i], failure)) { partner = i; break; }
             }
             if (partner < 0) { kept.Add(failure); continue; }
-            if (!KeepIncoming(failure, kept[partner])) continue;
+            var survivor = Survivor(failure, kept[partner]);
+            if (!KeepIncoming(failure, kept[partner]))
+            {
+                kept[partner] = survivor;
+                continue;
+            }
             kept.RemoveAt(partner);
-            kept.Add(failure);
+            kept.Add(survivor);
         }
         return kept;
     }

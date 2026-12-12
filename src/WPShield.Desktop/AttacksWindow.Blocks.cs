@@ -21,10 +21,13 @@ public partial class AttacksWindow
 
     private CheckBox[] PendingToggles => [PendingOnly, WebPendingOnly, NetworkPendingOnly];
 
-    /// <summary>Keeps the newest reading any store read returned; a read that brought none leaves the last one.</summary>
-    private void TakeBlocks(OperatorBlockIndex? index)
+    /// <summary>
+    /// Keeps the newest reading any read returned; a read that brought none leaves the last one. The store's snapshot is up
+    /// to 15 minutes old, so it must not undo the live reading taken after the operator blocked something from here.
+    /// </summary>
+    internal void TakeBlocks(OperatorBlockIndex? index)
     {
-        if (index is null) return;
+        if (index is null || (blocks.Complete && index.TakenAt < blocksRead.TakenAt)) return;
         blocksRead = index;
         UpdatePendingToggles();
     }
@@ -69,7 +72,7 @@ public partial class AttacksWindow
         : L("Pending only hides nothing without a complete reading", "«Solo lo pendiente» no oculta nada sin una lectura completa");
 
     private string NetworksFooterText() =>
-        L("Evidence only: nothing is decided or blocked from this view.", "Solo evidencia: desde esta vista no se decide ni se bloquea nada.") +
+        L("Evidence only: nothing here is blocked until you right-click it and confirm.", "Solo evidencia: nada se bloquea hasta que haces clic derecho y lo confirmas.") +
         " · " + FirewallMarks.Status(blocks, spanish);
 
     /// <summary>The networks still listed with "Pending only": what is left, so its rank and its 80/20 are recounted.</summary>

@@ -209,6 +209,7 @@ presupuesto de tokens de entrada de pago que la CLI.
 | Concentración por origen | Periodo; qué redes y direcciones concentran más inicios de sesión fallidos y señales de ataque web, cuáles aparecen en ambos grupos y qué huecos afectan la clasificación |
 | Investigar un origen | Dirección IP, red IPv4 `/24` o IPv6 `/64` sin bits de host; historial y decisiones registradas sobre el origen |
 | Ataques a un sitio de IIS | ID numérico del sitio de IIS y periodo; qué se sondeó, qué recibió `2xx` y qué debería revisar el responsable |
+| Qué bloquear ahora | Periodo; qué orígenes siguen atacando por Escritorio remoto, SQL Server o la web y aún no bloquean tus reglas, en qué orden y qué revisar antes. El analista nombra **Bloquear en el firewall…** del escritorio y nunca bloquea ni escribe el comando ([ADR 0015](adr/0015-bloquear-desde-el-escritorio.md)) |
 | Lista de bloqueo web | Sin datos de entrada; qué direcciones califican para tu regla `WPShield web`, cuántas no tiene aún, si está encendida y qué revisar antes de aplicarla. El analista nombra `wpshield proposals --web` y nunca escribe el comando del firewall ([ADR 0014, enmienda 9](adr/0014-analisis-y-propuestas.md)) |
 | Salud y exposición del host | Sin datos de entrada; salud del host, qué deja abierto el firewall a cualquier dirección y cambios en cuentas, servicios y tareas |
 | Revisar decisiones en Monitor | Periodo; qué orígenes vuelven al caducar sus decisiones y cuáles de los protegidos merecen revisión |

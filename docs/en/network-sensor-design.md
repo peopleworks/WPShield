@@ -47,11 +47,20 @@ failed logons and then follows new ones live:
 - **RdpCoreTS 140** (`Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational`). With NLA,
   Windows often writes 4625 without the client address; Remote Desktop's own record carries it. A
   4625 and a 140 for the same attempt, within two seconds, are counted once: the one with the
-  address is kept, and when both have it the 4625 is kept because it names the account.
+  address is kept, and when both have it the 4625 is kept because it names the account, marked as Remote Desktop.
 - **SQL Server 18456** (Windows Logs → Application), from every Database Engine instance on the host:
   failed SQL Server logins that came from the network. They are never paired with a Windows record,
   and their **Type** says `SQL`. A line under the cards says when the Application log could not
   be read or does not reach back over the whole window ([ADR 0009, amendment 3](adr/0009-deciding-what-to-block.md)).
+
+The **Type** column says what was attacked:
+
+| Type | What it means |
+| --- | --- |
+| `RDP` | Remote Desktop, confirmed: its own record (140) matches the attempt, or Windows gave logon type 10 |
+| `SQL` | A SQL Server login |
+| `RDP or SMB` | Logon type 3 with no record that tells them apart. Remote Desktop with NLA and SMB both fail as type 3. Beside a confirmed `RDP` it reads `network` |
+| `IIS basic`, `Local`, `Type N` | Logon types 8 and 2, and any other |
 
 The cards show failed attempts, distinct source addresses, the share of attempts on account names
 that do not exist (guessing, rather than a known user mistyping) and the last hour. The timeline

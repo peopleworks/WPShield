@@ -20,7 +20,8 @@
 | ¿Qué pools de aplicaciones se ejecutan como administrador, qué sitios web ejecutan PHP y qué raíces web tienen permisos amplios de escritura o se solapan con carpetas FTP? | `wpshield audit` (elevado) | Enumera los sitios WordPress que deben conservar PHP y advierte cuando otros sitios web lo ejecutan, incluso mediante asignaciones a nivel de sitio. Cambia la contraseña de una cuenta solo después de migrar todos los pools que la usan. Aplica los remedios a mano. [Auditoría](auditoria.md) |
 | ¿Cómo está este servidor: reinicios, postura, exposición, sesiones, qué ejecuta? | `wpshield host` (elevado) | Los datos del host que fotografía el recolector (ADR 0013): salud con los reinicios inesperados y su código de pantallazo y el nivel de parches (compilación, versión del kernel, última actualización acumulativa y los días transcurridos), sitios de IIS, la postura del audit ("grupos como administrador: N de M"), puertos en escucha con su exposición *según las reglas del Firewall de Windows* (rojo para SMB, RPC, SQL Server, MySQL, PostgreSQL, VNC y WinRM abiertos a cualquier dirección, cada uno con las reglas que lo abren), hasta dónde llegan los logs de Sistema, Seguridad y Aplicación y qué los llena, sesiones RDP con su dirección de origen, tus propias reglas de bloqueo del Firewall de Windows con sus puertos y direcciones (`blocks`), y las cuentas, servicios (marcados cuando están atascados en un bucle de arranque) y tareas que no son de Microsoft, con lo que cambió. Los argumentos nunca se guardan, solo marcas; los nombres completos de las cuentas solo se comparan, nunca se guardan. Cada dato muestra su antigüedad y estado; `--live` lee ahora y no escribe nada; `--all` añade las reglas detrás de todo puerto abierto (`ports`) o las tareas tranquilas de Microsoft (`inventory tasks`). Solo lectura: nada del servidor cambia. [Datos del host](datos-del-host.md) |
 | ¿Qué bloquearía WPShield y por qué? | `wpshield decisions --active` | Los registros del motor de decisiones en Monitor: no se bloquea nada. `would-block`, `protected`, `refused`, `report` y `expire`, con la regla, los recuentos y el vencimiento; sin `--active`, los de un rango con su cobertura. Los umbrales y la lista de permitidas son ajustes `defense.*`. Ejecuta con elevación y usa `--json` para scripts. [Decisiones](diseno-sensor-red.md#decisiones-monitor) |
-| ¿Qué debería bloquear yo, y cómo? | `wpshield proposals` (elevado) | ADR 0014. Propuestas construidas sobre las decisiones de "bloquearía" del motor: un objetivo contra el que decidió el motor queda `proposed` cuando atacó en `proposals.return_days` (2) días distintos, esté activo o no, o cuando lleva `proposals.observe_days` (7) observado y sigue activo en las últimas `proposals.still_active_hours` (48); dos direcciones propuestas de una misma /24 o /64 se convierten en una sola propuesta para la red. Nunca se propone (`refused`): nada de tu lista permitida, las direcciones de este servidor, un rango privado, una dirección con una sesión de Escritorio remoto, ni nada cuando la tabla de sesiones no se puede leer. `blocked` cuando lo cubre una regla tuya: grupo `WPShield`, un nombre que empieza por `WPShield` o un nombre que pongas en `firewall.rule_names`. `--commands powershell` o `netsh` imprime cada bloqueo con cómo deshacerlo y una fecha de revisión (`--ports 3389` lo limita); `--export cidr` o `csv` imprime la lista para el firewall de red de un proveedor. **WPShield nunca ejecuta un comando ni cambia el firewall: lo haces tú.** |
+| ¿Qué debería bloquear yo, y cómo? | `wpshield proposals` (elevado) | ADR 0014. Propuestas construidas sobre las decisiones de "bloquearía" del motor: un objetivo contra el que decidió el motor queda `proposed` cuando atacó en `proposals.return_days` (2) días distintos, esté activo o no, o cuando lleva `proposals.observe_days` (7) observado y sigue activo en las últimas `proposals.still_active_hours` (48); dos direcciones propuestas de una misma /24 o /64 se convierten en una sola propuesta para la red. Nunca se propone (`refused`): nada de tu lista permitida, las direcciones de este servidor, un rango privado, una dirección con una sesión de Escritorio remoto, ni nada cuando la tabla de sesiones no se puede leer. `blocked` cuando lo cubre una regla tuya: grupo `WPShield`, un nombre que empieza por `WPShield` o un nombre que pongas en `firewall.rule_names`. `--commands powershell` o `netsh` imprime cada bloqueo con cómo deshacerlo y una fecha de revisión (`--ports 3389` lo limita); `--export cidr` o `csv` imprime la lista para el firewall de red de un proveedor. **El comando nunca cambia el firewall: tú ejecutas lo que imprime**, o bloqueas desde el escritorio con un clic derecho ([ADR 0015](adr/0015-bloquear-desde-el-escritorio.md)). |
+| ¿Puedo bloquear a un atacante donde lo veo? | Clic derecho sobre él en **Ataques** y **Bloquear en el firewall…** (elevado) | ADR 0015. Tras una confirmación, WPShield crea una regla de bloqueo de entrada para esa dirección, o para su /24 o /64, en tu grupo `WPShield`, y la vuelve a leer. **Quitar mi bloqueo…** lo deshace. [Bloquear desde el escritorio](#bloquear-desde-el-escritorio) |
 | ¿Puedo bloquear las direcciones que atacan mis sitios, con un interruptor? | `wpshield proposals --web` (elevado), o **Ataques → Bloqueo web** en el escritorio | ADR 0014, enmienda 8. La lista de bloqueo web: una dirección que envió al menos `proposals.web_min_requests` (2) peticiones distintas, por sitio y ruta, en las que coincidió una regla que puntúa 100 por sí sola (`.env`, `.git`, la configuración de IIS, almacenes de credenciales, copias de respaldo, PHPUnit, un script dentro de `uploads` o de una carpeta de recursos), dentro de `proposals.web_days` (7). Las observaciones, las reglas que observan con 30, los sitios de `http.proxied_sites` y las direcciones protegidas nunca cuentan; la lista permitida, este servidor y los rangos privados se rechazan. Todo va a **una regla tuya, `WPShield web`, solo TCP 80 y 443**, así que nunca puede cortar el Escritorio remoto, SMB ni SQL Server. `--commands powershell` imprime la línea que la crea o la rellena (como mucho 1.000 direcciones; nunca una lista vacía; guarda la salida en un `.ps1` y ejecútalo, porque la línea es larga) y, como comentarios, el interruptor: `Disable-NetFirewallRule -DisplayName 'WPShield web'` la apaga y conserva la lista, `Enable-NetFirewallRule -DisplayName 'WPShield web'` la vuelve a encender. La lista dice si la regla existe, si está encendida y qué direcciones ya contiene. Un bloqueo dura unos `proposals.web_days`: una dirección bloqueada ya no envía peticiones, así que sale de la lista en una aplicación posterior, y vuelve tras dos peticiones distintas. Nunca cuenta como bloqueo de una dirección que intenta inicios de sesión. El escritorio muestra la misma lista, con **Guardar script…** y el interruptor para copiar ([Bloqueo web en el escritorio](#bloqueo-web-en-el-escritorio)), y el analista sabe en qué estado está cada dirección. **Los comandos los ejecutas tú; WPShield nunca.** |
 | ¿Qué está haciendo WPShield en este servidor ahora? | Abre **Protección** en el escritorio | Si el recolector registra (según el almacén de evidencia), el servicio `WPShield` al lado (solo lectura), el modo (Monitor: no se bloquea nada), qué sensores registran y los registros del motor de decisiones vigentes, de las últimas 24 horas y de 30 días, con búsqueda. Cada recuento es `—` si nadie pudo mirar, nunca 0. [Protección](diseno-sensor-red.md#protección) |
 | ¿Puedo etiquetar o permitir una dirección donde la veo? | Selecciónala en **Ataques** y elige **Etiquetar…** o **Permitir…** | Asigna la etiqueta de esa dirección exacta, o añade la dirección exacta (nunca su red) a `defense.allow` tras una confirmación que dice que el motor nunca decidirá contra ella y avisa con recuentos si parece un atacante. Requiere elevación y un motivo, y se registra como un cambio de Ajustes. [Etiquetar y Permitir](diseno-sensor-red.md#ataques) |
@@ -129,7 +130,8 @@ aplican: la lista cubre siempre los últimos `proposals.web_days` (7) días en t
 - **Copiar: apagar** y **Copiar: encender** ponen en el portapapeles `Disable-NetFirewallRule
   -DisplayName 'WPShield web'` o `Enable-NetFirewallRule`.
 
-Nada en la pestaña ejecuta un comando ni cambia el firewall.
+El script y el interruptor los ejecutas tú. Para bloquear una de estas direcciones en todos los puertos, haz clic derecho
+sobre ella y elige **Bloquear en el firewall…** ([más abajo](#bloquear-desde-el-escritorio)).
 
 ![La lista de bloqueo web muestra la regla WPShield web encendida, cuatro tarjetas con las direcciones de la lista y una tabla donde se rechaza una dirección de la lista de permitidas.](../assets/screenshots/web-block-es.png)
 
@@ -199,6 +201,45 @@ dos medidas por dirección. Un guion indica que falta evidencia de esa direcció
 Selecciona filas para ver qué proporción representaron en el periodo. **Ambos** muestra las dos
 medidas históricas. La pestaña ofrece evidencia de solo lectura.
 
+#### Bloquear desde el escritorio
+
+Haz clic derecho en un atacante y elige **Bloquear en el firewall…**. WPShield crea la regla de bloqueo en tu Firewall de
+Windows, en el grupo `WPShield`, después de que la confirmes. Funciona en **Ataques** (Escritorio remoto, SQL Server,
+SMB), **Web**, **Bloqueo web**, **Redes** y las direcciones de una red. Abre el escritorio como administrador: sin eso, el
+menú muestra los elementos deshabilitados y dice por qué.
+
+| Elemento del menú | Qué hace |
+| --- | --- |
+| **Bloquear … en el firewall…** | Bloquea la fila, o todas las que seleccionaste (como máximo 50 a la vez) |
+| **Bloquear su red …** | Bloquea la /24 (IPv4) o la /64 (IPv6) completa de la dirección |
+| **Quitar mi bloqueo de …** | Quita la regla que WPShield creó para exactamente esa dirección o red |
+
+**No pasa nada hasta que confirmas.** La confirmación muestra cada destino, qué pasará con él y cómo deshacerlo.
+
+![La confirmación pregunta si bloquear 203.0.113.22, dice que bloquea Escritorio remoto, SQL Server, SMB y los sitios web, y muestra que con 198.51.100.41 no hay nada que hacer porque una regla del operador ya la bloquea.](../assets/screenshots/block-es.png)
+
+- **Bloquea todo lo que llegue desde ahí**: Escritorio remoto, SQL Server, SMB y tus sitios web. Para una dirección que
+  solo debe perder los sitios, usa la [lista de bloqueo web](#bloqueo-web-en-el-escritorio).
+- **Rechaza** tu lista de permitidos, este servidor, los rangos privados, todo lo que sea más ancho que una /24 o una /64
+  y cualquier dirección o red con una sesión de Escritorio remoto abierta. Si no puede leer las sesiones, las reglas o los
+  ajustes, no bloquea nada.
+- **Avisa** cuando alguien inició sesión por Escritorio remoto desde ahí desde que arrancó Windows, y cuando el firewall
+  está apagado. Si ese inicio de sesión no fue tuyo, alguien entró: trátalo como un incidente, no solo como un bloqueo.
+- **No sabe quién usa SQL Server o un sitio.** Tu oficina aparece aquí si escribes mal una contraseña de SQL Server. Pon
+  antes tus propias direcciones en la lista de permitidos (**Permitir…**).
+- **La regla** se llama `WPShield block <destino>` y su descripción guarda los conteos, el día y una fecha de revisión. Es
+  la que imprime `wpshield proposals`. A mano: `Remove-NetFirewallRule -DisplayName 'WPShield block 203.0.113.22'`.
+- **«Listo» significa comprobado.** WPShield lee el firewall después de escribir. Una regla que no es exactamente la
+  pedida se quita, y un resultado que no pudo demostrar lo dice.
+- **Se leen hasta 200 reglas tuyas**, así que un bloqueo por encima de esa cifra se rechaza. Bloquea la red completa cuando
+  atacan varias de sus direcciones: una regla en lugar de muchas.
+
+La fila queda marcada **Bloqueada por ti** al instante. `wpshield host blocks`, el analista y las demás vistas ven la
+regla en la siguiente lectura del recolector, en menos de 15 minutos.
+
+**Pruébalo primero con una dirección que nadie usa**, como `203.0.113.7` en un laboratorio: bloquéala, búscala en el
+Firewall de Windows en el grupo `WPShield`, y quítala.
+
 #### Lo que ya bloqueaste
 
 La columna **Firewall** de **Ataques**, **Web**, **Redes**, las direcciones de una red y **Protección** muestra
@@ -214,8 +255,8 @@ bloquear después. Son proporciones de la lista, no del canal, y la nota bajo la
 cubierta en parte, o solo en algunos puertos, un protocolo o algunos perfiles del firewall, se marca y
 sigue en la lista. Sin una lectura completa de
 los últimos 45 minutos, **Solo lo pendiente** queda apagado y su descripción emergente dice por qué: una
-lectura que falta nunca se muestra como «no bloqueada». WPShield lee tus reglas; nunca las cambia
-(ADR 0014, enmienda 4).
+lectura que falta nunca se muestra como «no bloqueada» (ADR 0014, enmienda 4). WPShield solo cambia una regla
+cuando [bloqueas o desbloqueas desde el escritorio](#bloquear-desde-el-escritorio) y lo confirmas.
 
 #### ¿Funcionan tus bloqueos?
 
@@ -306,8 +347,8 @@ dotnet run --project tools/WPShield.Desktop.Demo -c Release
 ```
 
 La herramienta genera un almacén temporal con el esquema actual y un informe de auditoría sintético.
-Renderiza Centro de mando, Ataques, Web, Bloqueo web, Protección, Ajustes, Referencias de auditoría y el Analista de IA en inglés y
-español a 1440 × 900 y 96 DPI. Reemplaza los PNG de `docs/assets/screenshots/` cuando termina de
+Renderiza Centro de mando, Ataques, la confirmación de bloqueo, Web, Bloqueo web, Protección, Ajustes, Referencias de auditoría y el Analista de IA en inglés y
+español a 1440 × 900 y 96 DPI (la confirmación, a 640 × 420). Reemplaza los PNG de `docs/assets/screenshots/` cuando termina de
 renderizar todas las vistas y elimina los datos temporales. La captura contiene solo el contenido
 WPF alimentado por los datos sintéticos y usa la paleta clara nativa del escritorio. La captura del Analista de IA es una conversación guionizada: dos herramientas de solo lectura consultan la base sintética y la respuesta se arma con esos mismos fallos sintéticos, así que no se envía nada a ningún lado. La tarjeta para redes, `assets/social-preview.png`, se renderiza desde `tools/social-preview/social-preview.html` a exactamente 1280 × 640 en cualquier Chromium sin interfaz; vuelve a renderizarla cuando cambie la captura del analista en inglés.
 

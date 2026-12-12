@@ -23,7 +23,8 @@ public sealed record WebRuleCommands(string Apply, string On, string Off, string
 
 /// <summary>
 /// The commands of ADR 0014, section 4: one inbound block rule per target, with its undo and a review date.
-/// WPShield prints them; it never runs them, and nothing in this namespace can.
+/// WPShield prints them; it never runs them, and nothing in this namespace can. The desktop's own block action writes the
+/// same rule after a confirmation, from its own file (ADR 0015).
 /// </summary>
 /// <remarks>
 /// <b>Only generated values reach a command.</b> The target is parsed and printed again in canonical form; numbers and
@@ -202,6 +203,17 @@ public static class OperatorBlocks
             if (Range(entry) is { } range && Within(target, range.First, range.Last)) return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// Whether a rule's <c>RemoteAddresses</c> text is <paramref name="target"/> and nothing else, however the firewall writes
+    /// it. An empty text, <c>*</c>, a second entry or one WPShield cannot check is never an exact match.
+    /// </summary>
+    public static bool IsExactly(string? remoteAddresses, IPNetwork target)
+    {
+        if (string.IsNullOrWhiteSpace(remoteAddresses)) return false;
+        var entries = remoteAddresses.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return entries.Length == 1 && Range(entries[0]) is { } range && range.First.Equals(target.BaseAddress) && range.Last.Equals(Last(target));
     }
 
     /// <summary>

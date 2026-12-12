@@ -69,7 +69,11 @@ internal static class HostPortsReader
     }
 
     /// <summary>The policy in force, or <see langword="null"/> and why.</summary>
-    internal static (FirewallPolicy? Policy, string? Problem) ReadPolicy(CancellationToken cancellationToken)
+    /// <param name="outbound">
+    /// Whether outbound rules are read too. Only the desktop's block action asks: Windows removes a rule by its name
+    /// whatever its direction, so that name must be looked for among all of them.
+    /// </param>
+    internal static (FirewallPolicy? Policy, string? Problem) ReadPolicy(CancellationToken cancellationToken, bool outbound = false)
     {
         try
         {
@@ -87,8 +91,9 @@ internal static class HostPortsReader
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (rules.Count >= MaxRules) return (new FirewallPolicy(active, disabled, allow, rules), "firewall-rule-bound");
-                if (ComLateBound.GetInt(rule, "Direction") != 1) continue;
-                rules.Add(new FirewallRule(ComLateBound.GetBool(rule, "Enabled"), true, ComLateBound.GetInt(rule, "Action") == 1,
+                var inbound = ComLateBound.GetInt(rule, "Direction") == 1;
+                if (!inbound && !outbound) continue;
+                rules.Add(new FirewallRule(ComLateBound.GetBool(rule, "Enabled"), inbound, ComLateBound.GetInt(rule, "Action") == 1,
                     ComLateBound.GetInt(rule, "Protocol"), ComLateBound.GetString(rule, "LocalPorts"), ComLateBound.GetString(rule, "RemoteAddresses"),
                     ComLateBound.GetInt(rule, "Profiles"), ComLateBound.GetString(rule, "ApplicationName"), ComLateBound.GetString(rule, "Name"),
                     Optional(rule, "LocalAppPackageId"), Optional(rule, "LocalUserOwner"), Optional(rule, "ServiceName"),

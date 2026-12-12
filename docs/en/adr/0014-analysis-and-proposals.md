@@ -227,7 +227,7 @@ New catalog entries, audited, all `NextUse`:
 - **WPShield writes the rules itself.** Rejected. AGENTS.md and ADR 0005 keep the firewall manual. An
   elevated tool that writes firewall rules is a lever an attacker wants, and one wrong rule locks out
   the operator. A later ADR may revisit this, with a confirmation outside the model (ADR 0008,
-  section 2).
+  section 2). **[ADR 0015](0015-blocking-from-the-desktop.md) does**, for one rule at a time from the desktop.
 - **Thresholds counted directly over failed logons.** Rejected: a second vocabulary beside the
   engine's, tuned separately, disagreeing at the edges.
 - **A country allow-list for Remote Desktop.** Deferred.

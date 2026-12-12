@@ -70,8 +70,9 @@ ports, DNS or certificates. Never test blocking first on a production host.
    did not. Only live failed logons feed the engine; catch-up and IIS evidence do not. Keep
    Monitor on and do not turn these records into firewall changes. Do this before considering
    the [ADR 0014 proposals](adr/0014-analysis-and-proposals.md): `wpshield proposals` lists what you
-   might block yourself, with each command and its undo, and WPShield never runs them. Once you
-   block by hand, `.\wpshield.exe host blocks` reads your rules back within 15 minutes and lists the
+   might block yourself, with each command and its undo. You run them, or right-click the source in the desktop and
+   confirm ([Block from the desktop](operator-reference.md#block-from-the-desktop)). Once you
+   have blocked something, `.\wpshield.exe host blocks` reads your rules back within 15 minutes and lists the
    covered addresses seen again afterwards, and the desktop's **Pending only** shows what is left
    ([what you already blocked](operator-reference.md#what-you-already-blocked)). See
    [Decisions in Monitor](network-sensor-design.md#decisions-monitor).
