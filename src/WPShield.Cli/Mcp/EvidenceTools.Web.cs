@@ -40,8 +40,18 @@ internal sealed partial class EvidenceTools
     private const string SiteDetailWithheld =
         "Site names, request paths, user agents and remedies are withheld: the operator has not enabled mcp.detailed_records. Site IDs, counts and rule and observation IDs are complete.";
 
+    /// <summary>The most sites one answer ranks: the first <see cref="DefaultLimit"/>, and any other with an observation.</summary>
+    private const int MaxSitesListed = 40;
+    private const int RulesPerSite = 6;
+
     private const string AttackedSitesNote =
-        "attacked_sites counts signals: findings plus POSTs to wp-login.php and xmlrpc.php, protected addresses included and also counted apart. observations are not signals; a site that has only observations is listed after the attacked ones, because a stray .php file answered there. A site whose coverage is partial has a minimum, and a site whose log was not read is missing here, not quiet: coverage.sites says which. behind_proxy means every address in its log is the proxy's, so the attackers of that site are not known.";
+        "attacked_sites counts signals: findings plus POSTs to wp-login.php and xmlrpc.php, protected addresses included and also counted apart. observations are not signals; a site that has only observations is listed after the attacked ones, because a stray .php file answered there. A site whose coverage is partial has a minimum, and a site whose log was not read is missing here, not quiet: coverage.sites says which. behind_proxy means every address in its log is the proxy's, so the attackers of that site are not known. Volume is not danger: in rules, score is the rule's own and answered_2xx is how many of its requests the site answered.";
+
+    private const string AnsweredFilesNote =
+        "php_files_that_answered lists each stray .php file that answered 2xx (WEB-OBS-001), the latest first, one entry per site and path. It is how a webshell answers and also how some plugins do, so it says which file to look at, never that the site is compromised.";
+
+    private const string UnstoredNote =
+        "counted_only: findings and observations that were counted with no row of their own, because one address flooded a site within an hour or the rows were pruned. Counts per rule are then minimums, and the IIS log of that hour is where the paths are.";
 
     private const string NoSiteKnown =
         "The IIS log sensor has not run against this store: it knows no site. That is no data, not zero requests.";
@@ -86,6 +96,23 @@ internal sealed partial class EvidenceTools
             {
                 body["result"]!["attacked_sites"] = AttackedSites(web, period);
                 notes.Add(AttackedSitesNote);
+            }
+            var files = web.AnsweredFiles(period.From, period.To, siteId, DefaultLimit + 1);
+            if (files.Count > 0)
+            {
+                body["result"]!["php_files_that_answered"] = new JsonObject
+                {
+                    ["files"] = new JsonArray(files.Take(DefaultLimit).Select(f => (JsonNode)AnsweredFileNode(f, sites)).ToArray()),
+                    ["truncated"] = files.Count > DefaultLimit,
+                    ["paths_withheld"] = !access.DetailedRecords
+                };
+                notes.Add(AnsweredFilesNote);
+            }
+            var unstored = web.Unstored(period.From, period.To, siteId);
+            if (unstored is not { Findings: 0, Observations: 0 })
+            {
+                body["result"]!["counted_only"] = new JsonObject { ["findings"] = unstored.Findings, ["observations"] = unstored.Observations };
+                notes.Add(UnstoredNote);
             }
             notes.Add(WebObservations);
             notes.Add(WebBlockNote);
@@ -363,11 +390,14 @@ internal sealed partial class EvidenceTools
     {
         var map = web.SiteMap(period.From, period.To, daily: period.To - period.From > TimeSpan.FromHours(25));
         var listed = map.Sites.Where(s => s.Signals > 0 || s.Observations > 0).ToArray();
+        // A site where a stray PHP file answered is never cut off by twenty noisier ones.
+        var shown = listed.Where((s, i) => i < DefaultLimit || s.Observations > 0).Take(MaxSitesListed).ToArray();
+        var rules = web.SiteRules(period.From, period.To).ToLookup(rule => rule.SiteId);
         return new JsonObject
         {
             ["signals"] = map.Signals,
             ["sites_with_signals"] = listed.Count(s => s.Signals > 0),
-            ["sites"] = new JsonArray(listed.Take(DefaultLimit).Select(s =>
+            ["sites"] = new JsonArray(shown.Select(s =>
             {
                 var node = new JsonObject
                 {
@@ -378,6 +408,13 @@ internal sealed partial class EvidenceTools
                     ["wp_login_posts"] = s.LoginPosts,
                     ["xmlrpc_posts"] = s.XmlrpcPosts,
                     ["observations"] = s.Observations,
+                    ["rules"] = new JsonArray(rules[s.SiteId].Take(RulesPerSite).Select(r => (JsonNode)new JsonObject
+                    {
+                        ["id"] = Code(r.Id),
+                        ["score"] = r.Score,
+                        ["requests"] = r.Requests,
+                        ["answered_2xx"] = r.Answered
+                    }).ToArray()),
                     ["attacking_addresses"] = s.Addresses,
                     ["signals_from_protected_addresses"] = s.ProtectedSignals,
                     ["behind_proxy"] = s.Proxied,
@@ -392,8 +429,29 @@ internal sealed partial class EvidenceTools
                 if (access.DetailedRecords && s.Name is { } name) node["name"] = Untrusted(name, WebEvidenceWriter.MaxSiteNameLength);
                 return (JsonNode)node;
             }).ToArray()),
-            ["truncated"] = listed.Length > DefaultLimit || map.Truncated
+            ["truncated"] = listed.Length > shown.Length || map.Truncated
         };
+    }
+
+    private JsonObject AnsweredFileNode(WebAnsweredFile file, IReadOnlyList<WebSiteCoverage> sites)
+    {
+        var node = new JsonObject
+        {
+            ["site_id"] = file.SiteId,
+            ["requests"] = file.Requests,
+            ["posts"] = file.Posts,
+            ["addresses"] = file.Addresses,
+            ["address"] = file.Address is { } address ? Address(address) : null,
+            ["first"] = Iso(file.First),
+            ["last"] = Iso(file.Last)
+        };
+        if (access.DetailedRecords)
+        {
+            var name = sites.FirstOrDefault(s => s.SiteId == file.SiteId)?.Name;
+            node["site"] = name is null ? null : Untrusted(name, WebEvidenceWriter.MaxSiteNameLength);
+            node["path"] = Untrusted(file.Path, WebEvidenceWriter.MaxPathLength);
+        }
+        return node;
     }
 
     private JsonObject FindingNode(WebFindingRecord finding, IReadOnlyList<WebSiteCoverage> sites)

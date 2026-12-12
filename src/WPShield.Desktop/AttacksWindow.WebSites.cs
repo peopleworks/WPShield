@@ -32,6 +32,7 @@ public partial class AttacksWindow
     {
         /// <summary>Nobody read this site's log in the range: its counts are unknown, not zero.</summary>
         private bool Unknown => Site.Coverage == WebCellCoverage.None;
+        public long Id => Site.SiteId;
         public long? Signals => Unknown ? null : Site.Signals;
         public long? Findings => Unknown ? null : Site.Findings;
         public long? LoginPosts => Unknown ? null : Site.LoginPosts;
@@ -48,6 +49,8 @@ public partial class AttacksWindow
         WebAddressesMode.IsChecked = true;
 
         AddSiteColumn(L("Site", "Sitio"), L("Site", "Sitio"), nameof(WebSiteRow.Name), new(1.05, DataGridLengthUnitType.Star), 130, GridColumnKind.Text);
+        AddSiteColumn(L("IIS site ID, as the AI analyst and the W3SVC log folder name it", "ID del sitio de IIS, como lo nombran el asistente de IA y la carpeta de logs W3SVC"),
+            "ID", nameof(WebSiteRow.Id), new(44), 36, GridColumnKind.Number);
         AddSiteColumn(L("Attack signals (findings + login + XML-RPC)", "Señales de ataque (hallazgos + acceso + XML-RPC)"),
             L("Signals", "Señales"), nameof(WebSiteRow.Signals), new(90), 44, GridColumnKind.Number);
         AddSiteColumn(L("Share of every site's signals", "Proporción de las señales de todos los sitios"), "%", nameof(WebSiteRow.Share), new(60), 44,

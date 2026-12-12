@@ -134,6 +134,42 @@ public sealed partial class EvidenceToolsTests
         Assert.Null(only["peak"]);
     }
 
+    /// <summary>On a host with many sites, the one where a stray PHP file answered is the one that must not fall off the list.</summary>
+    [Fact]
+    public void ASiteWhereAPhpFileAnsweredIsNeverCutOffByNoisierSites()
+    {
+        Seed(extra: store =>
+        {
+            var hour = new DateTimeOffset(Now.Year, Now.Month, Now.Day, Now.Hour - 1, 0, 0, TimeSpan.Zero);
+            var counts = Enumerable.Range(1, 30).Select(i => new WebSiteCounts(i, hour, 900, 0, 0, 500 - i, 0, 0, 0, 1000))
+                .Append(new WebSiteCounts(50, hour, 90, 0, 0, 1, 24, 0, 0, 1000)).ToArray();
+            var answered = new WebHit(WebObservationIds.PhpOutsideEntryPoints, 0);
+            WebFinding Row(long site, string path, int status, WebHit hit) =>
+                new(hour.AddMinutes(5), site, "203.0.113.7", "GET", path, status, [hit], "agent", true, false, null);
+            new WebEvidenceWriter(store).Write(new WebBatch(
+                [Row(50, "/wp-content/plugins/synthetic/a.php", 200, answered), Row(1, "/.env", 404, new("EXPOSE-PATH-001", 60)),
+                 Row(1, "/a/.env", 200, new("EXPOSE-PATH-001", 60))], counts, [], []));
+        });
+
+        var answer = Ok(Tools().WebSummary("24h"));
+        var attacked = answer["result"]!["attacked_sites"]!;
+        var sites = attacked["sites"]!.AsArray();
+
+        Assert.Equal((21, 31, true), (sites.Count, (int)attacked["sites_with_signals"]!, (bool)attacked["truncated"]!));
+        Assert.Equal((50, 24), ((long)sites[^1]!["site_id"]!, (long)sites[^1]!["observations"]!));
+        var rule = Assert.Single(sites[0]!["rules"]!.AsArray())!;
+        Assert.Equal(("EXPOSE-PATH-001", 60, 2, 1), ((string)rule["id"]!, (int)rule["score"]!, (long)rule["requests"]!, (long)rule["answered_2xx"]!));
+
+        var files = answer["result"]!["php_files_that_answered"]!;
+        var file = Assert.Single(files["files"]!.AsArray())!;
+        Assert.Equal((50, 1, "203.0.113.7"), ((long)file["site_id"]!, (long)file["requests"]!, (string)file["address"]!));
+        Assert.True((bool)files["paths_withheld"]!);
+        Assert.Null(file["path"]);
+        Assert.DoesNotContain("synthetic", answer.ToJsonString(), StringComparison.Ordinal);
+        // 23 of the 24 answers have no row: the list says so instead of looking complete.
+        Assert.Equal(23, (long)answer["result"]!["counted_only"]!["observations"]!);
+    }
+
     [Fact]
     public void AnAttackedSitesNameLeavesOnlyWithDetailedRecords()
     {

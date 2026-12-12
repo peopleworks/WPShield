@@ -43,6 +43,41 @@ public sealed class WebSiteMapTests : IDisposable
     private WebSiteMap Map(TimeSpan range, bool daily = false, int limit = WebEvidenceQueries.MaxMapSites) =>
         new WebEvidenceQueries(store).SiteMap(Now - range, Now, daily, limit);
 
+    private static WebFinding Finding(long site, int minutesAgo, string path, int status, string address, string method, params WebHit[] hits) =>
+        new(Now.AddMinutes(-minutesAgo), site, address, method, path, status, hits, "agent", true, false, null);
+
+    /// <summary>Volume and danger are two questions: the score says how bad, and the status whether anyone answered.</summary>
+    [Fact]
+    public void ASitesRulesCarryTheirScoreAndHowManyRequestsWereAnswered()
+    {
+        var env = new WebHit("EXPOSE-PATH-001", 60);
+        var shell = new WebHit("WP-PATH-001", 100);
+        var answered = new WebHit(WebObservationIds.PhpOutsideEntryPoints, 0);
+        new WebEvidenceWriter(store).Write(new WebBatch(
+            [Finding(7, 5, "/.env", 404, "203.0.113.7", "GET", env), Finding(7, 6, "/a/.env", 200, "203.0.113.7", "GET", env),
+             Finding(7, 7, "/wp-content/uploads/x.php", 200, "203.0.113.8", "POST", shell, answered),
+             Finding(7, 9, "/wp-content/uploads/x.php", 200, "203.0.113.9", "GET", shell, answered),
+             Finding(4, 8, "/wp-content/plugins/synthetic/a.php", 200, "203.0.113.8", "GET", answered),
+             // Outside the range, and outside the whole hours it counts.
+             Finding(4, 60 * 30, "/old/.env", 200, "203.0.113.8", "GET", env)],
+            [Counts(7, Hour, findings: 304, observations: 26), Counts(4, Hour, observations: 1)], [], []));
+        var queries = new WebEvidenceQueries(store);
+
+        var rules = queries.SiteRules(Now.AddHours(-6), Now);
+        Assert.Equal([new(4, "WEB-OBS-001", 0, 1, 1), new(7, "WP-PATH-001", 100, 2, 2), new(7, "EXPOSE-PATH-001", 60, 2, 1),
+            new(7, "WEB-OBS-001", 0, 2, 2)], rules);
+        Assert.Equal(rules.Where(r => r.SiteId == 7), queries.SiteRules(Now.AddHours(-6), Now, 7));
+
+        var files = queries.AnsweredFiles(Now.AddHours(-6), Now);
+        Assert.Equal([new(7, "/wp-content/uploads/x.php", 2, 1, 2, null, Now.AddMinutes(-9), Now.AddMinutes(-7)),
+            new(4, "/wp-content/plugins/synthetic/a.php", 1, 0, 1, "203.0.113.8", Now.AddMinutes(-8), Now.AddMinutes(-8))], files);
+        Assert.Equal(4, Assert.Single(queries.AnsweredFiles(Now.AddHours(-6), Now, 4)).SiteId);
+
+        // Site 7 counted 304 findings and 26 observations; four and two have a row.
+        Assert.Equal(new WebUnstored(300, 24), queries.Unstored(Now.AddHours(-6), Now));
+        Assert.Equal(new WebUnstored(0, 0), queries.Unstored(Now.AddHours(-6), Now, 4));
+    }
+
     [Fact]
     public void TheMostAttackedSiteComesFirstAndEachRowAddsUpToThatSitesOwnSummary()
     {

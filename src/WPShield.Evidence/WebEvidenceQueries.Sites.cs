@@ -71,12 +71,28 @@ public sealed record WebSiteMap(DateTimeOffset HoursFrom, DateTimeOffset HoursTo
     public bool Truncated => SiteCount > Sites.Count;
 }
 
+/// <summary>What one rule or observation stored on one site.</summary>
+/// <param name="Score">The rule's own score; 0 for an observation.</param>
+/// <param name="Answered">Requests the site answered with a 2xx status: noise got no answer.</param>
+public sealed record WebSiteRule(long SiteId, string Id, int Score, long Requests, long Answered);
+
+/// <summary>A PHP file that answered 2xx and is not a WordPress entry point (<c>WEB-OBS-001</c>). The path is attacker-chosen text.</summary>
+/// <param name="Address">The address that asked for it, when only one did.</param>
+/// <param name="Posts">How many of the requests were POSTs, which is how a webshell is driven.</param>
+public sealed record WebAnsweredFile(long SiteId, string Path, long Requests, long Posts, long Addresses, string? Address,
+    DateTimeOffset First, DateTimeOffset Last);
+
+/// <summary>What was counted with no row of its own: an address that flooded a site in one hour, or rows already pruned.</summary>
+public sealed record WebUnstored(long Findings, long Observations);
+
 public sealed partial class WebEvidenceQueries
 {
     /// <summary>The most columns a map has: two days of hours, or that many days.</summary>
     public const int MaxSitePeriods = 48;
     public const int MaxMapSites = 500;
     private const int MaxSiteIntervals = 50_000;
+    private const int MaxSiteRuleScan = 20_000;
+    private const long HourMs = 3_600_000;
 
     /// <summary>
     /// Which sites were attacked, and when. Counted from the hourly totals of each site, so a site's row adds up to
@@ -138,6 +154,68 @@ public sealed partial class WebEvidenceQueries
         }).OrderByDescending(row => row.Signals).ThenByDescending(row => row.Observations).ThenBy(row => row.SiteId).ToArray();
         return new(FromHour(f), FromHour(t), daily, rows.Sum(row => row.Signals), rows.Length, periods,
             rows.Take(Math.Clamp(limit, 1, MaxMapSites)).ToArray());
+    }
+
+    /// <summary>
+    /// The stored findings of each site by rule and observation, over the same whole hours as <see cref="SiteMap"/>, the
+    /// highest score first. Minimums where <see cref="Unstored"/> is not zero.
+    /// </summary>
+    public IReadOnlyList<WebSiteRule> SiteRules(DateTimeOffset from, DateTimeOffset to, long? siteId = null)
+    {
+        var (f, t) = Hours(from, to);
+        using var command = store.Command($"""
+            SELECT site_id, rules, COUNT(*), SUM(status BETWEEN 200 AND 299) FROM web_findings
+            WHERE ts >= $f AND ts < $t{(siteId is null ? "" : " AND site_id = $site")} GROUP BY site_id, rules ORDER BY 3 DESC LIMIT $n;
+            """, null, ("$f", f * HourMs), ("$t", t * HourMs), ("$site", siteId), ("$n", MaxSiteRuleScan));
+        using var reader = command.ExecuteReader();
+        var totals = new Dictionary<(long Site, string Id), (int Score, long Requests, long Answered)>();
+        while (reader.Read())
+        {
+            foreach (var hit in ParseRules(reader.GetString(1)))
+            {
+                var key = (reader.GetInt64(0), hit.Id);
+                var (score, requests, answered) = totals.GetValueOrDefault(key);
+                totals[key] = (Math.Max(score, hit.Score), requests + reader.GetInt64(2), answered + reader.GetInt64(3));
+            }
+        }
+        return totals.Select(pair => new WebSiteRule(pair.Key.Site, pair.Key.Id, pair.Value.Score, pair.Value.Requests, pair.Value.Answered))
+            .OrderBy(rule => rule.SiteId).ThenByDescending(rule => rule.Score).ThenByDescending(rule => rule.Requests)
+            .ThenBy(rule => rule.Id, StringComparer.Ordinal).ToArray();
+    }
+
+    /// <summary>The stray PHP files that answered, the latest first. One per site and path, however often it was asked for.</summary>
+    public IReadOnlyList<WebAnsweredFile> AnsweredFiles(DateTimeOffset from, DateTimeOffset to, long? siteId = null, int limit = 100)
+    {
+        var (f, t) = Hours(from, to);
+        using var command = store.Command($"""
+            SELECT site_id, path, COUNT(*), SUM(method = 'POST'), COUNT(DISTINCT address), MIN(address), MIN(ts), MAX(ts) FROM web_findings
+            WHERE ts >= $f AND ts < $t{(siteId is null ? "" : " AND site_id = $site")} AND rules LIKE $observation
+            GROUP BY site_id, path ORDER BY MAX(ts) DESC, site_id, path LIMIT $n;
+            """, null, ("$f", f * HourMs), ("$t", t * HourMs), ("$site", siteId),
+            ("$observation", $"%{WebObservationIds.PhpOutsideEntryPoints}%"), ("$n", Math.Clamp(limit, 1, MaxFindings)));
+        using var reader = command.ExecuteReader();
+        var result = new List<WebAnsweredFile>();
+        while (reader.Read())
+            result.Add(new(reader.GetInt64(0), reader.GetString(1), reader.GetInt64(2), reader.GetInt64(3), reader.GetInt64(4),
+                reader.GetInt64(4) == 1 ? reader.GetString(5) : null, EvidenceStore.FromMs(reader.GetInt64(6)), EvidenceStore.FromMs(reader.GetInt64(7))));
+        return result;
+    }
+
+    /// <summary>How many findings and observations of a range are only a count, so a reader can say what its lists leave out.</summary>
+    public WebUnstored Unstored(DateTimeOffset from, DateTimeOffset to, long? siteId = null)
+    {
+        var (f, t) = Hours(from, to);
+        var site = siteId is null ? "" : " AND site_id = $site";
+        using var command = store.Command($"""
+            SELECT (SELECT COALESCE(SUM(findings), 0) FROM web_hourly_sites WHERE hour >= $f AND hour < $t{site})
+                   - (SELECT COALESCE(SUM(score > 0), 0) FROM web_findings WHERE ts >= $fm AND ts < $tm{site}),
+                   (SELECT COALESCE(SUM(observations), 0) FROM web_hourly_sites WHERE hour >= $f AND hour < $t{site})
+                   - (SELECT COUNT(*) FROM web_findings WHERE ts >= $fm AND ts < $tm{site} AND rules LIKE $observation);
+            """, null, ("$f", f), ("$t", t), ("$fm", f * HourMs), ("$tm", t * HourMs), ("$site", siteId),
+            ("$observation", $"%{WebObservationIds.PhpOutsideEntryPoints}%"));
+        using var reader = command.ExecuteReader();
+        reader.Read();
+        return new(Math.Max(0, reader.GetInt64(0)), Math.Max(0, reader.GetInt64(1)));
     }
 
     private static WebCellCoverage Covered(List<(DateTimeOffset From, DateTimeOffset To)> read, WebSitePeriod period, DateTimeOffset current,
