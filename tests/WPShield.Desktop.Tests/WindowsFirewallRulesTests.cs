@@ -43,6 +43,33 @@ public sealed class WindowsFirewallRulesTests
         Assert.True(ComLateBound.GetBool(rule, "Enabled"));
     }
 
+    /// <summary>A whole list of both kinds of address comes back as itself, on the web ports only, on or off as asked.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WindowsKeepsExactlyTheWebListOnTheRuleObject(bool enabled)
+    {
+        var addresses = WebList(WebBlockRule.MaxAddresses);
+        var rule = WindowsFirewallRules.CreateWeb(new(addresses, enabled, "WPShield web block list: test"));
+
+        Assert.True(WebBlockRule.HoldsExactly(ComLateBound.GetString(rule, "RemoteAddresses"), addresses));
+        Assert.Equal((WebBlockRule.Name, "80,443"), (ComLateBound.GetString(rule, "Name"), ComLateBound.GetString(rule, "LocalPorts")));
+        Assert.Equal((1, 0, 6), (ComLateBound.GetInt(rule, "Direction"), ComLateBound.GetInt(rule, "Action"), ComLateBound.GetInt(rule, "Protocol")));
+        Assert.Equal(enabled, ComLateBound.GetBool(rule, "Enabled"));
+    }
+
+    /// <summary>Windows takes an empty list without an error and reads it as everybody, so no list may ever be empty or odd.</summary>
+    [Fact]
+    public void AWebListWithoutAddressesOrWithAnythingElseIsNeverMade()
+    {
+        foreach (string[] addresses in (string[][])[[], [""], ["*"], ["Any"], ["203.0.113.0/24"], ["203.0.113.7", ""], ["203.0.113.7,203.0.113.8"], [.. WebList(WebBlockRule.MaxAddresses + 1)]])
+            Assert.Throws<ArgumentException>(() => WindowsFirewallRules.CreateWeb(new(addresses, true, "test")));
+    }
+
+    /// <summary>Documentation addresses only: IPv4 from RFC 5737, then IPv6 from RFC 3849.</summary>
+    private static string[] WebList(int count) =>
+        [.. Enumerable.Range(0, count).Select(i => i < 500 ? $"{(i < 250 ? "203.0.113" : "198.51.100")}.{i % 250 + 1}" : $"2001:db8::{i:x}")];
+
     /// <summary>An address nobody gave is the one mistake that blocks the whole world, so it cannot even become an object.</summary>
     [Theory]
     [InlineData("")]
@@ -81,6 +108,58 @@ public sealed class WindowsFirewallRulesTests
         }
     }
 
+    /// <summary>The rule the operator made with the printed script is replaced on a real firewall, keeps its switch, and holds a full list.</summary>
+    [WindowsFirewallWriteFact]
+    public void TheRealFirewallTakesTheWebListInPlaceOfTheScriptsRule()
+    {
+        var real = new WindowsFirewallRules();
+        var action = new FirewallBlocker(real, WPShield.SecurityMonitor.HostProbes.Protection, WPShield.SecurityMonitor.HostProbes.RemoteDesktopLogons,
+            () => new(WPShield.Evidence.Decisions.DefenseOptions.Default, [], 90), () => true, TimeProvider.System);
+        WPShield.Evidence.FirewallRule Web() => Assert.Single(real.Read().Policy!.Rules, WebBlockRule.Is);
+        Assert.DoesNotContain(real.Read().Policy!.Rules, WebBlockRule.Is);
+        try
+        {
+            var script = ProposalCommands.ForWebRule(["203.0.113.7", "203.0.113.8"], DateTimeOffset.UtcNow, 90, 7);
+            PowerShell(script.Apply);
+            PowerShell(script.Off);
+
+            string[] few = ["203.0.113.8", "2001:db8::9"];
+            var plan = action.PlanWeb(FirewallWebRuleTests.Listed(few));
+            Assert.Equal((null, false), (plan.Problem, plan.Enabled));
+            Assert.Equal(["203.0.113.7"], plan.Leaving);
+            var applied = action.ApplyWeb(plan, FirewallWebRuleTests.Listed(few));
+            Assert.Equal((BlockStatus.Done, null), (applied.Status, applied.Error));
+            Assert.False(Web().Enabled);
+            Assert.True(WebBlockRule.HoldsExactly(Web().RemoteAddresses, few));
+
+            // The switch the desktop copies still finds the rule, and a full list keeps it on.
+            PowerShell(script.On);
+            var full = WebList(WebBlockRule.MaxAddresses);
+            applied = action.ApplyWeb(action.PlanWeb(FirewallWebRuleTests.Listed(full)), FirewallWebRuleTests.Listed(full));
+            Assert.Equal((BlockStatus.Done, null), (applied.Status, applied.Error));
+            Assert.True(Web().Enabled && WebBlockRule.Shaped(Web()) && WebBlockRule.HoldsExactly(Web().RemoteAddresses, full));
+            Assert.True(action.PlanWeb(FirewallWebRuleTests.Listed(full)).Current);
+
+            // And the script still refills the rule the desktop made.
+            PowerShell(script.Apply);
+            Assert.True(WebBlockRule.HoldsExactly(Web().RemoteAddresses, ["203.0.113.7", "203.0.113.8"]));
+        }
+        finally
+        {
+            real.Remove(WebBlockRule.Name);
+        }
+    }
+
+    private static void PowerShell(string command)
+    {
+        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe",
+            ["-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference = 'Stop'; " + command])
+        { UseShellExecute = false, RedirectStandardError = true })!;
+        var error = process.StandardError.ReadToEnd();
+        Assert.True(process.WaitForExit(60_000), "PowerShell did not finish.");
+        Assert.True(process.ExitCode == 0, error);
+    }
+
     /// <summary>
     /// The write lives in one file of the desktop and is reached from one place. The service, the CLI, the MCP server and the
     /// analyst do not reference the desktop at all, so none of them can block anything (ADR 0015).
@@ -98,6 +177,8 @@ public sealed class WindowsFirewallRulesTests
         Assert.Equal(["WPShield.Desktop/FirewallRules.cs"], Mentioning("HNetCfg.FwRule"));
         Assert.Equal(["WPShield.Desktop/FirewallRules.cs"], Mentioning("BindingFlags.SetProperty"));
         Assert.Equal(["WPShield.Desktop/FirewallBlocker.cs", "WPShield.Desktop/FirewallRules.cs"], Mentioning("WindowsFirewallRules"));
+        Assert.Equal(["WPShield.Desktop/FirewallBlocker.WebRule.cs", "WPShield.Desktop/FirewallRules.cs"], Mentioning("PrepareWeb("));
+        Assert.Equal(["WPShield.Desktop/FirewallBlocker.WebRule.cs", "WPShield.Desktop/WebRuleWindow.xaml.cs"], Mentioning("ApplyWeb("));
         Assert.All(Directory.EnumerateFiles(root, "*.csproj", SearchOption.AllDirectories), project =>
             Assert.DoesNotContain("WPShield.Desktop.csproj\"", File.ReadAllText(project), StringComparison.Ordinal));
     }

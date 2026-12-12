@@ -19,8 +19,8 @@ namespace WPShield.Cli.Mcp;
 /// </para>
 /// <para>
 /// <b>Never the rule's address list, never a command.</b> An answer carries counts, the state of each address asked about,
-/// and refusal codes. The analyst names <c>wpshield proposals --web</c>; the script that applies the list comes only from
-/// the CLI or the desktop.
+/// and refusal codes. The analyst names the desktop's button and <c>wpshield proposals --web</c>; only the operator
+/// applies the list, from one or the other.
 /// </para>
 /// </remarks>
 internal sealed partial class EvidenceTools
@@ -34,9 +34,9 @@ internal sealed partial class EvidenceTools
         "special_address, private_range). These are the candidates the store supports: 'wpshield proposals --web' and the " +
         "desktop's Web block list also refuse this host's own addresses and any address holding a Remote Desktop session, " +
         "read live, and may list fewer. in_rule says whether the rule held the address at the last firewall reading: yes, " +
-        "no, or unknown when that reading is not current and complete. The operator applies the list by hand, with the " +
-        "script 'wpshield proposals --web --commands powershell' prints or the desktop's Save script; never write that " +
-        "command yourself. An address with in_rule yes is already blocked on TCP 80 and 443: never recommend blocking it " +
+        "no, or unknown when that reading is not current and complete. The operator applies the list: with Apply now " +
+        "in the desktop's Web block list, which asks for a confirmation, or with the script " +
+        "'wpshield proposals --web --commands powershell' prints; never write that command yourself. An address with in_rule yes is already blocked on TCP 80 and 443: never recommend blocking it " +
         "there again. Its other ports stay open, as firewall says.";
 
     private const string WebRuleNotCreated = "not_created";

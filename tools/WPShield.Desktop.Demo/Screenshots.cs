@@ -18,7 +18,7 @@ internal static class Screenshots
     private const int Height = 900;
     private const int Dpi = 96;
     private static readonly string[] Languages = ["en", "es"];
-    private static readonly string[] Views = ["command-center", "attacks", "block", "web", "web-sites", "web-block", "protection", "settings", "audit-references", "analyst"];
+    private static readonly string[] Views = ["command-center", "attacks", "block", "web", "web-sites", "web-block", "web-apply", "protection", "settings", "audit-references", "analyst"];
     private static readonly TimeProvider Clock = new DemoClock();
 
     internal static readonly IReadOnlyList<string> Filenames =
@@ -83,6 +83,14 @@ internal static class Screenshots
                 await block.LoadWebBlockAsync();
                 RequireContent(block.WebBlockRows.HasItems, "Web block list");
             });
+            // What Apply now opens: addresses that enter, and one blocked long enough ago to leave.
+            var apply = new WebRuleWindow(spanish, DemoFirewall.Blocker(Clock), new EvidenceWebStore(store, () => true, Clock.GetUtcNow,
+                () => (DemoData.FirewallRules, null), DemoData.Protection).ReadBlockList);
+            await Capture(apply, Output("web-apply"), async () =>
+            {
+                await apply.LoadAsync();
+                RequireContent(apply.Confirm.IsEnabled && apply.Changes.Items.Count == 3, "Apply the web block list");
+            }, 640, 520);
 
             var protection = new ProtectionWindow(spanish, new EvidenceProtectionStore(store, () => true),
                 () => new ServiceReading(ServiceState.Running), () => { }, () => { }, Clock);

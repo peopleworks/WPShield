@@ -1,6 +1,6 @@
 # ADR 0015 — Bloquear desde el escritorio: el operador hace clic, WPShield escribe una regla
 
-- **Estado:** Propuesto (2026-12-12). Solicitado por Pedro Hernández; fusionarlo lo acepta.
+- **Estado:** Aceptado (2026-12-12). Solicitado por Pedro Hernández. Enmienda 1 (2026-12-12): aplicar la lista de bloqueo web.
 - **Decisores:** Pedro Hernández (mantenedor)
 - **Afecta a:**
   - las tablas de ataques del escritorio, que ganan **Bloquear en el firewall…** y **Quitar mi bloqueo…**;
@@ -134,8 +134,58 @@ No hay ningún escritor nuevo en el almacén de evidencia, ni tabla nueva ni mig
 - **Que escriba el servicio, a petición del escritorio.** Rechazada. El servicio necesitaría permisos de administrador, y
   un canal local hacia él sería la palanca que este ADR evita.
 - **Bloquear cuando el analista lo recomiende.** Rechazada. La evidencia contiene texto escrito por el atacante.
-- **Botones para aplicar y encender o apagar `WPShield web`.** Aplazada. El mismo código podría hacerlo, pero esa regla se
-  rellena, así que necesita su propia respuesta a la regla vacía.
+- **Botones para aplicar y encender o apagar `WPShield web`.** Aplazada: esa regla contiene una lista, así que necesita su
+  propia respuesta a la regla vacía. La enmienda 1 la da para aplicar. El interruptor se sigue copiando.
+
+## Enmienda 1 - aplicar la lista de bloqueo web (2026-12-12, a petición de Pedro Hernández)
+
+Fusionarla la acepta. Responde a la alternativa que este ADR aplazó: un botón que aplique `WPShield web`, la única regla que
+contiene una lista. Mantenerla al día obligaba a guardar un script y ejecutarlo cada uno o dos días, y una lista que nadie
+aplica no bloquea a nadie.
+
+**Lo que hace el operador.** **Ataques → Bloqueo web → Aplicar ahora…** abre una confirmación, en los mismos términos de la
+sección 1. Muestra quién entra en la regla, **quién sale y podrá volver a llegar a los sitios**, y si la regla sigue
+encendida o apagada.
+
+**El peligro, medido.** Windows acepta una lista de direcciones vacía, o una coma suelta, sin dar error, y la guarda como
+`*`: todo el mundo. En una regla web encendida, eso deja fuera de servicio todos los sitios. Por eso:
+
+- **La regla se reemplaza; nunca se rellena.** La sección 2 sigue en pie: una regla se crea o se quita, nunca se edita.
+- **El orden es lo que la hace segura:**
+  1. La regla nueva se construye fuera de la directiva, con entre 1 y 1.000 direcciones individuales canónicas, y se
+     relee ahí. Debe tener exactamente esas direcciones, y solo en TCP 80 y 443. Si no, la regla anterior ni se tocó.
+  2. Se quita la regla anterior y se comprueba que ya no está.
+  3. Se añade la nueva y se relee. Solo se dice **Listo** cuando hay una única regla con ese nombre y es exactamente la
+     pedida.
+- **Todo fallo deja los sitios abiertos, o la regla anterior de vuelta.** Una regla nueva que no quedó como se escribió se
+  quita. La anterior se repone si era una lista de direcciones individuales, y nunca si bloqueaba a todo el mundo. Lo que
+  no se puede comprobar se informa como desconocido, con el comando que apaga la regla.
+
+**Solo lo que se mostró.** La lista, sus rechazos y la regla se vuelven a leer al confirmar. Una dirección que dejó de
+cumplir queda fuera, y una que entró en la lista después espera a la próxima vez. Si mientras tanto la regla ganó
+direcciones, no se escribe nada: perderían su bloqueo sin que nadie lo viera.
+
+**Se rechaza, con el motivo:** una lista vacía; una lista, un firewall o unos ajustes que no se pueden leer; varias reglas
+con ese nombre, porque Windows las quita por nombre; una regla con ese nombre que no es un bloqueo de entrada; una regla
+que algo más creó, quitó o amplió mientras la confirmación estaba abierta; que no quede sitio dentro de las 200 reglas.
+
+**Se avisa:** si alguien inició sesión por Escritorio remoto desde una dirección que se va a bloquear; si el firewall está
+apagado; si el sensor tiene huecos, porque una dirección puede salir solo porque nadie estaba mirando.
+
+**Lo que cuesta:**
+
+- Entre los pasos 2 y 3 la lista no bloquea a nadie, durante lo que tarda una lectura del firewall. Si el escritorio se
+  cierra ahí, la regla ya no está y los sitios quedan abiertos. Aplicar la lista otra vez la crea.
+- La regla se escribe entera, así que se pierde cualquier otro cambio que el operador le hiciera a mano. La confirmación lo
+  dice.
+
+**Lo que no cambia.** El interruptor se sigue copiando, no se pulsa. El script se queda, para un servidor sin escritorio y
+para cuando hay varias reglas con ese nombre. La sección 5 sigue en pie: un archivo escribe, una clase lo llama, y el
+analista solo nombra el botón.
+
+**Cómo se prueba.** Con un firewall en memoria y cada uno de los fallos de arriba. La máquina de CI lo hace en un Firewall
+de Windows real: crea la regla con el script, la apaga, aplica una lista, la enciende, aplica 1.000 direcciones y vuelve a
+ejecutar el script. Ningún servidor lo ha ejecutado todavía.
 
 ## Revisar esta decisión
 

@@ -471,7 +471,8 @@ parte: una dirección que una regla cierra hoy y que la evidencia volvió a ver 
 El operador pidió bloquear ya a los atacantes web, con un interruptor fácil de encender y apagar. El bloqueo automático
 espera al aplicador de la ADR 0006 y a sus ensayos, y esos ensayos existen porque el aplicador añade filtros WFP propios
 de WPShield. Una regla del Firewall de Windows es lo que el operador ya hace a mano en el mismo servidor, así que la
-lista web usa una. Él eligió la forma manual: WPShield sigue sin ejecutar nunca un comando.
+lista web usa una. Él eligió la forma manual: WPShield sigue sin ejecutar nunca un comando. Desde
+el [ADR 0015, enmienda 1](0015-bloquear-desde-el-escritorio.md), el escritorio también puede aplicar la lista tras una confirmación.
 
 **Quién entra en la lista.** Una dirección que envió, dentro de `proposals.web_days` (7), al menos
 `proposals.web_min_requests` (2, nunca menos) peticiones distintas, contadas por sitio y ruta normalizada, en las que
@@ -499,8 +500,8 @@ entre al catálogo con 100 cuenta sin una segunda lista.
 **Una regla.** `WPShield web`, grupo `WPShield`, de entrada, bloqueo, solo TCP 80 y 443, todos los perfiles, como mucho
 1.000 direcciones, primero las de más peticiones distintas. El firewall no documenta un límite; las herramientas que
 guardan listas de bloqueo en reglas las parten en mil. La lectura de `firewall_blocks` guarda 8.000 entradas y 160.000
-caracteres entre todas las reglas; una regla web llena ocupa 1.000 entradas y como mucho 40.000 caracteres, IPv6
-incluido. Limitada a los puertos web, nunca puede cortar el Escritorio remoto, SMB ni SQL Server, y la
+caracteres entre todas las reglas; una regla web llena ocupa 1.000 entradas y, si todas
+son IPv6, unos 75.000 caracteres, porque Windows devuelve cada una como un rango. Limitada a los puertos web, nunca puede cortar el Escritorio remoto, SMB ni SQL Server, y la
 preocupación de bloqueo propio de la sección 3 no aparece.
 
 **Los comandos, solo PowerShell.** `wpshield proposals --web --commands powershell` imprime:
@@ -556,6 +557,8 @@ través de `ProposalsCommand.ReadWeb`, así que las dos no pueden discrepar.
   marca de orden de bytes. Vuelve a leer la lista al guardar, así que una dirección que abrió una sesión desde que se
   leyó la pestaña queda rechazada antes de escribir nada. Cuando la lista está vacía está desactivado: una sola
   función, `WebBlockSet.Commands()`, decide por la CLI y por el escritorio.
+- **Aplicar ahora…** llegó después y es el único botón de aquí que cambia el firewall, tras una confirmación
+  ([ADR 0015, enmienda 1](0015-bloquear-desde-el-escritorio.md)). Su código está fuera del archivo de esta pestaña.
 - **Copiar: apagar / encender** pone el interruptor en el portapapeles. Nada se ejecuta: el código de la pestaña entra
   con las fuentes de propuestas en el escaneo que prohíbe iniciar un proceso, y el archivo lo escribe `ScriptFile`, que
   no hace otra cosa.

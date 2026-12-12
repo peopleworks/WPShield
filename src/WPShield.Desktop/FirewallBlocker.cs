@@ -117,7 +117,7 @@ internal sealed record BlockOutcome(IReadOnlyList<BlockResult> Results, Operator
 /// is removed, and what could not be proved is reported as unknown, never as done.
 /// </para>
 /// </remarks>
-internal sealed class FirewallBlocker(IFirewallRules firewall, Func<AddressProtection> protection, Func<RemoteDesktopLogons> logons,
+internal sealed partial class FirewallBlocker(IFirewallRules firewall, Func<AddressProtection> protection, Func<RemoteDesktopLogons> logons,
     Func<BlockSettings> settings, Func<bool> elevated, TimeProvider clock)
 {
     /// <summary>The most targets one confirmation covers: more than that is not read before it is confirmed.</summary>

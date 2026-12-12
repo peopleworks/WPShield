@@ -10,6 +10,8 @@ internal sealed class DemoFirewall : IFirewallRules
 
     public void Add(BlockRule rule) => throw new NotSupportedException();
 
+    public Action PrepareWeb(WebRule rule) => throw new NotSupportedException();
+
     public void Remove(string name) => throw new NotSupportedException();
 
     internal static FirewallBlocker Blocker(TimeProvider clock) => new(new DemoFirewall(), DemoData.Protection,

@@ -12,8 +12,9 @@ namespace WPShield.Desktop;
 /// <summary>
 /// The web block list (ADR 0014, amendment 8) in the desktop: the list <c>wpshield proposals --web</c> prints, read the
 /// same way - live from the Windows Firewall, the host's protection and the evidence store - when the tab opens and on
-/// Refresh, never on the live tick. WPShield proposes; the operator blocks. The buttons save the script the CLI prints or
-/// copy the switch, and nothing in this file starts a program or changes the firewall: the proposals source scan reads it.
+/// Refresh, never on the live tick. WPShield proposes; the operator blocks. The buttons here save the script the CLI prints
+/// or copy the switch, and nothing in this file starts a program or changes the firewall: the proposals source scan reads
+/// it. <b>Apply now…</b> lives in its own file and only opens the confirmation (ADR 0015, amendment 1).
 /// </summary>
 public partial class AttacksWindow
 {
@@ -129,8 +130,8 @@ public partial class AttacksWindow
     private string WebBlockRuleCaption => L($"Your rule '{WebBlockRule.Name}' · TCP 80 and 443 only, so it can never cut Remote Desktop, SMB or SQL Server",
         $"Tu regla '{WebBlockRule.Name}' · solo TCP 80 y 443, así que nunca corta Escritorio remoto, SMB ni SQL Server");
 
-    private string WebBlockFooterText => L("WPShield proposes; you block. The script and the switch are yours to read and run. Right-click an address to block it on every port, with a confirmation.",
-        "WPShield propone; tú bloqueas. El script y el interruptor son tuyos para leer y ejecutar. Haz clic derecho en una dirección para bloquearla en todos los puertos, tras una confirmación.");
+    private string WebBlockFooterText => L("WPShield proposes; nothing is blocked until you confirm it. Right-click an address to block it on every port.",
+        "WPShield propone; nada se bloquea hasta que lo confirmas. Haz clic derecho en una dirección para bloquearla en todos los puertos.");
 
     private void RenderWebBlockUnread(string message)
     {
@@ -142,6 +143,7 @@ public partial class AttacksWindow
         WebBlockCards.ItemsSource = WebBlockMetrics(null).ToArray();
         WebBlockSave.IsEnabled = false;
         WebBlockSave.ToolTip = message;
+        RenderWebApply(null);
         // The switch does not need the store: an operator who cannot read the list may still need to turn the rule off.
         WebBlockCopyOff.IsEnabled = WebBlockCopyOn.IsEnabled = true;
         WebBlockNote.Text = "";
@@ -169,6 +171,7 @@ public partial class AttacksWindow
         WebBlockCards.ItemsSource = WebBlockMetrics(view).ToArray();
 
         var commands = set.Commands();
+        RenderWebApply(commands?.Addresses ?? 0);
         WebBlockSave.IsEnabled = commands is not null && !webBlockSaving;
         WebBlockSave.ToolTip = commands is null
             ? L("Nothing is listed, so there is nothing to apply: your rule, if you have one, keeps what it holds.",
@@ -180,8 +183,8 @@ public partial class AttacksWindow
 
         var lines = new List<string>
         {
-            L($"Read at {Minute(set.Now)} UTC, live from the Windows Firewall and the evidence store, when this tab opens and on Refresh. Requests of the last {options.Days} days to every site: an address is listed at {options.MinRequests} distinct requests (site and path) that a rule refuses on its own (score 100). It is refused when it is on the allow-list, private, one of this host's or holds a Remote Desktop session. A blocked address sends no more requests, so it leaves the rule {options.Days} days after it was blocked, at the next save and run.",
-                $"Leída a las {Minute(set.Now)} UTC, en vivo desde el Firewall de Windows y el almacén de evidencia, al abrir esta pestaña y al actualizar. Peticiones de los últimos {options.Days} días a todos los sitios: una dirección entra en la lista con {options.MinRequests} peticiones distintas (sitio y ruta) que una regla rechaza por sí sola (puntuación 100). Se rechaza si está en la lista de permitidas, es privada, es de este host o tiene una sesión de Escritorio remoto. Una dirección bloqueada ya no envía peticiones, así que sale de la regla {options.Days} días después de bloquearse, la próxima vez que guardes y ejecutes el script.")
+            L($"Read at {Minute(set.Now)} UTC, live from the Windows Firewall and the evidence store, when this tab opens and on Refresh. Requests of the last {options.Days} days to every site: an address is listed at {options.MinRequests} distinct requests (site and path) that a rule refuses on its own (score 100). It is refused when it is on the allow-list, private, one of this host's or holds a Remote Desktop session. A blocked address sends no more requests, so it leaves the rule {options.Days} days after it was blocked, the next time you apply the list.",
+                $"Leída a las {Minute(set.Now)} UTC, en vivo desde el Firewall de Windows y el almacén de evidencia, al abrir esta pestaña y al actualizar. Peticiones de los últimos {options.Days} días a todos los sitios: una dirección entra en la lista con {options.MinRequests} peticiones distintas (sitio y ruta) que una regla rechaza por sí sola (puntuación 100). Se rechaza si está en la lista de permitidas, es privada, es de este host o tiene una sesión de Escritorio remoto. Una dirección bloqueada ya no envía peticiones, así que sale de la regla {options.Days} días después de bloquearse, la próxima vez que apliques la lista.")
         };
         var gaps = set.Coverage.Count(interval => interval.Status != "collected");
         if (gaps > 0)
@@ -228,10 +231,10 @@ public partial class AttacksWindow
         var listed = set?.InState(WebBlockStates.Listed).ToArray();
         var fresh = listed?.Count(entry => !entry.InRule);
         yield return new(L("Listed", "En la lista"), Number(listed?.Length),
-            L("Addresses that go into your rule when you save and run the script.", "Direcciones que entran en tu regla al guardar y ejecutar el script."));
+            L("Addresses that go into your rule when you apply the list.", "Direcciones que entran en tu regla al aplicar la lista."));
         yield return new(L("Not in your rule yet", "Aún fuera de tu regla"), Number(fresh),
-            L("Listed addresses your rule does not hold yet: the next save and run adds them.",
-                "Direcciones de la lista que tu regla aún no tiene: el próximo script las añade."), fresh > 0);
+            L("Listed addresses your rule does not hold yet: applying the list adds them.",
+                "Direcciones de la lista que tu regla aún no tiene: aplicar la lista las añade."), fresh > 0);
         yield return new(L("Watching", "En observación"), Number(set?.InState(WebBlockStates.Watching).Count()),
             L("Fewer distinct requests so far than the list needs.", "Todavía con menos peticiones distintas de las que pide la lista."));
         yield return new(L("Addresses in your rule", "Direcciones en tu regla"),
@@ -246,16 +249,16 @@ public partial class AttacksWindow
     {
         null => (L($"The firewall rules could not be read ({DisplayText.Clean(problem ?? "unknown", 80)}): whether the rule exists, and what it holds, is not known.",
             $"No se pudieron leer las reglas del firewall ({DisplayText.Clean(problem ?? "unknown", 80)}): no se sabe si la regla existe ni qué contiene."), WebBlockTone.Warning),
-        { Exists: false } => (L("Not created yet. Save the script and run it: the first run creates the rule, switched on.",
-            "Aún no existe. Guarde el script y ejecútelo: la primera ejecución crea la regla, encendida."), WebBlockTone.Plain),
-        { EveryAddress: true } => (L("ON and blocking EVERY address: every site on this host is unreachable on TCP 80 and 443. Switch it off now (Copy: switch off), then save and run the list.",
-            "ENCENDIDA y bloqueando TODAS las direcciones: ningún sitio de este host responde por TCP 80 y 443. Apágala ya (Copiar: apagar) y luego guarda y ejecuta la lista."), WebBlockTone.Alert),
+        { Exists: false } => (L("Not created yet. Applying the list the first time creates it, switched on.",
+            "Aún no existe. Aplicar la lista la primera vez la crea, encendida."), WebBlockTone.Plain),
+        { EveryAddress: true } => (L("ON and blocking EVERY address: every site on this host is unreachable on TCP 80 and 443. Switch it off now (Copy: switch off), then apply the list.",
+            "ENCENDIDA y bloqueando TODAS las direcciones: ningún sitio de este host responde por TCP 80 y 443. Apágala ya (Copiar: apagar) y luego aplica la lista."), WebBlockTone.Alert),
         _ => ((rule.Enabled ? L($"ON · {rule.Addresses:N0} addresses blocked on TCP 80 and 443.", $"ENCENDIDA · {rule.Addresses:N0} direcciones bloqueadas en TCP 80 y 443.")
                 : L($"OFF · it keeps {rule.Addresses:N0} addresses and blocks none of them.", $"APAGADA · conserva {rule.Addresses:N0} direcciones y no bloquea ninguna.")) +
-            (rule.Rules > 1 ? " " + L($"{rule.Rules} rules carry the name, and the switch and the script change them all together.",
-                $"{rule.Rules} reglas llevan el nombre, y el interruptor y el script las cambian todas a la vez.") : "") +
-            (rule.Shaped ? "" : " " + L("It is no longer an inbound TCP 80 and 443 block: the next save and run restores that.",
-                "Ya no es un bloqueo de entrada TCP 80 y 443: el próximo script lo restaura.")),
+            (rule.Rules > 1 ? " " + L($"{rule.Rules} rules carry the name: the switch and the script change them all together, and Apply now waits until only one is left.",
+                $"{rule.Rules} reglas llevan el nombre: el interruptor y el script las cambian todas a la vez, y Aplicar ahora espera a que quede solo una.") : "") +
+            (rule.Shaped ? "" : " " + L("It is no longer an inbound TCP 80 and 443 block: applying the list restores that.",
+                "Ya no es un bloqueo de entrada TCP 80 y 443: aplicar la lista lo restaura.")),
             rule.Shaped ? WebBlockTone.Plain : WebBlockTone.Warning)
     };
 

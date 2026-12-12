@@ -597,6 +597,12 @@ se le ofrecía el `site` de las herramientas web.
   y las rutas siguen necesitando `mcp.detailed_records`; sin ellos el analista da el ID, y el escritorio muestra el nombre
   al lado.
 
+## Enmienda 11 - el analista nombra el botón que aplica la lista web (2026-12-12, con el ADR 0015, enmienda 1)
+
+El escritorio ya puede aplicar la lista de bloqueo web tras una confirmación. Las instrucciones y la nota de
+`web_block_list` nombran ese botón, **Aplicar ahora…**, y el script para un servidor sin escritorio. El analista no gana
+ninguna herramienta ni parámetro, sigue sin escribir ningún comando y sin aplicar nada, y no sale nada nuevo.
+
 ## Cuándo revisar esta decisión
 
 - Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el

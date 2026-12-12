@@ -63,7 +63,7 @@ internal static class DemoData
     [
         new FirewallRule(true, true, false, 256, null, "198.51.100.0/24", 7, null, "WPShield_RDP_BLOCK"),
         new FirewallRule(true, true, false, 256, null, "203.0.113.21", 7, null, "WPShield_WEB_BLOCK"),
-        new FirewallRule(true, true, false, 6, "80,443", "203.0.113.22,203.0.113.23", 7, null, WebBlockRule.Name, Group: "WPShield")
+        new FirewallRule(true, true, false, 6, "80,443", "203.0.113.22,203.0.113.23,203.0.113.77", 7, null, WebBlockRule.Name, Group: "WPShield")
     ];
 
     /// <summary>The demo host: one address of its own, and nobody connected over Remote Desktop.</summary>

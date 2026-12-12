@@ -565,6 +565,12 @@ findings up by site, the newest twenty can all come from one scanner, and the an
 - **Nothing new leaves.** Counts, site IDs, rule IDs and addresses already did. Site names and paths still need
   `mcp.detailed_records`; without them the analyst gives the ID, and the desktop shows the name beside it.
 
+## Amendment 11 - the analyst names the button that applies the web list (2026-12-12, with ADR 0015, amendment 1)
+
+The desktop can now apply the web block list after a confirmation. The instructions and the `web_block_list` note name that
+button, **Apply now…**, and the script for a host without the desktop. The analyst gains no tool and no parameter, still
+writes no command and applies nothing, and nothing new leaves.
+
 ## Revisiting this decision
 
 - After phase 1 has run for two weeks on the incident host: compare the digests with what the

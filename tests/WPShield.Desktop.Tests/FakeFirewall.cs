@@ -25,6 +25,12 @@ internal sealed class FakeFirewall : IFirewallRules
     internal Func<FirewallRule, FirewallRule?> Keep { get; set; } = rule => rule;
 
     internal bool AddDenied { get; set; }
+
+    /// <summary>What Windows keeps of each web rule added, in order; the last one answers for the rest.</summary>
+    internal List<Func<FirewallRule, FirewallRule?>> KeepWeb { get; } = [];
+
+    internal bool WebRefused { get; set; }
+    private int webAdds;
     internal bool RemoveDenied { get; set; }
 
     private int reads;
@@ -42,6 +48,25 @@ internal sealed class FakeFirewall : IFirewallRules
         // Windows writes an address back with its mask.
         var remote = rule.RemoteAddress.Contains('/', StringComparison.Ordinal) ? rule.RemoteAddress : rule.RemoteAddress + "/255.255.255.255";
         if (Keep(Blocking(rule.Name, remote) with { Description = rule.Description }) is { } kept) Rules.Add(kept);
+    }
+
+    public Action PrepareWeb(WebRule rule)
+    {
+        Writes.Add($"prepare web {(rule.Enabled ? "on" : "off")} {string.Join(",", rule.Addresses)}");
+        if (WebRefused) throw new InvalidOperationException();
+        // Windows writes an IPv4 address back with its mask, and an IPv6 one as a range of itself.
+        var remote = string.Join(",", WebBlockRule.Writable(rule.Addresses)
+            .Select(address => address.Contains(':', StringComparison.Ordinal) ? address + "-" + address : address + "/255.255.255.255"));
+        return () =>
+        {
+            Writes.Add("add web");
+            if (AddDenied) throw new UnauthorizedAccessException();
+            var written = new FirewallRule(rule.Enabled, true, false, 6, "80,443", remote, int.MaxValue, null, WebBlockRule.Name,
+                Group: ProposalCommands.Group, Description: rule.Description);
+            var keep = KeepWeb.Count == 0 ? static kept => kept : KeepWeb[Math.Min(webAdds, KeepWeb.Count - 1)];
+            webAdds++;
+            if (keep(written) is { } kept) Rules.Add(kept);
+        };
     }
 
     public void Remove(string name)

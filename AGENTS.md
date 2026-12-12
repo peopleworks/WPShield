@@ -44,6 +44,12 @@ Before modifying code:
   back and removes it unless it is exactly the one asked for. Only `FirewallRules.cs` in the desktop writes,
   and a test fails if the service, the CLI, the MCP server or the analyst ever names it. No test writes to
   the firewall of a developer's computer or a server.
+
+  **The same exception covers one list** (ADR 0015, amendment 1): on a confirmation that shows who enters and
+  who leaves, the desktop replaces `WPShield web`, inbound TCP 80 and 443 only, with the web block list.
+  Windows keeps an empty address list as "everybody", so the rule is never refilled: the new one is built and
+  checked outside the policy, then the old one is removed, and the new one is added and read back. A failure
+  leaves the sites open or the earlier list back. Never reorder those steps, and never write an unchecked list.
 - Never log credentials, cookies, authorization headers, nonces, tokens, full query strings, or complete request bodies.
 - Reject unknown hosts; do not configure a default backend.
 - Remove the whole untrusted forwarding set, not only `X-Forwarded-For`, `-Proto` and `-Host`. It
@@ -222,8 +228,8 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
 - **Host facts (ADR 0013) are snapshots the collector takes; their readers never trigger a live read.**
   `wpshield host --live` reads them from the host directly. `wpshield proposals` and the desktop's Web block
   list read the firewall rules and Remote Desktop sessions live, only when a person asks (the tab on opening
-  and on Refresh, never on the live tick). All of them write nothing. The desktop's block confirmation reads the
-  same two live, and is the only reader whose answer leads to a write (ADR 0015). The MCP tools and the analyst never
+  and on Refresh, never on the live tick). All of them write nothing. The desktop's two block confirmations
+  read the same two live, and are the only readers whose answer leads to a write (ADR 0015). The MCP tools and the analyst never
   read the host live: they answer from what the store holds. Schema 3 added the `host_*` tables.
   Every fact carries its status, and anything but `ok` names a reason and a remedy: unknown is never shown
   as none. Reads run in the background within a time budget; nothing they read reaches the decision engine.
