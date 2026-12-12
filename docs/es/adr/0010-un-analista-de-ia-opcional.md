@@ -557,6 +557,23 @@ ningún parámetro, así que el presupuesto del esquema estricto no cambia.
   si está encendida y qué revisar antes de aplicarla.
 - **La divulgación lo dice:** la lista de lo que sale nombra ahora si una dirección está en la lista de bloqueo web.
 
+## Enmienda 9 - el analista nombra el bloqueo del escritorio (2026-12-12, con el ADR 0015)
+
+El operador ya puede bloquear desde el escritorio con un clic derecho y una confirmación (ADR 0015). El analista tiene que
+saber que existe, y nada más cambia para él.
+
+- **El analista sigue siendo de solo lectura.** No gana ninguna herramienta ni ningún parámetro. No puede bloquear, y la
+  confirmación queda fuera del modelo.
+- **Las instrucciones dicen qué recomendar.** Un párrafo nuevo, fuera de las reglas numeradas, que no cambian, dice que:
+  - cuando valga la pena un bloqueo, el analista nombra el menú o `wpshield proposals`, y nunca escribe el comando;
+  - bloquea todos los puertos, también los sitios web;
+  - un bloqueo o un desbloqueo aparece en `firewall` solo tras la siguiente lectura del recolector, hasta 15 minutos
+    después.
+- **La nota de `firewall`** dice lo mismo, para cualquier cliente del servidor MCP.
+- **Una pregunta guiada,** **Qué bloquear ahora**, pregunta qué orígenes siguen atacando sin que los bloqueen las reglas
+  del operador, en qué orden y cuáles revisar antes.
+- **No sale nada nuevo.** Los nombres de las reglas siguen necesitando `mcp.host_details`, y sus direcciones nunca salen.
+
 ## Cuándo revisar esta decisión
 
 - Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el
