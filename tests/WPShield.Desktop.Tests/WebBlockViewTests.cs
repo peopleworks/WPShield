@@ -269,6 +269,74 @@ public sealed class WebBlockViewTests
         }, blocker: firewall.Blocker());
     }
 
+    /// <summary>The tab says who applies the list, and it never says "nothing happens until you confirm" when that is not so.</summary>
+    [Theory]
+    [InlineData(false, "Automatic is OFF", "Automatic is ON", "the rule changes only when you apply the list", "WPShield applies this list by itself")]
+    [InlineData(true, "El automático está APAGADO", "El automático está ENCENDIDO", "la regla solo cambia cuando aplicas la lista", "WPShield aplica esta lista solo")]
+    public Task TheTabSaysWhetherTheListAppliesItself(bool spanish, string off, string on, string offFooter, string onFooter) =>
+        Verify(Seed, [WebRule], async (window, reads) =>
+        {
+            Assert.Contains(off, window.WebBlockRuleText.Text, StringComparison.Ordinal);
+            Assert.Contains(offFooter, window.WebBlockFooter.Text, StringComparison.Ordinal);
+            Assert.NotNull(reads.Automatic);
+            WebRuleWindow? shown = null;
+            window.ShowWebRuleWindow = confirmation =>
+            {
+                shown = confirmation;
+                reads.Automatic.Turn(true);
+            };
+            await window.ApplyWebBlockAsync();
+            await window.LoadWebBlockAsync();
+
+            await shown!.LoadAsync();
+            Assert.Equal(Visibility.Visible, shown.AutomaticBox.Visibility);
+            shown.Close();
+            Assert.Contains(on, window.WebBlockRuleText.Text, StringComparison.Ordinal);
+            Assert.Contains(onFooter, window.WebBlockFooter.Text, StringComparison.Ordinal);
+        }, spanish, blocker: new FakeFirewall { Rules = { WebRule } }.Blocker());
+
+    /// <summary>
+    /// When the open sessions cannot be read every address is refused. That empty list is a check nobody could make, never
+    /// "nothing is listed", and both the confirmation and the refresh say so.
+    /// </summary>
+    [Fact]
+    public void AnUnreadableSessionTableIsNeverAnEmptyList()
+    {
+        using var fixture = new StoreFixture();
+        using (var store = EvidenceStore.OpenForWriting(fixture.Path))
+        {
+            Seed(store);
+            new EvidenceWriter(store).BeginCoverage(WebEvidenceWriter.SiteSource(4), Now.AddDays(-8), Now);
+        }
+        var made = WebRule with { Description = ProposalCommands.WebDescription([InRule], Now.AddDays(-1), 90, 7) };
+        var firewall = new FakeFirewall { Rules = { made } };
+        WebRuleProblem? Problem(RemoteDesktopSnapshot sessions, bool alone)
+        {
+            var list = Store(fixture.Path, firewall.Rules, new Reads(), sessions).ReadBlockList;
+            return (alone ? firewall.Blocker().PlanRefresh(list) : firewall.Blocker().PlanWeb(list)).Problem;
+        }
+
+        foreach (var alone in new[] { true, false })
+        {
+            Assert.Null(Problem(RemoteDesktopSnapshot.Of([]), alone));
+            Assert.Equal(WebRuleProblem.ProtectionUnreadable, Problem(RemoteDesktopSnapshot.Unreadable("synthetic"), alone));
+        }
+    }
+
+    /// <summary>With nothing listed there is nothing to apply, and the way to turn the refresh off must still open.</summary>
+    [Fact]
+    public Task WithNothingListedTheConfirmationStillOpensToTurnItOff() =>
+        Verify(store =>
+        {
+            Finding(store, Watched, "/.env", 4);
+            new EvidenceSettings(store).Set(ProposalSettings.WebAuto, "true", "test", "synthetic", confirmed: true);
+        }, [WebRule], (window, _) =>
+        {
+            Assert.True(window.WebBlockApply.IsEnabled);
+            Assert.Contains("where the automatic refresh is turned off", (string)window.WebBlockApply.ToolTip, StringComparison.Ordinal);
+            return Task.CompletedTask;
+        }, blocker: new FakeFirewall { Rules = { WebRule } }.Blocker());
+
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -307,6 +375,7 @@ public sealed class WebBlockViewTests
         public int Firewall;
         public int Protection;
         public bool Fail;
+        public WebAutomaticSwitch Automatic = null!;
     }
 
     private static EvidenceWebStore Store(string path, IReadOnlyList<FirewallRule>? rules, Reads reads, RemoteDesktopSnapshot sessions) =>
@@ -329,11 +398,11 @@ public sealed class WebBlockViewTests
         {
             using var fixture = new StoreFixture();
             using (var store = EvidenceStore.OpenForWriting(fixture.Path)) seed(store);
-            var reads = new Reads();
+            var reads = new Reads { Automatic = new(fixture.Path, () => true, () => "test") };
             var window = new AttacksWindow(spanish, end => new AuthFailureSnapshot(end.AddDays(-1), end, [],
                 [new(AuthFailureFeed.SecurityChannel, "read", null, null, end.AddDays(-3), 0)]),
                 (_, _) => new NoWatch(), null, new EvidenceSettingsStore(fixture.Path, () => true, () => "test"),
-                Store(fixture.Path, rules, reads, sessions ?? RemoteDesktopSnapshot.Of([])), blocker: blocker);
+                Store(fixture.Path, rules, reads, sessions ?? RemoteDesktopSnapshot.Of([])), blocker: blocker, automatic: reads.Automatic);
             window.Live.IsChecked = false;
             window.Show();
             try

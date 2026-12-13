@@ -1,6 +1,9 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 using WPShield.Evidence.Decisions;
 
 namespace WPShield.Evidence.Proposals;
@@ -11,7 +14,7 @@ namespace WPShield.Evidence.Proposals;
 /// </summary>
 public static class WebBlockStates
 {
-    /// <summary>Enough requests no visitor makes: it goes into the operator's web rule when he next applies the list.</summary>
+    /// <summary>Enough requests no visitor makes: it goes into the operator's web rule the next time the list is applied.</summary>
     public const string Listed = "listed";
 
     /// <summary>Such requests, but fewer than <see cref="WebBlockOptions.MinRequests"/> distinct ones: watched, not listed.</summary>
@@ -51,6 +54,13 @@ public sealed record WebBlockSet(DateTimeOffset Now, DateTimeOffset From, WebBlo
 {
     public IEnumerable<WebBlockEntry> InState(string state) => Entries.Where(entry => entry.State == state);
 
+    /// <summary>
+    /// Whether the sensor read at least one site's log within the last <see cref="WebBlockRule.RefreshEvery"/>. A gap in the past is not this: an
+    /// address missing from it leaves the rule as it would have anyway, but while nobody is reading, nobody may say that an
+    /// address stopped attacking.
+    /// </summary>
+    public bool Recording { get; init; }
+
     /// <summary>What goes into the rule: the listed addresses, most requests first, at most <see cref="WebBlockRule.MaxAddresses"/>.</summary>
     public IReadOnlyList<string> RuleAddresses() =>
         [.. InState(WebBlockStates.Listed).Take(WebBlockRule.MaxAddresses).Select(entry => entry.Address)];
@@ -69,10 +79,10 @@ public sealed record WebBlockSet(DateTimeOffset Now, DateTimeOffset From, WebBlo
 
 /// <summary>
 /// The one firewall rule the web block list lives in (ADR 0014, amendment 8): inbound, block, TCP 80 and 443 only, so it
-/// can never cut Remote Desktop, SMB or SQL Server. The operator makes it, fills it, and switches it on and off; WPShield
-/// prints the commands and reads the rule back.
+/// can never cut Remote Desktop, SMB or SQL Server. The operator fills it, from the desktop or with the printed commands, and
+/// switches it on and off; once the operator turns the automatic refresh on, the desktop keeps its list up to date (ADR 0016).
 /// </summary>
-public static class WebBlockRule
+public static partial class WebBlockRule
 {
     /// <summary>Its name. It starts with <c>WPShield</c> and joins the group, so section 5 reads it as the operator's.</summary>
     public const string Name = "WPShield web";
@@ -85,6 +95,9 @@ public static class WebBlockRule
     /// a thousand, and the host-fact read-back keeps up to 8,000 entries across every rule.
     /// </summary>
     public const int MaxAddresses = 1_000;
+
+    /// <summary>How often the desktop applies the list by itself once the operator turned that on (ADR 0016, stage 1).</summary>
+    public static readonly TimeSpan RefreshEvery = TimeSpan.FromMinutes(15);
 
     /// <summary>Switches the rule on, keeping its list. Text for the operator: WPShield never runs it.</summary>
     public const string SwitchOn = "Enable-NetFirewallRule -DisplayName '" + Name + "'";
@@ -191,6 +204,41 @@ public static class WebBlockRule
         return rule is { Inbound: true, Allow: false, Protocol: 6 } && PortsOf(rule.LocalPorts).SetEquals(Ports);
     }
 
+    /// <summary>
+    /// A short fingerprint of the addresses a rule names, in any order and however Windows wrote them. It goes into the rule's
+    /// description, so a later reader can tell whether the list is still the one WPShield made. It proves nothing against
+    /// somebody who wants to fake it, and nobody needs to: whoever can change the rule is already an administrator.
+    /// </summary>
+    public static string Fingerprint(IEnumerable<string> addresses)
+    {
+        ArgumentNullException.ThrowIfNull(addresses);
+        var text = string.Join(",", addresses.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes(text)))[..FingerprintLength];
+    }
+
+    /// <summary>
+    /// Whether a rule is still exactly as WPShield made it: an inbound block of TCP 80 and 443 on every profile, for any
+    /// program, naming the addresses its description says. Whether it is on is not part of it: the switch is the operator's.
+    /// A rule made before the fingerprint existed, or one whose description was edited, is not known to be untouched.
+    /// </summary>
+    public static bool Untouched(FirewallRule rule)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        return Shaped(rule) && (rule.Profiles & EveryProfile) == EveryProfile && Anything(rule.Application) && string.IsNullOrWhiteSpace(rule.Service) &&
+               Anything(rule.AppPackage) && Anything(rule.UserOwner) && !EveryAddress(rule.RemoteAddresses) &&
+               rule.Description is { Length: <= 1024 } description && FingerprintPattern().Match(description) is { Success: true } match &&
+               match.Groups[1].Value == Fingerprint(Named(rule.RemoteAddresses));
+    }
+
+    private const int FingerprintLength = 12;
+    private const int EveryProfile = 7;
+
+    [GeneratedRegex(@"; list ([0-9a-f]{12})$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+    private static partial Regex FingerprintPattern();
+
+    /// <summary>Whether a field that would narrow the rule to a program, a package or a user is empty. For a service, <c>*</c> narrows too.</summary>
+    private static bool Anything(string? narrowed) => string.IsNullOrWhiteSpace(narrowed) || narrowed.Trim() == "*";
+
     private static IEnumerable<string> Entries(string? remote) =>
         string.IsNullOrWhiteSpace(remote) ? [] : remote.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Take(10_000);
 
@@ -225,8 +273,9 @@ public sealed record WebBlockRuleState(bool Exists, bool Enabled, int Addresses,
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Not a decision, and never the engine's.</b> Nothing here writes to the store or reaches the decision engine. What
-/// comes out is a list a person reads and a command a person runs (ADR 0014, section 1).
+/// <b>Never the engine's.</b> Nothing here writes to the store or reaches the decision engine. What comes out is a list a
+/// person reads and applies (ADR 0014, section 1) or, once that person turned it on, one the desktop applies to the one web
+/// rule every 15 minutes (ADR 0016, stage 1).
 /// </para>
 /// <para>
 /// <b>Observations never count.</b> <c>WEB-OBS-*</c> have no score and are never enough to decide anything (ADR 0011,
@@ -305,7 +354,14 @@ public sealed class WebBlockQueries(EvidenceStore store)
             .ThenByDescending(entry => entry.Last)
             .ThenBy(entry => entry.Address, StringComparer.Ordinal)
             .ToArray();
-        return new(now, from, options with { MinRequests = minimum }, ordered, new WebEvidenceQueries(store).Coverage(from, now), truncated);
+        var sensor = new WebEvidenceQueries(store);
+        // Asked on its own, over the last minutes only: the window's coverage is bounded oldest first, so on a host with many
+        // sites and many restarts the newest intervals are the ones it could leave out.
+        // A whole refresh period, not the two minutes that mean "now" elsewhere: a service restarting is not a service stopped.
+        var lately = now - WebBlockRule.RefreshEvery;
+        var recording = sensor.Coverage(lately, now.AddMilliseconds(1)).Any(interval =>
+            interval.Source != WebEvidenceWriter.SensorSource && interval.Status == "collected" && interval.To >= lately);
+        return new(now, from, options with { MinRequests = minimum }, ordered, sensor.Coverage(from, now), truncated) { Recording = recording };
     }
 
     /// <summary>The rule IDs that scored <see cref="QualifyingScore"/> alone, parsed again from the stored text.</summary>

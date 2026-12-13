@@ -185,3 +185,11 @@ decide sobre ellos en Monitor: cada decisión queda registrada como "bloquearía
 firewall. Eso es evidencia y decisiones, no la aplicación de bloqueos en el firewall que esta ADR deja
 fuera de WPShield. Aplicar bloqueos llega solo con el aplicador de la ADR 0006, después de su
 validación y en su propio cambio.
+
+## Nota (2026-12-12)
+
+El escritorio ya escribe reglas de firewall cuando un operador las confirma
+([ADR 0015](0015-bloquear-desde-el-escritorio.md)) y, si el operador lo enciende, actualiza una de ellas solo:
+`WPShield web`, TCP 80 y 443 ([ADR 0016](0016-bloqueo-automatico.md), etapa 1). Esa regla no tiene interruptor de hombre
+muerto. No puede dejar fuera al operador, porque nunca cubre el puerto desde el que administra el servidor. El requisito
+sigue en pie para cualquier regla que sí pudiera.

@@ -18,7 +18,7 @@ internal static class Screenshots
     private const int Height = 900;
     private const int Dpi = 96;
     private static readonly string[] Languages = ["en", "es"];
-    private static readonly string[] Views = ["command-center", "attacks", "block", "web", "web-sites", "web-block", "web-apply", "protection", "settings", "audit-references", "analyst"];
+    private static readonly string[] Views = ["command-center", "attacks", "block", "web", "web-sites", "web-block", "web-apply", "web-automatic", "protection", "settings", "audit-references", "analyst"];
     private static readonly TimeProvider Clock = new DemoClock();
 
     internal static readonly IReadOnlyList<string> Filenames =
@@ -34,6 +34,7 @@ internal static class Screenshots
             string Output(string view) => workspace.FilePath($"{view}-{language}.png");
 
             var settings = new DemoSettings(store);
+            var automatic = new WebAutomaticSwitch(store, () => true, () => @"WPSHIELD-LAB\operator");
             var center = new CommandCenterView(spanish, new CommandCenterStore(store, () => true).Read, Clock.GetUtcNow);
             await Capture(new ListenerWindow(spanish, center), Output("command-center"), async () =>
             {
@@ -43,7 +44,7 @@ internal static class Screenshots
 
             AttacksWindow Attacks() => new(spanish, DemoData.RecentLogons, (_, _) => new NoWatch(),
                 new EvidenceAttackStore(store, () => true), settings, new EvidenceWebStore(store, () => true, Clock.GetUtcNow,
-                    () => (DemoData.FirewallRules, null), DemoData.Protection), Clock, blocker: DemoFirewall.Blocker(Clock));
+                    () => (DemoData.FirewallRules, null), DemoData.Protection), Clock, blocker: DemoFirewall.Blocker(Clock), automatic: automatic);
             var attacks = Attacks();
             await Capture(attacks, Output("attacks"), async () =>
             {
@@ -84,13 +85,22 @@ internal static class Screenshots
                 RequireContent(block.WebBlockRows.HasItems, "Web block list");
             });
             // What Apply now opens: addresses that enter, and one blocked long enough ago to leave.
-            var apply = new WebRuleWindow(spanish, DemoFirewall.Blocker(Clock), new EvidenceWebStore(store, () => true, Clock.GetUtcNow,
-                () => (DemoData.FirewallRules, null), DemoData.Protection).ReadBlockList);
+            WebRuleWindow Apply() => new(spanish, DemoFirewall.Blocker(Clock), new EvidenceWebStore(store, () => true, Clock.GetUtcNow,
+                () => (DemoData.FirewallRules, null), DemoData.Protection).ReadBlockList, automatic);
+            var apply = Apply();
             await Capture(apply, Output("web-apply"), async () =>
             {
                 await apply.LoadAsync();
                 RequireContent(apply.Confirm.IsEnabled && apply.Changes.Items.Count == 3, "Apply the web block list");
-            }, 640, 520);
+            }, 640, 640);
+            // The same window with the automatic refresh ticked: the sites and what to check come first. Nothing is stored.
+            var refresh = Apply();
+            await Capture(refresh, Output("web-automatic"), async () =>
+            {
+                await refresh.LoadAsync();
+                refresh.AutomaticChoice.IsChecked = true;
+                RequireContent(refresh.Confirm.IsEnabled && refresh.Changes.Items.Count > 3 && !automatic.IsOn(), "Turn the automatic refresh on");
+            }, 640, 760);
 
             var protection = new ProtectionWindow(spanish, new EvidenceProtectionStore(store, () => true),
                 () => new ServiceReading(ServiceState.Running), () => { }, () => { }, Clock);

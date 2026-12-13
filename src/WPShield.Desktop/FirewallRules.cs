@@ -43,7 +43,8 @@ internal interface IFirewallRules
 /// <para>
 /// It is internal to the desktop, which nothing references: the service, the CLI, the MCP server and the analyst cannot
 /// reach it, and a test checks that no other source names it. <see cref="FirewallBlocker"/> is its only caller, after an
-/// operator confirmed the target in <see cref="BlockWindow"/> or the web list in <see cref="WebRuleWindow"/>.
+/// operator confirmed the target in <see cref="BlockWindow"/> or the web list in <see cref="WebRuleWindow"/>. The operator
+/// can let <see cref="WebBlockRefresher"/> repeat the second one, and only that one (ADR 0016, stage 1).
 /// </para>
 /// <para>
 /// <b>The address is set and read back before the rule is added.</b> A block rule with no remote address blocks every

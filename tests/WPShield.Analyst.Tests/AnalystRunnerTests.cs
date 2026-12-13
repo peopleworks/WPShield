@@ -553,6 +553,9 @@ public sealed class AnalystRunnerTests : IDisposable
             Assert.Contains("`wpshield proposals --web`", prompt, StringComparison.Ordinal);
             Assert.Contains("never write that firewall command yourself", prompt, StringComparison.Ordinal);
             Assert.Contains("in_rule is yes is already blocked on TCP 80 and 443", prompt, StringComparison.Ordinal);
+            // ADR 0016, stage 1: the switch is not the refresh working, and the analyst never turns it on.
+            Assert.Contains(FormattableString.Invariant($"by itself every {WPShield.Evidence.Proposals.WebBlockRule.RefreshEvery.TotalMinutes} minutes"), prompt, StringComparison.Ordinal);
+            Assert.Contains("never say that it is working", prompt, StringComparison.Ordinal);
         }
     }
 

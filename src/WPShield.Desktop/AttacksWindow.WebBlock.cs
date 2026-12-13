@@ -12,9 +12,9 @@ namespace WPShield.Desktop;
 /// <summary>
 /// The web block list (ADR 0014, amendment 8) in the desktop: the list <c>wpshield proposals --web</c> prints, read the
 /// same way - live from the Windows Firewall, the host's protection and the evidence store - when the tab opens and on
-/// Refresh, never on the live tick. WPShield proposes; the operator blocks. The buttons here save the script the CLI prints
-/// or copy the switch, and nothing in this file starts a program or changes the firewall: the proposals source scan reads
-/// it. <b>Apply now…</b> lives in its own file and only opens the confirmation (ADR 0015, amendment 1).
+/// Refresh, never on the live tick. The buttons here save the script the CLI prints or copy the switch, and nothing in this
+/// file starts a program or changes the firewall: the proposals source scan reads it. <b>Apply now…</b> lives in its own file
+/// and only opens the confirmation (ADR 0015, amendment 1), which is also where the automatic refresh is turned on (ADR 0016).
 /// </summary>
 public partial class AttacksWindow
 {
@@ -130,8 +130,16 @@ public partial class AttacksWindow
     private string WebBlockRuleCaption => L($"Your rule '{WebBlockRule.Name}' · TCP 80 and 443 only, so it can never cut Remote Desktop, SMB or SQL Server",
         $"Tu regla '{WebBlockRule.Name}' · solo TCP 80 y 443, así que nunca corta Escritorio remoto, SMB ni SQL Server");
 
-    private string WebBlockFooterText => L("WPShield proposes; nothing is blocked until you confirm it. Right-click an address to block it on every port.",
-        "WPShield propone; nada se bloquea hasta que lo confirmas. Haz clic derecho en una dirección para bloquearla en todos los puertos.");
+    private string WebBlockFooterText => (webBlockView is { Automatic: true }
+            ? L("Automatic is on: WPShield applies this list by itself.", "El automático está encendido: WPShield aplica esta lista solo.")
+            : L("WPShield proposes; the rule changes only when you apply the list.", "WPShield propone; la regla solo cambia cuando aplicas la lista.")) + " " +
+        L("Right-click an address to block it on every port.", "Haz clic derecho en una dirección para bloquearla en todos los puertos.");
+
+    /// <summary>The operator's switch, and what it does not say: this tab cannot see whether the refresh works.</summary>
+    private string AutomaticLine(bool on) => on
+        ? L($"Automatic is ON: WPShield applies the list every {WebBlockRule.RefreshEvery.TotalMinutes:N0} minutes while it is open as administrator. The command center shows the last check.",
+            $"El automático está ENCENDIDO: WPShield aplica la lista cada {WebBlockRule.RefreshEvery.TotalMinutes:N0} minutos mientras está abierto como administrador. El centro de mando muestra la última comprobación.")
+        : L("Automatic is OFF. Apply now… can turn it on.", "El automático está APAGADO. Aplicar ahora… permite encenderlo.");
 
     private void RenderWebBlockUnread(string message)
     {
@@ -166,12 +174,12 @@ public partial class AttacksWindow
         WebBlockElevate.Visibility = Visibility.Collapsed;
         WebBlockRuleTitle.Text = WebBlockRuleCaption;
         var (ruleText, tone) = RuleStateText(view.Rule, view.FirewallProblem);
-        WebBlockRuleText.Text = ruleText;
+        WebBlockRuleText.Text = automatic is null ? ruleText : ruleText + Environment.NewLine + AutomaticLine(view.Automatic);
         SetWebBlockTone(tone);
         WebBlockCards.ItemsSource = WebBlockMetrics(view).ToArray();
 
         var commands = set.Commands();
-        RenderWebApply(commands?.Addresses ?? 0);
+        RenderWebApply(view.Unchecked ? null : commands?.Addresses ?? 0, view.Automatic);
         WebBlockSave.IsEnabled = commands is not null && !webBlockSaving;
         WebBlockSave.ToolTip = commands is null
             ? L("Nothing is listed, so there is nothing to apply: your rule, if you have one, keeps what it holds.",
@@ -183,8 +191,8 @@ public partial class AttacksWindow
 
         var lines = new List<string>
         {
-            L($"Read at {Minute(set.Now)} UTC, live from the Windows Firewall and the evidence store, when this tab opens and on Refresh. Requests of the last {options.Days} days to every site: an address is listed at {options.MinRequests} distinct requests (site and path) that a rule refuses on its own (score 100). It is refused when it is on the allow-list, private, one of this host's or holds a Remote Desktop session. A blocked address sends no more requests, so it leaves the rule {options.Days} days after it was blocked, the next time you apply the list.",
-                $"Leída a las {Minute(set.Now)} UTC, en vivo desde el Firewall de Windows y el almacén de evidencia, al abrir esta pestaña y al actualizar. Peticiones de los últimos {options.Days} días a todos los sitios: una dirección entra en la lista con {options.MinRequests} peticiones distintas (sitio y ruta) que una regla rechaza por sí sola (puntuación 100). Se rechaza si está en la lista de permitidas, es privada, es de este host o tiene una sesión de Escritorio remoto. Una dirección bloqueada ya no envía peticiones, así que sale de la regla {options.Days} días después de bloquearse, la próxima vez que apliques la lista.")
+            L($"Read at {Minute(set.Now)} UTC, live from the Windows Firewall and the evidence store, when this tab opens and on Refresh. Requests of the last {options.Days} days to every site: an address is listed at {options.MinRequests} distinct requests (site and path) that a rule refuses on its own (score 100). It is refused when it is on the allow-list, private, one of this host's or holds a Remote Desktop session. A blocked address sends no more requests, so it leaves the rule {options.Days} days after it was blocked, the next time the list is applied.",
+                $"Leída a las {Minute(set.Now)} UTC, en vivo desde el Firewall de Windows y el almacén de evidencia, al abrir esta pestaña y al actualizar. Peticiones de los últimos {options.Days} días a todos los sitios: una dirección entra en la lista con {options.MinRequests} peticiones distintas (sitio y ruta) que una regla rechaza por sí sola (puntuación 100). Se rechaza si está en la lista de permitidas, es privada, es de este host o tiene una sesión de Escritorio remoto. Una dirección bloqueada ya no envía peticiones, así que sale de la regla {options.Days} días después de bloquearse, la próxima vez que se aplique la lista.")
         };
         var gaps = set.Coverage.Count(interval => interval.Status != "collected");
         if (gaps > 0)

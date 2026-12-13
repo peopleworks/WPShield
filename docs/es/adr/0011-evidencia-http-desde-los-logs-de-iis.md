@@ -36,7 +36,9 @@ gateway.
 pasa cada petición por las reglas de ruta. Guarda hallazgos y agregados acotados, nunca la petición.**
 Este ADR decide solo la evidencia. Las reglas del motor que conviertan esta evidencia en decisiones
 saldrán de una semana de datos, en una enmienda al ADR 0009. El bloqueo llegará por el mismo camino que
-las decisiones de inicio de sesión (el ADR 0006 y el ADR que conecte el motor con él).
+las decisiones de inicio de sesión (el ADR 0006 y el ADR que conecte el motor con él). *(Una sola cosa hecha con esta
+evidencia llega al firewall por otro camino: la lista de bloqueo web del operador, en una regla limitada a TCP 80 y 443
+([ADR 0016](0016-bloqueo-automatico.md), etapa 1). El motor sigue sin tomar nada de aquí.)*
 
 ### 1. Qué se lee y qué nunca se lee
 

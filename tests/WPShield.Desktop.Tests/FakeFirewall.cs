@@ -86,11 +86,12 @@ internal sealed class FakeFirewall : IFirewallRules
 
     /// <summary>A blocker over this firewall, with nobody connected unless told otherwise.</summary>
     internal FirewallBlocker Blocker(Func<RemoteDesktopSnapshot>? connections = null, RemoteDesktopLogons? logons = null,
-        Func<BlockSettings>? settings = null, bool elevated = true)
+        Func<BlockSettings>? settings = null, bool elevated = true, string? turn = null)
     {
         var recorded = logons ?? RemoteDesktopLogons.Of([], []);
         return new(this, () => new AddressProtection(() => [Host], connections ?? (() => RemoteDesktopSnapshot.Of([])), () => recorded), () => recorded,
-            settings ?? (() => new(DefenseOptions.Default, [], 90)), () => elevated, Clock);
+            settings ?? (() => new(DefenseOptions.Default, [], 90)), () => elevated, Clock, turn)
+        { TurnWait = TimeSpan.FromMilliseconds(50) };
     }
 
     /// <summary>The clock the window must share, so a reading taken "now" is current whatever day the tests run.</summary>

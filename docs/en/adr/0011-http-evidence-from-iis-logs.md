@@ -33,7 +33,9 @@ were chosen against a week of this host's own logs. Today they run only on gatew
 request-path rules on each request. It records findings and bounded aggregates, never the request
 itself.** This ADR decides evidence only. Engine rules that turn this evidence into decisions come
 from a week of data, in an amendment to ADR 0009. Enforcement comes through the same path as logon
-decisions (ADR 0006 and the ADR that connects the engine to it).
+decisions (ADR 0006 and the ADR that connects the engine to it). *(One thing built from this evidence reaches the firewall
+another way: the operator's web block list, in a rule limited to TCP 80 and 443
+([ADR 0016](0016-automatic-blocking.md), stage 1). The engine still takes nothing from here.)*
 
 ### 1. What is read, and what is never read
 

@@ -51,6 +51,13 @@ Before modifying code:
   Windows keeps an empty address list as "everybody", so the rule is never refilled: the new one is built and
   checked outside the policy, then the old one is removed, and the new one is added and read back. A failure
   leaves the sites open or the earlier list back. Never reorder those steps, and never write an unchecked list.
+
+  **One confirmation can turn on the refresh of that list, and only of that list** ([ADR 0016](docs/en/adr/0016-automatic-blocking.md),
+  stage 1): the open desktop then applies it every 15 minutes with the same code. Nobody is looking, so whatever the
+  confirmation would show as a warning writes nothing instead: an unreadable fact, a rule that is missing or was changed
+  by hand, no log being read, more than 200 new addresses. `proposals.web_auto` is turned on only by that confirmation
+  (`SettingDefinition.Confirmation`) and off from anywhere. The refresher is handed one function, never the writer, and only
+  `App` starts it: no window, test or tool may make one. On is not working: only the command center says that it works.
 - Never log credentials, cookies, authorization headers, nonces, tokens, full query strings, or complete request bodies.
 - Reject unknown hosts; do not configure a default backend.
 - Remove the whole untrusted forwarding set, not only `X-Forwarded-For`, `-Proto` and `-Host`. It
@@ -190,7 +197,9 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
   (SYSTEM, Administrators, the service SID, by SID); a directory created by the writer would inherit
   `ProgramData`, which every local user can read.
 - **History, never the source of a block.** Nothing restores blocks from `decisions` or feeds stored
-  history to the decision engine at start. ADR 0006's process-lifetime guarantee depends on it.
+  history to the decision engine at start. ADR 0006's process-lifetime guarantee depends on it. The one exception is
+  outside the engine: the web block list is built from the stored findings of the last `proposals.web_days`, and the
+  desktop can apply it by itself (ADR 0016, stage 1).
 - **Never stored: request bodies, query strings, cookies, authorization headers, nonces, tokens,
   passwords, file contents.** No public entry point of the assembly accepts a `Stream` or raw bytes, and
   a test enforces it. Account names, subjects and event details are attacker-chosen text: cleaned with
@@ -233,7 +242,8 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
   `wpshield host --live` reads them from the host directly. `wpshield proposals` and the desktop's Web block
   list read the firewall rules and Remote Desktop sessions live, only when a person asks (the tab on opening
   and on Refresh, never on the live tick). All of them write nothing. The desktop's two block confirmations
-  read the same two live, and are the only readers whose answer leads to a write (ADR 0015). The MCP tools and the analyst never
+  read the same two live, and so does the automatic refresh of the web list, every 15 minutes while it is on; they are the
+  only readers whose answer leads to a write (ADR 0015 and 0016). The MCP tools and the analyst never
   read the host live: they answer from what the store holds. Schema 3 added the `host_*` tables.
   Every fact carries its status, and anything but `ok` names a reason and a remedy: unknown is never shown
   as none. Reads run in the background within a time budget; nothing they read reaches the decision engine.

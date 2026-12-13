@@ -45,7 +45,7 @@ public sealed partial class EvidenceToolsTests
         Assert.Contains(rules, r => (string)r!["id"]! == "WP-PATH-001" && (string)r["kind"]! == "rule" && (long)r["requests"]! == 2);
         Assert.Contains(rules, r => (string)r!["id"]! == WebObservationIds.PhpOutsideEntryPoints && (string)r["kind"]! == "observation");
         Assert.Contains(rules, r => (string)r!["id"]! == WebObservationIds.LoginPost && (long)r["requests"]! == 40);
-        Assert.Contains(Notes(answer), n => n.Contains("nothing is decided or blocked", StringComparison.Ordinal));
+        Assert.Contains(Notes(answer), n => n.Contains("never reaches the decision engine", StringComparison.Ordinal));
     }
 
     [Fact]

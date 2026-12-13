@@ -61,6 +61,29 @@ public sealed partial class EvidenceToolsTests
             Assert.DoesNotContain("198.51.100.99", answer.ToJsonString(), StringComparison.Ordinal);
     }
 
+    /// <summary>The analyst knows the operator's switch, and that the switch is not the same as the refresh working.</summary>
+    [Theory]
+    [InlineData(false, "off")]
+    [InlineData(true, "on")]
+    public void TheWebAnswersSayWhetherTheListAppliesItself(bool turnedOn, string expected)
+    {
+        Seed(extra: store =>
+        {
+            SeedWeb(store);
+            if (turnedOn) new EvidenceSettings(store).Set(ProposalSettings.WebAuto, "true", "test", "synthetic", confirmed: true);
+        });
+        var tools = Tools();
+
+        foreach (var answer in new[] { Ok(tools.WebSummary("24h")), Ok(tools.WebTopSources("24h")), Ok(tools.AddressReport("203.0.113.7", "24h")) })
+        {
+            Assert.Equal(expected, (string)answer["result"]!["web_block_list"]!["automatic_refresh"]!);
+            var note = Assert.Single(Notes(answer), text => text.StartsWith("web_block_list is the web block list", StringComparison.Ordinal));
+            Assert.Contains("never say that it is working", note, StringComparison.Ordinal);
+            Assert.Contains(FormattableString.Invariant($"every {WebBlockRule.RefreshEvery.TotalMinutes} minutes"), note, StringComparison.Ordinal);
+            Assert.Contains("command center", note, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public void WithoutACurrentReadingTheRuleAndNoAreUnknown()
     {

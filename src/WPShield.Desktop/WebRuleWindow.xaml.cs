@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using WPShield.Cli;
@@ -11,6 +12,11 @@ namespace WPShield.Desktop;
 /// blocked, who stops, and whether the rule is on. Nothing is written until the operator presses the red button, which is
 /// never the default one; afterwards the same window says what the firewall was read to hold.
 /// </summary>
+/// <remarks>
+/// The automatic refresh (ADR 0016, stage 1) is turned on here and nowhere else, with the same button that applies the list,
+/// after the window listed the sites and said what to check first. Turning it off is one click, and it works even when the
+/// list or the firewall cannot be read.
+/// </remarks>
 public partial class WebRuleWindow : Window
 {
     /// <summary>The most addresses spelled out under one heading; the count above them is always the whole of it.</summary>
@@ -23,20 +29,29 @@ public partial class WebRuleWindow : Window
     private readonly bool spanish;
     private readonly FirewallBlocker blocker;
     private readonly Func<ProposalsCommand.WebBlockView> list;
+    private readonly WebAutomaticSwitch? automatic;
+    private readonly WebRuleText text;
     private WebRulePlan? plan;
+    private WebAutomaticReading? switched;
+    private bool finished;
     private bool closed;
 
-    internal WebRuleWindow(bool spanish, FirewallBlocker blocker, Func<ProposalsCommand.WebBlockView> list)
+    /// <param name="automatic">The switch of the automatic refresh, or <see langword="null"/> to leave it out of the window.</param>
+    internal WebRuleWindow(bool spanish, FirewallBlocker blocker, Func<ProposalsCommand.WebBlockView> list, WebAutomaticSwitch? automatic = null)
     {
         this.spanish = spanish;
         this.blocker = blocker;
         this.list = list;
+        this.automatic = automatic;
+        text = new(spanish);
         InitializeComponent();
         Title = "WPShield | " + L("Apply the web block list", "Aplicar el bloqueo web");
         Heading.Text = L("Apply the web block list?", "¿Aplicar la lista de bloqueo web?");
         Intro.Text = L($"Puts the list into your Windows Firewall rule '{WebBlockRule.Name}'. It blocks TCP 80 and 443 only: your web sites, and never Remote Desktop, SMB or SQL Server.",
             $"Pone la lista en tu regla '{WebBlockRule.Name}' del Firewall de Windows. Bloquea solo TCP 80 y 443: tus sitios web, y nunca Escritorio remoto, SMB ni SQL Server.");
         Confirm.Content = L("Apply now", "Aplicar ahora");
+        AutomaticChoice.Content = L($"Also keep it up to date by itself, every {Minutes} minutes", $"Además, mantenerla al día sola cada {Minutes} minutos");
+        AutomaticOff.Content = L("Turn automatic off", "Apagar el automático");
         CloseButton.Content = L("Cancel", "Cancelar");
         Status.Text = L("Reading the list again, the firewall and who is connected…", "Leyendo de nuevo la lista, el firewall y quién está conectado…");
         Loaded += async (_, _) => await LoadAsync();
@@ -46,6 +61,9 @@ public partial class WebRuleWindow : Window
     /// <summary>Whether the firewall may have changed, so the tab behind must read it again.</summary>
     internal bool Wrote { get; private set; }
 
+    /// <summary>Whether the automatic refresh was turned on or off from here, so the tab behind must say so.</summary>
+    internal bool Switched { get; private set; }
+
     /// <summary>The operator's rules as they are after a change, or <see langword="null"/> when they are not known.</summary>
     internal OperatorBlockIndex? Blocks { get; private set; }
 
@@ -53,9 +71,15 @@ public partial class WebRuleWindow : Window
 
     private string L(string english, string es) => spanish ? es : english;
 
+    private static string Minutes => WebBlockRefresher.Every.TotalMinutes.ToString("N0", CultureInfo.CurrentCulture);
+
+    private bool TurningOn => AutomaticChoice.Visibility == Visibility.Visible && AutomaticChoice.IsChecked == true;
+
     internal async Task LoadAsync()
     {
         if (plan is not null) return;
+        await LoadSwitchAsync();
+        if (closed) return;
         try
         {
             plan = await Task.Run(() => blocker.PlanWeb(list));
@@ -68,26 +92,124 @@ public partial class WebRuleWindow : Window
         if (closed) return;
         if (plan.Problem is { } problem)
         {
-            Stop(ProblemText(problem, plan.ProblemDetail));
+            Stop(text.Problem(problem, plan.ProblemDetail));
             return;
         }
-        Changes.ItemsSource = Lines(plan).ToArray();
+        AutomaticChoice.IsEnabled = switched is { Sites.Count: > 0 };
+        ShowChoice(plan);
         if (plan.Current)
         {
             Status.Text = L("Your rule already holds exactly this list, so there is nothing to change.", "Tu regla ya tiene exactamente esta lista, así que no hay nada que cambiar.") +
-                (plan.Enabled ? "" : " " + OffText);
+                (plan.Enabled ? "" : " " + text.Off);
             CloseButton.Content = L("Close", "Cerrar");
             return;
         }
         Status.Text = "";
-        Confirm.IsEnabled = true;
         ShowWarnings(plan);
         Undo.Text = (plan.Exists
                 ? L("Your rule is replaced whole: anything else you changed in it by hand is lost. ", "Tu regla se reemplaza entera: cualquier otro cambio que le hayas hecho a mano se pierde. ") : "") +
             L("To open the sites to everybody again, run ", "Para volver a abrir los sitios a todos, ejecuta ") + WebBlockRule.SwitchOff;
     }
 
-    private string OffText => L("It is OFF, so it blocks nobody: switch it on with Copy: switch on.", "Está APAGADA, así que no bloquea a nadie: enciéndela con Copiar: encender.");
+    /// <summary>Reads the switch on its own, so it can be turned off when nothing else can be read.</summary>
+    private async Task LoadSwitchAsync()
+    {
+        if (automatic is null) return;
+        AutomaticChoice.Visibility = Visibility.Collapsed;
+        try
+        {
+            switched = await Task.Run(automatic.Read);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            if (closed) return;
+            // Unknown is never shown as off.
+            AutomaticBox.Visibility = Visibility.Visible;
+            AutomaticText.Text = L($"Whether the automatic refresh is on could not be read ({Code(ex)}).", $"No se pudo leer si el automático está encendido ({Code(ex)}).");
+            return;
+        }
+        if (closed) return;
+        AutomaticBox.Visibility = Visibility.Visible;
+        AutomaticChoice.IsEnabled = false;
+        ShowSwitch();
+    }
+
+    private void ShowSwitch()
+    {
+        var on = switched is { On: true };
+        AutomaticChoice.Visibility = on || finished ? Visibility.Collapsed : Visibility.Visible;
+        AutomaticOff.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        AutomaticText.Text = on
+            ? L($"Automatic is ON: WPShield applies the list every {Minutes} minutes while it is open as administrator.",
+                $"El automático está ENCENDIDO: WPShield aplica la lista cada {Minutes} minutos mientras está abierto como administrador.")
+            : finished ? L("Automatic is OFF: the rule changes only when you apply the list.", "El automático está APAGADO: la regla solo cambia cuando aplicas la lista.")
+            : switched is { Sites.Count: 0 }
+                ? L("WPShield does not know your sites yet, so it cannot show you what to check first.", "WPShield aún no conoce tus sitios, así que no puede mostrarte qué comprobar antes.")
+                : L("It works while WPShield is open as administrator. Disconnecting Remote Desktop leaves it open; signing out or restarting Windows closes it.",
+                    "Funciona mientras WPShield está abierto como administrador. Desconectar Escritorio remoto lo deja abierto; cerrar la sesión o reiniciar Windows lo cierra.");
+    }
+
+    private void OnAutomaticChoice(object sender, RoutedEventArgs e)
+    {
+        if (plan is { Problem: null } shown && !finished) ShowChoice(shown);
+    }
+
+    /// <summary>The changes, the button and, when the automatic refresh is about to be turned on, the sites and what to check in them.</summary>
+    private void ShowChoice(WebRulePlan shown)
+    {
+        var turningOn = TurningOn;
+        Changes.ItemsSource = (turningOn ? SiteLines().Concat(Lines(shown)) : Lines(shown)).ToArray();
+        Confirm.IsEnabled = !shown.Current || turningOn;
+        Confirm.Content = !turningOn ? L("Apply now", "Aplicar ahora")
+            : shown.Current ? L("Turn automatic on", "Encender el automático") : L("Apply and turn automatic on", "Aplicar y encender el automático");
+    }
+
+    private IEnumerable<ChangeLine> SiteLines()
+    {
+        var sites = switched?.Sites ?? [];
+        var direct = sites.Where(site => !site.Proxied).Select(site => DisplayText.Clean(site.Name, 80)).ToArray();
+        var proxied = sites.Where(site => site.Proxied).Select(site => DisplayText.Clean(site.Name, 80)).ToArray();
+        yield return new(L("Check first: is any of these sites behind a CDN or a proxy, such as Cloudflare?", "Comprueba antes: ¿alguno de estos sitios está detrás de una CDN o un proxy, como Cloudflare?"),
+            L("Its log shows the proxy's address instead of the visitor's. An attacker behind it would get the proxy blocked, and with it every visitor who comes that way. Add such a site to http.proxied_sites in Settings before you turn this on.",
+                "Su registro muestra la dirección del proxy y no la del visitante. Un atacante detrás de él haría que se bloqueara el proxy, y con él a todos los visitantes que llegan por ahí. Añade ese sitio a http.proxied_sites en Ajustes antes de encender esto."), Bad);
+        yield return new(L($"Sites the list is built from: {direct.Length:N0}", $"Sitios de los que sale la lista: {direct.Length:N0}"), string.Join(" · ", direct), Plain);
+        if (proxied.Length > 0)
+            yield return new(L($"Marked as behind a proxy, so they never count: {proxied.Length:N0}", $"Marcados como detrás de un proxy, así que nunca cuentan: {proxied.Length:N0}"),
+                string.Join(" · ", proxied), Plain);
+        yield return new(L("What it does by itself", "Qué hace solo"),
+            L($"Every {Minutes} minutes it adds the addresses that enter the list and takes out those that leave it. With a doubt it changes nothing and the command center tells you: a rule changed by hand, something it cannot read, or more than {FirewallBlocker.MaxAddedAlone} new addresses at once. If WPShield is closed, the last list keeps blocking.",
+                $"Cada {Minutes} minutos añade las direcciones que entran en la lista y quita las que salen. Ante una duda no cambia nada y te avisa en el centro de mando: una regla cambiada a mano, algo que no puede leer, o más de {FirewallBlocker.MaxAddedAlone} direcciones nuevas de golpe. Si WPShield se cierra, la última lista sigue bloqueando."), Plain);
+    }
+
+    private async void OnAutomaticOff(object sender, RoutedEventArgs e) => await TurnOffAsync();
+
+    /// <summary>Turns the refresh off. The safe direction needs no second question, and no reading but the switch's own.</summary>
+    internal async Task TurnOffAsync()
+    {
+        if (automatic is null || switched is not { On: true }) return;
+        AutomaticOff.IsEnabled = false;
+        try
+        {
+            await Task.Run(() => automatic.Turn(false));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            if (closed) return;
+            AutomaticOff.IsEnabled = true;
+            AutomaticText.Text = L($"It is still ON: the change could not be saved ({Code(ex)}). Try again, or turn off proposals.web_auto in Settings.",
+                $"Sigue ENCENDIDO: no se pudo guardar el cambio ({Code(ex)}). Inténtalo de nuevo, o apaga proposals.web_auto en Ajustes.");
+            return;
+        }
+        Switched = true;
+        switched = switched with { On = false };
+        if (closed) return;
+        AutomaticOff.IsEnabled = true;
+        AutomaticOff.Visibility = Visibility.Collapsed;
+        AutomaticText.Text = L("Automatic is OFF. Your rule keeps blocking what it holds until you apply the list again or switch the rule off.",
+            "El automático está APAGADO. Tu regla sigue bloqueando lo que tiene hasta que vuelvas a aplicar la lista o la apagues.");
+    }
+
+    private static string Code(Exception exception) => exception is EvidenceAccessException access ? access.Problem.ToString() : exception.GetType().Name;
 
     private IEnumerable<ChangeLine> Lines(WebRulePlan shown)
     {
@@ -135,52 +257,66 @@ public partial class WebRuleWindow : Window
 
     private async void OnConfirm(object sender, RoutedEventArgs e) => await ApplyAsync();
 
-    /// <summary>Replaces the rule and shows what the firewall was read to hold afterwards.</summary>
+    /// <summary>Replaces the rule and shows what the firewall was read to hold afterwards; then, if it was asked for, turns the refresh on.</summary>
     internal async Task ApplyAsync()
     {
-        if (plan is not { Ready: true } confirmed || !Confirm.IsEnabled) return;
-        Confirm.IsEnabled = CloseButton.IsEnabled = false;
+        if (plan is not { Problem: null } confirmed || !Confirm.IsEnabled) return;
+        var turningOn = TurningOn;
+        Confirm.IsEnabled = CloseButton.IsEnabled = AutomaticChoice.IsEnabled = AutomaticOff.IsEnabled = false;
         WarningBox.Visibility = Visibility.Collapsed;
         Status.Text = L("Writing to the Windows Firewall and reading it back…", "Escribiendo en el Firewall de Windows y volviendo a leerlo…");
         Wrote = true;
         WebRuleOutcome outcome;
         try
         {
-            outcome = await Task.Run(() => blocker.ApplyWeb(confirmed, list));
+            outcome = await Task.Run(() => blocker.ApplyWeb(confirmed, list, mark: turningOn));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            Finish(UnknownText(ex.GetType().Name), Bad);
+            Finish(text.NotProved(ex.GetType().Name), Bad);
             return;
         }
         Blocks = outcome.Blocks;
-        Finish(Outcome(outcome), outcome.Status == BlockStatus.Done ? Good : Bad);
-    }
-
-    private string Outcome(WebRuleOutcome outcome)
-    {
-        var why = outcome.Error ?? "";
-        var count = outcome.Plan.Addresses.Count;
-        return outcome switch
+        var good = outcome.Status == BlockStatus.Done;
+        var said = text.Outcome(outcome);
+        if (turningOn)
         {
-            { Status: BlockStatus.Done } =>
-                L($"Done. Addresses in your rule, read back from the firewall: {count:N0}. ", $"Listo. Direcciones en tu regla, comprobado en el firewall: {count:N0}. ") +
-                (outcome.Plan.Enabled ? L("It is ON.", "Está ENCENDIDA.") : OffText) +
-                (outcome.LeftOut > 0 ? " " + L($"Left out because they no longer qualified: {outcome.LeftOut:N0}.", $"Quedaron fuera porque ya no cumplían: {outcome.LeftOut:N0}.") : ""),
-            { Plan.Problem: { } problem } => ProblemText(problem, outcome.Plan.ProblemDetail),
-            { Status: BlockStatus.Skipped } => L("Your rule already holds exactly this list, so nothing was changed.", "Tu regla ya tiene exactamente esta lista, así que no se cambió nada."),
-            { Status: BlockStatus.Failed, Kept: true } => L($"It was not applied, and nothing changed: {why}", $"No se aplicó, y no cambió nada: {why}"),
-            { Status: BlockStatus.Failed, Restored: true } => L($"It was not applied, and your earlier rule is back, read back from the firewall: {why}",
-                $"No se aplicó, y tu regla anterior está de vuelta, comprobado en el firewall: {why}"),
-            { Status: BlockStatus.Failed } => L($"It was not applied, and there is no web rule now: your sites work, but the list blocks nobody. Try again, or use Save script…: {why}",
-                $"No se aplicó, y ahora no hay regla web: tus sitios funcionan, pero la lista no bloquea a nadie. Inténtalo de nuevo o usa Guardar script…: {why}"),
-            _ => UnknownText(why)
-        };
+            var ready = good || outcome.Plan is { Problem: null, Current: true, Untouched: true };
+            var (on, about) = ready ? await TurnOnAsync() : (false, L("The automatic refresh was not turned on.", "El automático no se encendió."));
+            (good, said) = (on, said + Environment.NewLine + about);
+        }
+        Finish(said, good ? Good : Bad);
     }
 
-    private string UnknownText(string why) =>
-        L($"WPShield could not prove what the firewall holds now ({why}). Check that your sites open. If they do not, run {WebBlockRule.SwitchOff}",
-            $"WPShield no pudo comprobar qué tiene ahora el firewall ({why}). Comprueba que tus sitios abren. Si no abren, ejecuta {WebBlockRule.SwitchOff}");
+    /// <summary>
+    /// Turns the refresh on, and then asks what it would do right now: somebody is here to read the answer, and in fifteen
+    /// minutes there may be nobody.
+    /// </summary>
+    private async Task<(bool Working, string Said)> TurnOnAsync()
+    {
+        try
+        {
+            await Task.Run(() => automatic!.Turn(true));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return (false, L($"The automatic refresh was not turned on: the change could not be saved ({Code(ex)}).", $"El automático no se encendió: no se pudo guardar el cambio ({Code(ex)})."));
+        }
+        Switched = true;
+        switched = switched! with { On = true };
+        var on = L("Automatic is ON. Leave WPShield open as administrator: you can disconnect Remote Desktop, but do not sign out.",
+            "El automático está ENCENDIDO. Deja WPShield abierto como administrador: puedes desconectar Escritorio remoto, pero no cierres la sesión.");
+        try
+        {
+            var next = await Task.Run(() => blocker.PlanRefresh(list));
+            return next.Problem is not { } problem || problem == WebRuleProblem.NothingListed ? (true, on)
+                : (false, on + " " + L("But right now it could change nothing: ", "Pero ahora mismo no podría cambiar nada: ") + text.Problem(problem, next.ProblemDetail));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return (false, on + " " + L($"But its first check failed ({Code(ex)}).", $"Pero su primera comprobación falló ({Code(ex)})."));
+        }
+    }
 
     private void Stop(string message)
     {
@@ -192,33 +328,13 @@ public partial class WebRuleWindow : Window
 
     private void Finish(string message, Brush tone)
     {
+        finished = true;
         Confirm.Visibility = Visibility.Collapsed;
-        CloseButton.IsEnabled = true;
+        CloseButton.IsEnabled = AutomaticOff.IsEnabled = true;
+        if (switched is not null) ShowSwitch();
         CloseButton.Content = L("Close", "Cerrar");
         Status.Foreground = tone;
         Status.Text = message;
-    }
-
-    private string ProblemText(WebRuleProblem problem, string? detail)
-    {
-        var why = detail is null ? "" : $" ({DisplayText.Clean(detail, 60)})";
-        return problem switch
-        {
-            WebRuleProblem.NotElevated => L("Changing the firewall needs administrator rights: reopen WPShield as administrator.",
-                "Cambiar el firewall requiere permisos de administrador: abre WPShield como administrador."),
-            WebRuleProblem.SettingsUnreadable => L($"Your allow-list could not be read{why}, so nobody can say who must never be blocked. Nothing is changed.",
-                $"No se pudo leer tu lista de permitidas{why}, así que no se sabe a quién nunca hay que bloquear. No se cambia nada."),
-            WebRuleProblem.ListUnreadable => L($"The list could not be read again{why}. Nothing is changed.", $"No se pudo volver a leer la lista{why}. No se cambia nada."),
-            WebRuleProblem.NothingListed => L("Nothing is listed now, so there is nothing to apply: your rule, if you have one, keeps what it holds.",
-                "Ahora no hay nada en la lista, así que no hay nada que aplicar: tu regla, si existe, conserva lo que tiene."),
-            WebRuleProblem.SeveralRules => L($"Several rules are named '{WebBlockRule.Name}', and Windows removes by name. Leave only one, or use Save script…, which changes them together.",
-                $"Varias reglas se llaman '{WebBlockRule.Name}', y Windows las quita por nombre. Deja solo una, o usa Guardar script…, que las cambia juntas."),
-            WebRuleProblem.NotABlock => L($"The rule named '{WebBlockRule.Name}' is not an inbound block, so WPShield leaves it alone. Rename or remove it first.",
-                $"La regla llamada '{WebBlockRule.Name}' no es un bloqueo de entrada, así que WPShield no la toca. Cámbiale el nombre o quítala primero."),
-            WebRuleProblem.Changed => L("Something else changed the rule while this was open. Nothing was changed from here: close this and open it again.",
-                "Algo más cambió la regla mientras esto estaba abierto. Desde aquí no se cambió nada: cierra esto y ábrelo de nuevo."),
-            _ => L($"The firewall rules could not be read{why}. Nothing is changed.", $"No se pudieron leer las reglas del firewall{why}. No se cambia nada.")
-        };
     }
 
     private static SolidColorBrush Frozen(string color)

@@ -281,8 +281,13 @@ internal sealed class SettingEdit
                 break;
         }
         if (json.Length > EvidenceSettings.MaxValueBytes) return (json, TooLong());
-        var problem = Definition.ValidateDetailed(JsonNode.Parse(json)!);
-        return (json, problem is null ? null : presentation.Problem(Definition.Editor, problem));
+        var proposed = JsonNode.Parse(json)!;
+        var problem = Definition.ValidateDetailed(proposed);
+        if (problem is not null) return (json, presentation.Problem(Definition.Editor, problem));
+        // On already is not being turned on here: only the change to on belongs to its own confirmation.
+        return Definition.NeedsConfirmation(proposed) is { } where && json != CurrentJson
+            ? (json, L("Not from here: " + where.English + ".", "Desde aquí no: " + where.Spanish + "."))
+            : (json, null);
     }
 
     private string TooLong() => L($"Use at most {EvidenceSettings.MaxValueBytes} bytes of JSON.",

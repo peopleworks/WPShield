@@ -1,8 +1,10 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using WPShield.Cli;
 using WPShield.Evidence;
 using WPShield.Evidence.Decisions;
+using WPShield.Evidence.Proposals;
 using Xunit;
 
 namespace WPShield.Cli.Tests;
@@ -169,13 +171,47 @@ public sealed class ProposalsCommandTests : IDisposable
             "--web");
 
         Assert.Equal(0, exit);
-        Assert.Contains("never runs a command", output, StringComparison.Ordinal);
+        Assert.Contains("This command changes nothing", output, StringComparison.Ordinal);
         Assert.Contains("'WPShield web', TCP 80, 443 only: OFF, 1 address(es)", output, StringComparison.Ordinal);
+        Assert.Contains("Automatic        off: you apply the list.", output, StringComparison.Ordinal);
         Assert.Contains("listed 1 (new 0, already in your rule 1) · watching 1 · refused 0", output, StringComparison.Ordinal);
         Assert.Contains("LISTED (goes into your rule)", output, StringComparison.Ordinal);
         Assert.Contains("203.0.113.50                   *", output, StringComparison.Ordinal);
         Assert.Contains("WATCHING", output, StringComparison.Ordinal);
         Assert.Contains("wpshield proposals --web --commands powershell", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>"On" is the operator's switch; whether it works, only the open desktop knows, and the answer says so.</summary>
+    [Fact]
+    public void TheWebListSaysWhoAppliesItAndNeverThatItIsWorking()
+    {
+        SeedWeb();
+        store.Write(s => new EvidenceSettings(s).Set(ProposalSettings.WebAuto, "true", "test", "synthetic", confirmed: true));
+
+        var text = Run([], [], "--web").Output;
+        Assert.Contains("Automatic        on: the desktop applies the list every 15 minutes while it is open as administrator", text, StringComparison.Ordinal);
+        Assert.Contains("its command center shows the last check", text, StringComparison.Ordinal);
+
+        var json = JsonNode.Parse(Run([], [], "--web", "--json").Output)!;
+        Assert.True((bool)json["Automatic"]!);
+    }
+
+    /// <summary>The general command turns it off from anywhere, and never on: the sites have to be seen first.</summary>
+    [Fact]
+    public void SettingsSetCannotTurnTheAutomaticRefreshOn()
+    {
+        SeedWeb();
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        int Settings(params string[] args) => SettingsCommand.Run(args, output, error, store.Path, () => true, () => "test", () => Now);
+
+        var refused = Assert.Throws<CliArgumentException>(() => Settings("set", ProposalSettings.WebAuto, "true", "--reason", "synthetic"));
+        Assert.Contains("turned on in the desktop", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("Automatic        off", Run([], [], "--web").Output, StringComparison.Ordinal);
+
+        store.Write(s => new EvidenceSettings(s).Set(ProposalSettings.WebAuto, "true", "test", "synthetic", confirmed: true));
+        Assert.Equal(0, Settings("set", ProposalSettings.WebAuto, "false", "--reason", "synthetic"));
+        Assert.Contains("Automatic        off", Run([], [], "--web").Output, StringComparison.Ordinal);
     }
 
     [Fact]

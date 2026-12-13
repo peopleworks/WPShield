@@ -62,12 +62,12 @@ internal static class RemoteDesktopLogonLog
             foreach (var record in source.NewestFirst(started - ClockMargin))
             {
                 if (record is null) return RemoteDesktopLogons.Unusable("log-format");
-                if (records.Count == MaxRecords || time.GetElapsedTime(start) > Budget) return RemoteDesktopLogons.Unusable("log-limit");
+                if (records.Count == MaxRecords || time.GetElapsedTime(start) > Budget) return Short("log-limit", records, records.LastOrDefault()?.At);
                 records.Add(record);
             }
             // Asked after the read: if the log still starts before Windows did, nothing it needed rolled off meanwhile.
-            if (source.Oldest() is not { } oldest || oldest > started) return RemoteDesktopLogons.Unusable("log-too-short");
-            return Resolve(records, started);
+            var oldest = source.Oldest();
+            return oldest is null || oldest > started ? Short("log-too-short", records, oldest) : Resolve(records, started);
         }
         catch (Exception exception) when (exception is UnauthorizedAccessException or SecurityException)
         {
@@ -82,6 +82,23 @@ internal static class RemoteDesktopLogonLog
             return RemoteDesktopLogons.Unusable("query-failed");
         }
     }
+
+    /// <summary>
+    /// Unusable for "since Windows started", and still complete since <paramref name="since"/>. An arrival that names neither
+    /// an address nor the console could be anybody's, so with one of those there is no shorter answer either.
+    /// </summary>
+    private static RemoteDesktopLogons Short(string problem, List<SessionLogRecord> records, DateTimeOffset? since)
+    {
+        var addresses = new List<IPAddress>();
+        foreach (var record in records.Where(record => record.EventId is 21 or 25))
+        {
+            if (IPAddress.TryParse(record.Address?.Trim(), out var address)) addresses.Add(address);
+            else if (!IsConsole(record)) return RemoteDesktopLogons.Unusable(problem);
+        }
+        return since is { } from ? RemoteDesktopLogons.Short(problem, addresses, from) : RemoteDesktopLogons.Unusable(problem);
+    }
+
+    private static bool IsConsole(SessionLogRecord record) => string.Equals(record.Address?.Trim(), "LOCAL", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The addresses with a logon or reconnection, and where each open session last arrived from. A session
@@ -101,7 +118,7 @@ internal static class RemoteDesktopLogonLog
             if (record.At < started || !seen.Add(record.SessionId) || !arrived) continue;
             if (address is not null) open.Add(address);
             // LOCAL is the console. Anything else that is not an address is an open session nobody can place.
-            else if (!string.Equals(record.Address?.Trim(), "LOCAL", StringComparison.OrdinalIgnoreCase))
+            else if (!IsConsole(record))
                 return RemoteDesktopLogons.Unusable("session-no-address");
         }
         return RemoteDesktopLogons.Of(loggedOn, open);

@@ -148,7 +148,8 @@ public sealed class WindowsFirewallRulesTests
     public void TheRealFirewallTakesTheWebListInPlaceOfTheScriptsRule()
     {
         var real = new WindowsFirewallRules();
-        var action = new FirewallBlocker(real, WPShield.SecurityMonitor.HostProbes.Protection, WPShield.SecurityMonitor.HostProbes.RemoteDesktopLogons,
+        // Nobody logged on: this computer's own record may not reach back a week, and what is checked here is the firewall.
+        var action = new FirewallBlocker(real, WPShield.SecurityMonitor.HostProbes.Protection, () => WPShield.Evidence.Decisions.RemoteDesktopLogons.Of([], []),
             () => new(WPShield.Evidence.Decisions.DefenseOptions.Default, [], 90), () => true, TimeProvider.System);
         WPShield.Evidence.FirewallRule Web() => Assert.Single(real.Read().Policy!.Rules, WebBlockRule.Is);
         Assert.DoesNotContain(real.Read().Policy!.Rules, WebBlockRule.Is);
@@ -178,6 +179,15 @@ public sealed class WindowsFirewallRulesTests
             // And the script still refills the rule the desktop made.
             PowerShell(script.Apply);
             Assert.True(WebBlockRule.HoldsExactly(Web().RemoteAddresses, ["203.0.113.7", "203.0.113.8"]));
+
+            // The automatic refresh knows that rule as WPShield's, as Windows gives it back, and replaces it on its own.
+            WebRefreshTests.LiveFirewallRefresh(action, few, Web);
+
+            // A change made by hand stops it, and nothing it would have written reaches the firewall.
+            PowerShell($"Set-NetFirewallRule -DisplayName '{WebBlockRule.Name}' -RemoteAddress @('203.0.113.8','203.0.113.99')");
+            var byHand = WebRefreshTests.LiveRefresh(action, few);
+            Assert.Equal((BlockStatus.Skipped, WebRuleProblem.ChangedByHand), (byHand.Status, byHand.Plan.Problem));
+            Assert.True(WebBlockRule.HoldsExactly(Web().RemoteAddresses, ["203.0.113.8", "203.0.113.99"]));
         }
         finally
         {
@@ -214,6 +224,16 @@ public sealed class WindowsFirewallRulesTests
         Assert.Equal(["WPShield.Desktop/FirewallBlocker.cs", "WPShield.Desktop/FirewallRules.cs"], Mentioning("WindowsFirewallRules"));
         Assert.Equal(["WPShield.Desktop/FirewallBlocker.WebRule.cs", "WPShield.Desktop/FirewallRules.cs"], Mentioning("PrepareWeb("));
         Assert.Equal(["WPShield.Desktop/FirewallBlocker.WebRule.cs", "WPShield.Desktop/WebRuleWindow.xaml.cs"], Mentioning("ApplyWeb("));
+        // The automatic refresh (ADR 0016, stage 1) is given the one function that refreshes the web rule, and only the
+        // program itself makes one: no window, test or tool can start it.
+        Assert.Equal(["WPShield.Desktop/FirewallBlocker.WebRule.cs", "WPShield.Desktop/WebBlockRefresher.cs"], Mentioning("RefreshWeb("));
+        Assert.Equal(["WPShield.Desktop/App.xaml.cs"], Mentioning("WebBlockRefresher.ForThisHost("));
+        Assert.Equal(["WPShield.Desktop/AttacksWindow.xaml.cs", "WPShield.Desktop/WebBlockRefresher.cs"], Mentioning("FirewallBlocker.ForThisHost("));
+        // Turning it on is the confirmation's alone.
+        Assert.Equal(["WPShield.Desktop/WebAutomaticSwitch.cs"], Mentioning("confirmed: true"));
+        Assert.Equal(["WPShield.Desktop/WebRuleWindow.xaml.cs"], Mentioning(".Turn(true)"));
+        var fields = typeof(WebBlockRefresher).GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        Assert.DoesNotContain(fields, field => field.FieldType == typeof(FirewallBlocker) || field.FieldType == typeof(IFirewallRules));
         Assert.All(Directory.EnumerateFiles(root, "*.csproj", SearchOption.AllDirectories), project =>
             Assert.DoesNotContain("WPShield.Desktop.csproj\"", File.ReadAllText(project), StringComparison.Ordinal));
     }

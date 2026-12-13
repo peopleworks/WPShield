@@ -176,3 +176,10 @@ decides on them in Monitor: every decision is recorded as "would block" and noth
 firewall. That is evidence and decisions, not the firewall-level enforcement this ADR places outside
 WPShield. Enforcement comes only with the enforcer of ADR 0006, after its validation, in its own
 change.
+
+## Note (2026-12-12)
+
+The desktop now writes firewall rules when an operator confirms them ([ADR 0015](0015-blocking-from-the-desktop.md)), and
+once the operator turns it on, it refreshes one of them by itself: `WPShield web`, TCP 80 and 443
+([ADR 0016](0016-automatic-blocking.md), stage 1). That rule has no dead-man's switch. It cannot lock the operator out,
+because it never covers the port they administer the server through. The requirement stands for any rule that could.

@@ -113,7 +113,8 @@ public partial class AttacksWindow : Window
         LogonFeeds.Watch, new EvidenceAttackStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated),
         new EvidenceSettingsStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, EvidenceAccess.CurrentUser),
         new EvidenceWebStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, () => DateTimeOffset.UtcNow,
-            ProposalsCommand.ReadFirewallRules, WPShield.SecurityMonitor.HostProbes.Protection), blocker: FirewallBlocker.ForThisHost())
+            ProposalsCommand.ReadFirewallRules, WPShield.SecurityMonitor.HostProbes.Protection), blocker: FirewallBlocker.ForThisHost(),
+        automatic: WebAutomaticSwitch.ForThisHost())
     {
     }
 
@@ -129,7 +130,7 @@ public partial class AttacksWindow : Window
 
     internal AttacksWindow(bool spanish, Func<DateTimeOffset, AuthFailureSnapshot> read,
         Func<Action<AuthFailure>, Action<string, string>, IDisposable> watch, IAttackStore? store, ISettingsStore? settings,
-        EvidenceWebStore? webStore = null, TimeProvider? clock = null, FirewallBlocker? blocker = null)
+        EvidenceWebStore? webStore = null, TimeProvider? clock = null, FirewallBlocker? blocker = null, WebAutomaticSwitch? automatic = null)
     {
         this.spanish = spanish;
         this.read = read;
@@ -139,6 +140,7 @@ public partial class AttacksWindow : Window
         this.webStore = webStore;
         this.clock = clock ?? TimeProvider.System;
         this.blocker = blocker;
+        this.automatic = automatic;
         InitializeComponent();
         SetViewHeading();
         Live.Content = L("Live", "En vivo");

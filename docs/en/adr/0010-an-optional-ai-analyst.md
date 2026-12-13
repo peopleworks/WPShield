@@ -602,6 +602,14 @@ the same two disclosure settings. The run can cost more input tokens than a dige
 **Not built.** Sending the review by email or to a chat: it would put a description of the server's weak points in a place
 WPShield does not protect. That needs its own decision.
 
+## Amendment 13 - the analyst knows whether the web list applies itself (2026-12-12, with ADR 0016, stage 1)
+
+`web_block_list` gains `automatic_refresh`, **on** or **off**: the operator's own switch. The analyst reads the store, and
+the store cannot see whether the desktop is open. So the instructions forbid saying that the refresh is working. When it is
+on and listed addresses stay out of the rule, the analyst says it may have stopped or be waiting for a person, and sends the
+operator to the command center. It can never turn the refresh on or off. No new tool and no new parameter. One word more
+leaves.
+
 ## Revisiting this decision
 
 - After phase 1 has run for two weeks on the incident host: compare the digests with what the

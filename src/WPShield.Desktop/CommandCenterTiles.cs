@@ -29,8 +29,9 @@ internal sealed class CommandCenterTiles(bool spanish)
         "Inicie el servicio WPShield con la recolección de evidencia activada.");
     private string Firewall => L(ExposureVerdicts.Source, "según las reglas del Firewall de Windows");
 
-    internal IReadOnlyList<CommandTile> Build(CommandCenterRead? read) =>
-        [Protection(read), Attacks(read), Web(read), Health(read), Posture(read), Exposure(read), Analyst(read), Outbound()];
+    /// <param name="automatic">The automatic refresh of the web block list in one line, or <see langword="null"/> without a reading.</param>
+    internal IReadOnlyList<CommandTile> Build(CommandCenterRead? read, WebRuleText.Automatic? automatic = null) =>
+        [Protection(read), Attacks(read), Web(read, automatic), Health(read), Posture(read), Exposure(read), Analyst(read), Outbound()];
 
     private CommandTile Protection(CommandCenterRead? read)
     {
@@ -116,7 +117,7 @@ internal sealed class CommandCenterTiles(bool spanish)
         ]);
     }
 
-    private CommandTile Web(CommandCenterRead? read)
+    private CommandTile Web(CommandCenterRead? read, WebRuleText.Automatic? automatic)
     {
         var title = "Web";
         if (read is null) return new(CommandSection.Web, title, NoData, CommandTone.Grey,
@@ -136,7 +137,9 @@ internal sealed class CommandCenterTiles(bool spanish)
             new("XML-RPC POST", web.HasData ? Number(web.Summary.XmlrpcPosts) : NoData),
             new(WebObservationIds.PhpOutsideEntryPoints, observed > 0 || web.Complete ? Number(observed) : NoData, tone,
                 L("2xx PHP responses outside WordPress entry points.", "Respuestas 2xx de PHP fuera de los puntos de entrada de WordPress.")),
-            new(L("Sites read", "Sitios leídos"), Sites(web))
+            new(L("Sites read", "Sitios leídos"), Sites(web)),
+            .. automatic is null ? Array.Empty<CommandMetric>()
+                : [new(L("Automatic block", "Bloqueo automático"), automatic.Value, automatic.Tone, automatic.Help)]
         ]);
     }
 

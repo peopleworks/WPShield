@@ -636,6 +636,14 @@ porque lee más.
 **Lo que no se construyó.** Enviar la revisión por correo o a un chat: pondría una descripción de los puntos débiles del
 servidor en un sitio que WPShield no protege. Eso necesita su propia decisión.
 
+## Enmienda 13 - el analista sabe si la lista web se aplica sola (2026-12-12, con el ADR 0016, etapa 1)
+
+`web_block_list` gana `automatic_refresh`, **on** u **off**: el interruptor del operador. El analista lee el almacén, y el
+almacén no puede ver si el escritorio está abierto. Por eso las instrucciones prohíben decir que la actualización está
+funcionando. Cuando está encendida y hay direcciones de la lista fuera de la regla, el analista dice que puede haberse
+detenido o estar esperando a una persona, y envía al operador al centro de mando. Nunca puede encenderla ni apagarla. Sin
+herramientas ni parámetros nuevos. Sale una palabra más.
+
 ## Cuándo revisar esta decisión
 
 - Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el

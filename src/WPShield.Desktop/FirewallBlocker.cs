@@ -119,8 +119,11 @@ internal sealed record BlockOutcome(IReadOnlyList<BlockResult> Results, Operator
 /// </para>
 /// </remarks>
 internal sealed partial class FirewallBlocker(IFirewallRules firewall, Func<AddressProtection> protection, Func<RemoteDesktopLogons> logons,
-    Func<BlockSettings> settings, Func<bool> elevated, TimeProvider clock)
+    Func<BlockSettings> settings, Func<bool> elevated, TimeProvider clock, string? turn = null)
 {
+    /// <summary>The name every WPShield window on this computer takes its turn under to write the web rule.</summary>
+    private const string WebRuleTurn = @"Global\WPShield.WebRule";
+
     /// <summary>The most targets one confirmation covers: more than that is not read before it is confirmed.</summary>
     internal const int MaxTargets = 50;
 
@@ -128,7 +131,7 @@ internal sealed partial class FirewallBlocker(IFirewallRules firewall, Func<Addr
     private const int EveryProfile = 7;
 
     internal static FirewallBlocker ForThisHost() => new(new WindowsFirewallRules(), HostProbes.Protection, HostProbes.RemoteDesktopLogons,
-        () => BlockSettings.Read(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated), EvidenceAccess.IsElevated, TimeProvider.System);
+        () => BlockSettings.Read(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated), EvidenceAccess.IsElevated, TimeProvider.System, WebRuleTurn);
 
     /// <summary>Whether this process may change the firewall at all.</summary>
     internal bool Elevated => elevated();

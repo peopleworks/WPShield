@@ -186,8 +186,8 @@ public partial class AttacksWindow
             AttacksTab.Web => (L("IIS logs  /  HTTP and HTTPS", "Logs de IIS  /  HTTP y HTTPS"),
                 L("Requests and findings from the IIS logs.", "Peticiones y hallazgos de los logs de IIS.")),
             AttacksTab.WebBlock => (L("Evidence store and Windows Firewall  /  read on open", "Almacén de evidencia y Firewall de Windows  /  leído al abrir"),
-                L("Addresses that sent requests no visitor sends, proposed for your own firewall rule. Nothing is blocked until you confirm it.",
-                    "Direcciones que enviaron peticiones que ningún visitante envía, propuestas para tu propia regla del firewall. Nada se bloquea hasta que lo confirmas.")),
+                L("Addresses that sent requests no visitor sends, for your own firewall rule on TCP 80 and 443.",
+                    "Direcciones que enviaron peticiones que ningún visitante envía, para tu propia regla del firewall en TCP 80 y 443.")),
             AttacksTab.Networks => (L("Evidence store  /  Windows", "Almacén de evidencia  /  Windows"),
                 L("Failed logons and web attack signals by source network.", "Inicios de sesión fallidos y señales de ataque web por red de origen.")),
             _ => (L("Security  /  Windows", "Seguridad  /  Windows"),
@@ -363,8 +363,8 @@ public partial class AttacksWindow
         else if (data.SiteMap is { } map) WebFooter.Text = SitesFooter(map);
     }
 
-    private string EvidenceOnly => L("Evidence only: WPShield decides and blocks nothing by itself from web evidence. The Web block list tab proposes addresses for your own firewall rule.",
-        "Solo evidencia: WPShield no decide ni bloquea nada por su cuenta a partir de la evidencia web. La pestaña Bloqueo web propone direcciones para tu propia regla del firewall.");
+    private string EvidenceOnly => L("Evidence only: no decision is made from web evidence. Only the Web block list tab uses it, for your own firewall rule.",
+        "Solo evidencia: ninguna decisión sale de la evidencia web. Solo la pestaña Bloqueo web la usa, para tu propia regla del firewall.");
 
     private void RenderWebUnread(string message)
     {

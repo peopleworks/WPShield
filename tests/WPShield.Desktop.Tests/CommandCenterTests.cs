@@ -235,6 +235,59 @@ public sealed class CommandCenterTests
             Assert.Contains("open analyst for usage and reports", tile.Status, StringComparison.Ordinal);
         });
 
+    /// <summary>
+    /// Nobody is at the server when the refresh runs, so this page is where it says that it needs a person: on the tile and in
+    /// a line over everything else, with a button that opens the list.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "Automatic block", "Off", "On · not checked yet", "Needs you", "no rule 'WPShield web' now")]
+    [InlineData(true, "Bloqueo automático", "Apagado", "Encendido · sin comprobar", "Te necesita", "no hay ninguna regla 'WPShield web'")]
+    public Task TheAutomaticBlockSaysHereThatItNeedsAPerson(bool spanish, string label, string off, string waiting, string needsYou, string why) =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            var directory = Directory.CreateTempSubdirectory("wpshield-command-center-test-");
+            var path = Path.Combine(directory.FullName, EvidenceStore.FileName);
+            using (EvidenceStore.OpenForWriting(path)) { }
+            WebRefreshReading? last = null;
+            var view = new CommandCenterView(spanish, new CommandCenterStore(path, () => true).Read, () => Now) { WebRefresh = () => last };
+            var opened = 0;
+            view.OpenWebBlock = () => opened++;
+            var owner = new Window { Width = 1180, Height = 850, Content = view };
+            try
+            {
+                owner.Show();
+                await view.LoadAsync();
+                Assert.Equal(off, Metric(Tile(view, CommandSection.Web), label).Value);
+                Assert.Equal(Visibility.Collapsed, view.AutomaticBox.Visibility);
+
+                new WebAutomaticSwitch(path, () => true, () => "test").Turn(true);
+                await view.LoadAsync();
+                Assert.Equal(waiting, Metric(Tile(view, CommandSection.Web), label).Value);
+                Assert.Equal(Visibility.Collapsed, view.AutomaticBox.Visibility);
+
+                last = new(Now, Now, true, new WebRuleOutcome(BlockStatus.Skipped, WebRulePlan.Stopped(WebRuleProblem.NoRule), Kept: true));
+                await view.LoadAsync();
+                var metric = Metric(Tile(view, CommandSection.Web), label);
+                Assert.Equal((needsYou, CommandTone.Red), (metric.Value, metric.Tone));
+                Assert.Equal(Visibility.Visible, view.AutomaticBox.Visibility);
+                Assert.Contains(why, view.AutomaticAlert.Text, StringComparison.Ordinal);
+                view.AutomaticOpen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(1, opened);
+
+                // Turned off, the old problem is not a problem any more.
+                new WebAutomaticSwitch(path, () => true, () => "test").Turn(false);
+                await view.LoadAsync();
+                Assert.Equal(off, Metric(Tile(view, CommandSection.Web), label).Value);
+                Assert.Equal(Visibility.Collapsed, view.AutomaticBox.Visibility);
+            }
+            finally
+            {
+                owner.Close();
+                await view.PendingReads;
+                DesktopDispatcher.DeleteFixture(directory);
+            }
+        });
+
     /// <summary>The operator sees whether today's review was made; reports that cannot be read are unknown, never "none yet".</summary>
     [Theory]
     [InlineData("none", "None yet")]

@@ -53,8 +53,8 @@ Las herramientas web y `address_report` aceptan los rangos con nombre que acepta
 `wpshield web` y el escritorio: primero la cobertura, con cada sitio que el sensor conoce y por qué no
 se leyó el log de un sitio; las solicitudes contadas por horas completas; los hallazgos de las reglas y
 las observaciones `WEB-OBS-001` (un archivo `.php` que respondió 2xx y no es un punto de entrada de
-WordPress), `-002` y `-003` (POST a `wp-login.php` y a `xmlrpc.php`). La evidencia web es solo
-evidencia: nada se decide ni se bloquea a partir de ella. Un sitio se nombra por su ID, el número de su
+WordPress), `-002` y `-003` (POST a `wp-login.php` y a `xmlrpc.php`). La evidencia web nunca
+llega al motor de decisiones; solo la lista de bloqueo web del operador sale de ella. Un sitio se nombra por su ID, el número de su
 carpeta de log `W3SVC`; `web_summary` lista los ID que conoce el sensor.
 
 `web_summary` responde también por sitio:
@@ -91,6 +91,10 @@ del [ADR 0014, enmiendas 8 y 9](adr/0014-analisis-y-propuestas.md) sobre su prop
   `in_rule`: si la regla `WPShield web` la tenía en la última lectura del firewall.
 - El estado de la regla es `on`, `off`, `not_created` o `unknown`. `not_created`, e `in_rule` en `no`,
   solo se dicen con una lectura actual y completa.
+
+- `automatic_refresh` es el interruptor del operador, `on` u `off` ([ADR 0016](adr/0016-bloqueo-automatico.md)). `on` no
+  dice que esté funcionando: el almacén no puede ver si el escritorio está abierto. Nada de aquí puede encenderlo ni
+  apagarlo.
 
 Se construye solo desde el almacén. Los rechazos son códigos (`allow_list`, `special_address`,
 `private_range`), y `wpshield proposals --web` y el escritorio, que además rechazan las direcciones propias

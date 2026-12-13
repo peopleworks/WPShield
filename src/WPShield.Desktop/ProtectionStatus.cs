@@ -286,8 +286,8 @@ internal static class ProtectionStatus
         var stored = read.Mode is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
         return new(L(spanish, "Monitor - nothing is blocked", "Monitor: no se bloquea nada"),
             stored == DecisionActions.MonitorMode
-                ? L(spanish, "defense.mode is monitor: every decision is recorded as would block and nothing is enforced anywhere.",
-                    "defense.mode es monitor: cada decisión queda registrada como bloquearía y no se aplica nada en ningún sitio.")
+                ? L(spanish, "defense.mode is monitor: every decision is recorded as would block and nothing is enforced anywhere. Your own firewall rules, the web block list included, are separate.",
+                    "defense.mode es monitor: cada decisión queda registrada como bloquearía y no se aplica nada en ningún sitio. Tus propias reglas del firewall, incluida la lista de bloqueo web, van aparte.")
                 : L(spanish, $"defense.mode holds '{DisplayText.Clean(stored ?? read.Mode?.ToJsonString(), 32)}', which this version does not run; its engine runs in Monitor.",
                     $"defense.mode contiene '{DisplayText.Clean(stored ?? read.Mode?.ToJsonString(), 32)}', que esta versión no ejecuta; su motor funciona en Monitor."),
             Tone.Green);

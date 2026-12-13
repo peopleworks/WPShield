@@ -22,9 +22,22 @@ public sealed record SettingDefinition(string Key, string Description, JsonNode 
 
     internal Func<JsonNode, SettingProblem?>? StructuredValidator { get; init; }
 
+    /// <summary>
+    /// For a switch that only its own confirmation may turn on: where that is. Every editor may turn it off, and
+    /// <see cref="EvidenceSettings.Set"/> refuses <c>true</c> from anywhere else.
+    /// </summary>
+    public SettingConfirmation? Confirmation { get; init; }
+
+    /// <summary>Why a general editor may not store <paramref name="node"/>, or <see langword="null"/> when it may.</summary>
+    public SettingConfirmation? NeedsConfirmation(JsonNode node) =>
+        Confirmation is { } where && node is JsonValue value && value.TryGetValue<bool>(out var on) && on ? where : null;
+
     public SettingProblem? ValidateDetailed(JsonNode node) => StructuredValidator is { } validate ? validate(node)
         : Validate(node) is { } problem ? new(SettingProblemCode.Legacy, problem) : null;
 }
+
+/// <summary>Where a setting is turned on, as the end of a sentence that starts with its name.</summary>
+public sealed record SettingConfirmation(string English, string Spanish);
 
 public sealed record SettingValue(string Key, JsonNode Value, bool IsDefault, long Version, DateTimeOffset? UpdatedAt,
     string? UpdatedBy, SettingEffect Effect, string Description);
@@ -137,7 +150,10 @@ public sealed class EvidenceSettings
     }
 
     /// <summary>Validates and stores a value given as JSON text. Throws with the reason when it is refused.</summary>
-    public SettingChange Set(string key, string json, string changedBy, string reason, DateTimeOffset? now = null)
+    /// <param name="confirmed">
+    /// True only from the confirmation that <see cref="SettingDefinition.Confirmation"/> names, after a person accepted it.
+    /// </param>
+    public SettingChange Set(string key, string json, string changedBy, string reason, DateTimeOffset? now = null, bool confirmed = false)
     {
         var definition = Definition(key);
         if (json.Length > MaxValueBytes) throw new ArgumentException($"A setting value is at most {MaxValueBytes} bytes.", nameof(json));
@@ -146,6 +162,7 @@ public sealed class EvidenceSettings
         catch (JsonException) { throw new ArgumentException($"{key}: not valid JSON.", nameof(json)); }
         if (node is null) throw new ArgumentException($"{key}: expected a value.", nameof(json));
         if (definition.Validate(node) is { } problem) throw new ArgumentException($"{key}: expected {problem}.", nameof(json));
+        if (!confirmed && definition.NeedsConfirmation(node) is { } where) throw new ArgumentException($"{key}: {where.English}.", nameof(json));
         if (node is JsonObject labels && key == "labels.addresses")
             foreach (var name in labels.Select(p => p.Key).ToArray())
                 labels[name] = EvidenceText.Clean(labels[name]!.GetValue<string>(), 64);

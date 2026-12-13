@@ -29,7 +29,7 @@ internal sealed partial class EvidenceTools
     private static readonly string[] WebRangeNames = ["1h", "6h", "24h", "7d", "30d"];
 
     private const string WebEvidenceOnly =
-        "Web evidence is evidence only (ADR 0011): nothing is decided or blocked from it.";
+        "Web evidence never reaches the decision engine (ADR 0011). The one thing built from it that can block is the operator's web block list, web_block_list.";
 
     private const string WebHours =
         "Requests are counted per site and whole hour, so request totals cover counted_hours, which can start before the range and end after it. Findings are stored per request and counted exactly.";

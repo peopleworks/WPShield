@@ -16,6 +16,7 @@ public partial class CommandCenterView : UserControl
     private readonly Func<DateTimeOffset, CommandCenterRead> read;
     private readonly Func<DateTimeOffset> now;
     private readonly CommandCenterTiles presentation;
+    private readonly WebRuleText webRule;
     private Window? owner;
     private Task? loading;
 
@@ -30,12 +31,14 @@ public partial class CommandCenterView : UserControl
         this.read = read;
         this.now = now;
         presentation = new CommandCenterTiles(spanish);
+        webRule = new WebRuleText(spanish);
         InitializeComponent();
         Heading.Text = L("Command center", "Centro de mando");
         RefreshButton.Content = L("Refresh", "Actualizar");
         DailyButton.Content = L("Daily review", "Revisión diaria");
         DailyButton.ToolTip = L("Asks the AI analyst what is most critical on this server today. You press Send.",
             "Pregunta al analista de IA qué es lo más crítico del servidor hoy. Tú pulsas Enviar.");
+        AutomaticOpen.Content = L("Open the list", "Abrir la lista");
         ReadingTime.Text = L("Reading the evidence store…", "Leyendo el almacén de evidencia…");
         Tiles.ItemsSource = presentation.Build(null);
         timer.Tick += async (_, _) => await LoadAsync();
@@ -43,6 +46,14 @@ public partial class CommandCenterView : UserControl
 
     internal Action<CommandTile>? OpenTile { get; set; }
     internal Action? OpenDaily { get; set; }
+    internal Action? OpenWebBlock { get; set; }
+
+    /// <summary>
+    /// The last automatic refresh of the web block list, from the program's memory: asking it never reads the firewall, so
+    /// this page may ask on every tick.
+    /// </summary>
+    internal Func<WebRefreshReading?> WebRefresh { get; set; } = static () => null;
+
     internal bool Live => timer.IsEnabled;
     internal Task PendingReads => loading ?? Task.CompletedTask;
 
@@ -59,7 +70,10 @@ public partial class CommandCenterView : UserControl
             var at = now();
             var snapshot = await Task.Run(() => read(at));
             if (!IsLoaded) return;
-            Tiles.ItemsSource = presentation.Build(snapshot);
+            var automatic = webRule.Refresh(snapshot.WebAutomatic, WebRefresh(), at);
+            Tiles.ItemsSource = presentation.Build(snapshot, automatic);
+            AutomaticAlert.Text = automatic.Alert ?? "";
+            AutomaticBox.Visibility = automatic.Alert is null ? Visibility.Collapsed : Visibility.Visible;
             ProblemBox.Visibility = Visibility.Collapsed;
             var time = at.UtcDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
             ReadingTime.Text = L($"Evidence store read at {time} UTC", $"Almacén leído a las {time} UTC");
@@ -79,6 +93,7 @@ public partial class CommandCenterView : UserControl
     {
         if (!IsLoaded) return;
         Tiles.ItemsSource = presentation.Build(null);
+        AutomaticBox.Visibility = Visibility.Collapsed;
         ReadingTime.Text = L("No data", "Sin datos");
         Problem.Text = text;
         ProblemBox.Visibility = Visibility.Visible;
@@ -119,6 +134,8 @@ public partial class CommandCenterView : UserControl
     private async void OnRefresh(object sender, RoutedEventArgs e) => await LoadAsync();
 
     private void OnDaily(object sender, RoutedEventArgs e) => OpenDaily?.Invoke();
+
+    private void OnAutomaticOpen(object sender, RoutedEventArgs e) => OpenWebBlock?.Invoke();
 
     private void OnTile(object sender, RoutedEventArgs e)
     {

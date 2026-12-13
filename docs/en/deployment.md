@@ -199,6 +199,10 @@ log, every connection counts as a session and `wpshield decisions` says why:
 wevtutil sl Microsoft-Windows-TerminalServices-LocalSessionManager/Operational /ms:16777216
 ```
 
+The [automatic refresh of the web block list](operator-reference.md#keep-the-web-block-list-up-to-date-by-itself) reads the
+same log. It only needs the log to reach back as many days as the list does (`proposals.web_days`, 7), so a larger log helps
+it within a week, with no restart.
+
 The collector never creates its directory: one it created would inherit `C:\ProgramData`'s
 permissions, which let every local user read it. If the directory is missing it logs one warning
 naming `wpshield install` and stays idle until the service restarts. A failure of the store or of a

@@ -495,7 +495,9 @@ entre al catálogo con 100 cuenta sin una segunda lista.
 - **Solo direcciones, nunca una red.** En los puertos web una /24 bloquea visitantes; la agrupación de la sección 2 no
   se aplica.
 - **No es una decisión.** Se construye desde el historial, como toda propuesta; nada llega al motor de decisiones
-  (ADR 0011).
+  (ADR 0011). *(Desde el
+  [ADR 0016](0016-bloqueo-automatico.md), etapa 1, el operador puede dejar que el escritorio abierto aplique la lista solo.
+  Sigue sin ser una decisión del motor.)*
 
 **Una regla.** `WPShield web`, grupo `WPShield`, de entrada, bloqueo, solo TCP 80 y 443, todos los perfiles, como mucho
 1.000 direcciones, primero las de más peticiones distintas. El firewall no documenta un límite; las herramientas que
@@ -528,7 +530,8 @@ bloqueo de una dirección que intenta inicios de sesión:** una propuesta de ini
 `WPShield web` sigue propuesta, porque el Escritorio remoto sigue abierto para ella.
 
 **Lo que no hace.** Corta los escáneres que vuelven. No puede parar la primera visita de una dirección nueva: el log de
-IIS llega con hasta un minuto de retraso, y la lista es tan reciente como la última vez que el operador la aplicó. No ve
+IIS llega con hasta un minuto de retraso, y la lista es tan reciente como la última vez que se aplicó: la
+aplica el operador o, si lo enciende, WPShield cada 15 minutos (ADR 0016). No ve
 una webshell manejada con peticiones que parecen normales (ADR 0011, enmienda 1). Parar una petición al llegar es
 trabajo del gateway.
 

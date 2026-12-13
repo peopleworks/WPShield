@@ -1,6 +1,7 @@
 using WPShield.Analyst;
 using WPShield.Cli;
 using WPShield.Evidence;
+using WPShield.Evidence.Proposals;
 
 namespace WPShield.Desktop;
 
@@ -23,6 +24,9 @@ internal sealed record CommandCenterRead(DateTimeOffset At, CollectorReading Col
     IReadOnlyList<HostRestart> Restarts, IReadOnlyList<HealthHour> HealthHistory, IReadOnlyList<PosturePoint> PostureHistory,
     bool AnalystConfigured, CommandDailyReview Daily)
 {
+    /// <summary>Whether the operator turned the automatic refresh of the web block list on. It says nothing about whether it works.</summary>
+    internal bool WebAutomatic { get; init; }
+
     internal HostFactReading? Fact(string name, string? kind = null) => Facts.FirstOrDefault(f => f.Fact == name && f.Kind == kind);
 }
 
@@ -83,7 +87,8 @@ internal sealed class CommandCenterStore(string path, Func<bool> elevated)
         var configured = settings.Get(AnalystSettings.Enabled)?.GetValue<bool>() == true &&
             settings.Get(AnalystSettings.Provider)?.GetValue<string>() is { Length: > 0 };
         return new(now, collector, newest, facts, logons, webRead, restarts, host.HealthHourly(hourStart.AddHours(-23), end),
-            host.PostureHistory(now.AddDays(-30), end), configured, Daily());
+            host.PostureHistory(now.AddDays(-30), end), configured, Daily())
+        { WebAutomatic = ProposalSettings.ReadWebAuto(settings) };
     }
 
     /// <summary>The reports are a file of their own: one that cannot be read never hides the rest of the command center.</summary>
