@@ -136,7 +136,8 @@ public sealed class RemoteDesktopLogonLogTests
     public void ALogThatIsTooShortStillAnswersForTheTimeItHolds()
     {
         var begins = Started.AddDays(30);
-        var logons = Read(Source(Record(21, 3, 60 * 24 * 31, "198.51.100.8"), Record(21, 1, 60 * 24 * 31, "LOCAL"), Record(24, 2, 60 * 24 * 30)) with { Oldest = () => begins });
+        var later = TimeSpan.FromDays(31).TotalMinutes;
+        var logons = Read(Source(Record(21, 3, later, "198.51.100.8"), Record(21, 1, later, "LOCAL"), Record(24, 2, later)) with { Oldest = () => begins });
 
         Assert.Null(logons.LoggedOn);
         Assert.Equal("log-too-short", logons.Problem);
@@ -145,7 +146,7 @@ public sealed class RemoteDesktopLogonLogTests
         Assert.Null(logons.LoggedOnSince(begins.AddSeconds(-1)));
 
         // Somebody arrived and Windows did not say from where: it could be any address, so there is no answer.
-        var unplaced = Read(Source(Record(25, 3, 60 * 24 * 31, "not-an-address")) with { Oldest = () => begins });
+        var unplaced = Read(Source(Record(25, 3, later, "not-an-address")) with { Oldest = () => begins });
         Assert.Null(unplaced.LoggedOnSince(begins));
         Assert.Null(Read(Source(Record(21, 2, 10, "203.0.113.7")) with { Oldest = () => null }).LoggedOnSince(begins));
 

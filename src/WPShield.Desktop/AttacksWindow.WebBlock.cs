@@ -179,7 +179,7 @@ public partial class AttacksWindow
         WebBlockCards.ItemsSource = WebBlockMetrics(view).ToArray();
 
         var commands = set.Commands();
-        RenderWebApply(commands?.Addresses ?? 0, view.Automatic);
+        RenderWebApply(view.Unchecked ? null : commands?.Addresses ?? 0, view.Automatic);
         WebBlockSave.IsEnabled = commands is not null && !webBlockSaving;
         WebBlockSave.ToolTip = commands is null
             ? L("Nothing is listed, so there is nothing to apply: your rule, if you have one, keeps what it holds.",

@@ -148,7 +148,8 @@ public sealed class WindowsFirewallRulesTests
     public void TheRealFirewallTakesTheWebListInPlaceOfTheScriptsRule()
     {
         var real = new WindowsFirewallRules();
-        var action = new FirewallBlocker(real, WPShield.SecurityMonitor.HostProbes.Protection, WPShield.SecurityMonitor.HostProbes.RemoteDesktopLogons,
+        // Nobody logged on: this computer's own record may not reach back a week, and what is checked here is the firewall.
+        var action = new FirewallBlocker(real, WPShield.SecurityMonitor.HostProbes.Protection, () => WPShield.Evidence.Decisions.RemoteDesktopLogons.Of([], []),
             () => new(WPShield.Evidence.Decisions.DefenseOptions.Default, [], 90), () => true, TimeProvider.System);
         WPShield.Evidence.FirewallRule Web() => Assert.Single(real.Read().Policy!.Rules, WebBlockRule.Is);
         Assert.DoesNotContain(real.Read().Policy!.Rules, WebBlockRule.Is);

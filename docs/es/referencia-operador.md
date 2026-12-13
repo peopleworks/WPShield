@@ -205,6 +205,7 @@ En la misma confirmación, marca **Además, mantenerla al día sola cada 15 minu
 | Más de 200 direcciones nuevas de golpe | Un ataque grande, o un error de WPShield. **Aplicar ahora…** las muestra |
 | Dejó fuera una dirección desde la que alguien inició sesión por Escritorio remoto | Si fuiste tú o alguien que conoces, permítela. Si no, cambia la contraseña de esa cuenta antes que nada |
 | El registro de sesiones de Escritorio remoto no responde | Tiene que llegar tan atrás como la lista. [Cómo ampliarlo](despliegue.md) |
+| No se pudieron leer las sesiones abiertas o las direcciones del servidor | Cierra WPShield y ábrelo de nuevo como administrador |
 | No se lee el registro de ningún sitio | Comprueba en **Protección** que el servicio WPShield está en marcha |
 
 - **La regla sigue encendida o apagada,** como la dejaste. **Copiar: apagar** sigue abriendo los sitios a todos, y el

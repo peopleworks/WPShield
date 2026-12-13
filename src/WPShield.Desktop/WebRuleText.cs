@@ -51,6 +51,8 @@ internal sealed class WebRuleText(bool spanish)
             WebRuleProblem.SettingsUnreadable => L($"Your allow-list could not be read{why}, so nobody can say who must never be blocked. Nothing is changed.",
                 $"No se pudo leer tu lista de permitidas{why}, así que no se sabe a quién nunca hay que bloquear. No se cambia nada."),
             WebRuleProblem.ListUnreadable => L($"The list could not be read again{why}. Nothing is changed.", $"No se pudo volver a leer la lista{why}. No se cambia nada."),
+            WebRuleProblem.ProtectionUnreadable => L("The open Remote Desktop sessions or this server's own addresses could not be read, so nobody can say who must never be blocked. Nothing is changed.",
+                "No se pudieron leer las sesiones abiertas de Escritorio remoto o las direcciones de este servidor, así que no se sabe a quién nunca hay que bloquear. No se cambia nada."),
             WebRuleProblem.NothingListed => L("Nothing is listed now, so there is nothing to apply: your rule, if you have one, keeps what it holds.",
                 "Ahora no hay nada en la lista, así que no hay nada que aplicar: tu regla, si existe, conserva lo que tiene."),
             WebRuleProblem.SeveralRules => L($"Several rules are named '{WebBlockRule.Name}', and Windows removes by name. Leave only one, or use Save script…, which changes them together.",

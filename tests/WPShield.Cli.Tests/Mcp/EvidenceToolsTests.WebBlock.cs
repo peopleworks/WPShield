@@ -79,6 +79,7 @@ public sealed partial class EvidenceToolsTests
             Assert.Equal(expected, (string)answer["result"]!["web_block_list"]!["automatic_refresh"]!);
             var note = Assert.Single(Notes(answer), text => text.StartsWith("web_block_list is the web block list", StringComparison.Ordinal));
             Assert.Contains("never say that it is working", note, StringComparison.Ordinal);
+            Assert.Contains(FormattableString.Invariant($"every {WebBlockRule.RefreshEvery.TotalMinutes} minutes"), note, StringComparison.Ordinal);
             Assert.Contains("command center", note, StringComparison.Ordinal);
         }
     }

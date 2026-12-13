@@ -155,7 +155,14 @@ internal static class ProposalsCommand
     /// Whether the operator turned the automatic refresh on (<c>proposals.web_auto</c>). Not whether it works: only the open
     /// desktop knows that.
     /// </param>
-    internal sealed record WebBlockView(WebBlockSet List, WebBlockRuleState? Rule, string? FirewallProblem, bool Automatic = false);
+    internal sealed record WebBlockView(WebBlockSet List, WebBlockRuleState? Rule, string? FirewallProblem, bool Automatic = false)
+    {
+        /// <summary>
+        /// A fact the checks need - this host's addresses, the open Remote Desktop sessions - could not be read, so every address
+        /// was refused. The list is empty then because nobody could look, not because nobody attacks.
+        /// </summary>
+        internal bool Unchecked { get; init; }
+    }
 
     /// <summary>
     /// The web block list (ADR 0014, amendment 8) as <c>wpshield proposals --web</c> and the desktop's Web view read it: from
@@ -169,11 +176,17 @@ internal static class ProposalsCommand
         var settings = new EvidenceSettings(store);
         var pass = protection.Begin(DefenseOptions.Read(settings));
         var rules = firewall.Rules;
-        var set = new WebBlockQueries(store).Build(now, ProposalSettings.ReadWeb(settings),
-            network => pass.Check(network) is { Verdict: not ProtectionVerdict.Decide } refused ? refused.Reason ?? "protected" : null,
-            address => WebBlockRule.Holds(rules, address));
+        var blind = false;
+        string? Refuse(IPNetwork network)
+        {
+            var verdict = pass.Check(network);
+            blind |= verdict.Verdict == ProtectionVerdict.Refused;
+            return verdict.Verdict == ProtectionVerdict.Decide ? null : verdict.Reason ?? "protected";
+        }
+        var set = new WebBlockQueries(store).Build(now, ProposalSettings.ReadWeb(settings), Refuse, address => WebBlockRule.Holds(rules, address));
         return new(set, WebBlockRule.Read(rules), rules is null ? firewall.Problem ?? "firewall-unreadable" : null,
-            ProposalSettings.ReadWebAuto(settings));
+            ProposalSettings.ReadWebAuto(settings))
+        { Unchecked = blind };
     }
 
     /// <summary>The live firewall read <c>wpshield proposals</c> uses: every rule, or the reason none could be read.</summary>

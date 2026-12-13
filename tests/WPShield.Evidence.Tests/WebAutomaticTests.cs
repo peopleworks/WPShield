@@ -45,7 +45,7 @@ public sealed class WebAutomaticTests : IDisposable
         Assert.Contains("-Description '" + Made().Description + "'", ProposalCommands.ForWebRule(Addresses, Now, 90, 7).Apply, StringComparison.Ordinal);
 
     public static TheoryData<string> Changes => ["added", "removed", "other", "range", "everybody", "port", "protocol", "allow", "profile",
-        "program", "service", "package", "user", "earlier-version", "no-description", "edited-description", "other-list"];
+        "program", "service", "any-service", "package", "user", "earlier-version", "no-description", "edited-description", "other-list"];
 
     [Theory]
     [MemberData(nameof(Changes))]
@@ -65,6 +65,7 @@ public sealed class WebAutomaticTests : IDisposable
             "profile" => made with { Profiles = 3 },
             "program" => made with { Application = @"C:\example\server.exe" },
             "service" => made with { Service = "example" },
+            "any-service" => made with { Service = "*" },
             "package" => made with { AppPackage = "S-1-15-2-1" },
             "user" => made with { UserOwner = "S-1-5-21-1" },
             "earlier-version" => made with { Description = made.Description![..made.Description!.IndexOf("; list ", StringComparison.Ordinal)] },
@@ -114,7 +115,8 @@ public sealed class WebAutomaticTests : IDisposable
     [Theory]
     [InlineData("iis-w3svc4", "collected", 0, true)]
     [InlineData("iis-w3svc4", "collected", 1, true)]
-    [InlineData("iis-w3svc4", "collected", 10, false)]
+    [InlineData("iis-w3svc4", "collected", 10, true)]
+    [InlineData("iis-w3svc4", "collected", 16, false)]
     [InlineData("iis-w3svc4", "unavailable", 0, false)]
     [InlineData(WebEvidenceWriter.SensorSource, "collected", 0, false)]
     public void RecordingMeansThatASitesLogIsReadNow(string source, string status, int minutesAgo, bool recording)

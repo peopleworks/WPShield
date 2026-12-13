@@ -295,6 +295,34 @@ public sealed class WebBlockViewTests
             Assert.Contains(onFooter, window.WebBlockFooter.Text, StringComparison.Ordinal);
         }, spanish, blocker: new FakeFirewall { Rules = { WebRule } }.Blocker());
 
+    /// <summary>
+    /// When the open sessions cannot be read every address is refused. That empty list is a check nobody could make, never
+    /// "nothing is listed", and both the confirmation and the refresh say so.
+    /// </summary>
+    [Fact]
+    public void AnUnreadableSessionTableIsNeverAnEmptyList()
+    {
+        using var fixture = new StoreFixture();
+        using (var store = EvidenceStore.OpenForWriting(fixture.Path))
+        {
+            Seed(store);
+            new EvidenceWriter(store).BeginCoverage(WebEvidenceWriter.SiteSource(4), Now.AddDays(-8), Now);
+        }
+        var made = WebRule with { Description = ProposalCommands.WebDescription([InRule], Now.AddDays(-1), 90, 7) };
+        var firewall = new FakeFirewall { Rules = { made } };
+        WebRuleProblem? Problem(RemoteDesktopSnapshot sessions, bool alone)
+        {
+            var list = Store(fixture.Path, firewall.Rules, new Reads(), sessions).ReadBlockList;
+            return (alone ? firewall.Blocker().PlanRefresh(list) : firewall.Blocker().PlanWeb(list)).Problem;
+        }
+
+        foreach (var alone in new[] { true, false })
+        {
+            Assert.Null(Problem(RemoteDesktopSnapshot.Of([]), alone));
+            Assert.Equal(WebRuleProblem.ProtectionUnreadable, Problem(RemoteDesktopSnapshot.Unreadable("synthetic"), alone));
+        }
+    }
+
     /// <summary>With nothing listed there is nothing to apply, and the way to turn the refresh off must still open.</summary>
     [Fact]
     public Task WithNothingListedTheConfirmationStillOpensToTurnItOff() =>

@@ -186,8 +186,10 @@ again.
   replaces the rule only when the addresses still match it and the ports, the profiles and the conditions are the ones
   WPShield writes. A rule made by an earlier version has no fingerprint, so turning the refresh on writes it once. The
   switch is not part of it: turning the rule off is not a change by hand.
-- **No site's log being read now stops it.** Nobody can then say that an address stopped attacking. A gap some days ago
-  does not stop it: the worst it does is reopen the sites to one address.
+- **No site's log read in the last 15 minutes stops it.** Nobody can then say that an address stopped attacking. A gap some
+  days ago does not stop it: the worst it does is reopen the sites to one address.
+- **An empty list is not always good news.** When the open Remote Desktop sessions cannot be read, every address is refused and
+  the list is empty. That is said as what it is, a check nobody could make, and not as "nothing is listed".
 - **An address somebody logged on from by Remote Desktop waits for a person.** It may be the operator. The confirmation
   only warns about it; alone, the refresh leaves it out, applies the rest and says which one. The question it asks is
   smaller than the engine's: a logon within the days the list looks back, not since Windows started. So a log too short

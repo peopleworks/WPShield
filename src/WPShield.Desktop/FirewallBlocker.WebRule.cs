@@ -15,6 +15,9 @@ internal enum WebRuleProblem
 {
     NotElevated, SettingsUnreadable, ListUnreadable, FirewallUnreadable, NothingListed, SeveralRules, NotABlock, Changed,
 
+    /// <summary>The open Remote Desktop sessions or this host's addresses could not be read, so every address was refused.</summary>
+    ProtectionUnreadable,
+
     /// <summary>Another WPShield window is writing the rule at this moment.</summary>
     Busy,
 
@@ -234,7 +237,9 @@ internal sealed partial class FirewallBlocker
         WebBlockSet set;
         try
         {
-            set = list().List;
+            var view = list();
+            if (view.Unchecked) return WebRulePlan.Stopped(WebRuleProblem.ProtectionUnreadable);
+            set = view.List;
         }
         catch (EvidenceAccessException exception)
         {

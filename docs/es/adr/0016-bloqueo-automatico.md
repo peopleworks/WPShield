@@ -192,8 +192,12 @@ bloqueando hasta que alguien vuelve a abrir WPShield.
   actualización solo reemplaza la regla si las direcciones coinciden con ella y los puertos, los perfiles y las condiciones
   son los que escribe WPShield. Una regla hecha por una versión anterior no tiene huella, así que al encender el automático
   se escribe una vez. El interruptor no cuenta: apagar la regla no es un cambio a mano.
-- **Si ahora no se lee el log de ningún sitio, se detiene.** Nadie puede decir entonces que una dirección dejó de atacar.
-  Un hueco de hace unos días no lo detiene: lo peor que hace es volver a abrir los sitios a una dirección.
+- **Si en los últimos 15 minutos no se leyó el log de ningún sitio, se detiene.** Nadie puede decir entonces que una
+  dirección dejó de atacar. Un hueco de hace unos días no lo detiene: lo peor que hace es volver a abrir los sitios a una
+  dirección.
+- **Una lista vacía no siempre es buena noticia.** Cuando no se pueden leer las sesiones abiertas de Escritorio remoto, se
+  rechazan todas las direcciones y la lista queda vacía. Eso se dice como lo que es, una comprobación que nadie pudo hacer, y
+  no como "no hay nada en la lista".
 - **Una dirección desde la que alguien inició sesión por Escritorio remoto espera a una persona.** Puede ser el operador.
   La confirmación solo lo advierte; a solas, la actualización la deja fuera, aplica el resto y dice cuál es. La pregunta
   que hace es más pequeña que la del motor: un inicio de sesión en los días que mira la lista, no desde que arrancó

@@ -199,6 +199,7 @@ stage 1). It is off until you do.
 | More than 200 new addresses at once | A large attack, or a mistake of WPShield. **Apply now…** shows them |
 | It left out an address somebody logged on from by Remote Desktop | If that was you or someone you know, allow it. If it was not, change that account's password before anything else |
 | Windows' record of Remote Desktop logons does not answer | It must reach back as far as the list. [How to enlarge it](deployment.md) |
+| The open sessions or this server's addresses could not be read | Close WPShield and open it again as administrator |
 | No site's log is being read | Check in **Protection** that the WPShield service is running |
 
 - **The rule stays on or off,** as you left it. **Copy: switch off** still opens the sites to everybody, and the refresh
@@ -470,7 +471,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 4,061 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 955 for the CLI, 644 for the desktop monitor (three write to a real Windows Firewall and run only in CI), 495 for the gateway, 58 for the network sensor, 14 for the network filter, 185 for the security monitor, 514 for the evidence store, 70 for the IIS log sensor, 220 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 4,065 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 955 for the CLI, 646 for the desktop monitor (three write to a real Windows Firewall and run only in CI), 495 for the gateway, 58 for the network sensor, 14 for the network filter, 185 for the security monitor, 516 for the evidence store, 70 for the IIS log sensor, 220 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

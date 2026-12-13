@@ -79,7 +79,7 @@ public sealed class WebRefreshTests
     }
 
     public static TheoryData<string> Doubts => ["not-elevated", "settings", "firewall", "list", "empty", "several", "outbound", "allow",
-        "missing", "everybody", "earlier-version", "by-hand", "ports", "not-recording", "flood", "logons"];
+        "missing", "everybody", "earlier-version", "by-hand", "ports", "not-recording", "flood", "logons", "sessions"];
 
     /// <summary>Everything the confirmation refuses, and everything it would have shown to a person: the last list stays as it was.</summary>
     [Theory]
@@ -149,6 +149,10 @@ public sealed class WebRefreshTests
             case "not-recording":
                 list = () => View([Both, New], recording: false);
                 expected = WebRuleProblem.NotRecording;
+                break;
+            case "sessions":
+                list = () => View([]) with { Unchecked = true };
+                expected = WebRuleProblem.ProtectionUnreadable;
                 break;
             case "flood":
                 list = Listed([Old, Both, .. Many(FirewallBlocker.MaxAddedAlone + 1)]);

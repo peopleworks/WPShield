@@ -55,7 +55,7 @@ public sealed record WebBlockSet(DateTimeOffset Now, DateTimeOffset From, WebBlo
     public IEnumerable<WebBlockEntry> InState(string state) => Entries.Where(entry => entry.State == state);
 
     /// <summary>
-    /// Whether the sensor was reading at least one site's log when the list was read. A gap in the past is not this: an
+    /// Whether the sensor read at least one site's log within the last <see cref="WebBlockRule.RefreshEvery"/>. A gap in the past is not this: an
     /// address missing from it leaves the rule as it would have anyway, but while nobody is reading, nobody may say that an
     /// address stopped attacking.
     /// </summary>
@@ -224,7 +224,7 @@ public static partial class WebBlockRule
     public static bool Untouched(FirewallRule rule)
     {
         ArgumentNullException.ThrowIfNull(rule);
-        return Shaped(rule) && (rule.Profiles & EveryProfile) == EveryProfile && Anything(rule.Application) && Anything(rule.Service) &&
+        return Shaped(rule) && (rule.Profiles & EveryProfile) == EveryProfile && Anything(rule.Application) && string.IsNullOrWhiteSpace(rule.Service) &&
                Anything(rule.AppPackage) && Anything(rule.UserOwner) && !EveryAddress(rule.RemoteAddresses) &&
                rule.Description is { Length: <= 1024 } description && FingerprintPattern().Match(description) is { Success: true } match &&
                match.Groups[1].Value == Fingerprint(Named(rule.RemoteAddresses));
@@ -236,7 +236,7 @@ public static partial class WebBlockRule
     [GeneratedRegex(@"; list ([0-9a-f]{12})$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex FingerprintPattern();
 
-    /// <summary>Whether a field that would narrow the rule to a program, a service, a package or a user is empty.</summary>
+    /// <summary>Whether a field that would narrow the rule to a program, a package or a user is empty. For a service, <c>*</c> narrows too.</summary>
     private static bool Anything(string? narrowed) => string.IsNullOrWhiteSpace(narrowed) || narrowed.Trim() == "*";
 
     private static IEnumerable<string> Entries(string? remote) =>
@@ -357,7 +357,8 @@ public sealed class WebBlockQueries(EvidenceStore store)
         var sensor = new WebEvidenceQueries(store);
         // Asked on its own, over the last minutes only: the window's coverage is bounded oldest first, so on a host with many
         // sites and many restarts the newest intervals are the ones it could leave out.
-        var lately = now - EvidenceQueries.CurrentAllowance;
+        // A whole refresh period, not the two minutes that mean "now" elsewhere: a service restarting is not a service stopped.
+        var lately = now - WebBlockRule.RefreshEvery;
         var recording = sensor.Coverage(lately, now.AddMilliseconds(1)).Any(interval =>
             interval.Source != WebEvidenceWriter.SensorSource && interval.Status == "collected" && interval.To >= lately);
         return new(now, from, options with { MinRequests = minimum }, ordered, sensor.Coverage(from, now), truncated) { Recording = recording };
