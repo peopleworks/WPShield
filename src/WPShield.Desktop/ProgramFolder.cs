@@ -35,8 +35,9 @@ internal sealed record ProgramFolderVerdict(string Folder, string? Problem = nul
 /// <para>
 /// <b>Every file and folder of the program, and every folder above it.</b> Any right to write, create, delete or change
 /// permissions is enough, in the folders above too: if the program is removed and the task is not, nobody but an
-/// administrator may put another program where the task looks. The drive's root is the exception, because every user may
-/// create a folder in <c>C:\</c>: there only what moves a folder of the path aside counts.
+/// administrator may put another program where the task looks. The drive's root is the exception when it is not the
+/// program's own parent, because every user may create a folder in <c>C:\</c>: there only what moves a folder of the path
+/// aside counts.
 /// </para>
 /// <para>
 /// <b>It leans unsafe.</b> An entry it cannot read, a link, more items than it reads, and an owner it cannot confirm is an
@@ -44,8 +45,9 @@ internal sealed record ProgramFolderVerdict(string Folder, string? Problem = nul
 /// administrators, as in the audit.
 /// </para>
 /// </remarks>
+/// <param name="exists">Whether the folder is there; the file system's answer unless a test gives another.</param>
 internal sealed class ProgramFolder(Func<string, bool, ItemSecurity> read, Func<string, IEnumerable<(string Path, bool Directory)>> children,
-    Func<IReadOnlySet<string>?> administrators)
+    Func<IReadOnlySet<string>?> administrators, Func<string, bool>? exists = null)
 {
     internal const int MaxItems = 5000;
 
@@ -70,7 +72,7 @@ internal sealed class ProgramFolder(Func<string, bool, ItemSecurity> read, Func<
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
         folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
-        if (!Directory.Exists(folder)) return new(folder, "missing", folder);
+        if (!(exists ?? Directory.Exists)(folder)) return new(folder, "missing", folder);
         var trusted = new HashSet<string>([LocalSystem, Administrators, TrustedInstaller], StringComparer.OrdinalIgnoreCase);
         trusted.UnionWith(administrators() ?? new HashSet<string>());
         var item = folder;
@@ -90,10 +92,12 @@ internal sealed class ProgramFolder(Func<string, bool, ItemSecurity> read, Func<
                     if (directory) pending.Push(path);
                 }
             }
-            for (var parent = Path.GetDirectoryName(folder); parent is not null; parent = Path.GetDirectoryName(parent))
+            var own = Path.GetDirectoryName(folder);
+            for (var parent = own; parent is not null; parent = Path.GetDirectoryName(parent))
             {
                 item = parent;
-                if (Judge(parent, true, Path.GetDirectoryName(parent) is null ? Unseat : Replace, trusted) is { } above) return above;
+                var rights = parent == own || Path.GetDirectoryName(parent) is not null ? Replace : Unseat;
+                if (Judge(parent, true, rights, trusted) is { } above) return above;
             }
             return new(folder);
         }

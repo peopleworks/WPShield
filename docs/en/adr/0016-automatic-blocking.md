@@ -245,7 +245,8 @@ Administrators.
   permissions says no. Above the program this matters if the program is removed and the task is not: nobody but an
   administrator may then put another program where the task looks.
 - **On the drive's root** every user may create a folder, so there only a right that moves a folder of the path aside
-  counts.
+  counts, unless the program's folder is right under the root: then nothing would stop a user from creating it again, and
+  the root says no.
 - **These say no too:** an owner who is not one of those accounts, a link, an entry it cannot read, and more than 5,000
   items.
 
@@ -268,8 +269,8 @@ removes it. The suggested place is `C:\Program Files\WPShield Desktop`. `wpshiel
 | 6 | It did not run as SYSTEM or as an administrator. |
 | 7 | It did not end within 5 minutes. |
 
-**A run has a time limit.** After five minutes it ends with code 7. It first waits up to 30 seconds for a write that is
-under way. Task Scheduler ends it at 10 minutes in any case. A run cut between removing the old rule and adding the new one
+**A run has a time limit.** After five minutes it ends with code 7. A write that has not started by then does not start,
+and the run waits up to 30 seconds for one that is under way. Task Scheduler ends it at 10 minutes in any case. A run cut between removing the old rule and adding the new one
 leaves no rule, and the sites open. Nothing recreates the rule, so the next runs end with code 2 until somebody applies the
 list.
 
@@ -281,9 +282,10 @@ The host inventory lists the task like any other: a SYSTEM task that runs an uns
 proves nothing, so the daily review keeps showing it. The operator can tell it is this task from its program path.
 
 **How it is tested.** These are tested in memory: the codes, the order of the checks, the time limit, the folder check in
-every case above, the line, and the window's words. On the CI runner, the task is made with the line the window shows. It
-runs the program as SYSTEM in session 0 and ends with code 4, because there is no store. The same program, copied where
-every user can change it, ends with code 5. No test proves that SYSTEM and an administrator's desktop take turns, and no
+every case above, the line, and the window's words. On the CI runner, in a step of its own, the task is made with the line
+the window shows and runs the program as SYSTEM in session 0. With no store it ends with code 4. With a store at its default
+path and the switch off it ends with code 1, and with the switch on and no rule with code 2, creating none: SYSTEM reads the
+store and the firewall. The same program, copied where every user can change it, ends with code 5. No test proves that SYSTEM and an administrator's desktop take turns, and no
 server has run the task yet.
 
 ## Revisiting this decision

@@ -356,8 +356,17 @@ public partial class WebRuleWindow : Window
         }
         Switched = true;
         switched = switched! with { On = true };
-        var on = L("Automatic is ON. Leave WPShield open as administrator, or create the scheduled task shown above: you can disconnect Remote Desktop, but without the task do not sign out.",
-            "El automático está ENCENDIDO. Deja WPShield abierto como administrador, o crea la tarea programada que se muestra arriba: puedes desconectar Escritorio remoto, pero sin la tarea no cierres la sesión.");
+        var on = taskReading switch
+        {
+            { Folder.Safe: true, Task.Found: TaskFound.Ours } =>
+                L("Automatic is ON. The scheduled task shown above also applies the list while WPShield is closed.",
+                    "El automático está ENCENDIDO. La tarea programada que se muestra arriba también aplica la lista mientras WPShield está cerrado."),
+            { Folder.Safe: true, Task.Found: TaskFound.Missing } =>
+                L("Automatic is ON. Leave WPShield open as administrator, or create the scheduled task shown above: you can disconnect Remote Desktop, but without the task do not sign out.",
+                    "El automático está ENCENDIDO. Deja WPShield abierto como administrador, o crea la tarea programada que se muestra arriba: puedes desconectar Escritorio remoto, pero sin la tarea no cierres la sesión."),
+            _ => L("Automatic is ON. Leave WPShield open as administrator: you can disconnect Remote Desktop, but do not sign out.",
+                "El automático está ENCENDIDO. Deja WPShield abierto como administrador: puedes desconectar Escritorio remoto, pero no cierres la sesión.")
+        };
         try
         {
             var next = await Task.Run(() => blocker.PlanRefresh(list));

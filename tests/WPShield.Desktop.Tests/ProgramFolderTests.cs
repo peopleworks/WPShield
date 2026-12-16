@@ -130,6 +130,18 @@ public sealed class ProgramFolderTests : IDisposable
         Assert.Equal(new ProgramFolderVerdict(Folder, "writable", root, Users), Check());
     }
 
+    /// <summary>A program right under the drive's root: once removed, any user could create its folder again.</summary>
+    [Fact]
+    public void AFolderRightUnderTheRootIsUnsafe()
+    {
+        const string Program = @"C:\WPShieldDesktop";
+        var verdict = new ProgramFolder(
+            (path, _) => path == @"C:\" ? Locked(more: new FolderEntry(AuthenticatedUsers, (int)FileSystemRights.AppendData, true)) : Locked(),
+            _ => [], () => administrators, path => path == Program).Check(Program);
+
+        Assert.Equal(new ProgramFolderVerdict(Program, "writable", @"C:\", AuthenticatedUsers), verdict);
+    }
+
     [Fact]
     public void WhatCannotBeReadOrFollowedIsUnsafe()
     {

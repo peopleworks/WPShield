@@ -59,9 +59,12 @@ internal static class ScheduledRefresh
     private static readonly TimeSpan Finish = TimeSpan.FromSeconds(30);
 
     internal static int Run() => (int)Run(EvidenceAccess.IsElevated, () => ProgramFolder.ForThisHost().Check(AppContext.BaseDirectory),
-        () => WebBlockRefresher.ForThisHost(), Limit);
+        () => WebBlockRefresher.ForThisHost(), Limit, FirewallBlocker.StopWriting, () => FirewallBlocker.Writing);
 
-    internal static RefreshExit Run(Func<bool> elevated, Func<ProgramFolderVerdict> folder, Func<WebBlockRefresher> refresher, TimeSpan limit)
+    /// <param name="stop">Keeps a write that has not started from starting, once the run is out of time.</param>
+    /// <param name="writing">Whether a write is under way, so that it is waited for.</param>
+    internal static RefreshExit Run(Func<bool> elevated, Func<ProgramFolderVerdict> folder, Func<WebBlockRefresher> refresher, TimeSpan limit,
+        Action stop, Func<bool> writing)
     {
         try
         {
@@ -70,7 +73,8 @@ internal static class ScheduledRefresh
             using var once = refresher();
             var work = Task.Run(once.Run);
             if (work.Wait(limit)) return Exit(once.Last);
-            SpinWait.SpinUntil(() => !FirewallBlocker.Writing, Finish);
+            stop();
+            SpinWait.SpinUntil(() => !writing(), Finish);
             return RefreshExit.TimedOut;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)

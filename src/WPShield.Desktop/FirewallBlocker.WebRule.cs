@@ -106,6 +106,17 @@ internal sealed partial class FirewallBlocker
     /// </summary>
     internal static bool Writing => Volatile.Read(ref writing) > 0;
 
+    private static int ending;
+
+    /// <summary>
+    /// The program is ending: a write that has not started yet does not start. One that has is <see cref="Writing"/>, and is
+    /// waited for.
+    /// </summary>
+    internal static void StopWriting() => Interlocked.Exchange(ref ending, 1);
+
+    /// <summary>Undoes <see cref="StopWriting"/>. Only a test calls it: the program that stops writing ends.</summary>
+    internal static void ResumeWriting() => Interlocked.Exchange(ref ending, 0);
+
     /// <summary>How long a write waits for another WPShield window to finish its own. A whole write takes about a second.</summary>
     internal TimeSpan TurnWait { get; init; } = TimeSpan.FromSeconds(10);
 
@@ -190,7 +201,8 @@ internal sealed partial class FirewallBlocker
         Interlocked.Increment(ref writing);
         try
         {
-            return Replace(plan, old, add!, Ended);
+            // Counted first, then asked: whoever ends the program either sees this write under way or stops it here.
+            return Volatile.Read(ref ending) == 1 ? Ended(BlockStatus.Skipped, "ending", kept: true) : Replace(plan, old, add!, Ended);
         }
         finally
         {

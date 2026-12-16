@@ -256,7 +256,8 @@ de Administradores.
   cambiar permisos dice que no. Por encima del programa esto importa si se quita el programa y no la tarea: nadie más que
   un administrador puede entonces poner otro programa donde la tarea lo busca.
 - **En la raíz del disco** cualquier usuario puede crear una carpeta, así que ahí solo cuenta un derecho que permita
-  apartar una carpeta de la ruta.
+  apartar una carpeta de la ruta, salvo que la carpeta del programa cuelgue directamente de la raíz: entonces nada impediría
+  que un usuario la volviera a crear, y la raíz dice que no.
 - **También dicen que no:** un dueño que no sea una de esas cuentas, un enlace, una entrada que no puede leer, y más de
   5.000 elementos.
 
@@ -280,8 +281,8 @@ confirmación lo pone en palabras.
 | 6 | No corrió como SYSTEM ni como administrador. |
 | 7 | No terminó en 5 minutos. |
 
-**Una corrida tiene un límite de tiempo.** A los cinco minutos termina con el código 7. Antes espera hasta 30 segundos a
-una escritura en curso. El Programador de tareas la termina a los 10 minutos en cualquier caso. Una corrida cortada entre
+**Una corrida tiene un límite de tiempo.** A los cinco minutos termina con el código 7. Una escritura que no haya empezado
+para entonces ya no empieza, y la corrida espera hasta 30 segundos a una que esté en curso. El Programador de tareas la termina a los 10 minutos en cualquier caso. Una corrida cortada entre
 quitar la regla vieja y añadir la nueva deja los sitios abiertos y sin regla. Nada la vuelve a crear, así que las
 siguientes corridas terminan con el código 2 hasta que alguien aplique la lista.
 
@@ -295,8 +296,10 @@ su programa.
 
 **Cómo se prueba.** Se prueban en memoria los códigos, el orden de las comprobaciones, el límite de tiempo, la
 comprobación de la carpeta en cada caso anterior, la línea y las palabras de la ventana. En el equipo de CI, la tarea se
-crea con la línea que muestra la ventana. Corre el programa como SYSTEM en la sesión 0 y termina con el código 4, porque no
-hay almacén. El mismo programa, copiado donde cualquier usuario puede cambiarlo, termina con el código 5. Ninguna prueba
+crea, en un paso propio, con la línea que muestra la ventana y corre el programa como SYSTEM en la sesión 0. Sin almacén
+termina con el código 4. Con un almacén en su ruta predeterminada y el interruptor apagado termina con el código 1, y con el
+interruptor encendido y sin regla con el código 2, sin crear ninguna: SYSTEM lee el almacén y el firewall. El mismo
+programa, copiado donde cualquier usuario puede cambiarlo, termina con el código 5. Ninguna prueba
 demuestra que SYSTEM y el escritorio de un administrador se turnen, y la tarea aún no ha corrido en ningún servidor.
 
 ## Cuándo revisar esta decisión

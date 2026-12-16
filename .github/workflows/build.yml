@@ -26,6 +26,11 @@ jobs:
       - run: dotnet test WPShield.slnx --configuration Release --no-build
         env:
           WPSHIELD_FIREWALL_WRITE_TEST: '1'
+      # The scheduled refresh as Windows runs it (ADR 0016, amendment 1): a task made with the line the desktop shows runs the
+      # program as SYSTEM, over an evidence store put at its default path. A step of its own, so that no other test sees it.
+      - run: dotnet test tests/WPShield.Desktop.Tests --configuration Release --no-build --filter "FullyQualifiedName~ScheduledTaskSystemTests"
+        env:
+          WPSHIELD_SCHEDULED_TASK_TEST: '1'
 
   # The installer registers a service, changes its account and hardens directories, and only Windows can say whether that
   # worked: the one failure that mattered on a real server was sc.exe refusing an account the unit tests accept. So the

@@ -5,6 +5,7 @@ using Xunit;
 namespace WPShield.Desktop.Tests;
 
 /// <summary>The scheduled refresh (ADR 0016, amendment 1): one run, no window, and a code a person can read in Task Scheduler.</summary>
+[Collection(nameof(Ending))]
 public sealed class ScheduledRefreshTests
 {
     private const string Old = FirewallWebRuleTests.Old;
@@ -14,7 +15,7 @@ public sealed class ScheduledRefreshTests
     private static readonly ProgramFolderVerdict Safe = new(@"C:\Program Files\WPShield Desktop");
 
     private static RefreshExit Once(Func<bool> on, Func<WebRuleOutcome> refresh) =>
-        ScheduledRefresh.Run(() => true, () => Safe, () => new WebBlockRefresher(on, refresh, FakeFirewall.Clock), TimeSpan.FromSeconds(30));
+        ScheduledRefresh.Run(() => true, () => Safe, () => new WebBlockRefresher(on, refresh, FakeFirewall.Clock), TimeSpan.FromSeconds(30), () => { }, () => false);
 
     /// <summary>Zero and one need nobody. Every other code is what the command center would show as needing a person.</summary>
     [Fact]
@@ -50,9 +51,9 @@ public sealed class ScheduledRefreshTests
             return new(() => throw new InvalidOperationException("never read"), () => throw new InvalidOperationException("never read"), FakeFirewall.Clock);
         }
 
-        Assert.Equal(RefreshExit.NotElevated, ScheduledRefresh.Run(() => false, () => Safe, Refresher, TimeSpan.FromSeconds(30)));
-        Assert.Equal(RefreshExit.FolderUnsafe, ScheduledRefresh.Run(() => true, () => Safe with { Problem = "writable" }, Refresher, TimeSpan.FromSeconds(30)));
-        Assert.Equal(RefreshExit.Unreadable, ScheduledRefresh.Run(() => true, () => throw new UnauthorizedAccessException(), Refresher, TimeSpan.FromSeconds(30)));
+        Assert.Equal(RefreshExit.NotElevated, ScheduledRefresh.Run(() => false, () => Safe, Refresher, TimeSpan.FromSeconds(30), () => { }, () => false));
+        Assert.Equal(RefreshExit.FolderUnsafe, ScheduledRefresh.Run(() => true, () => Safe with { Problem = "writable" }, Refresher, TimeSpan.FromSeconds(30), () => { }, () => false));
+        Assert.Equal(RefreshExit.Unreadable, ScheduledRefresh.Run(() => true, () => throw new UnauthorizedAccessException(), Refresher, TimeSpan.FromSeconds(30), () => { }, () => false));
         Assert.Equal(0, made);
     }
 
@@ -61,18 +62,33 @@ public sealed class ScheduledRefreshTests
     public void ARunThatHangsEndsWithItsOwnCode()
     {
         using var release = new ManualResetEventSlim();
+        var stopped = 0;
         try
         {
             Assert.Equal(RefreshExit.TimedOut, ScheduledRefresh.Run(() => true, () => Safe,
-                () => new(() => { release.Wait(); return false; }, () => throw new InvalidOperationException(), FakeFirewall.Clock), TimeSpan.FromMilliseconds(100)));
+                () => new(() => { release.Wait(); return false; }, () => throw new InvalidOperationException(), FakeFirewall.Clock), TimeSpan.FromMilliseconds(100), () => stopped++, () => false));
         }
         finally
         {
             release.Set();
         }
-        Assert.False(FirewallBlocker.Writing);
+        Assert.Equal(1, stopped);
         Assert.True(WebRefreshTask.Limit > ScheduledRefresh.Limit, "Task Scheduler must not end a run before the run ends itself.");
     }
+
+    /// <summary>Out of time, a write that has not started does not start, and the rule stays as it was.</summary>
+    [Fact]
+    public void AWriteThatHasNotStartedDoesNotStartOnceTheRunEnds() => Ending.Alone(() =>
+    {
+        var firewall = new FakeFirewall { Rules = { WebRefreshTests.Made([Old]) } };
+
+        var outcome = firewall.Blocker().RefreshWeb(WebRefreshTests.Listed(Old, New));
+
+        Assert.Equal((BlockStatus.Skipped, "ending", true), (outcome.Status, outcome.Error, outcome.Kept));
+        // Building the new rule outside the policy changes nothing; removing the old one or adding the new one would.
+        Assert.DoesNotContain(firewall.Writes, write => write.StartsWith("remove", StringComparison.Ordinal) || write == "add web");
+        Assert.True(WebBlockRule.HoldsExactly(Assert.Single(firewall.Rules, WebBlockRule.Is).RemoteAddresses, [Old]));
+    });
 
     /// <summary>The line the window shows is the task the amendment describes, and it pastes as itself into Windows PowerShell 5.1.</summary>
     [Fact]
@@ -151,5 +167,23 @@ public sealed class ScheduledRefreshTests
         Assert.Contains("0x8007052E", text.Meaning(unchecked((int)0x8007052E)), StringComparison.Ordinal);
         Assert.NotEqual(text.Last(new(TaskFound.Ours, Now, WebRefreshTask.NotRunYet)), text.Last(new(TaskFound.Ours, Now, WebRefreshTask.Running)));
         Assert.Equal(text.Last(new(TaskFound.Ours)), text.Last(new(TaskFound.Ours, Now, WebRefreshTask.NotRunYet)));
+    }
+}
+
+/// <summary>Tests that stop every write of this process, so they run alone and give writing back.</summary>
+[CollectionDefinition(nameof(Ending), DisableParallelization = true)]
+public sealed class Ending
+{
+    internal static void Alone(Action test)
+    {
+        FirewallBlocker.StopWriting();
+        try
+        {
+            test();
+        }
+        finally
+        {
+            FirewallBlocker.ResumeWriting();
+        }
     }
 }

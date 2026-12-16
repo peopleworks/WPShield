@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Security.Principal;
 using WPShield.Evidence;
 using WPShield.Evidence.Proposals;
 using Xunit;
@@ -7,24 +8,41 @@ using Xunit;
 namespace WPShield.Desktop.Tests;
 
 /// <summary>
+/// A test that creates a scheduled task, copies the program under Program Files and puts an evidence store at its default
+/// path. It runs only where <c>WPSHIELD_SCHEDULED_TASK_TEST=1</c> says the computer is disposable, in a CI step of its own so
+/// that no other test sees that store.
+/// </summary>
+internal sealed class ScheduledTaskFactAttribute : FactAttribute
+{
+    public ScheduledTaskFactAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("WPSHIELD_SCHEDULED_TASK_TEST") != "1")
+            Skip = "Creates a scheduled task and an evidence store: only on a disposable computer (WPSHIELD_SCHEDULED_TASK_TEST=1).";
+        else if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
+            Skip = "Creating a task that runs as SYSTEM needs administrator rights.";
+    }
+}
+
+/// <summary>
 /// The scheduled refresh as Windows runs it (ADR 0016, amendment 1): the task is made with the very line the confirmation
-/// shows, runs the program as SYSTEM in session 0, and its last result is read back the way the confirmation reads it. Only
-/// on a disposable computer: it creates a task, copies the program under Program Files and removes both.
+/// shows, runs the program as SYSTEM in session 0, and its last result is read back the way the confirmation reads it.
 /// </summary>
 public sealed class ScheduledTaskSystemTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromMinutes(3);
 
-    [WindowsFirewallWriteFact]
+    [ScheduledTaskFact]
     public void TaskSchedulerRunsTheProgramAsSystemWithNoWindowAndReadsItsCode()
     {
         var built = AppContext.BaseDirectory;
         var safe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WPShield Desktop CI");
         // Under the drive's root every user may change a new folder, which is the case the program must refuse.
         var open = Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "WPShieldDesktopOpenCI");
+        var evidence = Path.GetDirectoryName(EvidenceStore.DefaultPath)!;
+        var made = Ancestors(evidence).Where(folder => !Directory.Exists(folder)).ToArray();
         Assert.True(File.Exists(Path.Combine(built, "WPShield.Desktop.exe")), "The desktop program is not beside the tests: " + built);
-        // With no store the switch cannot be read, so the run must stop there, as SYSTEM, and say so with its code.
-        Assert.False(File.Exists(EvidenceStore.DefaultPath), "This computer has an evidence store; the expected code depends on there being none.");
+        Assert.False(File.Exists(EvidenceStore.DefaultPath), "This computer has an evidence store; the expected codes depend on there being none.");
+        Assert.DoesNotContain(new WindowsFirewallRules().Read().Policy!.Rules, WebBlockRule.Is);
         try
         {
             var program = Copy(built, safe);
@@ -35,8 +53,21 @@ public sealed class ScheduledTaskSystemTests
                 $"$t = Get-ScheduledTask -TaskName '{WebRefreshTask.Name}'; " +
                 "Write-Output ($t.Triggers[0].Repetition.Interval + '|' + $t.Settings.ExecutionTimeLimit + '|' + $t.Settings.MultipleInstances)"));
 
+            // No store: SYSTEM started the program with no window, and it stopped at the first read.
             Assert.Equal((int)RefreshExit.Unreadable, RunOnce(program));
+
+            // A store with the switch off: SYSTEM read it, and did nothing.
+            Directory.CreateDirectory(evidence);
+            using (EvidenceStore.OpenForWriting(EvidenceStore.DefaultPath))
+            {
+            }
+            Assert.Equal((int)RefreshExit.Off, RunOnce(program));
+
+            // On, with no rule: it never creates one, and says a person is needed.
+            new WebAutomaticSwitch(EvidenceStore.DefaultPath, () => true, () => "ci").Turn(true);
+            Assert.Equal((int)RefreshExit.NeedsYou, RunOnce(program));
             Assert.DoesNotContain(new WindowsFirewallRules().Read().Policy!.Rules, WebBlockRule.Is);
+
             PowerShell(WebRefreshTask.Delete);
             Assert.Equal(TaskFound.Missing, WebRefreshTask.Read(program).Found);
 
@@ -49,32 +80,64 @@ public sealed class ScheduledTaskSystemTests
         finally
         {
             PowerShell($"Unregister-ScheduledTask -TaskName '{WebRefreshTask.Name}' -Confirm:$false -ErrorAction SilentlyContinue", check: false);
+            // Best effort: a failure to clean up must not hide the assertion that failed.
             foreach (var folder in (string[])[safe, open])
-                if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+                Quietly(() => { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); });
+            foreach (var file in (string[])["", "-wal", "-shm"])
+                Quietly(() => File.Delete(EvidenceStore.DefaultPath + file));
+            foreach (var folder in made)
+                Quietly(() => { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); });
         }
+    }
+
+    private static void Quietly(Action clean)
+    {
+        try
+        {
+            clean();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>The folder and every folder above it, deepest first, so that only those this test made are removed.</summary>
+    private static IEnumerable<string> Ancestors(string folder)
+    {
+        for (var current = folder; current is not null; current = Path.GetDirectoryName(current)) yield return current;
     }
 
     /// <summary>Starts the task and waits for its run to end; returns the program's exit code as Task Scheduler kept it.</summary>
     private static int RunOnce(string program)
     {
+        // The trigger may start a run of its own right after the task is made, and a second one is never started beside it.
+        var before = Until(program, state => state.LastResult != WebRefreshTask.Running).LastRun;
+        Thread.Sleep(1100);
         PowerShell($"Start-ScheduledTask -TaskName '{WebRefreshTask.Name}'");
+        return Until(program, state => state.LastRun is { } at && at != before &&
+            state.LastResult is not (WebRefreshTask.Running or WebRefreshTask.NotRunYet)).LastResult!.Value;
+    }
+
+    private static WebRefreshTaskState Until(string program, Func<WebRefreshTaskState, bool> ended)
+    {
         var clock = Stopwatch.StartNew();
         while (clock.Elapsed < Wait)
         {
-            Thread.Sleep(1000);
             var state = WebRefreshTask.Read(program);
-            if (state is { LastRun: not null, LastResult: { } code } && code is not (WebRefreshTask.Running or WebRefreshTask.NotRunYet)) return code;
+            Assert.Equal(TaskFound.Ours, state.Found);
+            if (ended(state)) return state;
+            Thread.Sleep(1000);
         }
         Assert.Fail("The task did not end within " + Wait);
-        return -1;
+        return null!;
     }
 
     private static string Copy(string from, string to)
     {
         if (Directory.Exists(to)) Directory.Delete(to, recursive: true);
+        Directory.CreateDirectory(to);
         foreach (var directory in Directory.EnumerateDirectories(from, "*", SearchOption.AllDirectories))
             Directory.CreateDirectory(Path.Combine(to, Path.GetRelativePath(from, directory)));
-        Directory.CreateDirectory(to);
         foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
             File.Copy(file, Path.Combine(to, Path.GetRelativePath(from, file)));
         return Path.Combine(to, "WPShield.Desktop.exe");
