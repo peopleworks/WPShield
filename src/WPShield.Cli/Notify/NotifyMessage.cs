@@ -26,7 +26,7 @@ internal static class NotifyMessage
         body.AppendLine();
         foreach (var notice in notices.Where(notice => notice.Kind != "daily"))
             body.Append("- ").AppendLine(Line(notice, spanish));
-        if (notices.FirstOrDefault(notice => notice.Kind == "daily") is { } daily)
+        if (notices.Any(notice => notice.Kind == "daily"))
         {
             if (alert) body.AppendLine();
             body.AppendLine(L("Last 24 hours:", "Últimas 24 horas:"));

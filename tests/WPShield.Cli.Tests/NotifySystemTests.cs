@@ -55,7 +55,7 @@ public sealed class NotifySystemTests
             var security = new DirectoryInfo(vault.Folder).GetAccessControl();
             Assert.True(security.AreAccessRulesProtected);
             Assert.All(security.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>(),
-                rule => Assert.Contains(rule.IdentityReference.Value, (string[])["S-1-5-18", "S-1-5-32-544"]));
+                rule => Assert.Contains(rule.IdentityReference.Value, new[] { "S-1-5-18", "S-1-5-32-544" }));
             Assert.True(ProgramFolder.ForThisHost().Check(vault.Folder, secret: true).Safe, ProgramFolder.ForThisHost().Check(vault.Folder, secret: true).ToString());
             // The folder above keeps the ordinary shape 'wpshield install' gives it: inherited from ProgramData, where every
             // user may create folders. The check above judged that shape, not one this test locked.

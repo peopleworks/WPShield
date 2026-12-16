@@ -200,14 +200,9 @@ internal sealed class MailVault(string folder, bool harden = true)
     /// <summary>Removes what <c>setup</c> wrote. The folder stays, with its permissions.</summary>
     internal bool Remove()
     {
-        var removed = false;
-        foreach (var path in new[] { FilePath, StatePath })
-        {
-            if (!File.Exists(path)) continue;
-            File.Delete(path);
-            removed = true;
-        }
-        return removed;
+        var present = new[] { FilePath, StatePath }.Where(File.Exists).ToArray();
+        foreach (var path in present) File.Delete(path);
+        return present.Length > 0;
     }
 
     private static byte[] Bounded(string path)

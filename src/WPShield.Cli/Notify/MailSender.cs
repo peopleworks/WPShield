@@ -12,6 +12,7 @@ namespace WPShield.Cli.Notify;
 /// <summary>Sends one mail. A seam, so that the run is tested without a mail server.</summary>
 internal interface IMailSender
 {
+    /// <summary>Sends <paramref name="text"/> once, over TLS only.</summary>
     /// <returns><see langword="null"/> once the server accepted the mail; otherwise a stable code for why not.</returns>
     Task<string?> SendAsync(MailSettings settings, string password, MailText text, CancellationToken cancellation);
 }

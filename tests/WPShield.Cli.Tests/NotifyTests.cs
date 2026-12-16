@@ -74,7 +74,7 @@ public sealed class NotifyTests : IDisposable
         var writer = new EvidenceWriter(store);
         writer.BeginCoverage(EvidenceWriter.RawSource, Now.AddDays(-3), collectedUntil ?? Now);
         var logon = Now.AddHours(-1);
-        writer.Append([.. Enumerable.Range(1, 6).Select(i => new AuthFailure(logon.AddMinutes(-5 * i), AttemptPairing.SecurityChannel,
+        writer.Append([.. Enumerable.Range(1, 6).Select(i => new AuthFailure(logon - TimeSpan.FromMinutes(5) * i, AttemptPairing.SecurityChannel,
             IPAddress.Parse(Attacker), 50000, Account, "bad-password", 10, 1000 + i))]);
         new HostFactsWriter(store).Write(HostFactReading.Of(HostFacts.Sessions, null, Now.AddMinutes(-5),
             new HostSessions([], [new HostRdpLogon(logon, @"HOST\" + Account, Attacker, "logon")])));
