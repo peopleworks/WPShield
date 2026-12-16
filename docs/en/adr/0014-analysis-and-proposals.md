@@ -559,9 +559,11 @@ late kept its earlier requests for the list's whole window, `proposals.web_days`
 through the proxy could get the proxy listed: every visitor coming through it would lose every site, and with the
 automatic refresh of ADR 0016 nobody would be looking.
 
-- **The list asks what is true now.** `WebBlockQueries` leaves out every site the sensor marks as proxied, and every
-  site named in `http.proxied_sites`, read when the list is built, by name as IIS compares it. A site taken out of the
-  setting keeps its marked requests out, the safe direction.
+- **The list asks what is true now.** `WebEvidenceQueries.ProxiedNow` answers with every site the sensor marks as
+  proxied and every site named in `http.proxied_sites`, read when the list is built, by name as IIS compares it.
+  `WebBlockQueries` leaves those sites out, and the confirmation that turns the automatic refresh on shows them as never
+  counting, so the two cannot disagree. A site taken out of the setting keeps its marked requests out, the safe
+  direction. An address listed only through such a site leaves the rule the next time the list is applied.
 - **It says so.** The tab, `wpshield proposals --web` and `web_block_list` (`sites_behind_a_proxy_left_out`) say how
   many sites were left out. No table, no migration and no new setting: the stored rows keep their mark.
 

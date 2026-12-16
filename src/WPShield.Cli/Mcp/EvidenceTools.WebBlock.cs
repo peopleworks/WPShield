@@ -32,6 +32,7 @@ internal sealed partial class EvidenceTools
         "operator's own Windows Firewall rule 'WPShield web', which blocks TCP 80 and 443 only and so never cuts Remote " +
         "Desktop, SMB or SQL Server. Sites behind a proxy now (http.proxied_sites) never count toward web_block_list, their " +
         "earlier requests included, because their log shows the proxy's address: sites_behind_a_proxy_left_out says how many. " +
+        "Those earlier findings may still say proxied false, so never propose blocking an address seen only on such a site. " +
         "watching: fewer so far. refused: never listed, with the reason as a code (allow_list, " +
         "special_address, private_range). These are the candidates the store supports: 'wpshield proposals --web' and the " +
         "desktop's Web block list also refuse this host's own addresses and any address holding a Remote Desktop session, " +

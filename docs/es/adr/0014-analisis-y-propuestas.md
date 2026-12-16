@@ -597,9 +597,12 @@ marca. Un sitio añadido tarde conservaba sus peticiones anteriores durante toda
 lista: cada visitante que pasara por él perdería todos los sitios, y con la actualización automática del ADR 0016 nadie
 estaría mirando.
 
-- **La lista pregunta lo que es cierto ahora.** `WebBlockQueries` deja fuera todo sitio que el sensor marca como detrás
-  de un proxy, y todo sitio nombrado en `http.proxied_sites`, leído al construir la lista, por nombre como lo compara
-  IIS. Un sitio que sale del ajuste mantiene fuera sus peticiones marcadas, la dirección segura.
+- **La lista pregunta lo que es cierto ahora.** `WebEvidenceQueries.ProxiedNow` responde con todo sitio que el sensor
+  marca como detrás de un proxy y todo sitio nombrado en `http.proxied_sites`, leído al construir la lista, por nombre
+  como lo compara IIS. `WebBlockQueries` deja fuera esos sitios, y la confirmación que enciende la actualización
+  automática los muestra como que nunca cuentan, así que las dos no pueden discrepar. Un sitio que sale del ajuste
+  mantiene fuera sus peticiones marcadas, la dirección segura. Una dirección que entró en la lista solo por ese sitio
+  sale de la regla la próxima vez que se aplique la lista.
 - **Lo dice.** La pestaña, `wpshield proposals --web` y `web_block_list` (`sites_behind_a_proxy_left_out`) dicen
   cuántos sitios quedaron fuera. Sin tabla, sin migración y sin ajuste nuevo: las filas guardadas conservan su marca.
 

@@ -437,6 +437,23 @@ public sealed class WebRefreshTests
         Assert.Equal(CommandTone.Red, text.Refresh(true, reading with { Outcome = firewallOff }, Now).Tone);
     }
 
+    /// <summary>
+    /// A site just added to http.proxied_sites is shown as never counting at once, as the list already leaves it out, even
+    /// before the sensor reads the setting again.
+    /// </summary>
+    [Fact]
+    public Task ASiteJustAddedToTheSettingIsShownAsNeverCounting() =>
+        Confirmation(new FakeFirewall { Rules = { Made([Old]) } }, Listed(Old, New), false, (window, _, _) =>
+        {
+            window.AutomaticChoice.IsChecked = true;
+
+            var lines = window.Changes.Items.Cast<WebRuleWindow.ChangeLine>().ToArray();
+            Assert.Equal("Sites the list is built from: 0", lines[1].Title);
+            Assert.Equal("Marked as behind a proxy, so they never count: 2", lines[2].Title);
+            Assert.Equal("one.example · behind.example", lines[2].Detail);
+            return Task.CompletedTask;
+        }, proxiedSetting: """["ONE.example"]""");
+
     /// <summary>The confirmation lists the sites and what to check, applies the list, and only then turns the refresh on.</summary>
     [Theory]
     [InlineData(false, "behind a CDN or a proxy", "Apply and turn automatic on", "Automatic is ON")]
@@ -567,14 +584,18 @@ public sealed class WebRefreshTests
         });
 
     private static Task Confirmation(FakeFirewall firewall, Func<ProposalsCommand.WebBlockView> list, bool spanish,
-        Func<WebRuleWindow, FakeFirewall, WebAutomaticSwitch, Task> verify, bool on = false, bool sites = true) =>
+        Func<WebRuleWindow, FakeFirewall, WebAutomaticSwitch, Task> verify, bool on = false, bool sites = true, string? proxiedSetting = null) =>
         DesktopDispatcher.RunAsync(async () =>
         {
             var directory = System.IO.Directory.CreateTempSubdirectory("wpshield-web-refresh-test-");
             var path = System.IO.Path.Combine(directory.FullName, EvidenceStore.FileName);
             using (var store = EvidenceStore.OpenForWriting(path))
                 if (sites)
+                {
                     new WebEvidenceWriter(store).RecordSites([new(1, "one.example", "collected", null, null, false, Now), new(2, "behind.example", "collected", null, null, true, Now)], Now);
+                    if (proxiedSetting is not null)
+                        new EvidenceSettings(store).Set(WebSettings.ProxiedSites, proxiedSetting, "test", "behind a CDN", Now);
+                }
             var automatic = new WebAutomaticSwitch(path, () => true, () => "test");
             if (on) automatic.Turn(true);
             var window = new WebRuleWindow(spanish, firewall.Blocker(), list, automatic);

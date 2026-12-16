@@ -311,7 +311,7 @@ public sealed class WebBlockQueries(EvidenceStore store)
         ArgumentNullException.ThrowIfNull(inRule);
         var minimum = Math.Max(2, options.MinRequests);
         var from = now - TimeSpan.FromDays(options.Days);
-        var proxiedNow = ProxiedNow();
+        var proxiedNow = new WebEvidenceQueries(store).ProxiedNow();
 
         // The rules column holds "ID:score" entries; LIKE narrows the rows, and each one is parsed again below.
         using var command = store.Command("""
@@ -375,26 +375,6 @@ public sealed class WebBlockQueries(EvidenceStore store)
             Recording = recording,
             ProxiedSites = proxiedNow.Count
         };
-    }
-
-    /// <summary>
-    /// The sites behind a proxy now: in <c>http.proxied_sites</c>, by name as IIS compares it, or marked so by the sensor.
-    /// </summary>
-    /// <remarks>
-    /// A finding keeps the mark it was written with, so a site added to the setting late would still count its earlier rows
-    /// for the list's whole window, and the proxy's address could be listed: every visitor coming through it would lose every
-    /// site. Whatever its rows say, a site behind a proxy now never counts (the December assessment, finding 2.A).
-    /// </remarks>
-    private IReadOnlyList<long> ProxiedNow()
-    {
-        var names = WebSettings.Read(new EvidenceSettings(store));
-        using var command = store.Command("SELECT site_id, name, proxied FROM web_sites ORDER BY site_id LIMIT 5000;", null);
-        using var reader = command.ExecuteReader();
-        var ids = new List<long>();
-        while (reader.Read())
-            if (reader.GetInt64(2) != 0 || (!reader.IsDBNull(1) && names.Contains(reader.GetString(1))))
-                ids.Add(reader.GetInt64(0));
-        return ids;
     }
 
     /// <summary>The rule IDs that scored <see cref="QualifyingScore"/> alone, parsed again from the stored text.</summary>

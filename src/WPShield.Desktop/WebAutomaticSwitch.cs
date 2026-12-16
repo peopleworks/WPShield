@@ -38,7 +38,10 @@ internal sealed class WebAutomaticSwitch(string path, Func<bool> elevated, Func<
         try
         {
             using var store = EvidenceAccess.OpenReadOnly(path, elevated());
-            return new(ProposalSettings.ReadWebAuto(new EvidenceSettings(store)), new WebEvidenceQueries(store).Sites());
+            var web = new WebEvidenceQueries(store);
+            var proxied = web.ProxiedNow().ToHashSet();
+            return new(ProposalSettings.ReadWebAuto(new EvidenceSettings(store)),
+                [.. web.Sites().Select(site => site with { Proxied = site.Proxied || proxied.Contains(site.SiteId) })]);
         }
         catch (SqliteException exception)
         {

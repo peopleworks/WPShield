@@ -190,7 +190,8 @@ En la misma confirmación, marca **Además, mantenerla al día sola cada 15 minu
 - **Revisa antes tus sitios.** El log de un sitio detrás de una CDN o de un proxy, como Cloudflare, muestra la dirección del
   proxy. Añade ese sitio a `http.proxied_sites` en **Ajustes** antes de encenderlo. Si no, un atacante puede hacer que se
   bloquee el proxy, y con él a sus visitantes. Añadirlo después también basta: desde entonces sus peticiones nunca
-  cuentan, tampoco las anteriores, y la pestaña dice cuántos sitios dejó fuera.
+  cuentan, tampoco las anteriores, y la pestaña dice cuántos sitios dejó fuera. Una dirección que entró en la lista solo
+  por ese sitio sale de la regla la próxima vez que se aplique la lista.
 - **Funciona mientras WPShield está abierto como administrador.** Si trabajas por Escritorio remoto, **desconéctate** y
   seguirá abierto. **Cerrar la sesión** o reiniciar Windows lo cierra: la última lista sigue bloqueando, y nada la actualiza
   hasta que vuelvas a abrir WPShield.
