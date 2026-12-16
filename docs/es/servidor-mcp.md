@@ -123,9 +123,10 @@ son `null`: desconocido, nunca ninguno. Cuatro no aceptan argumentos; `rdp_sessi
 "según las reglas del Firewall de Windows" y nunca "alcanzable"; el nivel de parches es lo que Windows
 dice de sí mismo, nunca un veredicto de "desactualizado"; y el inventario nunca guarda los argumentos de
 un comando, solo marcas de lo que contenían. `rdp_sessions` marca cada inicio cuya dirección falló al
-iniciar sesión en Windows 5 o más veces en las 24 horas anteriores (`after_failures`, con `failed_before`),
-los cuenta y dice cuántos no se pudieron comprobar y si se sabe que no hay ninguno; la dirección sigue oculta
-según `mcp.host_details`
+iniciar sesión en Windows 5 o más veces en las 24 horas anteriores (`after_failures`), los cuenta y dice
+cuántos no se pudieron comprobar y si se sabe que no hay ninguno; la dirección sigue oculta según
+`mcp.host_details`, y también el número de fallos antes de un inicio (`failed_before`), salvo en un inicio
+tras fallos
 ([ADR 0013, enmienda 3](adr/0013-datos-del-host-y-centro-de-mando.md#enmienda-3---un-inicio-por-escritorio-remoto-tras-fallos-2026-12-16-a-petición-de-pedro-hernández)).
 `listening_ports` nombra, para cada puerto abierto a
 cualquier dirección, las reglas del firewall que lo abren (`opened_by`), y `host_health` dice hasta dónde

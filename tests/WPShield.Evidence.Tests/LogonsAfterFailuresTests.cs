@@ -135,6 +135,44 @@ public sealed class LogonsAfterFailuresTests : IDisposable
         Assert.True(check.Unknown);
     }
 
+    /// <summary>Without NLA one attempt is a 4625 and a 140 from the same address: it counts once.</summary>
+    [Fact]
+    public void OneAttemptWrittenByBothChannelsCountsOnce()
+    {
+        using var store = Open();
+        Recorded(store, Now.AddDays(-3));
+        var logon = Now.AddHours(-1);
+        var times = Before(logon, 3, TimeSpan.FromMinutes(10));
+        new EvidenceWriter(store).Append([.. times.SelectMany((t, i) => new[]
+        {
+            new AuthFailure(t, AttemptPairing.SecurityChannel, IPAddress.Parse(Attacker), 50000, "administrator", "bad-password", 10, 100 + i),
+            new AuthFailure(t.AddMilliseconds(300), AttemptPairing.RdpChannel, IPAddress.Parse(Attacker), 50000, "", "bad-password", null, 200 + i)
+        })]);
+        Sessions(store, Now.AddMinutes(-5), Logon(logon, Attacker));
+
+        Assert.Equal(3, Assert.Single(LogonsAfterFailures.Read(store, Now).Logons).Failures);
+    }
+
+    /// <summary>
+    /// A channel the collector could not read leaves its run "collected" beside a limited mark. Under NLA the 140 is what
+    /// carries the address, so without it nothing can be counted by address: unknown.
+    /// </summary>
+    [Fact]
+    public void AChannelThatCouldNotBeReadMakesTheDayUnknown()
+    {
+        using var store = Open();
+        var writer = new EvidenceWriter(store);
+        var run = Now.AddDays(-3);
+        writer.BeginCoverage(EvidenceWriter.RawSource, run, Now);
+        writer.BeginCoverage(EvidenceWriter.RawSource, run, run, "limited", AttemptPairing.RdpChannel + ": access-denied");
+        Sessions(store, Now.AddMinutes(-5), Logon(Now.AddHours(-1), Attacker));
+
+        var result = LogonsAfterFailures.Read(store, Now);
+
+        Assert.True(Assert.Single(result.Logons).Unknown);
+        Assert.False(result.Complete);
+    }
+
     [Fact]
     public void LocalLogonsAreLeftOutAndAMappedAddressStillMatches()
     {
@@ -203,7 +241,8 @@ public sealed class LogonsAfterFailuresTests : IDisposable
         var sources = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
             .Where(file => !file.Split(Path.DirectorySeparatorChar).Any(part => part is "obj" or "bin")).ToArray();
         Assert.True(sources.Length > 100, "The sources were not found from " + root);
-        var naming = sources.Where(file => File.ReadAllText(file).Contains(nameof(LogonsAfterFailures), StringComparison.Ordinal))
+        // AfterFailures, not the type's name: HostFactsQueries.AfterFailures lets a caller use the answer without naming it.
+        var naming = sources.Where(file => File.ReadAllText(file).Contains("AfterFailures", StringComparison.Ordinal))
             .Select(file => Path.GetRelativePath(root, file).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray();
 
         Assert.Equal([

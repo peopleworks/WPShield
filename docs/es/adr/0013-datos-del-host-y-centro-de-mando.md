@@ -587,7 +587,8 @@ foto más reciente y los fallos guardados: sin tabla, sin migración, sin evento
 inicios locales quedan fuera.
 
 **Desconocido nunca es limpio.** Un inicio es limpio solo si los inicios fallidos se registraron durante todo el día
-anterior y sus filas detalladas aún no se podaron. Si no, es desconocido, salvo que los fallos registrados ya alcancen el
+anterior, por todos los canales, y sus filas detalladas aún no se podaron. Una ejecución del recolector que no pudo leer
+el canal de Escritorio remoto cuenta como no registrada: con NLA, ese canal guarda la dirección. Si no, es desconocido, salvo que los fallos registrados ya alcancen el
 umbral, que es un mínimo y cuenta igual. "Ninguno" solo se dice con una foto actual y completa, que no esté en su límite
 de 1.000 inicios y cuyos inicios se pudieron comprobar todos.
 
@@ -600,7 +601,8 @@ de 1.000 inicios y cuyos inicios se pudieron comprobar todos.
   cuántos hubo, con el remedio; `--json` lleva `afterFailures`.
 - **El analista y MCP:** `rdp_sessions` suma `after_failures` (la regla, cuántos, cuántos no se pudieron comprobar y si se
   sabe que no hay ninguno) y, en cada inicio, `failed_before` y `after_failures`. La dirección sigue oculta según
-  `mcp.host_details`; los conteos salen, y el aviso del proveedor lo dice. La revisión diaria lo llama crítico, y la
+  `mcp.host_details`, y también `failed_before`, salvo en un inicio tras fallos: un conteo exacto junto a la hora de un
+  inicio podría señalar la dirección en `top_sources`. El aviso del proveedor nombra los conteos que salen. La revisión diaria lo llama crítico, y la
   pregunta guiada **Salud y exposición del host** pregunta por él. Sin herramienta ni parámetro nuevos.
 
 **El remedio es de una persona.** "¿Fue usted? Si no, cambie la contraseña de esa cuenta y revise qué cambió desde
@@ -613,7 +615,8 @@ si la nombra algún archivo que no sea uno de sus lectores.
 
 - Compara la dirección, no la cuenta: con NLA, el fallo que guarda la dirección (140) no trae el nombre de la cuenta. Así
   que un fallo desde una dirección y un inicio desde otra no se emparejan, ni se distingue una dirección compartida.
-- Ve los 7 días de inicios que guarda la foto y los fallos que guarda `retention.raw_days` (14 días por defecto).
+- Ve los 7 días de inicios que guarda la foto y los fallos que guarda `retention.raw_days` (14 días por defecto). Cuando
+  se podan los fallos de un inicio, un inicio en rojo pasa a desconocido.
 - Usa los eventos de LocalSessionManager, no un evento 4624 de tipo 10, que WPShield no guarda.
 
 ## Cuándo revisar esta decisión

@@ -550,8 +550,9 @@ Server is not a logon to Windows.
 snapshot and the stored failures: no table, no migration, no event, and nothing new in the collector. Local logons are left
 out.
 
-**Unknown is never clean.** A logon is clean only when failed logons were recorded for the whole day before it and its
-detailed rows were not pruned yet. Otherwise it is unknown, unless the failures that were recorded already reach the
+**Unknown is never clean.** A logon is clean only when failed logons were recorded for the whole day before it, by every
+channel, and their detailed rows were not pruned yet. A run of the collector that could not read Remote Desktop's channel
+counts as not recorded: under NLA that channel holds the address. Otherwise it is unknown, unless the failures that were recorded already reach the
 threshold, which is a lower bound and still counts. "None" is said only for a current, complete snapshot that is not at its
 1,000-logon limit and whose every logon could be checked.
 
@@ -563,7 +564,8 @@ threshold, which is a lower bound and still counts. "None" is said only for a cu
   many there were, with the remedy; `--json` carries `afterFailures`.
 - **The analyst and MCP:** `rdp_sessions` gains `after_failures` (the rule, how many, how many could not be checked, and
   whether none is known) and, on each logon, `failed_before` and `after_failures`. The address stays withheld under
-  `mcp.host_details`; the counts leave, and the provider disclosure says so. The daily review calls such a logon
+  `mcp.host_details`, and so does `failed_before`, unless the logon is one after failures: an exact count beside a logon
+  time could single out the address in `top_sources`. The provider disclosure names the counts that leave. The daily review calls such a logon
   critical, and the guided question **Host health and exposure** asks about it. No new tool or parameter.
 
 **The remedy is a person's.** "Was it you? If not, change that account's password and look at what changed since": new
@@ -576,7 +578,8 @@ but its readers names it.
 
 - It matches the address, not the account: with NLA the failure that keeps the address (140) has no account name. So a
   failure from one address and a logon from another are not paired, and neither is a shared address told apart.
-- It sees the 7 days of logons the snapshot holds and the failures `retention.raw_days` keeps (14 days by default).
+- It sees the 7 days of logons the snapshot holds and the failures `retention.raw_days` keeps (14 days by default). Once
+  a logon's failures are pruned, a red logon turns unknown.
 - It uses LocalSessionManager's events, not a type 10 event 4624, which WPShield does not store.
 
 ## Revisiting this decision

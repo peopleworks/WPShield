@@ -237,7 +237,8 @@ public sealed partial class EvidenceToolsTests
         Assert.All(recent, l => Assert.Equal("withheld", (string)l!["address"]!));
         Assert.Equal(30, (long)recent[0]!["failed_before"]!);
         Assert.True((bool)recent[0]!["after_failures"]!);
-        Assert.Equal(3, (long)recent[1]!["failed_before"]!);
+        // A count beside a logon time could single out a withheld address: only a logon after failures gives it.
+        Assert.Equal("withheld", (string)recent[1]!["failed_before"]!);
         Assert.False((bool)recent[1]!["after_failures"]!);
         Assert.Null(recent[2]!["after_failures"]);
         Assert.Contains(Notes(answer), n => n.StartsWith("after_failures marks a logon", StringComparison.Ordinal) &&

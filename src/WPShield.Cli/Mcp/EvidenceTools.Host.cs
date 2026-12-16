@@ -364,7 +364,10 @@ internal sealed partial class EvidenceTools
                     ["kind"] = Code(l.Kind),
                     ["user"] = HostName(l.User),
                     ["address"] = l.Address is null ? "local" : access.HostDetails ? Address(l.Address) : Withheld,
-                    ["failed_before"] = checkOf[l].FirstOrDefault()?.Failures,
+                    // An exact count beside a logon time could single out a withheld address in top_sources: only a
+                    // logon after failures, an attacker's by every sign, gives it without mcp.host_details.
+                    ["failed_before"] = checkOf[l].FirstOrDefault() is not { } counted ? null
+                        : access.HostDetails || counted.AfterFailures ? counted.Failures : Withheld,
                     ["after_failures"] = checkOf[l].FirstOrDefault() is { } check ? check.Unknown ? null : check.AfterFailures : null
                 }).ToArray()),
                 ["truncated"] = logons.Length > MaxLimit

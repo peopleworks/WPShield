@@ -82,17 +82,53 @@ public sealed record LogonsAfterFailures(string State, string? Reason, DateTimeO
 
         var from = remote[^1].Logon.At - Window;
         var to = remote[0].Logon.At;
-        var coverage = new EvidenceQueries(store).Coverage(from, to.AddMilliseconds(1));
+        var coverage = Coverage(store, from, to.AddMilliseconds(1));
         var rawFrom = EvidenceQueries.RawPrunedBefore(store);
         var checks = remote.Select(pair =>
         {
             var start = pair.Logon.At - Window;
             var (failures, first) = Count(store, pair.Address!, start, pair.Logon.At);
-            var recorded = !BlockFollowUp.Gaps(coverage, EvidenceWriter.RawSource, start, pair.Logon.At) &&
-                (rawFrom is null || start >= rawFrom);
-            return new LogonCheck(pair.Logon, pair.Address!, failures, first, recorded);
+            return new LogonCheck(pair.Logon, pair.Address!, failures, first, Recorded(coverage, start, pair.Logon.At, rawFrom));
         }).ToArray();
         return new(state, reason, reading.TakenAt, checks, truncated);
+    }
+
+    /// <summary>How many coverage rows one answer reads; at the bound, nothing is called recorded.</summary>
+    internal const int MaxCoverageRows = 5_000;
+
+    /// <summary>
+    /// Whether every failed Windows logon of the span can be in the store: collected throughout, not pruned, and no channel
+    /// missing. A channel the collector could not read leaves a <c>limited</c> mark at the start of its run, beside a
+    /// collected interval that does not mention it; under NLA the records it misses are the ones that carry the address.
+    /// </summary>
+    private static bool Recorded(IReadOnlyList<EvidenceCoverage> coverage, DateTimeOffset from, DateTimeOffset to, DateTimeOffset? rawFrom)
+    {
+        if (coverage.Count >= MaxCoverageRows || (rawFrom is { } pruned && from < pruned)) return false;
+        if (BlockFollowUp.Gaps(coverage, EvidenceWriter.RawSource, from, to)) return false;
+        var runs = coverage.Where(c => c.Status == "collected" && c.To > from && c.From < to).ToArray();
+        return !coverage.Any(c => c.Status == "limited" &&
+            ((c.To > from && c.From < to) || runs.Any(run => c.From >= run.From && c.From <= run.To)));
+    }
+
+    /// <summary>
+    /// The intervals that touch the span, and the limited marks of any run that does: a run that began before the span
+    /// left its mark at its start, outside it.
+    /// </summary>
+    private static List<EvidenceCoverage> Coverage(EvidenceStore store, DateTimeOffset from, DateTimeOffset to)
+    {
+        using var command = store.Command("""
+            SELECT source, from_ts, to_ts, status, reason FROM coverage
+            WHERE source = $s AND from_ts <= $t AND (to_ts >= $f OR (status = 'limited' AND from_ts >= (
+                SELECT MIN(from_ts) FROM coverage WHERE source = $s AND status = 'collected' AND to_ts >= $f AND from_ts <= $t)))
+            ORDER BY from_ts LIMIT $n;
+            """, null, ("$s", EvidenceWriter.RawSource), ("$f", EvidenceStore.ToMs(from)), ("$t", EvidenceStore.ToMs(to)),
+            ("$n", MaxCoverageRows));
+        using var reader = command.ExecuteReader();
+        var result = new List<EvidenceCoverage>();
+        while (reader.Read())
+            result.Add(new(reader.GetString(0), EvidenceStore.FromMs(reader.GetInt64(1)), EvidenceStore.FromMs(reader.GetInt64(2)),
+                reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4)));
+        return result;
     }
 
     private static (long Failures, DateTimeOffset? First) Count(EvidenceStore store, string address, DateTimeOffset from, DateTimeOffset to)
