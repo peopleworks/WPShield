@@ -1,5 +1,6 @@
 using System.IO;
 using System.Security.AccessControl;
+using WPShield.Cli.Host;
 using Xunit;
 
 namespace WPShield.Desktop.Tests;
@@ -37,10 +38,41 @@ public sealed class ProgramFolderTests : IDisposable
         return path;
     }
 
-    private ProgramFolderVerdict Check() => new ProgramFolder(
+    private ProgramFolderVerdict Check(bool secret = false) => new ProgramFolder(
         (path, _) => security.TryGetValue(Path.TrimEndingDirectorySeparator(path), out var item) ? item : Locked(),
         path => tree.TryGetValue(path, out var children) ? children : [],
-        () => administrators).Check(Folder);
+        () => administrators).Check(Folder, secret);
+
+    private static ItemSecurity Secret(string owner = Administrators, params FolderEntry[] more) =>
+        new(owner, [new(LocalSystem, Full, true), new(Administrators, Full, true), .. more]);
+
+    /// <summary>
+    /// The mail server's password (ADR 0017): nobody else may read it either. Above it, a right to create counts for nothing -
+    /// a folder made where it was would hold no password - and only what moves it aside does.
+    /// </summary>
+    [Fact]
+    public void ASecretFolderMustNotBeReadableAndAboveItOnlyMovingItAsideCounts()
+    {
+        security[Folder] = Secret();
+        var file = Child(Folder, "mail.bin", false, Secret(LocalSystem));
+        var parent = Path.GetDirectoryName(Folder)!;
+        security[parent] = Locked(more: new FolderEntry(Users, (int)(FileSystemRights.AppendData | FileSystemRights.WriteData), true));
+        Assert.True(Check(secret: true).Safe, Check(secret: true).ToString());
+        Assert.Equal("writable", Check().Problem);
+
+        security[parent] = Locked(more: new FolderEntry(Users, (int)FileSystemRights.DeleteSubdirectoriesAndFiles, true));
+        Assert.Equal(new ProgramFolderVerdict(Folder, "writable", parent, Users), Check(secret: true));
+
+        security[parent] = Locked();
+        security[file] = Secret(more: new FolderEntry(Users, (int)FileSystemRights.ReadAndExecute, true));
+        Assert.Equal(new ProgramFolderVerdict(Folder, "readable", file, Users), Check(secret: true));
+        security[file] = Secret(more: new FolderEntry(Operator, unchecked((int)0x80000000), true));
+        Assert.True(Check(secret: true).Safe, "A direct member of Administrators may read it.");
+        security[file] = Secret(more: new FolderEntry(AuthenticatedUsers, unchecked((int)0x80000000), true));
+        Assert.Equal("readable", Check(secret: true).Problem);
+        security[file] = Secret(more: new FolderEntry(AuthenticatedUsers, (int)FileSystemRights.Write, true));
+        Assert.Equal("writable", Check(secret: true).Problem);
+    }
 
     /// <summary>The ordinary shape: administrators and SYSTEM change it, users read it, and on the drive users may create folders.</summary>
     [Fact]

@@ -1,4 +1,6 @@
 using WPShield.Cli;
+using WPShield.Cli.Host;
+using WPShield.Evidence.Proposals;
 
 namespace WPShield.Desktop;
 
@@ -50,7 +52,7 @@ internal enum RefreshExit
 /// </remarks>
 internal static class ScheduledRefresh
 {
-    internal const string Argument = "--refresh-web-list";
+    internal const string Argument = WebBlockRule.TaskArgument;
 
     /// <summary>How long one run may take. Every read has its own budget; this bounds them all together.</summary>
     internal static readonly TimeSpan Limit = TimeSpan.FromMinutes(5);

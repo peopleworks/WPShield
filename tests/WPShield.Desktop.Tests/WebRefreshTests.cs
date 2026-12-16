@@ -2,6 +2,7 @@ using System.Net;
 using System.Windows;
 using System.Windows.Controls.Primitives;
 using WPShield.Cli;
+using WPShield.Cli.Host;
 using WPShield.Evidence;
 using WPShield.Evidence.Decisions;
 using WPShield.Evidence.Proposals;

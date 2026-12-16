@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using WPShield.Cli.Analyst;
+using WPShield.Cli.Host;
 using WPShield.Evidence;
 using WPShield.Evidence.Decisions;
 

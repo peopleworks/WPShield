@@ -3,7 +3,7 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using WPShield.Cli.Audit;
 
-namespace WPShield.Desktop;
+namespace WPShield.Cli.Host;
 
 /// <summary>One access entry of a file or folder, as Windows keeps it.</summary>
 /// <param name="Sid">Who it is for.</param>
@@ -17,8 +17,8 @@ internal sealed record ItemSecurity(string Owner, IReadOnlyList<FolderEntry> Ent
 
 /// <summary>Whether a scheduled task may run the program in a folder as SYSTEM.</summary>
 /// <param name="Problem">
-/// <see langword="null"/> when only administrators can change it. Otherwise a code: <c>writable</c>, <c>owner</c>,
-/// <c>unreadable</c>, <c>link</c>, <c>too-many</c> or <c>missing</c>.
+/// <see langword="null"/> when only administrators can change it. Otherwise a code: <c>writable</c>, <c>readable</c> (a secret
+/// folder only), <c>owner</c>, <c>unreadable</c>, <c>link</c>, <c>too-many</c> or <c>missing</c>.
 /// </param>
 /// <param name="Item">The file or folder the problem was found on.</param>
 /// <param name="Account">The SID that could change it, for <c>writable</c> and <c>owner</c>.</param>
@@ -40,6 +40,10 @@ internal sealed record ProgramFolderVerdict(string Folder, string? Problem = nul
 /// aside counts.
 /// </para>
 /// <para>
+/// <b>A secret folder</b> (ADR 0017, the mail server's password) must not be readable either, by anybody else, in any file
+/// inside it. Above it only what moves it aside counts: a folder created where it was would hold no password.
+/// </para>
+/// <para>
 /// <b>It leans unsafe.</b> An entry it cannot read, a link, more items than it reads, and an owner it cannot confirm is an
 /// administrator all say no. A deny entry does not make up for an allow one. Administrators by nested groups read as not
 /// administrators, as in the audit.
@@ -57,6 +61,10 @@ internal sealed class ProgramFolder(Func<string, bool, ItemSecurity> read, Func<
     private const string OwnerRights = "S-1-3-4";
     private const int GenericAll = 0x10000000;
     private const int GenericWrite = 0x40000000;
+    private const int GenericRead = unchecked((int)0x80000000);
+
+    /// <summary>What lets the holder read a file's content or list a folder.</summary>
+    private const int Read = (int)FileSystemRights.ReadData | GenericRead;
 
     /// <summary>What lets the holder put another file where one of the program's is, or give themselves that right.</summary>
     private const int Replace = (int)(FileSystemRights.WriteData | FileSystemRights.AppendData | FileSystemRights.Delete |
@@ -68,7 +76,8 @@ internal sealed class ProgramFolder(Func<string, bool, ItemSecurity> read, Func<
 
     internal static ProgramFolder ForThisHost() => new(ReadSecurity, Children, LocalAdministrators.ReadMemberSids);
 
-    internal ProgramFolderVerdict Check(string folder)
+    /// <param name="secret">Reading counts too, and above the folder only moving it aside does.</param>
+    internal ProgramFolderVerdict Check(string folder, bool secret = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
         folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
@@ -78,7 +87,8 @@ internal sealed class ProgramFolder(Func<string, bool, ItemSecurity> read, Func<
         var item = folder;
         try
         {
-            if (Judge(folder, true, Replace, trusted) is { } inside) return inside;
+            var guarded = secret ? Replace | Read : Replace;
+            if (Judge(folder, true, guarded, trusted) is { } inside) return inside;
             var pending = new Stack<string>([folder]);
             var seen = 0;
             while (pending.Count > 0)
@@ -88,7 +98,7 @@ internal sealed class ProgramFolder(Func<string, bool, ItemSecurity> read, Func<
                 {
                     item = path;
                     if (++seen > MaxItems) return new(folder, "too-many", path);
-                    if (Judge(path, directory, Replace, trusted) is { } found) return found;
+                    if (Judge(path, directory, guarded, trusted) is { } found) return found;
                     if (directory) pending.Push(path);
                 }
             }
@@ -96,7 +106,7 @@ internal sealed class ProgramFolder(Func<string, bool, ItemSecurity> read, Func<
             for (var parent = own; parent is not null; parent = Path.GetDirectoryName(parent))
             {
                 item = parent;
-                var rights = parent == own || Path.GetDirectoryName(parent) is not null ? Replace : Unseat;
+                var rights = !secret && (parent == own || Path.GetDirectoryName(parent) is not null) ? Replace : Unseat;
                 if (Judge(parent, true, rights, trusted) is { } above) return above;
             }
             return new(folder);
@@ -114,7 +124,7 @@ internal sealed class ProgramFolder(Func<string, bool, ItemSecurity> read, Func<
             // OWNER RIGHTS stands for the owner, who was just found to be an administrator.
             var writer = security.Entries.FirstOrDefault(entry => entry is { Allow: true, InheritOnly: false } && (entry.Rights & rights) != 0 &&
                 !safe.Contains(entry.Sid) && !string.Equals(entry.Sid, OwnerRights, StringComparison.OrdinalIgnoreCase));
-            return writer is null ? null : new(folder, "writable", path, writer.Sid);
+            return writer is null ? null : new(folder, (writer.Rights & rights & ~Read) == 0 ? "readable" : "writable", path, writer.Sid);
         }
     }
 

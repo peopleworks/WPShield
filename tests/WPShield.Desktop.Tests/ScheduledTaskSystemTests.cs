@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Security.Principal;
+using WPShield.Cli.Host;
 using WPShield.Evidence;
 using WPShield.Evidence.Proposals;
 using Xunit;
@@ -144,7 +145,7 @@ public sealed class ScheduledTaskSystemTests
             state.LastResult is not (WebRefreshTask.Running or WebRefreshTask.NotRunYet)).LastResult!.Value;
     }
 
-    private static WebRefreshTaskState Until(string program, Func<WebRefreshTaskState, bool> ended)
+    private static SystemTaskState Until(string program, Func<SystemTaskState, bool> ended)
     {
         var clock = Stopwatch.StartNew();
         while (clock.Elapsed < Wait)
