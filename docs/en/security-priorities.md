@@ -92,11 +92,13 @@ exclusions of the allow-list, this host and open Remote Desktop sessions.
 **Confirmed in code.** The sensor marks each finding as proxied when it writes it, from `http.proxied_sites` at that moment,
 and the list counts only findings not marked. Nothing marks the older rows again. A site added to the setting late still lets
 its earlier findings count for the list's whole window, and the proxy's address could be listed: every visitor coming through
-it would lose every site. Until it is fixed, **add a site to `http.proxied_sites` before it moves behind a proxy**.
+it would lose every site.
 
-**Proposal.** Build the list without the findings of every site that is behind a proxy now, whatever the rows say, and say
-so in the confirmation. Test it with two synthetic sites: one switched to proxied after its findings were collected, then
-back, then renamed. An address supported only by the ambiguous rows never enters; the other site's evidence still counts.
+**Fixed** ([ADR 0014, amendment 10](adr/0014-analysis-and-proposals.md)). The list leaves out every site that is behind a
+proxy now, by the sensor's mark or by the setting read when the list is built, earlier requests included, and the other
+sites' evidence still counts. The confirmation that turns the automatic refresh on shows such a site as never counting, and
+the tab, the command line and the analyst say how many sites were left out. A site taken out of the setting keeps its marked
+requests out, the safe direction.
 
 ### B. One site stops reporting while another goes on
 
