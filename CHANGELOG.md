@@ -14,6 +14,13 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Added
 
+- **A Remote Desktop logon after many failures is flagged** (ADR 0013, amendment 3). A logon or reconnection from an
+  address that failed to log on to Windows 5 or more times in the 24 hours before it turns **Remote Desktop logons after
+  failures · 7 days** red in the command center's Logon attacks tile, is marked in `wpshield host sessions`, and is
+  critical in the analyst's daily review (`rdp_sessions` gains `after_failures`). The remedy is a person's: was it you?
+  If not, change that account's password and look at what changed since. It is read from the stored evidence, never
+  stored, never reaches the decision engine, and says unknown, never none, when the day before a logon was not
+  recorded whole. It matches the address, not the account.
 - **The web block list keeps itself up to date** (ADR 0016, stage 1). **Attacks → Web block list → Apply now…** has a new
   choice: the open desktop then applies the list every 15 minutes, on TCP 80 and 443 only. It is off until you pick it.
   - **The confirmation lists your sites first** and says what to check: a site behind a CDN or a proxy must be in

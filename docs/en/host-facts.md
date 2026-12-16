@@ -167,6 +167,16 @@ and spacing. It stores only whether any matched and how many:
 "attackers try a real account's full name: YES (2)". The full names are never stored, logged or shown. A
 match means the names leaked from this server, through its login screen or an intrusion.
 
+### Did a guessed password get in?
+
+`wpshield host sessions` marks each Remote Desktop logon whose address failed to log on to Windows **5 or more times in
+the 24 hours before it** (`AFTER 6 FAILURES`), and the command center's **Logon attacks** tile counts them over 7 days.
+Somebody may have guessed a password. Ask whether it was you; if it was not, change that account's password and look at
+what changed since (`wpshield host inventory accounts`, `services`, `tasks`). Blocking the address is not enough: it
+already got in. A logon whose day before was not recorded whole reads `failures before: not recorded`, and then "none"
+is never said. It is read from the stored evidence, never stored, and it matches the address, not the account
+([ADR 0013, amendment 3](adr/0013-host-facts-and-the-command-center.md#amendment-3---a-remote-desktop-logon-after-failures-2026-12-16-requested-by-pedro-hernández)).
+
 ## Commands
 
 ```text

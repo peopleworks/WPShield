@@ -214,7 +214,7 @@ presupuesto de tokens de entrada de pago que la CLI.
 | Ataques a un sitio de IIS | ID numérico del sitio de IIS y periodo; qué se sondeó, qué recibió `2xx` y qué debería revisar el responsable |
 | Qué bloquear ahora | Periodo; qué orígenes siguen atacando por Escritorio remoto, SQL Server o la web y aún no bloquean tus reglas, en qué orden y qué revisar antes. El analista nombra **Bloquear en el firewall…** del escritorio y nunca bloquea ni escribe el comando ([ADR 0015](adr/0015-bloquear-desde-el-escritorio.md)) |
 | Lista de bloqueo web | Sin datos de entrada; qué direcciones califican para tu regla `WPShield web`, cuántas no tiene aún, si está encendida, si WPShield la mantiene al día solo y qué revisar. El analista nombra el **Aplicar ahora…** del escritorio o `wpshield proposals --web`, y nunca escribe el comando del firewall ([ADR 0014, enmienda 9](adr/0014-analisis-y-propuestas.md)) |
-| Salud y exposición del host | Sin datos de entrada; salud del host, qué deja abierto el firewall a cualquier dirección y cambios en cuentas, servicios y tareas |
+| Salud y exposición del host | Sin datos de entrada; salud del host, inicios por Escritorio remoto tras muchos fallos, qué deja abierto el firewall a cualquier dirección y cambios en cuentas, servicios y tareas |
 | Puntos ciegos | Periodo; qué registraron los inicios de sesión de Windows, los de SQL Server y los registros de IIS y dónde no hay nada, si SQL Server está configurado para escribir sus inicios fallidos y qué corregir a mano ([ADR 0013, enmienda 2](adr/0013-datos-del-host-y-centro-de-mando.md)) |
 | Revisar decisiones en Monitor | Periodo; qué orígenes vuelven al caducar sus decisiones y cuáles de los protegidos merecen revisión |
 | Tu propia pregunta | Texto libre de hasta 2.000 caracteres; no incluya credenciales ni otros secretos |
@@ -247,7 +247,7 @@ Los **Hallazgos** empiezan con una tabla que tiene las mismas ocho filas cada d�
 | Área | Qué decide su estado |
 | --- | --- |
 | Señales de intrusión | Un archivo PHP suelto que respondió; una cuenta, un servicio o una tarea que apareció |
-| Escritorio remoto y SQL Server | Quién entró y desde cuántas direcciones, y los inicios fallidos frente a los últimos siete días |
+| Escritorio remoto y SQL Server | Quién entró y desde cuántas direcciones, si un inicio llegó tras muchos fallos desde su dirección (crítico), y los inicios fallidos frente a los últimos siete días |
 | Sitios web | Los sitios más atacados y, sobre todo, qué obtuvo respuesta |
 | Tus bloqueos | Los orígenes que siguen atacando y que sus reglas aún no bloquean |
 | Puertos abiertos | Qué dejan abierto a cualquier dirección las reglas del Firewall de Windows |

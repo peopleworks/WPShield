@@ -180,6 +180,16 @@ mayúsculas, acentos ni espacios. Solo guarda si alguno coincidió y cuántos:
 ni se muestran. Una coincidencia significa que los nombres salieron de este servidor, por su pantalla de
 inicio de sesión o por una intrusión.
 
+### ¿Entró alguien con una contraseña adivinada?
+
+`wpshield host sessions` marca cada inicio por Escritorio remoto cuya dirección falló al iniciar sesión en Windows **5 o
+más veces en las 24 horas anteriores** (`AFTER 6 FAILURES`), y la tarjeta **Ataques a inicios de sesión** del centro de
+mando los cuenta en 7 días. Alguien pudo adivinar una contraseña. Pregúntese si fue usted; si no, cambie la contraseña de
+esa cuenta y revise qué cambió desde entonces (`wpshield host inventory accounts`, `services`, `tasks`). Bloquear la
+dirección no basta: ya entró. Un inicio cuyo día anterior no se registró completo dice `failures before: not recorded`, y
+entonces nunca se dice "ninguno". Se lee de la evidencia guardada, nunca se guarda, y compara la dirección, no la cuenta
+([ADR 0013, enmienda 3](adr/0013-datos-del-host-y-centro-de-mando.md#enmienda-3---un-inicio-por-escritorio-remoto-tras-fallos-2026-12-16-a-petición-de-pedro-hernández)).
+
 ## Comandos
 
 ```text

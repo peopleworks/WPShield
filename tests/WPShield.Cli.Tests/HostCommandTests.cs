@@ -62,6 +62,49 @@ public sealed class HostCommandTests : IDisposable
         Assert.Contains("RED: 445", output, StringComparison.Ordinal);
     }
 
+    private void Logons(params HostRdpLogon[] logons) => store.Write(s =>
+        new HostFactsWriter(s).Write(HostFactReading.Of(HostFacts.Sessions, null, Now.AddMinutes(-5), new HostSessions([], logons))));
+
+    /// <summary>ADR 0013, amendment 3: a Remote Desktop logon after many failures is marked, and an unrecorded day is never clean.</summary>
+    [Fact]
+    public void SessionsMarkALogonAfterFailuresAndNeverCallAnUnrecordedDayClean()
+    {
+        store.Covered(Now.AddHours(-30), Now);
+        // Six failures, twenty minutes apart, in the two hours before the logon.
+        store.Append([.. Enumerable.Range(1, 6).Select(i => store.Failure(60 + 20.0 * i, "203.0.113.7"))]);
+        Logons(new HostRdpLogon(Now.AddHours(-1), @"HOST\operator", "203.0.113.7", "logon"),
+            new HostRdpLogon(Now.AddHours(-29), @"HOST\operator", "198.51.100.20", "reconnect"));
+
+        var (exit, output, _) = Run("sessions");
+        var (_, json, _) = Run("sessions", "--json");
+
+        Assert.Equal(0, exit);
+        Assert.EndsWith("203.0.113.7  AFTER 6 FAILURES", Row(output, "203.0.113.7"), StringComparison.Ordinal);
+        Assert.EndsWith("198.51.100.20  failures before: not recorded", Row(output, "198.51.100.20"), StringComparison.Ordinal);
+        Assert.Contains("Logons after failures (5 or more failed Windows logons from the same address in the 24 hours before): 1.", output, StringComparison.Ordinal);
+        Assert.Contains("Was it you? If not, change that account's password", output, StringComparison.Ordinal);
+        Assert.Contains("Blocking the address is not enough: it already got in.", output, StringComparison.Ordinal);
+        var after = JsonDocument.Parse(json).RootElement.GetProperty("afterFailures");
+        Assert.False(after.GetProperty("complete").GetBoolean());
+        var first = after.GetProperty("logons")[0];
+        Assert.Equal(6, first.GetProperty("failuresBefore").GetInt64());
+        Assert.True(first.GetProperty("afterFailures").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, after.GetProperty("logons")[1].GetProperty("afterFailures").ValueKind);
+    }
+
+    [Fact]
+    public void SessionsSayNoneOnlyWhenEveryLogonWasChecked()
+    {
+        store.Covered(Now.AddHours(-30), Now);
+        store.Append(store.Failure(70, "192.0.2.44"), store.Failure(65, "192.0.2.44"));
+        Logons(new HostRdpLogon(Now.AddHours(-1), @"HOST\operator", "192.0.2.44", "logon"));
+
+        var (_, output, _) = Run("sessions");
+
+        Assert.DoesNotContain("AFTER", output, StringComparison.Ordinal);
+        Assert.Contains("Logons after failures (5 or more failed Windows logons from the same address in the 24 hours before): none.", output, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void PortsSayTheirVerdictsAreByTheFirewallRulesNeverReachable()
     {
@@ -508,6 +551,9 @@ public sealed class HostCommandTests : IDisposable
         var (_, live, _) = Run("sql", "--live");
         Assert.Contains("not-measured", live, StringComparison.Ordinal);
     }
+
+    private static string Row(string output, string text) =>
+        output.Split('\n').First(l => l.Contains(text, StringComparison.Ordinal)).TrimEnd();
 
     private static string Line(string output, string label) =>
         output.Split('\n').First(l => l.TrimStart().StartsWith(label, StringComparison.Ordinal));

@@ -570,6 +570,55 @@ y eso desconecta a todas las aplicaciones; el remedio lo dice.
   Confírmalo con el estado registrado, como las filas de la enmienda 1. Una clave denegada es `unknown`, y
   `wpshield host sql --live`, elevado, la lee.
 
+## Enmienda 3 - un inicio por Escritorio remoto tras fallos (2026-12-16, a petición de Pedro Hernández)
+
+Fusionarla la acepta. Todo inicio de sesión que WPShield registra es uno fallido, así que una contraseña adivinada se veía
+como el final de un ataque: los fallos se detenían. Esto responde la pregunta que importa después, "¿entró alguno?", con
+evidencia que WPShield ya guarda.
+
+**La regla.** Un inicio o una reconexión por Escritorio remoto (LocalSessionManager 21 o 25, de la foto `rdp_sessions`)
+cuya dirección falló al iniciar sesión en Windows **5 o más veces en las 24 horas anteriores** (4625 y 140, de
+`auth_failures`). Quien escribe mal una contraseña falla una o dos veces. Un día y no 15 minutos: un atacante que espacia
+sus intentos pasa por debajo de cualquier ventana corta, y una contraseña encontrada despacio se encuentra igual. Los
+inicios de SQL Server no cuentan: entrar en SQL Server no es entrar en Windows.
+
+**Se lee, nunca se guarda** (`LogonsAfterFailures`, en `WPShield.Evidence`). Se calcula cuando un lector pregunta, con la
+foto más reciente y los fallos guardados: sin tabla, sin migración, sin evento y sin nada nuevo en el recolector. Los
+inicios locales quedan fuera.
+
+**Desconocido nunca es limpio.** Un inicio es limpio solo si los inicios fallidos se registraron durante todo el día
+anterior, por todos los canales, y sus filas detalladas aún no se podaron. Una ejecución del recolector que no pudo leer
+el canal de Escritorio remoto cuenta como no registrada: con NLA, ese canal guarda la dirección. Si no, es desconocido, salvo que los fallos registrados ya alcancen el
+umbral, que es un mínimo y cuenta igual. "Ninguno" solo se dice con una foto actual y completa, que no esté en su límite
+de 1.000 inicios y cuyos inicios se pudieron comprobar todos.
+
+**Dónde se ve.**
+
+- **Centro de mando:** **Inicios por Escritorio remoto tras fallos · 7 días** en la tarjeta de ataques a inicios de
+  sesión. Rojo con el número, 0 solo cuando se puede decir "ninguno", y Desconocido en otro caso. Su ayuda nombra el más
+  reciente.
+- **CLI:** `wpshield host sessions` marca cada inicio (`AFTER 6 FAILURES`, o `failures before: not recorded`) y dice
+  cuántos hubo, con el remedio; `--json` lleva `afterFailures`.
+- **El analista y MCP:** `rdp_sessions` suma `after_failures` (la regla, cuántos, cuántos no se pudieron comprobar y si se
+  sabe que no hay ninguno) y, en cada inicio, `failed_before` y `after_failures`. La dirección sigue oculta según
+  `mcp.host_details`, y también `failed_before`, salvo en un inicio tras fallos: un conteo exacto junto a la hora de un
+  inicio podría señalar la dirección en `top_sources`. El aviso del proveedor nombra los conteos que salen. La revisión diaria lo llama crítico, y la
+  pregunta guiada **Salud y exposición del host** pregunta por él. Sin herramienta ni parámetro nuevos.
+
+**El remedio es de una persona.** "¿Fue usted? Si no, cambie la contraseña de esa cuenta y revise qué cambió desde
+entonces": cuentas, servicios y tareas nuevos. Nunca "bloquéela": la dirección ya entró, y bloquearla no lo deshace.
+
+**Solo evidencia.** Nunca llega al motor de decisiones, a las propuestas ni a la lista de bloqueo web, y una prueba falla
+si la nombra algún archivo que no sea uno de sus lectores.
+
+**Límites conocidos.**
+
+- Compara la dirección, no la cuenta: con NLA, el fallo que guarda la dirección (140) no trae el nombre de la cuenta. Así
+  que un fallo desde una dirección y un inicio desde otra no se emparejan, ni se distingue una dirección compartida.
+- Ve los 7 días de inicios que guarda la foto y los fallos que guarda `retention.raw_days` (14 días por defecto). Cuando
+  se podan los fallos de un inicio, un inicio en rojo pasa a desconocido.
+- Usa los eventos de LocalSessionManager, no un evento 4624 de tipo 10, que WPShield no guarda.
+
 ## Cuándo revisar esta decisión
 
 - Tras dos semanas en el servidor del incidente: la CPU y el tiempo del recolector por instantánea,

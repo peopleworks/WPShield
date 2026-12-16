@@ -534,6 +534,54 @@ which disconnects every application, and the remedy says so.
   from the recorded status, like the rows of amendment 1. A refused key is `unknown`, and `wpshield host sql --live`,
   elevated, reads it.
 
+## Amendment 3 - a Remote Desktop logon after failures (2026-12-16, requested by Pedro Hernández)
+
+Merging it accepts it. Every logon WPShield records is a failed one, so a password that was guessed looked like the end of
+an attack: the failures stopped. This answers the question that matters next, "did one of them get in?", from evidence
+WPShield already keeps.
+
+**The rule.** A Remote Desktop logon or reconnection (LocalSessionManager 21 or 25, from the `rdp_sessions` snapshot) whose
+address failed to log on to Windows **5 or more times in the 24 hours before it** (4625 and 140, from `auth_failures`). A
+person who mistypes a password fails once or twice. A day, not 15 minutes: an attacker who paces the attempts stays under
+any short window, and a password found slowly is found all the same. SQL Server logins are not counted: a login to SQL
+Server is not a logon to Windows.
+
+**Read, never stored** (`LogonsAfterFailures`, in `WPShield.Evidence`). It is computed when a reader asks, from the newest
+snapshot and the stored failures: no table, no migration, no event, and nothing new in the collector. Local logons are left
+out.
+
+**Unknown is never clean.** A logon is clean only when failed logons were recorded for the whole day before it, by every
+channel, and their detailed rows were not pruned yet. A run of the collector that could not read Remote Desktop's channel
+counts as not recorded: under NLA that channel holds the address. Otherwise it is unknown, unless the failures that were recorded already reach the
+threshold, which is a lower bound and still counts. "None" is said only for a current, complete snapshot that is not at its
+1,000-logon limit and whose every logon could be checked.
+
+**Where it shows.**
+
+- **Command center:** **Remote Desktop logons after failures · 7 days** in the Logon attacks tile. Red with a count, 0 only
+  when "none" may be said, and Unknown otherwise. Its tooltip names the newest one.
+- **CLI:** `wpshield host sessions` marks each logon (`AFTER 6 FAILURES`, or `failures before: not recorded`) and says how
+  many there were, with the remedy; `--json` carries `afterFailures`.
+- **The analyst and MCP:** `rdp_sessions` gains `after_failures` (the rule, how many, how many could not be checked, and
+  whether none is known) and, on each logon, `failed_before` and `after_failures`. The address stays withheld under
+  `mcp.host_details`, and so does `failed_before`, unless the logon is one after failures: an exact count beside a logon
+  time could single out the address in `top_sources`. The provider disclosure names the counts that leave. The daily review calls such a logon
+  critical, and the guided question **Host health and exposure** asks about it. No new tool or parameter.
+
+**The remedy is a person's.** "Was it you? If not, change that account's password and look at what changed since": new
+accounts, services and tasks. Never "block it": the address already got in, and blocking it does not undo that.
+
+**Evidence only.** It never reaches the decision engine, the proposals or the web block list, and a test fails if any file
+but its readers names it.
+
+**Known limits.**
+
+- It matches the address, not the account: with NLA the failure that keeps the address (140) has no account name. So a
+  failure from one address and a logon from another are not paired, and neither is a shared address told apart.
+- It sees the 7 days of logons the snapshot holds and the failures `retention.raw_days` keeps (14 days by default). Once
+  a logon's failures are pruned, a red logon turns unknown.
+- It uses LocalSessionManager's events, not a type 10 event 4624, which WPShield does not store.
+
 ## Revisiting this decision
 
 - After two weeks on the incident host: the collector's CPU and time per snapshot, the store's

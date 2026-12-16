@@ -193,7 +193,7 @@ internal static class AnalystPrompts
             attack_timeline shows whether the failed logons of the last day are more or fewer than usual: compare its 6-hour buckets with the same hours of the days before, and never add them up. It says nothing about the web, so compare web traffic with earlier days only after reading them.
 
             {Findings(spanish)} starts with one table, columns {columns}, with exactly these eight rows in this order: {string.Join("; ", areas)}. State is one of these words:
-            - {critical}: it needs the operator today. Somebody may already be inside (a stray PHP file that answered, a new administrator account), a door is open to anybody (a listener whose red is true), IIS has a finding whose severity is critical, or the server or WPShield is about to stop working or stop seeing.
+            - {critical}: it needs the operator today. Somebody may already be inside (a stray PHP file that answered, a new administrator account, a Remote Desktop logon whose after_failures is true), a door is open to anybody (a listener whose red is true), IIS has a finding whose severity is critical, or the server or WPShield is about to stop working or stop seeing.
             - {attention}: the operator should look at it this week, or only the operator can tell whether it is theirs, such as a Remote Desktop logon, a new service or a new task.
             - {fine}: only when its reading is current and complete and shows neither.
             - {unknown}: it was not read, or the reading is stale or partial in the part that matters. Never {fine}. A withheld name is not {unknown}: the counts and the changes decide the state, and the row says where the operator sees the name.

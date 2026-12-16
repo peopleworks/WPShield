@@ -204,7 +204,7 @@ the day's runs and the same paid input-token budget as the CLI.
 | Attacks on an IIS site | Numeric IIS site ID and range; what was probed, what received `2xx`, and what the maintainer should check |
 | What to block next | Range; which sources still attack by Remote Desktop, SQL Server or the web and are not blocked by your own rules, in what order, and what to check first. The analyst names the desktop's **Block in the firewall…** and never blocks or writes the command ([ADR 0015](adr/0015-blocking-from-the-desktop.md)) |
 | Web block list | No inputs; which addresses qualify for your `WPShield web` rule, how many it does not hold yet, whether it is on, whether WPShield keeps it up to date by itself, and what to look at. The analyst names the desktop's **Apply now…** or `wpshield proposals --web`, and never writes the firewall command ([ADR 0014, amendment 9](adr/0014-analysis-and-proposals.md)) |
-| Host health and exposure | No inputs; host health, what the firewall leaves open to any address, and changes to accounts, services and tasks |
+| Host health and exposure | No inputs; host health, Remote Desktop logons after many failures, what the firewall leaves open to any address, and changes to accounts, services and tasks |
 | Blind spots | Range; what Windows logons, SQL Server logins and the IIS logs recorded and where they recorded nothing, whether SQL Server is set to write its failed logins, and what to correct by hand ([ADR 0013, amendment 2](adr/0013-host-facts-and-the-command-center.md)) |
 | Review Monitor decisions | Range; which sources return after decisions expire and which protected sources deserve review |
 | Your own question | Free text up to 2,000 characters; do not include credentials or other secrets |
@@ -236,7 +236,7 @@ press **Send**. The **AI analyst** tile says when the last one was made, and whe
 | Area | What decides its state |
 | --- | --- |
 | Signs of a break-in | A stray PHP file that answered; an account, service or task that appeared |
-| Remote Desktop and SQL Server | Who logged on and from how many addresses, and the failed logons against the last seven days |
+| Remote Desktop and SQL Server | Who logged on and from how many addresses, whether a logon came after many failures from its address (critical), and the failed logons against the last seven days |
 | Web sites | The most attacked sites, and above all what got an answer |
 | Your blocks | The sources that still attack and that your rules do not block yet |
 | Open ports | What the Windows Firewall rules leave open to any address |

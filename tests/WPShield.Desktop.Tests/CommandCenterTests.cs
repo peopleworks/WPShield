@@ -191,6 +191,34 @@ public sealed class CommandCenterTests
             Assert.Equal("YES (2)", Metric(attacks, "Real account full names tried").Value);
         });
 
+    /// <summary>ADR 0013, amendment 3: red with a logon after failures, a count of none only when every logon was checked.</summary>
+    [Theory]
+    [InlineData(6, 0, "1", "Red")]
+    [InlineData(2, 0, "0", "Neutral")]
+    [InlineData(2, 3, "Unknown", "Grey")]
+    public Task AttacksShowRemoteDesktopLogonsAfterFailures(int failures, int unrecordedHours, string value, string toneName) =>
+        Verify(store =>
+        {
+            var writer = new EvidenceWriter(store);
+            // Recording starts the given hours after the day before the logon began.
+            writer.BeginCoverage(EvidenceWriter.RawSource, Now.AddHours(-25 + unrecordedHours), Now);
+            writer.Append([.. Enumerable.Range(1, failures).Select(i => new AuthFailure(Now.AddHours(-1).AddMinutes(-10.0 * i),
+                AttemptPairing.SecurityChannel, IPAddress.Parse("203.0.113.7"), null, "fixture-account", "bad-password", 10, i))]);
+            new HostFactsWriter(store).Write(HostFactReading.Of(HostFacts.Sessions, null, Now.AddMinutes(-5), new HostSessions([],
+                [new HostRdpLogon(Now.AddHours(-1), @"HOST\operator", "203.0.113.7", "logon")])));
+        }, (view, _) =>
+        {
+            var metric = Metric(Tile(view, CommandSection.Attacks), "Remote Desktop logons after failures · 7 days");
+            var tone = Enum.Parse<CommandTone>(toneName);
+            Assert.Equal(value, metric.Value);
+            Assert.Equal(tone, metric.Tone);
+            Assert.StartsWith("A logon from an address that failed 5 or more times in the 24 hours before.", metric.Tooltip, StringComparison.Ordinal);
+            if (tone == CommandTone.Red)
+                Assert.Contains("from 203.0.113.7, after 6 failures. Was it you?", metric.Tooltip, StringComparison.Ordinal);
+            if (tone == CommandTone.Grey)
+                Assert.Contains("1 logon(s) could not be checked", metric.Tooltip, StringComparison.Ordinal);
+        });
+
     [Fact]
     public Task HomeTilesAreClickableAndRefreshPausesWhenMinimized() =>
         Verify(_ => { }, (view, owner) =>

@@ -174,8 +174,8 @@ public sealed record BlockFollowUp(string State, string? Reason, DateTimeOffset?
         return index.Complete ? index : null;
     }
 
-    /// <summary>Whether <paramref name="source"/> was not recorded for part of the span.</summary>
-    private static bool Gaps(IReadOnlyList<EvidenceCoverage> coverage, string source, DateTimeOffset from, DateTimeOffset to)
+    /// <summary>Whether <paramref name="source"/> was not recorded for part of the span. Shared with <see cref="LogonsAfterFailures"/>.</summary>
+    internal static bool Gaps(IReadOnlyList<EvidenceCoverage> coverage, string source, DateTimeOffset from, DateTimeOffset to)
     {
         var cursor = from;
         foreach (var interval in coverage.Where(c => c.Source == source && c.Status == "collected").OrderBy(c => c.From))
