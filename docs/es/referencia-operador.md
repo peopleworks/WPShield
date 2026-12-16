@@ -198,7 +198,7 @@ En la misma confirmación, marca **Además, mantenerla al día sola cada 15 minu
   por ese sitio sale de la regla la próxima vez que se aplique la lista.
 - **Funciona mientras WPShield está abierto como administrador.** Si trabajas por Escritorio remoto, **desconéctate** y
   seguirá abierto. **Cerrar la sesión** o reiniciar Windows lo cierra: la última lista sigue bloqueando, y nada la actualiza
-  hasta que vuelvas a abrir WPShield.
+  hasta que vuelvas a abrir WPShield, salvo que [crees la tarea programada](#mantenerla-al-día-con-wpshield-cerrado).
 - **El centro de mando te dice si funciona.** La línea **Bloqueo automático** de la tarjeta **Web** muestra la última
   comprobación. Cuando te necesita, una línea roja arriba explica por qué, con un botón que abre la lista.
 - **Ante una duda no cambia nada,** y queda la última lista:
@@ -221,6 +221,43 @@ En la misma confirmación, marca **Además, mantenerla al día sola cada 15 minu
 
 No detiene las primeras peticiones de una dirección nueva. El log llega con hasta un minuto de retraso, la lista necesita dos
 peticiones, y la próxima comprobación puede estar a 15 minutos.
+
+#### Mantenerla al día con WPShield cerrado
+
+Una tarea programada puede correr la misma actualización como SYSTEM cada 15 minutos, sin nadie con la sesión iniciada
+([ADR 0016, enmienda 1](adr/0016-bloqueo-automatico.md#enmienda-1-2026-12-15-la-tarea-programada)). WPShield nunca la
+crea: una vez encendido el automático, **Aplicar ahora…** muestra la línea que la crea, y la ejecutas tú.
+
+![Con el automático encendido, la confirmación dice que nada aplica la lista mientras WPShield está cerrado y muestra la línea que crea una tarea programada, con un botón Copiar.](../assets/screenshots/web-task-es.png)
+
+1. Pon el escritorio en una carpeta que solo los administradores puedan cambiar, como `C:\Program Files\WPShield Desktop`,
+   y ábrelo desde ahí como administrador. Una tarea que corre un programa como SYSTEM le da SYSTEM a cualquiera que pueda
+   reemplazar ese programa, así que la línea solo se muestra cuando la carpeta, sus archivos y cada carpeta por encima
+   pasan esa comprobación. Cuando no la pasan, la ventana dice quién puede cambiar qué.
+2. Abre **Ataques → Bloqueo web → Aplicar ahora…**. Con el automático encendido, la ventana muestra la línea. Pulsa
+   **Copiar**, abre PowerShell como administrador y pégala. Crea la tarea `WPShield web refresh`.
+3. Vuelve a abrir **Aplicar ahora…**: lee la tarea y dice cuándo corrió por última vez y cómo terminó.
+
+El Programador de tareas guarda el código de salida de cada corrida como **Resultado de la última ejecución**:
+
+| Código | Significado |
+| --- | --- |
+| 0 | La regla tiene la lista, o no hay nada en la lista |
+| 1 | El automático está apagado, así que no hizo nada |
+| 2 | No cambió nada o dejó direcciones fuera. **Aplicar ahora…** y la tabla anterior dicen por qué |
+| 3 | La escritura falló: la regla anterior está de vuelta, o los sitios están abiertos. Abre **Aplicar ahora…** |
+| 4 | No se pudo leer si está encendido, o la lista |
+| 5 | Alguien que no es administrador puede cambiar el programa. No hizo nada: mueve el programa, o quita la tarea |
+| 6 | No corrió como SYSTEM ni como administrador |
+| 7 | No terminó en 5 minutos |
+
+- **Solo el Programador de tareas ve sus corridas.** El centro de mando muestra las comprobaciones del programa abierto, y
+  WPShield no guarda nada de la tarea. El analista y `wpshield proposals --web` solo dicen si el automático está encendido.
+- **Aparece en el inventario del host** como una tarea de SYSTEM que corre un programa sin firmar con un argumento. Es esta
+  tarea si su programa es el que pusiste en la carpeta de arriba.
+- **Para quitarla,** ejecuta la línea que muestra **Aplicar ahora…**: `Unregister-ScheduledTask -TaskName 'WPShield web refresh' -Confirm:$false`.
+  Apagar el automático basta para que no escriba: cada corrida termina entonces con el código 1. Si mueves o desinstalas
+  el escritorio, quita antes la tarea.
 
 ### `wpshield web`
 
@@ -436,7 +473,7 @@ dotnet run --project tools/WPShield.Desktop.Demo -c Release
 ```
 
 La herramienta genera un almacén temporal con el esquema actual y un informe de auditoría sintético.
-Renderiza Centro de mando, Ataques, la confirmación de bloqueo, Web, Ataques por sitio, Bloqueo web, su confirmación sin el automático y con él, Protección, Ajustes, Referencias de auditoría y el Analista de IA en inglés y
+Renderiza Centro de mando, Ataques, la confirmación de bloqueo, Web, Ataques por sitio, Bloqueo web, su confirmación sin el automático, con él y con la línea de la tarea programada, Protección, Ajustes, Referencias de auditoría y el Analista de IA en inglés y
 español a 1440 × 900 y 96 DPI (las confirmaciones, a 640 de ancho). Reemplaza los PNG de `docs/assets/screenshots/` cuando termina de
 renderizar todas las vistas y elimina los datos temporales. La captura contiene solo el contenido
 WPF alimentado por los datos sintéticos y usa la paleta clara nativa del escritorio. La captura del Analista de IA es una conversación guionizada: dos herramientas de solo lectura consultan la base sintética y la respuesta se arma con esos mismos fallos sintéticos, así que no se envía nada a ningún lado. La tarjeta para redes, `assets/social-preview.png`, se renderiza desde `tools/social-preview/social-preview.html` a exactamente 1280 × 640 en cualquier Chromium sin interfaz; vuelve a renderizarla cuando cambie la captura del analista en inglés.

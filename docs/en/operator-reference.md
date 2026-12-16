@@ -191,7 +191,7 @@ stage 1). It is off until you do.
   the next time the list is applied.
 - **It works while WPShield is open as administrator.** If you work through Remote Desktop, **disconnect** and it stays
   open. **Signing out** or restarting Windows closes it: the last list keeps blocking, and nothing refreshes it until you
-  open WPShield again.
+  open WPShield again, unless you [create the scheduled task](#keep-it-up-to-date-while-wpshield-is-closed).
 - **The command center tells you whether it works.** The **Automatic block** line of the **Web** tile shows the last check.
   When it needs you, a red line at the top says why, with a button that opens the list.
 - **With a doubt it changes nothing,** and the last list stays:
@@ -214,6 +214,43 @@ stage 1). It is off until you do.
 
 It does not stop the first requests of a new address. The log arrives up to a minute late, the list needs two requests, and
 the next check can be 15 minutes away.
+
+#### Keep it up to date while WPShield is closed
+
+A scheduled task can run the same refresh as SYSTEM every 15 minutes, with nobody signed in
+([ADR 0016, amendment 1](adr/0016-automatic-blocking.md#amendment-1-2026-12-15-the-scheduled-task)). WPShield never creates
+it: once the automatic refresh is on, **Apply now…** shows the line that does, and you run it yourself.
+
+![With the automatic refresh on, the confirmation says that nothing applies the list while WPShield is closed and shows the line that creates a scheduled task, with a Copy button.](../assets/screenshots/web-task-en.png)
+
+1. Put the desktop in a folder only administrators can change, such as `C:\Program Files\WPShield Desktop`, and open it
+   from there as administrator. A task that runs a program as SYSTEM gives SYSTEM to anybody who can replace that
+   program, so the line is shown only when the folder, its files and every folder above them pass that check. When they
+   do not, the window says who can change what.
+2. Open **Attacks → Web block list → Apply now…**. With the automatic refresh on, the window shows the line. Press
+   **Copy**, open PowerShell as administrator and paste it. It creates the task `WPShield web refresh`.
+3. Open **Apply now…** again: it reads the task back and says when it last ran and how that ended.
+
+Task Scheduler keeps each run's exit code as the task's **Last Run Result**:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The rule holds the list, or nothing is listed |
+| 1 | The automatic refresh is off, so it did nothing |
+| 2 | It changed nothing or left addresses out. **Apply now…** and the table above say why |
+| 3 | The write failed: the earlier rule is back, or the sites are open. Open **Apply now…** |
+| 4 | Whether it is on, or the list, could not be read |
+| 5 | Somebody who is not an administrator can change the program. It did nothing: move the program, or remove the task |
+| 6 | It did not run as SYSTEM or as an administrator |
+| 7 | It did not end within 5 minutes |
+
+- **Only Task Scheduler sees its runs.** The command center shows the open program's checks, and WPShield stores nothing
+  about the task. The analyst and `wpshield proposals --web` say only whether the refresh is on.
+- **It appears in the host inventory** as a SYSTEM task that runs an unsigned program with an argument. That is this task
+  if its program is the one you put in the folder above.
+- **To remove it,** run the line **Apply now…** shows: `Unregister-ScheduledTask -TaskName 'WPShield web refresh' -Confirm:$false`.
+  Turning the refresh off is enough to stop it writing: each run then ends with code 1. If you move or uninstall the desktop,
+  remove the task first.
 
 ### `wpshield web`
 
@@ -413,7 +450,7 @@ dotnet run --project tools/WPShield.Desktop.Demo -c Release
 ```
 
 The tool generates a temporary evidence store at the current schema and a synthetic audit snapshot.
-It renders command center, Attacks, the block confirmation, Web, Attacks by site, Web block list, its confirmation without and with the automatic refresh, Protection, Settings, Audit references and the AI analyst in English and
+It renders command center, Attacks, the block confirmation, Web, Attacks by site, Web block list, its confirmation without and with the automatic refresh and with the scheduled task's line, Protection, Settings, Audit references and the AI analyst in English and
 Spanish at 1440 × 900 and 96 DPI (the confirmations at 640 wide). It replaces the PNGs in `docs/assets/screenshots/` after all views
 render and removes the temporary data. The capture contains only WPF content fed by the synthetic
 fixture. It uses the desktop's native light palette. The AI analyst capture is a scripted conversation: two read-only tools run against the synthetic store and the answer is built from the same synthetic failures, so nothing is sent anywhere. The social preview card, `assets/social-preview.png`, is rendered from `tools/social-preview/social-preview.html` at exactly 1280 × 640 in any headless Chromium; render it again after the English analyst capture changes.
@@ -476,7 +513,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 4,125 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 964 for the CLI, 654 for the desktop monitor (three write to a real Windows Firewall and run only in CI), 495 for the gateway, 58 for the network sensor, 14 for the network filter, 185 for the security monitor, 532 for the evidence store, 70 for the IIS log sensor, 247 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 4,152 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 964 for the CLI, 681 for the desktop monitor (three write to a real Windows Firewall and one creates a scheduled task; they run only in CI), 495 for the gateway, 58 for the network sensor, 14 for the network filter, 185 for the security monitor, 532 for the evidence store, 70 for the IIS log sensor, 247 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

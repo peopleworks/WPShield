@@ -190,7 +190,8 @@ public sealed class ProposalsCommandTests : IDisposable
 
         var text = Run([], [], "--web").Output;
         Assert.Contains("Automatic        on: the desktop applies the list every 15 minutes while it is open as administrator", text, StringComparison.Ordinal);
-        Assert.Contains("its command center shows the last check", text, StringComparison.Ordinal);
+        Assert.Contains("and a scheduled task does while it is closed, if you created one", text, StringComparison.Ordinal);
+        Assert.Contains("the command center shows the open program's last check; Task Scheduler the task's", text, StringComparison.Ordinal);
 
         var json = JsonNode.Parse(Run([], [], "--web", "--json").Output)!;
         Assert.True((bool)json["Automatic"]!);

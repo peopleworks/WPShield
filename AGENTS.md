@@ -53,11 +53,17 @@ Before modifying code:
   leaves the sites open or the earlier list back. Never reorder those steps, and never write an unchecked list.
 
   **One confirmation can turn on the refresh of that list, and only of that list** ([ADR 0016](docs/en/adr/0016-automatic-blocking.md),
-  stage 1): the open desktop then applies it every 15 minutes with the same code. Nobody is looking, so whatever the
+  stage 1): the open desktop then applies it every 15 minutes with the same code, and so does one run of
+  `WPShield.Desktop.exe --refresh-web-list` from a scheduled task as SYSTEM (amendment 1). The operator creates that task by
+  hand from the line the confirmation shows; WPShield never creates, changes or removes a task, and a scan says so. The line
+  is shown, and every run goes on, only when nobody but administrators can change the program, its folder and every folder
+  above it, read by SID; the run decides before WPF starts and answers with an exit code. Nobody is looking, so whatever the
   confirmation would show as a warning writes nothing instead: an unreadable fact, a rule that is missing or was changed
   by hand, no log being read, more than 200 new addresses. `proposals.web_auto` is turned on only by that confirmation
   (`SettingDefinition.Confirmation`) and off from anywhere. The refresher is handed one function, never the writer, and only
-  `App` starts it: no window, test or tool may make one. On is not working: only the command center says that it works.
+  `App` and the scheduled run's entry point start it: no window, test or tool may make one. On is not working: only the
+  command center says that the open desktop's refresh works, and only Task Scheduler's last result says how the task's last
+  run ended; WPShield stores nothing about it.
 - Never log credentials, cookies, authorization headers, nonces, tokens, full query strings, or complete request bodies.
 - Reject unknown hosts; do not configure a default backend.
 - Remove the whole untrusted forwarding set, not only `X-Forwarded-For`, `-Proto` and `-Host`. It
@@ -243,7 +249,8 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
   list read the firewall rules and Remote Desktop sessions live, only when a person asks (the tab on opening
   and on Refresh, never on the live tick). All of them write nothing. The desktop's two block confirmations
   read the same two live, and so does the automatic refresh of the web list, every 15 minutes while it is on; they are the
-  only readers whose answer leads to a write (ADR 0015 and 0016). The MCP tools and the analyst never
+  only readers whose answer leads to a write (ADR 0015 and 0016). The web confirmation also reads, when it opens, the
+  scheduled task and the permissions of the program's folder, and writes neither. The MCP tools and the analyst never
   read the host live: they answer from what the store holds. Schema 3 added the `host_*` tables.
   Every fact carries its status, and anything but `ok` names a reason and a remedy: unknown is never shown
   as none. Reads run in the background within a time budget; nothing they read reaches the decision engine.

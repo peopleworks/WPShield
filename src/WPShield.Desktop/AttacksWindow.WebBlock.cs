@@ -137,8 +137,8 @@ public partial class AttacksWindow
 
     /// <summary>The operator's switch, and what it does not say: this tab cannot see whether the refresh works.</summary>
     private string AutomaticLine(bool on) => on
-        ? L($"Automatic is ON: WPShield applies the list every {WebBlockRule.RefreshEvery.TotalMinutes:N0} minutes while it is open as administrator. The command center shows the last check.",
-            $"El automático está ENCENDIDO: WPShield aplica la lista cada {WebBlockRule.RefreshEvery.TotalMinutes:N0} minutos mientras está abierto como administrador. El centro de mando muestra la última comprobación.")
+        ? L($"Automatic is ON: WPShield applies the list every {WebBlockRule.RefreshEvery.TotalMinutes:N0} minutes while it is open as administrator, and a scheduled task does it while it is closed, if you created one. The command center shows the open program's last check.",
+            $"El automático está ENCENDIDO: WPShield aplica la lista cada {WebBlockRule.RefreshEvery.TotalMinutes:N0} minutos mientras está abierto como administrador, y una tarea programada lo hace mientras está cerrado, si la creaste. El centro de mando muestra la última comprobación del programa abierto.")
         : L("Automatic is OFF. Apply now… can turn it on.", "El automático está APAGADO. Aplicar ahora… permite encenderlo.");
 
     private void RenderWebBlockUnread(string message)

@@ -7,6 +7,8 @@
     <EnableWindowsTargeting Condition="'$(OS)' != 'Windows_NT'">true</EnableWindowsTargeting>
     <!-- The executable's icon: Explorer, the taskbar and Alt+Tab. AppIcon gives every window the same one. -->
     <ApplicationIcon>Assets\wpshield.ico</ApplicationIcon>
+    <!-- Program.Main, not the one WPF writes: the scheduled refresh must decide before any window exists (ADR 0016). -->
+    <StartupObject>WPShield.Desktop.Program</StartupObject>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../WPShield.Cli/WPShield.Cli.csproj" />

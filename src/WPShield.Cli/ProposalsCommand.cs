@@ -230,7 +230,7 @@ internal static class ProposalsCommand
         output.WriteLine(Invariant($"Last {o.Days} d · at least {o.MinRequests} distinct requests (site and path) that a rule refuses on its own (score 100)"));
         output.WriteLine($"Your rule        '{WebBlockRule.Name}', TCP {string.Join(", ", WebBlockRule.Ports)} only: {RuleLine(rule, firewallProblem)}");
         output.WriteLine("Automatic        " + (view.Automatic
-            ? Invariant($"on: the desktop applies the list every {WebBlockRule.RefreshEvery.TotalMinutes} minutes while it is open as administrator (its command center shows the last check)")
+            ? Invariant($"on: the desktop applies the list every {WebBlockRule.RefreshEvery.TotalMinutes} minutes while it is open as administrator, and a scheduled task does while it is closed, if you created one (the command center shows the open program's last check; Task Scheduler the task's)")
             : "off: you apply the list. The desktop can do it for you: Attacks, Web block list, Apply now"));
         output.WriteLine();
         var listed = set.InState(WebBlockStates.Listed).ToArray();

@@ -98,6 +98,14 @@ internal sealed partial class FirewallBlocker
     /// <summary>The brake of the automatic refresh: with more new addresses than this at once, a person decides.</summary>
     internal const int MaxAddedAlone = 200;
 
+    private static int writing;
+
+    /// <summary>
+    /// Whether this program is between removing the old web rule and reading the new one back. A run that must end waits for
+    /// it: stopping there leaves the sites open until a person applies the list.
+    /// </summary>
+    internal static bool Writing => Volatile.Read(ref writing) > 0;
+
     /// <summary>How long a write waits for another WPShield window to finish its own. A whole write takes about a second.</summary>
     internal TimeSpan TurnWait { get; init; } = TimeSpan.FromSeconds(10);
 
@@ -179,6 +187,21 @@ internal sealed partial class FirewallBlocker
         if (Try(() => add = firewall.PrepareWeb(new(plan.Addresses, plan.Enabled, description))) is { } refused)
             return Ended(BlockStatus.Failed, refused, kept: true);
 
+        Interlocked.Increment(ref writing);
+        try
+        {
+            return Replace(plan, old, add!, Ended);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref writing);
+        }
+    }
+
+    /// <summary>The steps that change the firewall, from removing the old rule to reading the new one back.</summary>
+    private WebRuleOutcome Replace(WebRulePlan plan, FirewallRule? old, Action add, Func<BlockStatus, string?, bool, bool, WebRuleOutcome> ended)
+    {
+        WebRuleOutcome Ended(BlockStatus status, string? error = null, bool restored = false, bool kept = false) => ended(status, error, restored, kept);
         if (old is not null)
         {
             var removal = Try(() => firewall.Remove(old.Name!));
@@ -187,7 +210,7 @@ internal sealed partial class FirewallBlocker
             if (WebRules(cleared).Count > 0) return Ended(BlockStatus.Failed, removal ?? "still-in-the-firewall", kept: true);
         }
 
-        var error = Try(add!);
+        var error = Try(add);
         var (after, _) = ReadAll();
         if (after is not null && WebRules(after) is [var written] && IsWeb(written, plan.Addresses, plan.Enabled)) return Ended(BlockStatus.Done);
 

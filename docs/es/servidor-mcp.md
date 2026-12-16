@@ -98,8 +98,9 @@ proxy nunca cuenta, tampoco sus peticiones anteriores, y `sites_behind_a_proxy_l
   solo se dicen con una lectura actual y completa.
 
 - `automatic_refresh` es el interruptor del operador, `on` u `off` ([ADR 0016](adr/0016-bloqueo-automatico.md)). `on` no
-  dice que esté funcionando: el almacén no puede ver si el escritorio está abierto. Nada de aquí puede encenderlo ni
-  apagarlo.
+  dice que esté funcionando: el almacén no puede ver si el escritorio está abierto, ni si existe la tarea programada de
+  [la enmienda 1](adr/0016-bloqueo-automatico.md#enmienda-1-2026-12-15-la-tarea-programada) o cómo terminaron sus
+  corridas. Nada de aquí puede encenderlo ni apagarlo.
 
 Se construye solo desde el almacén. Los rechazos son códigos (`allow_list`, `special_address`,
 `private_range`), y `wpshield proposals --web` y el escritorio, que además rechazan las direcciones propias

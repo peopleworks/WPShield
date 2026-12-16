@@ -22,6 +22,13 @@
           <StackPanel>
             <CheckBox x:Name="AutomaticChoice" Checked="OnAutomaticChoice" Unchecked="OnAutomaticChoice" FontWeight="SemiBold" Margin="0,0,0,4"/>
             <TextBlock x:Name="AutomaticText" TextWrapping="Wrap" FontSize="13" Foreground="#365463"/>
+            <!-- The scheduled task (ADR 0016, amendment 1): WPShield shows the commands and reads the task back; it never makes one. -->
+            <TextBlock x:Name="TaskText" TextWrapping="Wrap" FontSize="13" Foreground="#365463" Margin="0,8,0,0" Visibility="Collapsed"/>
+            <DockPanel x:Name="TaskCommandRow" Margin="0,6,0,0" Visibility="Collapsed">
+              <Button x:Name="TaskCopy" DockPanel.Dock="Right" Click="OnTaskCopy" Padding="10,3" Margin="8,0,0,0" VerticalAlignment="Top"/>
+              <TextBox x:Name="TaskCommand" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" Padding="4" Background="#F6F8FA"
+                       BorderBrush="#CFDCE2"/>
+            </DockPanel>
           </StackPanel>
         </DockPanel>
       </Border>
