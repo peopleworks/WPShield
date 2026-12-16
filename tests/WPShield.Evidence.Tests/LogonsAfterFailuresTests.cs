@@ -232,7 +232,8 @@ public sealed class LogonsAfterFailuresTests : IDisposable
 
     /// <summary>
     /// Evidence only (ADR 0013, amendment 3): the decision engine, the proposals and the web block list never read it, so a
-    /// logon after failures can never block, unblock or protect an address by itself.
+    /// logon after failures can never block, unblock or protect an address by itself. The mail signal (ADR 0017) reads it to
+    /// count, never to decide.
     /// </summary>
     [Fact]
     public void OnlyTheReadersNameIt()
@@ -248,6 +249,9 @@ public sealed class LogonsAfterFailuresTests : IDisposable
         Assert.Equal([
             "WPShield.Cli/HostCommand.cs",
             "WPShield.Cli/Mcp/EvidenceTools.Host.cs",
+            "WPShield.Cli/Notify/NotifyCommand.cs",
+            "WPShield.Cli/Notify/NotifyMessage.cs",
+            "WPShield.Cli/Notify/NotifySignals.cs",
             "WPShield.Desktop/CommandCenterStore.cs",
             "WPShield.Desktop/CommandCenterTiles.cs",
             "WPShield.Evidence/HostFacts/BlockFollowUp.cs",

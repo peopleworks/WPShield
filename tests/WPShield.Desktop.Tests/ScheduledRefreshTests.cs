@@ -1,4 +1,5 @@
 using WPShield.Cli;
+using WPShield.Cli.Host;
 using WPShield.Evidence.Proposals;
 using Xunit;
 
@@ -101,7 +102,7 @@ public sealed class ScheduledRefreshTests
 
         var state = WebRefreshTask.Read(Program, "WPShield test " + Guid.NewGuid().ToString("N"));
 
-        Assert.Equal(new WebRefreshTaskState(TaskFound.Missing), state);
+        Assert.Equal(new SystemTaskState(TaskFound.Missing), state);
     }
 
     /// <summary>The line the window shows is the task the amendment describes, and it pastes as itself into Windows PowerShell 5.1.</summary>
@@ -131,8 +132,8 @@ public sealed class ScheduledRefreshTests
     {
         var text = new WebRefreshTaskText(spanish, sid => sid);
         var unsafeFolder = new ProgramFolderVerdict(@"C:\Tools\WPShield", "writable", @"C:\Tools\WPShield", "S-1-5-11");
-        WebRefreshTaskReading Reading(ProgramFolderVerdict folder, WebRefreshTaskState task) => new(Program, folder, task);
-        var ours = new WebRefreshTaskState(TaskFound.Ours, Now, 0);
+        WebRefreshTaskReading Reading(ProgramFolderVerdict folder, SystemTaskState task) => new(Program, folder, task);
+        var ours = new SystemTaskState(TaskFound.Ours, Now, 0);
 
         var create = text.Advice(true, Reading(Safe, new(TaskFound.Missing)))!;
         Assert.Equal((WebRefreshTask.Create(Program), false), (create.Command, create.Urgent));

@@ -77,6 +77,10 @@ Or ask from the desktop. The optional **AI analyst**, off by default, answers in
 
 ![The AI analyst answers which address attacked the most with a short-answer card, a table of failed logons with addresses left and counts right, and two lines flagged in amber as possibly loosening protection.](docs/assets/screenshots/analyst-en.png)
 
+## Hear about it away from the server
+
+`wpshield notify` mails you a bare signal through your own mail server: a Remote Desktop logon after many failures, WPShield stopping, the web list's task needing you, and the day's counts. Kinds and counts only, never an address, an account or a site, and never a link. You create its scheduled task yourself. [Set it up and what leaves the host](docs/en/mail-signal.md) · [Configurarlo y qué sale del servidor](docs/es/aviso-por-correo.md)
+
 ## Quick start
 
 [First week on a server](docs/en/first-week.md) · [Primera semana en un servidor](docs/es/primera-semana.md)

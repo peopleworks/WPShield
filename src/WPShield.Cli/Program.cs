@@ -85,6 +85,7 @@ internal static class ProgramMain
                 // 'host' takes a section word and an inventory kind; it parses its own arguments.
                 "host" => HostCommand.Run(rest, Console.Out, Console.Error),
                 "settings" => SettingsCommand.Run(rest, Console.Out, Console.Error),
+                "notify" => WPShield.Cli.Notify.NotifyCommand.Run(rest, Console.Out, Console.Error),
                 "mcp" => McpCommand.Run(options),
                 "analyst" => AnalystCommand.Run(rest, Console.Out, Console.Error),
                 _ => Fail($"Unknown command: {command}. Run 'wpshield --help' for the command list.")
@@ -234,6 +235,10 @@ internal static class ProgramMain
                 Console.WriteLine(SettingsCommand.Help);
                 return 0;
 
+            case "notify":
+                Console.WriteLine(WPShield.Cli.Notify.NotifyCommand.Help);
+                return 0;
+
             case "mcp":
                 Console.WriteLine(McpCommand.Help);
                 return 0;
@@ -368,6 +373,10 @@ internal static class ProgramMain
               settings    The evidence store's settings: retention, labels, the attacks range.
                           list | get <key> | history [<key>] read only; set <key> <value> and
                           reset <key> need elevation and --reason, and are recorded with who and why.
+
+              notify      A bare signal by mail through your own mail server (ADR 0017): kinds and
+                          counts, never addresses or names. setup | test | task | status | remove | run;
+                          task prints the line that creates the scheduled task, which you run yourself.
 
               mcp         A read-only MCP server over the evidence store, for an assistant to start
                           on stdio. Opens no port; changes nothing. Needs elevation. [--store <path>]

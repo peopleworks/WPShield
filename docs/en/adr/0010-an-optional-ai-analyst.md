@@ -600,7 +600,8 @@ with them or acts on them. The format is asked for and not enforced. Nothing new
 the same two disclosure settings. The run can cost more input tokens than a digest, because it reads more of them.
 
 **Not built.** Sending the review by email or to a chat: it would put a description of the server's weak points in a place
-WPShield does not protect. That needs its own decision.
+WPShield does not protect. That needs its own decision. [ADR 0017](0017-a-bare-signal-by-mail.md) is that decision, and it
+keeps the review on the server: a mail carries kinds and counts only, never the review, an address or a weakness.
 
 ## Amendment 13 - the analyst knows whether the web list applies itself (2026-12-12, with ADR 0016, stage 1)
 

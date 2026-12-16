@@ -105,6 +105,15 @@ public static partial class WebBlockRule
     /// <summary>How often the desktop applies the list by itself once the operator turned that on (ADR 0016, stage 1).</summary>
     public static readonly TimeSpan RefreshEvery = TimeSpan.FromMinutes(15);
 
+    /// <summary>
+    /// The scheduled task that applies it while the desktop is closed (ADR 0016, amendment 1). The operator creates it; the mail
+    /// signal of ADR 0017 reads its last result.
+    /// </summary>
+    public const string TaskName = "WPShield web refresh";
+
+    /// <summary>The one argument that task gives the desktop program.</summary>
+    public const string TaskArgument = "--refresh-web-list";
+
     /// <summary>Switches the rule on, keeping its list. Text for the operator: WPShield never runs it.</summary>
     public const string SwitchOn = "Enable-NetFirewallRule -DisplayName '" + Name + "'";
 

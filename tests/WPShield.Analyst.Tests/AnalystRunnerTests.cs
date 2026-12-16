@@ -562,6 +562,26 @@ public sealed class AnalystRunnerTests : IDisposable
     }
 
     /// <summary>
+    /// ADR 0017: the analyst knows the mail signal exists, cannot see it, never says the operator was told by mail, and never
+    /// suggests putting what it found in a mail.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThePromptKnowsTheMailSignalAndThatItCannotSeeIt(bool spanish)
+    {
+        foreach (var role in Enum.GetValues<AnalystRole>())
+        {
+            var prompt = AnalystPrompts.System(role, spanish, AnalystSettings.DefaultMaxToolCalls);
+            Assert.Contains("a bare signal (ADR 0017)", prompt, StringComparison.Ordinal);
+            Assert.Contains("never say that the operator was or will be told by mail", prompt, StringComparison.Ordinal);
+            Assert.Contains("Never suggest putting addresses, account names or findings in a mail", prompt, StringComparison.Ordinal);
+            Assert.Contains("`wpshield notify`", prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain("notify setup", prompt, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
     /// ADR 0013, amendment 2: a SQL Server that writes no failed logins must never be reported as a quiet one, and the
     /// analyst says what correcting it costs.
     /// </summary>

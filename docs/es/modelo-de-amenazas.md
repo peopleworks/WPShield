@@ -471,6 +471,25 @@ cubre solo TCP 80 y 443, y lo máximo que añade de una vez son 200 direcciones 
 dirección con visitantes reales, detrás del NAT de un operador de Internet o de un proxy que falta en `http.proxied_sites`,
 puede hacer que los sitios bloqueen esa dirección durante una semana, más o menos.
 
+**Una tarea programada puede hacer esa actualización como SYSTEM** (ADR 0016, enmienda 1), y una tarea que ejecuta un
+programa como SYSTEM le da SYSTEM a cualquiera que pueda reemplazar ese programa. WPShield nunca crea la tarea: la
+confirmación muestra la línea que la crea solo cuando nadie más que los administradores puede cambiar el programa, su
+carpeta y cada carpeta por encima, y cada ejecución lo comprueba de nuevo y no escribe nada cuando falla. Lo que queda: un
+programa que alguien ya reemplazó no hace esa comprobación, y una tarea que queda después de quitar el programa nombra una
+ruta que solo un administrador puede volver a crear mientras las carpetas de arriba conserven los permisos que vio la
+comprobación. El operador quita primero la tarea.
+
+**Un correo sale hacia un lugar que WPShield no protege** ([ADR 0017](adr/0017-un-aviso-escueto-por-correo.md)). Quien lee
+el buzón se entera de lo que dice el correo, así que dice solo clases y conteos: nunca una dirección, una cuenta, un sitio,
+una debilidad ni un enlace, y una prueba los siembra en el almacén y los busca en el correo. La contraseña del buzón se
+queda en el servidor, cifrada para la máquina en una carpeta que solo SYSTEM y Administradores pueden abrir. El cifrado de
+máquina no es un secreto para la máquina, así que cada ejecución comprueba primero esos permisos y no lee nada cuando
+fallan, y la configuración nunca se apropia de una carpeta que es un enlace o que otra persona creó. El correo sale por TLS
+con el certificado comprobado, y WPShield no lee correo, así que nada de lo que llega es una orden. Los atacantes causan
+los eventos, así que como mucho 4 correos por hora y 24 al día. Lo que queda: cualquiera que llegue a ser administrador
+puede leer la contraseña, así que el buzón solo debería poder enviar; y un servidor apagado no envía nada, así que lo que
+hace notar el silencio es que no lleguen los conteos del día.
+
 **Sin mitigar.** La disponibilidad es la brecha honesta. Si el gateway se detiene, el tráfico que pasa
 por él se detiene. El ADR 0001 eligió la ruta de IIS con ARR en lugar de que WPShield sea dueño de
 los puertos 80 y 443 **precisamente** porque el bypass debe ser el conmutador de una sola regla de

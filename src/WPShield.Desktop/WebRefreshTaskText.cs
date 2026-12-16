@@ -1,4 +1,5 @@
 using System.Globalization;
+using WPShield.Cli.Host;
 using WPShield.Cli.Preflight;
 using WPShield.Evidence.Proposals;
 
@@ -73,7 +74,7 @@ internal sealed class WebRefreshTaskText(bool spanish, Func<string, string>? acc
     }
 
     /// <summary>The task's last run, in the words of its exit code.</summary>
-    internal string Last(WebRefreshTaskState task) => task switch
+    internal string Last(SystemTaskState task) => task switch
     {
         { LastRun: null } or { LastResult: WebRefreshTask.NotRunYet } => L("It has not run yet.", "Aún no ha corrido."),
         { LastResult: WebRefreshTask.Running } => L("It is running now.", "Está corriendo ahora."),

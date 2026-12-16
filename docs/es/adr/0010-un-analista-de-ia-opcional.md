@@ -634,7 +634,9 @@ herramientas, con los mismos dos ajustes de privacidad. La ejecución puede gast
 porque lee más.
 
 **Lo que no se construyó.** Enviar la revisión por correo o a un chat: pondría una descripción de los puntos débiles del
-servidor en un sitio que WPShield no protege. Eso necesita su propia decisión.
+servidor en un sitio que WPShield no protege. Eso necesita su propia decisión. El [ADR 0017](0017-un-aviso-escueto-por-correo.md)
+es esa decisión, y deja la revisión en el servidor: un correo lleva solo clases y conteos, nunca la revisión, una dirección
+ni una debilidad.
 
 ## Enmienda 13 - el analista sabe si la lista web se aplica sola (2026-12-12, con el ADR 0016, etapa 1)
 

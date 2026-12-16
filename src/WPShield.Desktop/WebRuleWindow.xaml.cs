@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using WPShield.Cli;
+using WPShield.Cli.Host;
 using WPShield.Evidence;
 using WPShield.Evidence.Proposals;
 

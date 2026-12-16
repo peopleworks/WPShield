@@ -14,6 +14,17 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Added
 
+- **A bare signal by mail** (ADR 0017). `wpshield notify` mails you through your own mail server when a Remote Desktop
+  logon follows 5 or more failed attempts, when WPShield stops recording or records again, when the task
+  `WPShield web refresh` needs you, and once a day with the counts of the last 24 hours. A mail says what kind of thing
+  happened and how many times, in UTC: never an address, an account, a site, a weakness or a link, and its headers name
+  nothing about the computer. A count nobody could take reads "not recorded", never zero. `notify setup` keeps the
+  settings and the password encrypted for the machine in `%ProgramData%\WPShield\notify`, a folder only SYSTEM and
+  Administrators can open, and every run checks that before reading. Mail goes out over TLS only, with the certificate
+  checked; a server without TLS is refused before the password is sent. `notify task` prints the line that creates the
+  task `WPShield notify` (SYSTEM, every 15 minutes), which you run yourself. At most 4 mails an hour and 24 a day. The
+  analyst knows the signal exists and that it cannot see it. New dependencies: MailKit and
+  `System.Security.Cryptography.ProtectedData`, both MIT.
 - **The web block list can stay up to date while WPShield is closed** (ADR 0016, amendment 1). With the automatic refresh
   on, **Attacks → Web block list → Apply now…** shows a PowerShell line that creates the scheduled task
   `WPShield web refresh`, which runs `WPShield.Desktop.exe --refresh-web-list` as SYSTEM every 15 minutes: the same

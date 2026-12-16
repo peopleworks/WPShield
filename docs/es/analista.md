@@ -267,6 +267,11 @@ ejecución se detiene en vez de adivinar. Suba `analyst.ollama_context` si el mo
 de un modelo, que puede ignorar este formato: mire la evidencia antes de actuar. Para tener la revisión lista cada mañana,
 cree usted a mano la tarea programada, como se explica [más abajo](#límites-y-presupuestos).
 
+**La revisión se queda en el servidor.** El correo de `wpshield notify` ([ADR 0017](adr/0017-un-aviso-escueto-por-correo.md))
+lleva solo clases y conteos, nunca la revisión. El analista sabe que ese correo existe y no puede ver si está configurado
+ni qué envió, así que nunca dice que se le avisó por correo. Si le pregunta cómo enterarse del servidor a distancia, nombra
+[`wpshield notify`](aviso-por-correo.md).
+
 **WPShield comprueba las lecturas por su cuenta.** Cuando una lectura planeada no se hizo, o todas sus llamadas fallaron,
 un aviso de WPShield va encima de la respuesta, en todas las vistas y en una copia. Nombra las lecturas y las áreas que
 nadie comprobó, diga lo que diga la tabla: lea **BIEN** ahí como **SIN DATOS**. Esa revisión cuenta como parcial en el

@@ -256,6 +256,11 @@ the model allows it. As in every report, the states are a model's opinion, and i
 format: look at the evidence before you act. To have the review ready each morning, create the scheduled task by hand, as
 [below](#bounds-and-budgets).
 
+**The review stays on the server.** The mail of `wpshield notify` ([ADR 0017](adr/0017-a-bare-signal-by-mail.md)) carries
+kinds and counts only, never the review. The analyst knows that mail exists and cannot see whether it is set up or what it
+sent, so it never says you were told by mail. Asked how to hear about the server from afar, it names
+[`wpshield notify`](mail-signal.md).
+
 **WPShield checks the readings itself.** When a planned reading was not made, or every call to it failed, a notice from
 WPShield goes above the answer, in every view and in a copy. It names the readings and the areas nobody checked, whatever
 the table says: read **FINE** there as **UNKNOWN**. That review counts as partial on the **AI analyst** tile,
