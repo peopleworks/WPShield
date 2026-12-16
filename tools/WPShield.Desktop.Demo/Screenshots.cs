@@ -18,7 +18,7 @@ internal static class Screenshots
     private const int Height = 900;
     private const int Dpi = 96;
     private static readonly string[] Languages = ["en", "es"];
-    private static readonly string[] Views = ["command-center", "attacks", "block", "web", "web-sites", "web-block", "web-apply", "web-automatic", "protection", "settings", "audit-references", "analyst"];
+    private static readonly string[] Views = ["command-center", "attacks", "block", "web", "web-sites", "web-block", "web-apply", "web-automatic", "web-task", "protection", "settings", "audit-references", "analyst"];
     private static readonly TimeProvider Clock = new DemoClock();
 
     internal static readonly IReadOnlyList<string> Filenames =
@@ -100,6 +100,23 @@ internal static class Screenshots
                 await refresh.LoadAsync();
                 refresh.AutomaticChoice.IsChecked = true;
                 RequireContent(refresh.Confirm.IsEnabled && refresh.Changes.Items.Count > 3 && !automatic.IsOn(), "Turn the automatic refresh on");
+            }, 640, 760);
+            // Once it is on: the line that creates the scheduled task, over a program only administrators can change (ADR 0016,
+            // amendment 1). The switch lives in a store of its own, so no other view sees it on; the task is read from nowhere.
+            var onPath = workspace.FilePath($"web-task-{language}.db");
+            using (EvidenceStore.OpenForWriting(onPath))
+            {
+            }
+            var on = new WebAutomaticSwitch(onPath, () => true, () => @"WPSHIELD-LAB\operator");
+            on.Turn(true);
+            const string Program = @"C:\Program Files\WPShield Desktop\WPShield.Desktop.exe";
+            var task = new WebRuleWindow(spanish, DemoFirewall.Blocker(Clock), new EvidenceWebStore(store, () => true, Clock.GetUtcNow,
+                () => (DemoData.FirewallRules, null), DemoData.Protection).ReadBlockList, on,
+                () => new(Program, new(WebRefreshTaskText.SafeFolder), new(TaskFound.Missing)));
+            await Capture(task, Output("web-task"), async () =>
+            {
+                await task.LoadAsync();
+                RequireContent(task.TaskCommandRow.Visibility == Visibility.Visible && task.TaskCommand.Text == WebRefreshTask.Create(Program), "Scheduled task");
             }, 640, 760);
 
             var protection = new ProtectionWindow(spanish, new EvidenceProtectionStore(store, () => true),

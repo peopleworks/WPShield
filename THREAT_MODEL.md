@@ -442,6 +442,13 @@ address, the rule covers TCP 80 and 443 only, and 200 new addresses at once is t
 who shares an address with real visitors, behind a carrier's NAT or a proxy missing from `http.proxied_sites`, can get
 that address blocked from the sites for about a week.
 
+**A scheduled task can run that refresh as SYSTEM** (ADR 0016, amendment 1), and a task that runs a program as SYSTEM
+gives SYSTEM to anybody who can replace that program. WPShield never creates the task: the confirmation shows the line
+that does only when nobody but administrators can change the program, its folder and every folder above it, and every
+run checks again and writes nothing when that fails. What remains: a program somebody already replaced does not run that
+check, and a task left behind after the program is removed names a path that stays an administrator's to create again
+for as long as the folders above keep the permissions the check saw. The operator removes the task first.
+
 **Unmitigated.** Availability is the honest gap. If the gateway stops, traffic through it stops. ADR
 0001 chose the IIS-with-ARR path over WPShield owning ports 80 and 443 **specifically** because bypass
 must be a single rewrite-rule toggle rather than a binding change made under pressure — reversibility

@@ -1,6 +1,6 @@
 # Roadmap
 
-WPShield remains a research-stage defensive gateway. M1 and M2 are loopback-only, and no milestone may modify production IIS bindings, public ports, DNS, certificates, firewall rules, or Windows services automatically. There is one exception, off until the operator turns it on: the desktop can refresh one rule, `WPShield web`, on TCP 80 and 443 only ([ADR 0016](docs/en/adr/0016-automatic-blocking.md), stage 1).
+WPShield remains a research-stage defensive gateway. M1 and M2 are loopback-only, and no milestone may modify production IIS bindings, public ports, DNS, certificates, firewall rules, or Windows services automatically. There is one exception, off until the operator turns it on: the desktop can refresh one rule, `WPShield web`, on TCP 80 and 443 only ([ADR 0016](docs/en/adr/0016-automatic-blocking.md), stage 1), also from a scheduled task the operator creates by hand (amendment 1).
 
 ## M0 — Foundation
 
@@ -337,7 +337,7 @@ pending under M2.7. [Security monitor design](docs/en/security-monitor-design.md
   are tested against constructed snapshots; the IIS reader has not yet run against a real IIS host.
 - [x] **Block an attacker from the desktop.** A right-click creates one inbound block rule for an address, a /24 or a /64, after a confirmation, reads it back and undoes it on request. Neither the service nor the analyst can reach that code. [ADR 0015](docs/en/adr/0015-blocking-from-the-desktop.md)
 - [x] **The web block list keeps itself up to date.** Once the operator turns it on, the open desktop applies it every 15 minutes, with the checks of the button, and writes nothing when in doubt. [ADR 0016](docs/en/adr/0016-automatic-blocking.md), stage 1. Not tried on a server yet.
-- [ ] The same without the desktop open, from a scheduled task. It needs its own decision (ADR 0016).
+- [x] **The same without the desktop open, from a scheduled task.** The operator creates it by hand, as SYSTEM, from the line the confirmation shows only when nobody but administrators can change the program; each run ends with a code Task Scheduler keeps. [ADR 0016](docs/en/adr/0016-automatic-blocking.md), amendment 1. Not tried on a server yet.
 - [ ] Automatic blocking of logons, with blocks that end with the process. Proposed, and waiting for the trials of ADR 0016, stage 2.
 - [ ] Extend the posture audit beyond IIS: module and system binary signatures, WMI subscriptions,
   cleared event logs, firewall rules open to any address, Defender history, and a web shell's

@@ -15,6 +15,7 @@ internal sealed record WebRefreshReading(DateTimeOffset Since, DateTimeOffset At
 /// <summary>
 /// Keeps the <c>WPShield web</c> rule up to date while the desktop is open as administrator (ADR 0016, stage 1): every 15
 /// minutes it asks whether the operator's switch is on and, if it is, runs the same checks and write as <b>Apply now…</b>.
+/// The scheduled task runs <see cref="Run"/> once, with no window, while the desktop is closed (amendment 1).
 /// </summary>
 /// <remarks>
 /// <para>

@@ -13,6 +13,9 @@ public partial class AttacksWindow
 
     private readonly WebAutomaticSwitch? automatic;
 
+    /// <summary>Reads the program's folder and the scheduled task for the confirmation; only the running program has one.</summary>
+    private readonly Func<WebRefreshTaskReading>? refreshTask;
+
     /// <param name="listed">How many addresses there are to apply, or <see langword="null"/> when the list could not be read.</param>
     /// <param name="refreshing">Whether the automatic refresh is on: the confirmation is then also where it is turned off.</param>
     private void RenderWebApply(int? listed, bool refreshing = false)
@@ -36,7 +39,7 @@ public partial class AttacksWindow
     internal async Task ApplyWebBlockAsync()
     {
         if (blocker is null || webStore is null || closed) return;
-        var window = new WebRuleWindow(spanish, blocker, webStore.ReadBlockList, automatic) { Owner = IsLoaded ? this : null };
+        var window = new WebRuleWindow(spanish, blocker, webStore.ReadBlockList, automatic, refreshTask) { Owner = IsLoaded ? this : null };
         ShowWebRuleWindow(window);
         if (closed || (!window.Wrote && !window.Switched)) return;
         if (window.Wrote) TakeBlocks(window.Blocks);

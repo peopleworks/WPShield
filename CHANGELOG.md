@@ -14,6 +14,14 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Added
 
+- **The web block list can stay up to date while WPShield is closed** (ADR 0016, amendment 1). With the automatic refresh
+  on, **Attacks → Web block list → Apply now…** shows a PowerShell line that creates the scheduled task
+  `WPShield web refresh`, which runs `WPShield.Desktop.exe --refresh-web-list` as SYSTEM every 15 minutes: the same
+  refresh as the open desktop, once, with no window, ending with a code Task Scheduler keeps as its last result. You run
+  the line yourself; WPShield never creates, changes or removes a task. It is offered, and each run goes on, only when
+  nobody but administrators can change the program, its folder and every folder above it; a task over a folder others
+  can change is shown in red with the line that removes it. The window reads the task back and says how its last run
+  ended. The CLI, the MCP server and the analyst say that they cannot see the task.
 - **A Remote Desktop logon after many failures is flagged** (ADR 0013, amendment 3). A logon or reconnection from an
   address that failed to log on to Windows 5 or more times in the 24 hours before it turns **Remote Desktop logons after
   failures · 7 days** red in the command center's Logon attacks tile, is marked in `wpshield host sessions`, and is

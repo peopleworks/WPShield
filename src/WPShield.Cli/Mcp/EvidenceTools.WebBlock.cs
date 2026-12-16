@@ -42,8 +42,9 @@ internal sealed partial class EvidenceTools
         "blocks every address; no when the rule was off or did not name it; unknown otherwise, an old reading included. " +
         "listed_blocked_by_web_rule counts the listed addresses it blocked. automatic_refresh is the operator's " +
         "own switch: on means the desktop applies the list by itself every 15 minutes, but only while it is open as " +
-        "administrator, which this answer cannot see, so never say that it is working: judge it by the rule's state and " +
-        "listed_not_in_rule, and send the operator to the command center, which shows the last check. off means the list " +
+        "administrator, or from a scheduled task the operator created, and this answer can see neither, so never say that " +
+        "it is working: judge it by the rule's state and listed_not_in_rule, and send the operator to the command center, " +
+        "which shows the open desktop's last check, and to the task's last result in Task Scheduler. off means the list " +
         "changes only when the operator applies it: with Apply now in the desktop's Web block list, which asks for a " +
         "confirmation and can turn the automatic refresh on, or with the script " +
         "'wpshield proposals --web --commands powershell' prints; never write that command yourself. An address with blocked_by_web_rule yes is already blocked on TCP 80 and 443: never " +

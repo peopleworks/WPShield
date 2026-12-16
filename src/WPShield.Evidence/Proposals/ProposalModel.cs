@@ -99,8 +99,8 @@ public static class ProposalSettings
             "Peticiones distintas que ningún visitante hace, por sitio y ruta, para que una dirección entre en la lista de bloqueo web.", 2, 2, 50),
         // ADR 0016, stage 1. The confirmation lists the sites and says what to check first, so only it may say true.
         SettingDefinitions.Boolean(WebAuto,
-            "Whether the desktop applies the web block list by itself every 15 minutes, while it is open as administrator. It is turned on in Attacks, Web block list, Apply now; here it can only be turned off.",
-            "Si el escritorio aplica solo la lista de bloqueo web cada 15 minutos, mientras está abierto como administrador. Se enciende en Ataques, Bloqueo web, Aplicar ahora; aquí solo se puede apagar.",
+            "Whether the desktop applies the web block list by itself every 15 minutes, while it is open as administrator, and in a scheduled task the operator created. It is turned on in Attacks, Web block list, Apply now; here it can only be turned off.",
+            "Si el escritorio aplica solo la lista de bloqueo web cada 15 minutos, mientras está abierto como administrador, y en una tarea programada que creó el operador. Se enciende en Ataques, Bloqueo web, Aplicar ahora; aquí solo se puede apagar.",
             SettingEffect.NextUse,
             new("it is turned on in the desktop, in Attacks, Web block list, Apply now, which shows the sites and what to check first. Here it can only be turned off",
                 "se enciende en el escritorio, en Ataques, Bloqueo web, Aplicar ahora, que muestra los sitios y qué comprobar antes. Aquí solo se puede apagar")),

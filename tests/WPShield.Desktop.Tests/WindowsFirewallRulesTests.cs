@@ -227,7 +227,16 @@ public sealed class WindowsFirewallRulesTests
         // The automatic refresh (ADR 0016, stage 1) is given the one function that refreshes the web rule, and only the
         // program itself makes one: no window, test or tool can start it.
         Assert.Equal(["WPShield.Desktop/FirewallBlocker.WebRule.cs", "WPShield.Desktop/WebBlockRefresher.cs"], Mentioning("RefreshWeb("));
-        Assert.Equal(["WPShield.Desktop/App.xaml.cs"], Mentioning("WebBlockRefresher.ForThisHost("));
+        Assert.Equal(["WPShield.Desktop/App.xaml.cs", "WPShield.Desktop/ScheduledRefresh.cs"], Mentioning("WebBlockRefresher.ForThisHost("));
+        // The scheduled task starts the program, and only its entry point runs the one refresh (ADR 0016, amendment 1).
+        Assert.Equal(["WPShield.Desktop/Program.cs"], Mentioning("ScheduledRefresh.Run("));
+        // WPShield never creates, changes or removes a scheduled task: the confirmation shows the operator the lines that do.
+        Assert.Equal(["WPShield.Desktop/WebRefreshTask.cs"], Mentioning("Register-ScheduledTask"));
+        Assert.Equal(["WPShield.Desktop/WebRefreshTask.cs"], Mentioning("Unregister-ScheduledTask"));
+        Assert.Empty(Mentioning("RegisterTask"));
+        Assert.Empty(Mentioning("DeleteTask"));
+        Assert.Empty(Mentioning("schtasks"));
+        Assert.Equal(["WPShield.Desktop/WebRefreshTask.cs", "WPShield.Host/Host/HostInventoryReader.cs"], Mentioning("Schedule.Service"));
         Assert.Equal(["WPShield.Desktop/AttacksWindow.xaml.cs", "WPShield.Desktop/WebBlockRefresher.cs"], Mentioning("FirewallBlocker.ForThisHost("));
         // Turning it on is the confirmation's alone.
         Assert.Equal(["WPShield.Desktop/WebAutomaticSwitch.cs"], Mentioning("confirmed: true"));

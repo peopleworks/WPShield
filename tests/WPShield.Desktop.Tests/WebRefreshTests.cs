@@ -21,11 +21,11 @@ public sealed class WebRefreshTests
     private static readonly DateTimeOffset Now = FakeFirewall.Now;
 
     /// <summary>The rule as WPShield left it: these addresses, and a description that says so.</summary>
-    private static FirewallRule Made(string[] addresses, bool enabled = true) =>
+    internal static FirewallRule Made(string[] addresses, bool enabled = true) =>
         new(enabled, true, false, 6, "80,443", string.Join(",", addresses.Select(address => address + "/255.255.255.255")), int.MaxValue, null,
             WebBlockRule.Name, Group: ProposalCommands.Group, Description: ProposalCommands.WebDescription(addresses, Now.AddDays(-1), 90, 7));
 
-    private static Func<ProposalsCommand.WebBlockView> Listed(params string[] addresses) => () => View(addresses);
+    internal static Func<ProposalsCommand.WebBlockView> Listed(params string[] addresses) => () => View(addresses);
 
     private static ProposalsCommand.WebBlockView View(string[] addresses, bool recording = true) => new(new(Now, Now.AddDays(-7), WebBlockOptions.Default,
         [.. addresses.Select(address => new WebBlockEntry(address, WebBlockStates.Listed, null, 4, 3, 2, Now.AddDays(-1), Now.AddHours(-1), ["EXPOSE-PATH-001"], false))],
@@ -565,6 +565,53 @@ public sealed class WebRefreshTests
             return Task.CompletedTask;
         }, sites: false);
 
+    /// <summary>
+    /// With the refresh on and only administrators able to change the program, the confirmation offers the task's command;
+    /// WPShield runs nothing itself. Turned off, it says nothing about a task that does not exist.
+    /// </summary>
+    [Fact]
+    public Task TheConfirmationOffersTheTaskOnlyOnceItIsOn() =>
+        Confirmation(new FakeFirewall { Rules = { Made([Old]) } }, Listed(Old), false, async (window, _, _) =>
+        {
+            Assert.Equal(Visibility.Visible, window.TaskCommandRow.Visibility);
+            Assert.Equal(WebRefreshTask.Create(Program), window.TaskCommand.Text);
+            Assert.Contains("PowerShell opened as administrator", window.TaskText.Text, StringComparison.Ordinal);
+
+            await window.TurnOffAsync();
+            Assert.Equal((Visibility.Collapsed, Visibility.Collapsed), (window.TaskText.Visibility, window.TaskCommandRow.Visibility));
+        }, on: true, task: () => new(Program, new(@"C:\Program Files\WPShield Desktop"), new(TaskFound.Missing)));
+
+    /// <summary>A task that runs, as SYSTEM, a program others can change is said first and in red, with the line that removes it.</summary>
+    [Fact]
+    public Task ATaskOverAFolderOthersCanChangeIsToBeRemoved() =>
+        Confirmation(new FakeFirewall { Rules = { Made([Old]) } }, Listed(Old), true, (window, _, _) =>
+        {
+            Assert.Equal(WebRefreshTask.Delete, window.TaskCommand.Text);
+            Assert.Contains("Quita la tarea ahora", window.TaskText.Text, StringComparison.Ordinal);
+            Assert.Contains("S-1-5-32-545 puede cambiar", window.TaskText.Text, StringComparison.Ordinal);
+            return Task.CompletedTask;
+        }, task: () => new(Program, new(@"C:\Tools\WPShield", "writable", @"C:\Tools\WPShield\WPShield.Desktop.dll", "S-1-5-32-545"),
+            new(TaskFound.Ours, Now, 0)));
+
+    private const string Program = @"C:\Program Files\WPShield Desktop\WPShield.Desktop.exe";
+
+    /// <summary>What turning it on says follows the task the window shows: there, to create, or not offered at all.</summary>
+    [Theory]
+    [InlineData("ours", true, "The scheduled task shown above also applies the list while WPShield is closed.")]
+    [InlineData("missing", true, "or create the scheduled task shown above: you can disconnect Remote Desktop, but without the task do not sign out.")]
+    [InlineData("missing", false, "Leave WPShield open as administrator: you can disconnect Remote Desktop, but do not sign out.")]
+    [InlineData("other", true, "Leave WPShield open as administrator: you can disconnect Remote Desktop, but do not sign out.")]
+    public Task WhatTurningItOnSaysFollowsTheTask(string found, bool safe, string said) =>
+        Confirmation(new FakeFirewall { Rules = { Made([Old]) } }, Listed(Old, New), false, async (window, _, _) =>
+        {
+            window.AutomaticChoice.IsChecked = true;
+            await window.ApplyAsync();
+
+            Assert.Contains(said, window.Status.Text, StringComparison.Ordinal);
+        }, task: () => new(Program,
+            safe ? new(@"C:\Program Files\WPShield Desktop") : new(@"C:\Tools\WPShield", "writable", @"C:\Tools\WPShield", "S-1-5-32-545"),
+            new(found switch { "ours" => TaskFound.Ours, "missing" => TaskFound.Missing, _ => TaskFound.Other })));
+
     [Fact]
     public Task AnUnreadableStoreIsNeverShownAsOff() =>
         DesktopDispatcher.RunAsync(async () =>
@@ -584,7 +631,8 @@ public sealed class WebRefreshTests
         });
 
     private static Task Confirmation(FakeFirewall firewall, Func<ProposalsCommand.WebBlockView> list, bool spanish,
-        Func<WebRuleWindow, FakeFirewall, WebAutomaticSwitch, Task> verify, bool on = false, bool sites = true, string? proxiedSetting = null) =>
+        Func<WebRuleWindow, FakeFirewall, WebAutomaticSwitch, Task> verify, bool on = false, bool sites = true, string? proxiedSetting = null,
+        Func<WebRefreshTaskReading>? task = null) =>
         DesktopDispatcher.RunAsync(async () =>
         {
             var directory = System.IO.Directory.CreateTempSubdirectory("wpshield-web-refresh-test-");
@@ -598,7 +646,7 @@ public sealed class WebRefreshTests
                 }
             var automatic = new WebAutomaticSwitch(path, () => true, () => "test");
             if (on) automatic.Turn(true);
-            var window = new WebRuleWindow(spanish, firewall.Blocker(), list, automatic);
+            var window = new WebRuleWindow(spanish, firewall.Blocker(), list, automatic, task, new(spanish, sid => sid));
             try
             {
                 await window.LoadAsync();

@@ -1,8 +1,10 @@
 # ADR 0016 — Bloqueo automático: primero la lista web, después los inicios de sesión
 
 - **Estado:** Solicitado por Pedro Hernández (2026-12-12). Cada etapa se acepta por separado.
-  - Etapa 1: **aceptada y construida** (2026-12-12), **sin la tarea programada**. Ver
+  - Etapa 1: **aceptada y construida** (2026-12-12). Ver
     [La etapa 1, como quedó construida](#la-etapa-1-como-quedó-construida-2026-12-12).
+  - Su tarea programada: **aceptada y construida** (2026-12-15). Ver
+    [Enmienda 1](#enmienda-1-2026-12-15-la-tarea-programada).
   - Etapa 2: propuesta. Nada de ella está construido.
 - **Decisores:** Pedro Hernández (mantenedor)
 - **Afecta a, cuando se acepte una etapa:**
@@ -178,7 +180,8 @@ escriben una regla del firewall.
 
 Pedro Hernández eligió construir primero la etapa 1. Integrarla la acepta.
 
-**La tarea programada no forma parte de esto.** Correría como SYSTEM sin que nadie mire, así que necesita su propio sí.
+**La tarea programada no forma parte de esto.** Correría como SYSTEM sin que nadie mire, así que necesita su propio sí
+([la enmienda 1](#enmienda-1-2026-12-15-la-tarea-programada) se lo da).
 Mientras tanto, la actualización solo corre con el escritorio abierto como administrador. Desconectar la sesión de
 Escritorio remoto lo deja abierto. Cerrar la sesión o reiniciar Windows lo cierra, y entonces la última lista sigue
 bloqueando hasta que alguien vuelve a abrir WPShield.
@@ -227,6 +230,80 @@ esperan, una regla apagada sigue apagada y, si nada cambió, no se escribe nada.
 llegar a algo que no sea la regla web, o si la inicia algo que no sea el propio programa. El runner de CI hace una
 actualización en un Firewall de Windows real, sobre una regla hecha por el script; después la cambia a mano y comprueba que
 la siguiente no la toca. Todavía no ha corrido en ningún servidor.
+
+## Enmienda 1 (2026-12-15): la tarea programada
+
+Pedro Hernández dio a la tarea programada su propio sí. Se construyó como la describe la propuesta, con lo que sigue.
+
+**Qué corre.** `WPShield.Desktop.exe --refresh-web-list`. El programa decide antes de que arranque WPF: sin ventana, sin
+diálogos, una actualización y un código de salida. La actualización es la misma del escritorio abierto, con las mismas
+comprobaciones y los mismos turnos, así que todo motivo que detiene al escritorio abierto tampoco escribe nada aquí. La
+tarea y un escritorio abierto pueden correr a la vez. Se turnan, y el segundo no encuentra nada que cambiar.
+
+**Quién la crea.** El operador, en PowerShell abierto como administrador, con la línea que muestra la confirmación una vez
+encendida la actualización. La línea registra `WPShield web refresh`, que corre como SYSTEM cada 15 minutos. El
+Programador de tareas termina una corrida a los 10 minutos y nunca arranca una segunda a su lado. WPShield nunca crea,
+cambia ni quita una tarea, y un escaneo falla si algún código fuente puede hacerlo. Cuando la confirmación se abre, lee la
+tarea: si existe, si corre este programa como SYSTEM con ese único argumento, y su último resultado. También muestra la
+línea que la quita.
+
+**Solo sobre un programa que únicamente los administradores pueden cambiar.** El escritorio lo comprueba antes de mostrar
+la línea, y otra vez al comenzar cada corrida. Lee, por SID, los permisos de cada archivo y carpeta del programa, y de
+cada carpeta por encima. Estas cuentas pueden cambiarlo: SYSTEM, Administradores, TrustedInstaller y los miembros directos
+de Administradores.
+
+- **En la carpeta del programa y en cada carpeta por encima,** cualquier otro con derecho a escribir, crear, borrar o
+  cambiar permisos dice que no. Por encima del programa esto importa si se quita el programa y no la tarea: nadie más que
+  un administrador puede entonces poner otro programa donde la tarea lo busca.
+- **En la raíz del disco** cualquier usuario puede crear una carpeta, así que ahí solo cuenta un derecho que permita
+  apartar una carpeta de la ruta, salvo que la carpeta del programa cuelgue directamente de la raíz: entonces nada impediría
+  que un usuario la volviera a crear, y la raíz dice que no.
+- **También dicen que no:** un dueño que no sea una de esas cuentas, un enlace, una entrada que no puede leer, y más de
+  5.000 elementos.
+
+La comprobación dentro de la corrida no puede detener un programa que alguien ya reemplazó, porque ese programa no
+correría este código. Lo que detiene es que este siga como si nada hubiera cambiado.
+
+Cuando existe una tarea sobre una carpeta que otros pueden cambiar, la confirmación lo dice primero, en rojo, con la línea
+que la quita. El lugar sugerido es `C:\Program Files\WPShield Desktop`. `wpshield install` no instala el escritorio.
+
+**Qué dice una corrida.** El Programador de tareas guarda el código de salida como último resultado de la tarea, y la
+confirmación lo pone en palabras.
+
+| Código | Significado |
+|---|---|
+| 0 | La regla tiene la lista, o no hay nada en la lista. |
+| 1 | La actualización está apagada. No se escribió nada. |
+| 2 | No cambió nada o dejó direcciones fuera, por un motivo que el centro de mando mostraría como que te necesita. |
+| 3 | La escritura falló. La regla anterior está de vuelta, o los sitios están abiertos. |
+| 4 | No se pudo leer si está encendida, o la lista. |
+| 5 | Alguien que no es administrador puede cambiar el programa, o nadie pudo saberlo. No se leyó ni escribió nada. |
+| 6 | No corrió como SYSTEM ni como administrador. |
+| 7 | No terminó en 5 minutos. |
+
+**Una corrida tiene un límite de tiempo.** A los cinco minutos termina con el código 7. Una escritura que no haya empezado
+para entonces ya no empieza, y la corrida espera hasta 30 segundos a una que esté en curso. El Programador de tareas la termina a los 10 minutos en cualquier caso. Una corrida cortada entre
+quitar la regla vieja y añadir la nueva deja los sitios abiertos y sin regla. Nada la vuelve a crear, así que las
+siguientes corridas terminan con el código 2 hasta que alguien aplique la lista.
+
+**Lo que nadie ve.** El centro de mando muestra solo las comprobaciones del programa abierto. Mientras el escritorio está
+cerrado, el único registro de las corridas de la tarea es su último resultado en el Programador de tareas. WPShield no
+guarda nada de esas corridas. La CLI, el servidor MCP y el analista dicen encendido o apagado, y que no pueden ver la tarea.
+
+El inventario del host muestra la tarea como cualquier otra: una tarea de SYSTEM que corre un programa sin firmar con un
+argumento. Su nombre no prueba nada, así que la revisión diaria la sigue mostrando. El operador la reconoce por la ruta de
+su programa.
+
+**Cómo se prueba.** Se prueban en memoria los códigos, el orden de las comprobaciones, el límite de tiempo, la
+comprobación de la carpeta en cada caso anterior, la línea y las palabras de la ventana. En el equipo de CI, la tarea se
+crea, en un paso propio, con la línea que muestra la ventana y corre el programa como SYSTEM en la sesión 0. Sin almacén
+termina con el código 4. Con un almacén en su ruta predeterminada y el interruptor apagado termina con el código 1, y con el
+interruptor encendido y sin regla con el código 2, sin crear ninguna. Con una regla hecha por WPShield, una dirección que
+el almacén lista y un registro leído ahora, pone la lista en la regla: SYSTEM lee el almacén, el firewall, las sesiones de
+Escritorio remoto y los inicios de sesión, y escribe la regla. El mismo programa, copiado donde cualquier usuario puede
+cambiarlo, termina con el código 5. Ninguna prueba
+demuestra que SYSTEM y el escritorio de un administrador se turnen, ni que el disparador siga funcionando después de
+reiniciar, y la tarea aún no ha corrido en ningún servidor.
 
 ## Cuándo revisar esta decisión
 

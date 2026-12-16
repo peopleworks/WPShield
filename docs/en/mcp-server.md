@@ -96,7 +96,9 @@ earlier requests included, and `sites_behind_a_proxy_left_out` says how many wer
   only on a current, complete reading.
 
 - `automatic_refresh` is the operator's switch, `on` or `off` ([ADR 0016](adr/0016-automatic-blocking.md)). `on` does not
-  say that it is working: the store cannot see whether the desktop is open. Nothing here can turn it on or off.
+  say that it is working: the store cannot see whether the desktop is open, or whether the scheduled task of
+  [amendment 1](adr/0016-automatic-blocking.md#amendment-1-2026-12-15-the-scheduled-task) exists or how its runs ended.
+  Nothing here can turn it on or off.
 
 It is built from the store only. Refusals are codes (`allow_list`, `special_address`, `private_range`), and
 `wpshield proposals --web` and the desktop, which also refuse this host's own addresses and any address

@@ -1,8 +1,9 @@
 # ADR 0016 — Automatic blocking: the web list first, then logons
 
 - **Status:** Requested by Pedro Hernández (2026-12-12). Each stage is accepted separately.
-  - Stage 1: **accepted and built** (2026-12-12), **without the scheduled task**. See
-    [Stage 1 as built](#stage-1-as-built-2026-12-12).
+  - Stage 1: **accepted and built** (2026-12-12). See [Stage 1 as built](#stage-1-as-built-2026-12-12).
+  - Its scheduled task: **accepted and built** (2026-12-15). See
+    [Amendment 1](#amendment-1-2026-12-15-the-scheduled-task).
   - Stage 2: proposed. Nothing of it is built.
 - **Deciders:** Pedro Hernández (maintainer)
 - **Affects, once a stage is accepted:**
@@ -172,7 +173,8 @@ rule.
 
 Pedro Hernández chose to build stage 1 first. Merging it accepts it.
 
-**The scheduled task is not part of it.** It would run as SYSTEM with nobody watching, so it needs its own yes. Until
+**The scheduled task is not part of it.** It would run as SYSTEM with nobody watching, so it needs its own yes
+([amendment 1](#amendment-1-2026-12-15-the-scheduled-task) gives it). Until
 then the refresh runs only while the desktop is open as administrator. Disconnecting a Remote Desktop session leaves it
 open. Signing out or restarting Windows closes it, and then the last list keeps blocking until somebody opens WPShield
 again.
@@ -218,6 +220,75 @@ a rule that is off stays off, and nothing is written when nothing changed. A sca
 but the web rule, or if anything but the program itself starts it. The CI runner does one refresh on a real Windows
 Firewall, over a rule the script made, then changes it by hand and checks that the next one leaves it alone. No server has
 run it yet.
+
+## Amendment 1 (2026-12-15): the scheduled task
+
+Pedro Hernández gave the scheduled task its own yes. It is built as the proposal describes it, with what follows.
+
+**What runs.** `WPShield.Desktop.exe --refresh-web-list`. The program decides before WPF starts: no window, no dialog, one
+refresh and an exit code. The refresh is the open desktop's own, with the same checks and the same turn-taking, so every
+reason that stops the open desktop writes nothing here too. The task and an open desktop can both run. They take turns,
+and the second finds nothing to change.
+
+**Who creates it.** The operator, in PowerShell opened as administrator, with the line the confirmation shows once the
+refresh is on. The line registers `WPShield web refresh`, which runs as SYSTEM every 15 minutes. Task Scheduler ends a run
+after 10 minutes and never starts a second one beside it. WPShield never creates, changes or removes a task, and a scan
+fails if any source can. When the confirmation opens, it reads the task back: whether it exists, whether it runs this
+program as SYSTEM with that one argument, and its last result. It also shows the line that removes the task.
+
+**Only over a program that only administrators can change.** The desktop checks this before it shows the line, and again
+at the start of every run. It reads the permissions of every file and folder of the program, and of every folder above
+it, by SID. These accounts may change it: SYSTEM, Administrators, TrustedInstaller and the direct members of
+Administrators.
+
+- **In the program's folder and in every folder above it,** anybody else with a right to write, create, delete or change
+  permissions says no. Above the program this matters if the program is removed and the task is not: nobody but an
+  administrator may then put another program where the task looks.
+- **On the drive's root** every user may create a folder, so there only a right that moves a folder of the path aside
+  counts, unless the program's folder is right under the root: then nothing would stop a user from creating it again, and
+  the root says no.
+- **These say no too:** an owner who is not one of those accounts, a link, an entry it cannot read, and more than 5,000
+  items.
+
+The check inside the run cannot stop a program somebody already replaced, because that program would not run this code.
+What it stops is this program carrying on as if nothing had changed.
+
+When a task exists over a folder that others can change, the confirmation says so first, in red, with the line that
+removes it. The suggested place is `C:\Program Files\WPShield Desktop`. `wpshield install` does not install the desktop.
+
+**What a run says.** Task Scheduler keeps the exit code as the task's last result, and the confirmation puts it into words.
+
+| Code | Meaning |
+|---|---|
+| 0 | The rule holds the list, or nothing is listed. |
+| 1 | The refresh is off. Nothing was written. |
+| 2 | It changed nothing or left addresses out, for a reason the command center would show as needing you. |
+| 3 | The write failed. The earlier rule is back, or the sites are open. |
+| 4 | Whether it is on, or the list, could not be read. |
+| 5 | Somebody who is not an administrator can change the program, or nobody could tell. Nothing was read or written. |
+| 6 | It did not run as SYSTEM or as an administrator. |
+| 7 | It did not end within 5 minutes. |
+
+**A run has a time limit.** After five minutes it ends with code 7. A write that has not started by then does not start,
+and the run waits up to 30 seconds for one that is under way. Task Scheduler ends it at 10 minutes in any case. A run cut between removing the old rule and adding the new one
+leaves no rule, and the sites open. Nothing recreates the rule, so the next runs end with code 2 until somebody applies the
+list.
+
+**What nobody sees.** The command center shows only the open program's own checks. While the desktop is closed, the only
+record of the task's runs is its last result in Task Scheduler. WPShield stores nothing about those runs. The CLI, the MCP
+server and the analyst say on or off, and that they cannot see the task.
+
+The host inventory lists the task like any other: a SYSTEM task that runs an unsigned program with an argument. Its name
+proves nothing, so the daily review keeps showing it. The operator can tell it is this task from its program path.
+
+**How it is tested.** These are tested in memory: the codes, the order of the checks, the time limit, the folder check in
+every case above, the line, and the window's words. On the CI runner, in a step of its own, the task is made with the line
+the window shows and runs the program as SYSTEM in session 0. With no store it ends with code 4. With a store at its default
+path and the switch off it ends with code 1, and with the switch on and no rule with code 2, creating none. With a rule
+WPShield made, an address the store lists and a log read now, it puts the list into the rule: SYSTEM reads the store, the
+firewall, the Remote Desktop sessions and the logons, and writes the rule. The same program, copied where every user can
+change it, ends with code 5. No test proves that SYSTEM and an administrator's desktop take turns, or that the trigger
+keeps firing after a restart, and no server has run the task yet.
 
 ## Revisiting this decision
 

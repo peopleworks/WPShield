@@ -25,11 +25,16 @@ public partial class WebRuleWindow : Window
     private static readonly Brush Plain = Frozen("#152C3D");
     private static readonly Brush Good = Frozen("#146662");
     private static readonly Brush Bad = Frozen("#9A2F2F");
+    private static readonly Brush Quiet = Frozen("#365463");
 
     private readonly bool spanish;
     private readonly FirewallBlocker blocker;
     private readonly Func<ProposalsCommand.WebBlockView> list;
     private readonly WebAutomaticSwitch? automatic;
+    private readonly Func<WebRefreshTaskReading>? readTask;
+    private readonly WebRefreshTaskText taskText;
+    private WebRefreshTaskReading? taskReading;
+    private TaskAdvice? taskUnread;
     private readonly WebRuleText text;
     private WebRulePlan? plan;
     private WebAutomaticReading? switched;
@@ -37,14 +42,23 @@ public partial class WebRuleWindow : Window
     private bool closed;
 
     /// <param name="automatic">The switch of the automatic refresh, or <see langword="null"/> to leave it out of the window.</param>
-    internal WebRuleWindow(bool spanish, FirewallBlocker blocker, Func<ProposalsCommand.WebBlockView> list, WebAutomaticSwitch? automatic = null)
+    /// <param name="task">
+    /// Reads the program's folder and the scheduled task (ADR 0016, amendment 1), or <see langword="null"/> to say nothing about
+    /// them. It only reads.
+    /// </param>
+    internal WebRuleWindow(bool spanish, FirewallBlocker blocker, Func<ProposalsCommand.WebBlockView> list, WebAutomaticSwitch? automatic = null,
+        Func<WebRefreshTaskReading>? task = null, WebRefreshTaskText? taskText = null)
     {
         this.spanish = spanish;
         this.blocker = blocker;
         this.list = list;
         this.automatic = automatic;
+        readTask = task;
+        this.taskText = taskText ?? new(spanish);
         text = new(spanish);
         InitializeComponent();
+        TaskCopy.Content = L("Copy", "Copiar");
+        System.Windows.Automation.AutomationProperties.SetName(TaskCommand, L("Command", "Comando"));
         Title = "WPShield | " + L("Apply the web block list", "Aplicar el bloqueo web");
         Heading.Text = L("Apply the web block list?", "¿Aplicar la lista de bloqueo web?");
         Intro.Text = L($"Puts the list into your Windows Firewall rule '{WebBlockRule.Name}'. It blocks TCP 80 and 443 only: your web sites, and never Remote Desktop, SMB or SQL Server.",
@@ -129,9 +143,45 @@ public partial class WebRuleWindow : Window
             return;
         }
         if (closed) return;
+        if (readTask is not null)
+        {
+            try
+            {
+                taskReading = await Task.Run(readTask);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                taskUnread = new(L($"Whether the scheduled task '{WebRefreshTask.Name}' exists could not be read ({ex.GetType().Name}).",
+                    $"No se pudo leer si existe la tarea programada '{WebRefreshTask.Name}' ({ex.GetType().Name})."));
+            }
+            if (closed) return;
+        }
         AutomaticBox.Visibility = Visibility.Visible;
         AutomaticChoice.IsEnabled = false;
         ShowSwitch();
+    }
+
+    /// <summary>What the scheduled task does, or why none is offered, with the line to copy.</summary>
+    private void ShowTask(bool on)
+    {
+        var advice = taskReading is { } reading ? taskText.Advice(on, reading) : taskUnread;
+        TaskText.Text = advice?.Text ?? "";
+        TaskText.Foreground = advice is { Urgent: true } ? Bad : Quiet;
+        TaskText.Visibility = advice is null ? Visibility.Collapsed : Visibility.Visible;
+        TaskCommand.Text = advice?.Command ?? "";
+        TaskCommandRow.Visibility = advice?.Command is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void OnTaskCopy(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Clipboard.SetText(TaskCommand.Text);
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            // The clipboard is busy: the line can still be selected and copied by hand.
+        }
     }
 
     private void ShowSwitch()
@@ -145,8 +195,9 @@ public partial class WebRuleWindow : Window
             : finished ? L("Automatic is OFF: the rule changes only when you apply the list.", "El automático está APAGADO: la regla solo cambia cuando aplicas la lista.")
             : switched is { Sites.Count: 0 }
                 ? L("WPShield does not know your sites yet, so it cannot show you what to check first.", "WPShield aún no conoce tus sitios, así que no puede mostrarte qué comprobar antes.")
-                : L("It works while WPShield is open as administrator. Disconnecting Remote Desktop leaves it open; signing out or restarting Windows closes it.",
-                    "Funciona mientras WPShield está abierto como administrador. Desconectar Escritorio remoto lo deja abierto; cerrar la sesión o reiniciar Windows lo cierra.");
+                : L("It works while WPShield is open as administrator. Disconnecting Remote Desktop leaves it open; signing out or restarting Windows closes it. Once it is on, this window offers a scheduled task that does it while WPShield is closed.",
+                    "Funciona mientras WPShield está abierto como administrador. Desconectar Escritorio remoto lo deja abierto; cerrar la sesión o reiniciar Windows lo cierra. Una vez encendido, esta ventana ofrece una tarea programada que lo hace mientras WPShield está cerrado.");
+        ShowTask(on);
     }
 
     private void OnAutomaticChoice(object sender, RoutedEventArgs e)
@@ -207,6 +258,7 @@ public partial class WebRuleWindow : Window
         AutomaticOff.Visibility = Visibility.Collapsed;
         AutomaticText.Text = L("Automatic is OFF. Your rule keeps blocking what it holds until you apply the list again or switch the rule off.",
             "El automático está APAGADO. Tu regla sigue bloqueando lo que tiene hasta que vuelvas a aplicar la lista o la apagues.");
+        ShowTask(false);
     }
 
     private static string Code(Exception exception) => exception is EvidenceAccessException access ? access.Problem.ToString() : exception.GetType().Name;
@@ -304,8 +356,17 @@ public partial class WebRuleWindow : Window
         }
         Switched = true;
         switched = switched! with { On = true };
-        var on = L("Automatic is ON. Leave WPShield open as administrator: you can disconnect Remote Desktop, but do not sign out.",
-            "El automático está ENCENDIDO. Deja WPShield abierto como administrador: puedes desconectar Escritorio remoto, pero no cierres la sesión.");
+        var on = taskReading switch
+        {
+            { Folder.Safe: true, Task.Found: TaskFound.Ours } =>
+                L("Automatic is ON. The scheduled task shown above also applies the list while WPShield is closed.",
+                    "El automático está ENCENDIDO. La tarea programada que se muestra arriba también aplica la lista mientras WPShield está cerrado."),
+            { Folder.Safe: true, Task.Found: TaskFound.Missing } =>
+                L("Automatic is ON. Leave WPShield open as administrator, or create the scheduled task shown above: you can disconnect Remote Desktop, but without the task do not sign out.",
+                    "El automático está ENCENDIDO. Deja WPShield abierto como administrador, o crea la tarea programada que se muestra arriba: puedes desconectar Escritorio remoto, pero sin la tarea no cierres la sesión."),
+            _ => L("Automatic is ON. Leave WPShield open as administrator: you can disconnect Remote Desktop, but do not sign out.",
+                "El automático está ENCENDIDO. Deja WPShield abierto como administrador: puedes desconectar Escritorio remoto, pero no cierres la sesión.")
+        };
         try
         {
             var next = await Task.Run(() => blocker.PlanRefresh(list));
