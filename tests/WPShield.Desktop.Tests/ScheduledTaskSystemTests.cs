@@ -47,6 +47,7 @@ public sealed class ScheduledTaskSystemTests
         try
         {
             var program = Copy(built, safe);
+            Assert.Equal(TaskFound.Missing, WebRefreshTask.Read(program).Found);
             Assert.True(ProgramFolder.ForThisHost().Check(safe).Safe, ProgramFolder.ForThisHost().Check(safe).ToString());
             PowerShell(WebRefreshTask.Create(program)!);
             Assert.Equal(TaskFound.Ours, WebRefreshTask.Read(program).Found);

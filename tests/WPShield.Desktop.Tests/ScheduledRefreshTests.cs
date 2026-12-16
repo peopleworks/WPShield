@@ -90,6 +90,20 @@ public sealed class ScheduledRefreshTests
         Assert.True(WebBlockRule.HoldsExactly(Assert.Single(firewall.Rules, WebBlockRule.Is).RemoteAddresses, [Old]));
     });
 
+    /// <summary>
+    /// A task nobody created reads as missing, never as unreadable, so the window offers the line. Read-only, and asked under a
+    /// name nobody has, so it runs on any computer. Windows answers 0x80070002, which the runtime hands over as a missing file.
+    /// </summary>
+    [Fact]
+    public void ATaskNobodyCreatedIsMissing()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var state = WebRefreshTask.Read(Program, "WPShield test " + Guid.NewGuid().ToString("N"));
+
+        Assert.Equal(new WebRefreshTaskState(TaskFound.Missing), state);
+    }
+
     /// <summary>The line the window shows is the task the amendment describes, and it pastes as itself into Windows PowerShell 5.1.</summary>
     [Fact]
     public void TheCommandMakesOneTaskThatRunsThisProgramAsSystem()

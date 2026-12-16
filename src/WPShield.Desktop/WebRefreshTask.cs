@@ -73,7 +73,8 @@ internal static class WebRefreshTask
     }
 
     /// <summary>The task named <see cref="Name"/>, read through the Task Scheduler. Writes nothing.</summary>
-    internal static WebRefreshTaskState Read(string program)
+    /// <param name="name">Another name only in a test, which asks for one nobody has.</param>
+    internal static WebRefreshTaskState Read(string program, string name = Name)
     {
         try
         {
@@ -84,9 +85,10 @@ internal static class WebRefreshTask
             object task;
             try
             {
-                task = ComLateBound.Invoke(root, "GetTask", Name) ?? throw new InvalidCastException("No task.");
+                task = ComLateBound.Invoke(root, "GetTask", name) ?? throw new InvalidCastException("No task.");
             }
-            catch (COMException exception) when (exception.HResult == NotFound)
+            // The runtime turns that HRESULT into a FileNotFoundException, not a COMException: the code is what is compared.
+            catch (Exception exception) when (exception.HResult == NotFound && exception is COMException or IOException)
             {
                 return new(TaskFound.Missing);
             }
@@ -106,7 +108,8 @@ internal static class WebRefreshTask
         {
             return new(TaskFound.Unreadable, Why: "task-scheduler: 0x" + exception.HResult.ToString("X8", CultureInfo.InvariantCulture));
         }
-        catch (Exception exception) when (exception is InvalidCastException or MissingMemberException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception exception) when (exception is InvalidCastException or MissingMemberException or UnauthorizedAccessException or ArgumentException
+            or IOException)
         {
             return new(TaskFound.Unreadable, Why: "task-scheduler: " + exception.GetType().Name);
         }
