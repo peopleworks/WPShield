@@ -74,9 +74,16 @@ public sealed class DailyEvidenceTests : IDisposable
     [Theory]
     [InlineData("top_sources", """{"range":"24h","limit":25}""", true)]
     [InlineData("coverage", "{}", true)]
+    [InlineData("coverage", """{"range":null,"from":null,"to":null}""", true)]
     [InlineData("web_summary", """{"range":"24h"}""", true)]
+    [InlineData("web_summary", """{"range":"24h","site":null}""", true)]
     [InlineData("web_summary", """{"range":"24h","site":3}""", false)]
     [InlineData("attack_timeline", """{"range":"24h"}""", false)]
+    [InlineData("attack_timeline", "{}", false)]
+    [InlineData("attack_timeline", """{"range":"7d","bucket":"6h"}""", true)]
+    [InlineData("rdp_sessions", "{}", false)]
+    [InlineData("coverage", """{"from":"2026-11-23T00:00:00Z","to":"2026-11-24T00:00:00Z"}""", false)]
+    [InlineData("host_inventory", """{"kind":"accounts"}""", false)]
     [InlineData("coverage", "not json", false)]
     public void ACallCountsWhenItAsksWhatThePlanAsks(string tool, string arguments, bool counts)
     {
@@ -106,6 +113,9 @@ public sealed class DailyEvidenceTests : IDisposable
         Assert.Contains("[9 of 9 readings missing]", ReportRenderer.Summary(report), StringComparison.Ordinal);
 
         Assert.False(store.LatestAnswered(AnalystRole.Daily)!.Value.Complete);
+        var listed = Assert.Single(store.Conversations(10));
+        Assert.True(listed.MissingReadings);
+        Assert.Contains("[Daily review readings missing.]", ReportRenderer.Summary(listed, spanish: false), StringComparison.Ordinal);
         var history = store.History(report.ConversationId, Fixtures.Now);
         Assert.True(Assert.Single(history.EarlierTurns).Incomplete);
         Assert.Contains("some of its readings never answered", AnalystPrompts.FollowUp(history.EarlierTurns, "What now?", Fixtures.Now, false),
@@ -142,6 +152,7 @@ public sealed class DailyEvidenceTests : IDisposable
         Assert.Equal(ReportStatus.Failed, report.Status);
         Assert.Equal("The model finished without writing an answer.", report.Error);
         Assert.Null(ReportRenderer.DailyNotice(report, es: false));
+        Assert.DoesNotContain("readings missing", ReportRenderer.Summary(report), StringComparison.Ordinal);
         Assert.Null(store.LatestAnswered(AnalystRole.Daily));
     }
 
@@ -156,6 +167,7 @@ public sealed class DailyEvidenceTests : IDisposable
         Assert.Null(ReportRenderer.Notice(report, es: false));
         Assert.True(store.LatestAnswered(AnalystRole.Daily)!.Value.Complete);
         Assert.DoesNotContain("readings missing", ReportRenderer.Summary(report), StringComparison.Ordinal);
+        Assert.False(Assert.Single(store.Conversations(10)).MissingReadings);
     }
 
     /// <summary>A question asked after the review has no plan of its own and is never flagged.</summary>

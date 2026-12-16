@@ -105,8 +105,7 @@ internal static partial class ReportRenderer
     /// </summary>
     public static string? DailyNotice(AnalystReport report, bool es)
     {
-        if (report.Status is not (ReportStatus.Completed or ReportStatus.Partial or ReportStatus.Truncated)) return null;
-        var gaps = DailyEvidence.Gaps(report);
+        var gaps = DailyEvidence.Shown(report);
         if (gaps.Count == 0) return null;
         var readings = string.Join(", ", gaps.Select(gap => gap.Reading.Tool + (es
             ? gap.Failed ? " (falló)" : " (no se hizo)"
@@ -114,8 +113,8 @@ internal static partial class ReportRenderer
         var areas = string.Join("; ", DailyEvidence.UncheckedAreas(gaps, es));
         var planned = AnalystPrompts.DailyPlan.Count;
         return es
-            ? $"REVISIÓN DIARIA INCOMPLETA. Este aviso es de WPShield, no del modelo. {gaps.Count} de sus {planned} lecturas no respondieron: {readings}. Estas áreas no se comprobaron, diga lo que diga la tabla: {areas}. Lea BIEN en ellas como SIN DATOS."
-            : $"DAILY REVIEW NOT FULLY READ. This notice is from WPShield, not from the model. {gaps.Count} of its {planned} readings did not answer: {readings}. These areas were not checked, whatever the table says: {areas}. Read FINE there as UNKNOWN.";
+            ? $"REVISIÓN DIARIA INCOMPLETA. Este aviso es de WPShield, no del modelo. {gaps.Count} de sus {planned} lecturas no respondieron: {readings}. Estas áreas no se comprobaron del todo, diga lo que diga la tabla: {areas}. Lea BIEN en ellas como SIN DATOS."
+            : $"DAILY REVIEW NOT FULLY READ. This notice is from WPShield, not from the model. {gaps.Count} of its {planned} readings did not answer: {readings}. These areas were not fully checked, whatever the table says: {areas}. Read FINE there as UNKNOWN.";
     }
 
     /// <summary>Every notice of WPShield's own that goes above an answer, in every view and in a copy: partial, then daily.</summary>
@@ -133,13 +132,14 @@ internal static partial class ReportRenderer
     public static string Summary(AnalystReport report) =>
         $"#{report.Id,-5} {Time(report.Started)}  {report.Role,-11} {report.Status,-10} {report.Provider,-9} " +
         $"{N(report.InputTokens),9} in  {Subject(report)}" +
-        (DailyEvidence.Gaps(report) is { Count: > 0 } gaps ? $"  [{gaps.Count} of {AnalystPrompts.DailyPlan.Count} readings missing]" : "");
+        (DailyEvidence.Shown(report) is { Count: > 0 } gaps ? $"  [{gaps.Count} of {AnalystPrompts.DailyPlan.Count} readings missing]" : "");
 
     public static string Summary(AnalystConversationSummary conversation, bool spanish)
     {
         var question = ShortSubject(conversation.FirstQuestion ?? (spanish ? "(pregunta sin registrar)" : "(no question recorded)"));
         var line = $"#{conversation.Id,-5} {Time(conversation.Started)}  {conversation.TurnCount} " +
-            (spanish ? "turno(s)" : "turn(s)") + $"  {conversation.LatestStatus,-10} {question}";
+            (spanish ? "turno(s)" : "turn(s)") + $"  {conversation.LatestStatus,-10} {question}" +
+            (conversation.MissingReadings ? spanish ? " [Faltan lecturas de la revisión diaria.]" : " [Daily review readings missing.]" : "");
         return conversation.EarlierTurnsRemoved
             ? line + (spanish ? " [Se eliminaron turnos anteriores.]" : " [Earlier turns were removed.]")
             : line;

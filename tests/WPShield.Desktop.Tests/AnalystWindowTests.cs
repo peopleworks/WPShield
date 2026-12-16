@@ -861,6 +861,30 @@ public sealed class AnalystWindowTests
             Assert.Equal("An older opinion.", turn.Answer);
         });
 
+    /// <summary>A daily review without its readings says so in the chat, its footer, the list and a copy (ADR 0010, amendment 15).</summary>
+    [Fact]
+    public Task ADailyReviewWithoutItsReadingsSaysSoEverywhereItIsShown() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            using var fixture = new Fixture { Key = TestKey };
+            fixture.Enable();
+            var id = fixture.AddUnreadDailyReview("| Open ports | FINE |");
+            using var window = fixture.Window();
+            var view = window.Value;
+            await view.LoadAsync();
+            await view.SelectConversationAsync(id);
+            await Layout(view);
+
+            var turn = Assert.IsType<AnalystChatTurn>(Assert.Single(view.Transcript.Items.Cast<object>()));
+            Assert.True(turn.IsPartial);
+            Assert.StartsWith("DAILY REVIEW NOT FULLY READ. This notice is from WPShield, not from the model.", turn.Partial, StringComparison.Ordinal);
+            Assert.Contains("completed, readings missing", turn.Footer, StringComparison.Ordinal);
+            Assert.Contains(Descendants<TextBlock>(view.ConversationsGrid), block => block.Text.Contains("readings missing", StringComparison.Ordinal));
+
+            Click(Assert.Single(Descendants<Button>(view.Transcript), button => Equals(button.Content, "Copy answer")));
+            Assert.StartsWith(ReportRenderer.Label(false) + Environment.NewLine + "DAILY REVIEW NOT FULLY READ", fixture.Clipboard, StringComparison.Ordinal);
+        });
+
     [Theory]
     [InlineData(false, "Hide conversations", "Show conversations")]
     [InlineData(true, "Ocultar conversaciones", "Mostrar conversaciones")]
@@ -1007,6 +1031,15 @@ public sealed class AnalystWindowTests
             Set(AnalystSettings.Enabled, "true");
             Set(AnalystSettings.Provider, "\"relay\"");
             Set(AnalystSettings.RelayUrl, "\"https://relay.example\"");
+        }
+
+        /// <summary>A completed daily review that made none of its readings, as a model that skipped them would leave it.</summary>
+        public long AddUnreadDailyReview(string answer)
+        {
+            using var store = AnalystReportStore.Open(ReportPath);
+            var report = store.Begin(new(Clock.Now, "simulated", false, "simulated", AnalystRole.Daily, "24h", null, "en"));
+            store.Finish(report, new(Clock.Now, ReportStatus.Completed, Text: answer));
+            return store.Get(report)!.ConversationId;
         }
 
         public long AddReport(string question, string answer, long? id = null)

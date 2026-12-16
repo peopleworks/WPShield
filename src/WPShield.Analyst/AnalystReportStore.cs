@@ -62,7 +62,11 @@ internal sealed record AnalystReport(
 
 /// <summary>The first retained question and start time, and the status of the latest retained turn.</summary>
 internal sealed record AnalystConversationSummary(long Id, string? FirstQuestion, DateTimeOffset Started, int TurnCount,
-    string LatestStatus, bool EarlierTurnsRemoved);
+    string LatestStatus, bool EarlierTurnsRemoved)
+{
+    /// <summary>The latest turn is a daily review that never got some of its readings (ADR 0010, amendment 15).</summary>
+    public bool MissingReadings { get; init; }
+}
 
 /// <param name="Runs">Runs started this UTC day, on any provider, whatever their outcome.</param>
 /// <param name="InputTokens">Input tokens spent this UTC day on providers the operator pays.</param>
@@ -380,7 +384,7 @@ internal sealed class AnalystReportStore : IDisposable
     {
         var sql = LegacySchema
             ? """
-                SELECT id, question, started_ts, 1, status, 1 FROM reports
+                SELECT id, question, started_ts, 1, status, 1, id, role FROM reports
                 ORDER BY started_ts DESC, id DESC LIMIT $n;
                 """
             : """
@@ -389,6 +393,7 @@ internal sealed class AnalystReportStore : IDisposable
                         FIRST_VALUE(status) OVER latest AS latest_status,
                         FIRST_VALUE(started_ts) OVER latest AS latest_started,
                         FIRST_VALUE(reports.id) OVER latest AS latest_id,
+                        FIRST_VALUE(role) OVER latest AS latest_role,
                         COUNT(*) OVER conversation AS total,
                         last_turn,
                         ROW_NUMBER() OVER (PARTITION BY conversation_id ORDER BY turn) AS first
@@ -396,7 +401,7 @@ internal sealed class AnalystReportStore : IDisposable
                     WINDOW conversation AS (PARTITION BY conversation_id),
                         latest AS (PARTITION BY conversation_id ORDER BY turn DESC)
                 )
-                SELECT conversation_id, question, started_ts, total, latest_status, last_turn FROM ranked
+                SELECT conversation_id, question, started_ts, total, latest_status, last_turn, latest_id, latest_role FROM ranked
                 WHERE first = 1 ORDER BY latest_started DESC, latest_id DESC LIMIT $n;
                 """;
         using var command = Command(sql, null, ("$n", Math.Clamp(last, 1, MaxReports)));
@@ -405,8 +410,13 @@ internal sealed class AnalystReportStore : IDisposable
         while (reader.Read())
         {
             var count = reader.GetInt32(3);
+            var status = reader.GetString(4);
             list.Add(new(reader.GetInt64(0), reader.IsDBNull(1) ? null : reader.GetString(1), FromMs(reader.GetInt64(2)),
-                count, reader.GetString(4), reader.GetInt64(5) > count));
+                count, status, reader.GetInt64(5) > count)
+            {
+                MissingReadings = status is ReportStatus.Completed or ReportStatus.Partial or ReportStatus.Truncated &&
+                    MissesReadings(reader.GetInt64(6), reader.GetString(7), null)
+            });
         }
         return list;
     }

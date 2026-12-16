@@ -673,14 +673,16 @@ BIEN después de que una lectura fallara y una respuesta vacía, todas guardadas
 
 - **WPShield lo comprueba, con lo que guardó el almacén.** `DailyEvidence` compara las llamadas guardadas de una revisión
   diaria con `AnalystPrompts.DailyPlan`. Una lectura cuenta cuando la herramienta planeada respondió al menos una vez sin
-  error, preguntada por el mismo periodo y el mismo sitio; un argumento omitido toma el valor por defecto de la
-  herramienta, y un límite puede ser de cualquier tamaño. Cada lectura nombra las filas de la tabla de las que responde.
+  error, preguntada por el mismo periodo y el mismo sitio; un argumento omitido lee el valor por defecto de la propia
+  herramienta, que una prueba ata a su descripción, un límite puede ser de cualquier tamaño, y un `from` y un `to`
+  explícitos son otra lectura. Cada lectura nombra las filas de la tabla de las que responde.
 - **La respuesta se queda, bajo el aviso de WPShield.** Una revisión a la que le faltó una lectura conserva su texto y su
   estado, para que un hallazgo grave siga visible junto a la limitación. Encima, en el escritorio, en la línea de
-  comandos, en una copia y en la lista de informes, WPShield dice qué lecturas no respondieron y qué áreas no se
+  comandos y en una copia, WPShield dice qué lecturas no respondieron y qué áreas no se
   comprobaron, diga lo que diga la tabla. Nunca con palabras del modelo: el aviso sale solo de las llamadas guardadas.
-- **No está completa.** **Última revisión diaria** del centro de mando dice parcial, `wpshield analyst daily` termina con
-  2, y un seguimiento marca esa respuesta como incompleta.
+- **No está completa.** El pie del turno, la lista de conversaciones y la lista de informes dicen que faltan lecturas,
+  **Última revisión diaria** del centro de mando dice parcial, `wpshield analyst daily` termina con 2, y un seguimiento
+  marca esa respuesta como incompleta.
 - **Una respuesta vacía es un fallo, en cualquier función.** Un último turno normal sin texto se guarda como fallido,
   nunca como un análisis completo.
 

@@ -326,7 +326,7 @@ public partial class AnalystWindow : Window
             var title = summary.FirstQuestion is { Length: > 0 } question ? text.Line(question, 80)
                 : text.Role((summary.Id == selected ? reports : service.Turns(summary.Id)).FirstOrDefault()?.Role);
             var utc = summary.Started.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
-            var outcome = text.Status(summary.LatestStatus);
+            var outcome = text.Status(summary.LatestStatus) + (summary.MissingReadings ? L(", readings missing", ", faltan lecturas") : "");
             var detail = L($"{utc} · {summary.TurnCount} turn(s) · {outcome}", $"{utc} · {summary.TurnCount} turno(s) · {outcome}");
             if (summary.EarlierTurnsRemoved) detail += L(" · earlier turns removed", " · turnos anteriores eliminados");
             return new ConversationRow(summary.Id, title, detail, summary.EarlierTurnsRemoved);

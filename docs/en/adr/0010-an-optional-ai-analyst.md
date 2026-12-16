@@ -637,14 +637,15 @@ failed, and an empty answer, all stored as completed.
 
 - **WPShield checks, from what the store recorded.** `DailyEvidence` compares a daily review's stored calls with
   `AnalystPrompts.DailyPlan`. A reading counts when the planned tool answered at least once without an error, asked about
-  the same range and site; a left-out argument takes the tool's default, and a limit may be any size. Each reading names
-  the rows of the table it answers for.
+  the same range and site; a left-out argument reads the tool's own default, which a test ties to the tool's description,
+  a limit may be any size, and an explicit `from` and `to` is another reading. Each reading names the rows of the table
+  it answers for.
 - **The answer stays, under WPShield's notice.** A review that missed a reading keeps its text and its status, so a serious
-  finding stays visible beside the limitation. Above it, in the desktop, the command line, a copy and the report list,
-  WPShield says which readings did not answer and which areas were not checked, whatever the table says. Never the
+  finding stays visible beside the limitation. Above it, in the desktop, the command line and a copy, WPShield says which readings did not answer and which areas were not checked, whatever the table says. Never the
   model's words: the notice is built only from the stored calls.
-- **It is not complete.** The command center's **Last daily review** says partial, `wpshield analyst daily` exits with 2,
-  and a follow-up marks that answer incomplete.
+- **It is not complete.** The turn's footer, the conversation list and the report list say that readings are missing,
+  the command center's **Last daily review** says partial, `wpshield analyst daily` exits with 2, and a follow-up marks
+  that answer incomplete.
 - **An empty answer is a failure, for every role.** A normal last turn with no text is stored as failed, never as a
   completed analysis.
 
