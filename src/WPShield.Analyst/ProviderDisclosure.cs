@@ -39,11 +39,11 @@ internal static class ProviderDisclosure
                 : "  - in those results: counts, source addresses and their networks, whether your own firewall rules already block them and whether they are on the web block list, coverage, how many SQL Server instances run and how many do not write their failed logins, block decisions, settings, and your address labels, which name your own addresses;",
             detailedRecords
                 ? spanish
-                    ? "  - los nombres de cuenta probados (entre ellos cuentas reales de este servidor), los intentos y eventos sueltos, quién pidió cada decisión y quién cambió cada ajuste, porque mcp.detailed_records es true."
-                    : "  - the account names tried, SQL Server logins included (real ones on this server among them), individual attempts and events, who requested each decision and who changed each setting, because mcp.detailed_records is true."
+                    ? "  - los nombres de cuenta probados (entre ellos cuentas reales de este servidor), los intentos y eventos sueltos, los nombres de los sitios y las rutas y agentes de usuario de los hallazgos web, quién pidió cada decisión y quién cambió cada ajuste, porque mcp.detailed_records es true."
+                    : "  - the account names tried, SQL Server logins included (real ones on this server among them), individual attempts and events, site names and the paths and user agents of web findings, who requested each decision and who changed each setting, because mcp.detailed_records is true."
                 : spanish
-                    ? "  - ni nombres de cuenta ni registros sueltos: mcp.detailed_records es false."
-                    : "  - no account names and no single records: mcp.detailed_records is false.",
+                    ? "  - ni nombres de cuenta ni intentos o eventos sueltos de inicio de sesión, porque mcp.detailed_records es false. Los hallazgos web sí salen uno por uno, con su hora, el número del sitio en IIS, la dirección, el método, el estado, la puntuación y las reglas, pero sin nombres de sitio, rutas ni agentes de usuario."
+                    : "  - no account names and no single logon attempts or events, because mcp.detailed_records is false. Web findings still go one by one, with their time, IIS site number, address, method, status, score and rules, but without site names, paths or user agents.",
             hostDetails
                 ? spanish
                     ? "  - también los nombres, rutas y direcciones del host, los orígenes de RDP y los nombres de sus reglas del firewall, porque mcp.host_details es true."

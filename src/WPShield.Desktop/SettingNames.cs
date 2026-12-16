@@ -16,7 +16,7 @@ internal static class SettingNames
             ["retention.max_megabytes"] = ("Store size limit (MB)", "Límite de tamaño del almacén (MB)"),
             ["attacks.default_range"] = ("Attacks view opens with", "La vista Ataques se abre con"),
             [AddressLabels.SettingKey] = ("Address labels", "Etiquetas de direcciones"),
-            ["mcp.detailed_records"] = ("MCP answers include single records", "Las respuestas MCP incluyen registros individuales"),
+            ["mcp.detailed_records"] = ("MCP answers include names, paths and single attempts", "Las respuestas MCP incluyen nombres, rutas e intentos sueltos"),
         };
 
     internal static bool IsKnown(string key) => Known.ContainsKey(key);

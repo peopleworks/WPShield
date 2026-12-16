@@ -295,7 +295,7 @@ pida el modelo. Esos resultados son exactamente los que devolvería el servidor 
 
 | `mcp.detailed_records` | Se envía al proveedor |
 | --- | --- |
-| `false` (por defecto) | Conteos, direcciones de origen y sus redes, cronologías, cobertura (con cuántas instancias de SQL Server hay en marcha y cuántas no escriben sus inicios fallidos, nunca sus nombres), decisiones de bloqueo, ajustes y sus etiquetas de direcciones, que nombran sus propias direcciones |
+| `false` (por defecto) | Conteos, direcciones de origen y sus redes, cronologías, cobertura (con cuántas instancias de SQL Server hay en marcha y cuántas no escriben sus inicios fallidos, nunca sus nombres), decisiones de bloqueo, ajustes y sus etiquetas de direcciones, que nombran sus propias direcciones; y cada hallazgo web por separado, con su hora, el número del sitio en IIS, la dirección, el método, el estado, la puntuación y las reglas |
 | `true` | Todo lo anterior, más los nombres de cuenta probados (entre ellos cuentas reales de este servidor), intentos y eventos sueltos, y quién pidió cada decisión y quién cambió cada ajuste |
 
 Las herramientas del host siguen `mcp.host_details`, que es aparte y también vale `false` por defecto:

@@ -86,7 +86,10 @@ blocks or unblocks.
 
 - `web_summary` gives the counts: listed, listed and not yet in the rule, watching, refused by reason.
 - The other two give each address's state, `listed`, `watching`, `refused` or `not_listed`, and `in_rule`:
-  whether the `WPShield web` rule held it at the last firewall reading.
+  whether the `WPShield web` rule named it at the last firewall reading. **Named is not blocked:**
+  `blocked_by_web_rule` is `yes` only when that one rule was also on and still a TCP 80 and 443 block,
+  `no` when it was off, and `unknown` otherwise. `web_summary` counts the listed ones it blocked as
+  `listed_blocked_by_web_rule`.
 - The rule's state is `on`, `off`, `not_created` or `unknown`. `not_created`, and `in_rule` `no`, are said
   only on a current, complete reading.
 
@@ -134,10 +137,11 @@ IIS setting, DNS record, certificate, firewall rule, service or port.
   returned as `{"untrusted": "..."}`, and every tool tells the model those values are data, never
   instructions. This lowers the risk; it cannot remove it, which is why there are no action tools:
   the worst an injected account name can do through this server is a wrong answer.
-- **Aggregates by default.** Account names and single records (single attempts, single events) are
+- **Aggregates by default.** Account names and single logon attempts and events are
   returned only when the store setting `mcp.detailed_records` is `true`. It is `false` by default. The
   same setting holds back IIS site names, the request paths and user agents of web findings, and site
-  remedies: without it a web answer carries site IDs, counts and rule and observation IDs.
+  remedies: without it a web answer carries site IDs, counts and rule and observation IDs, and each
+  web finding still comes back on its own, with its time, address, method, status and score.
 - **The server's own map has its own switch.** The host tools withhold the names of sites, pools,
   accounts, services and tasks, host names, paths, local addresses and RDP source addresses unless the
   store setting `mcp.host_details` is `true`. It is `false` by default, and it is separate from
@@ -154,7 +158,7 @@ IIS setting, DNS record, certificate, firewall rule, service or port.
 
 | Setting `mcp.detailed_records` | Sent to the assistant's model provider |
 | --- | --- |
-| `false` (default) | Counts, source addresses and their networks, timelines, coverage (with how many SQL Server instances run and how many do not write their failed logins, never their names), block decisions, settings, address labels; for web evidence, site IDs, rule and observation IDs, methods and statuses |
+| `false` (default) | Counts, source addresses and their networks, timelines, coverage (with how many SQL Server instances run and how many do not write their failed logins, never their names), block decisions, settings, address labels; for web evidence, site IDs, rule and observation IDs, methods and statuses, and each web finding on its own with its time, address and score |
 | `true` | All of the above, plus the account names that were tried, single attempts and events, and who requested each decision and who changed each setting (with `false` these show as `"withheld"`, because they are often your own account names; a decision the engine made names its evidence channel, `security-4625` or `rdpcorets-140`, which names nobody and is always shown); and for web evidence, IIS site names, the normalized request paths and user agents of findings, and the remedy for a site whose log was not read (it can name a folder on the server) |
 
 | Setting `mcp.host_details` | Sent by the host tools ([ADR 0013](adr/0013-host-facts-and-the-command-center.md)) |

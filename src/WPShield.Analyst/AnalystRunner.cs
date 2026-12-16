@@ -9,7 +9,7 @@ internal sealed record AnalystRunRequest(AnalystRole Role, string? Subject, stri
     string? FirstMessage = null, AnalystConversationContext? Conversation = null);
 
 /// <summary>Only the stored question and cleaned answer can travel to a follow-up.</summary>
-/// <param name="Incomplete">The run reached a limit: the follow-up must not read its answer as a complete one.</param>
+/// <param name="Incomplete">The run reached a limit, or its text was cut when stored: the follow-up must not read its answer as a complete one.</param>
 internal sealed record AnalystConversationTurn(string? Question, string Answer, bool Incomplete = false);
 
 internal sealed record AnalystConversationContext(long Id, IReadOnlyList<AnalystConversationTurn> EarlierTurns,

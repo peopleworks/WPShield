@@ -610,6 +610,24 @@ on and listed addresses stay out of the rule, the analyst says it may have stopp
 operator to the command center. It can never turn the refresh on or off. No new tool and no new parameter. One word more
 leaves.
 
+## Amendment 14 - the analyst never claims more than it read (2026-12-15, from the December assessment)
+
+The [December assessment](../ai-analyst-assessment.md) found three places where WPShield told the operator, or the model,
+more than the evidence said. All three are corrected together:
+
+- **Named is not blocked.** `in_rule` says whether `WPShield web` names an address, also when the rule is off, yet the note
+  and the instructions read `in_rule: yes` as "already blocked". `web_block_list` gains `blocked_by_web_rule` per address and
+  `listed_blocked_by_web_rule` in the summary: `yes` only when that one rule was on and still a TCP 80 and 443 block, `no`
+  when it was off, `unknown` otherwise. The instructions now name that field, and say that a rule that is off blocks nothing.
+- **The disclosure names what a web finding carries.** With `mcp.detailed_records` false, the disclosure said that no single
+  records leave. Web findings do, one by one, with their time, IIS site number, address, method, status, score and rules,
+  but without site names, paths or user agents. The disclosure, the setting's description and both guides now say so, and a
+  test ties the fields named to the fields an answer has.
+- **A cut answer is incomplete.** An earlier answer whose text was cut when stored reached a follow-up as complete. It now
+  carries the same warning as a run that reached a limit.
+
+No new tool and no new parameter. Two words more leave: `blocked_by_web_rule` and `listed_blocked_by_web_rule`.
+
 ## Revisiting this decision
 
 - After phase 1 has run for two weeks on the incident host: compare the digests with what the

@@ -12,6 +12,15 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The analyst never reads "in the rule" as "blocked"** (ADR 0010, amendment 14). An address that `WPShield web` names is
+  blocked only while the rule is on: answers now say `blocked_by_web_rule` beside `in_rule`, and a rule that is off blocks
+  nothing.
+- **The disclosure before the analyst runs names what a web finding carries.** Without `mcp.detailed_records`, web findings
+  still leave one by one, with their time, site number, address and rules; the disclosure said no single records left.
+- **An earlier answer cut when it was stored** reaches a follow-up marked incomplete, like a run that reached a limit.
+
 ### Added
 
 - **The web block list keeps itself up to date** (ADR 0016, stage 1). **Attacks → Web block list → Apply now…** has a new

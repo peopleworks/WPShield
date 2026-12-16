@@ -33,15 +33,18 @@ internal sealed partial class EvidenceTools
         "Desktop, SMB or SQL Server. watching: fewer so far. refused: never listed, with the reason as a code (allow_list, " +
         "special_address, private_range). These are the candidates the store supports: 'wpshield proposals --web' and the " +
         "desktop's Web block list also refuse this host's own addresses and any address holding a Remote Desktop session, " +
-        "read live, and may list fewer. in_rule says whether the rule held the address at the last firewall reading: yes, " +
-        "no, or unknown when that reading is not current and complete. automatic_refresh is the operator's " +
+        "read live, and may list fewer. in_rule says whether the rule named the address at the last firewall reading: yes, " +
+        "no, or unknown when that reading is not current and complete. Named is not blocked: blocked_by_web_rule is yes " +
+        "only when that one rule was also on and still a TCP 80 and 443 block, no when the rule was off or did not name it, " +
+        "and unknown otherwise; listed_blocked_by_web_rule counts the listed addresses it blocked. automatic_refresh is the operator's " +
         "own switch: on means the desktop applies the list by itself every 15 minutes, but only while it is open as " +
         "administrator, which this answer cannot see, so never say that it is working: judge it by the rule's state and " +
         "listed_not_in_rule, and send the operator to the command center, which shows the last check. off means the list " +
         "changes only when the operator applies it: with Apply now in the desktop's Web block list, which asks for a " +
         "confirmation and can turn the automatic refresh on, or with the script " +
-        "'wpshield proposals --web --commands powershell' prints; never write that command yourself. An address with in_rule yes is already blocked on TCP 80 and 443: never recommend blocking it " +
-        "there again. Its other ports stay open, as firewall says.";
+        "'wpshield proposals --web --commands powershell' prints; never write that command yourself. An address with blocked_by_web_rule yes is already blocked on TCP 80 and 443: never " +
+        "recommend blocking it there again. Its other ports stay open, as firewall says. An address with in_rule yes and the rule " +
+        "off is blocked by nothing here: say that the rule is off, which only the operator turns on.";
 
     private const string WebRuleNotCreated = "not_created";
 
@@ -52,6 +55,26 @@ internal sealed partial class EvidenceTools
             Set.Entries.FirstOrDefault(entry => string.Equals(entry.Address, address, StringComparison.Ordinal));
 
         public string InRule(WebBlockEntry entry) => entry.InRule ? "yes" : Conclusive ? "no" : "unknown";
+
+        /// <summary>
+        /// Whether the rule blocked the address on TCP 80 and 443 at that reading. Named is not blocked: a rule that is off,
+        /// or one that is no longer a TCP 80 and 443 block, names addresses it does not block there. Several rules with the
+        /// name are unknown, because which of them names the address is not kept.
+        /// </summary>
+        public string BlockedByRule(WebBlockEntry entry) => !entry.InRule ? InRule(entry) : Blocking switch
+        {
+            true => "yes",
+            false => "no",
+            null => "unknown"
+        };
+
+        /// <summary>Whether the rule blocks what it names: on, one rule, still a TCP 80 and 443 block. Null when unsure.</summary>
+        public bool? Blocking => Rule switch
+        {
+            { Exists: true, Enabled: false } => false,
+            { Exists: true, Enabled: true, Shaped: true, Rules: 1 } => true,
+            _ => null
+        };
     }
 
     private WebBlockReading ReadWebBlock(EvidenceStore store, OperatorBlockIndex index)
@@ -87,6 +110,12 @@ internal sealed partial class EvidenceTools
         var node = WebBlockWindow(reading);
         node["listed"] = listed.Length;
         node["listed_in_rule"] = listed.Count(entry => entry.InRule);
+        node["listed_blocked_by_web_rule"] = reading.Blocking switch
+        {
+            true => listed.Count(entry => entry.InRule),
+            false => 0,
+            null => reading.Rule is { Exists: false } && reading.Conclusive ? 0 : null
+        };
         node["listed_not_in_rule"] = reading.Conclusive ? listed.Count(entry => !entry.InRule) : null;
         node["listed_waiting_for_room"] = Math.Max(0, listed.Length - WebBlockRule.MaxAddresses);
         node["watching"] = set.InState(WebBlockStates.Watching).Count();
@@ -150,7 +179,8 @@ internal sealed partial class EvidenceTools
         var node = new JsonObject
         {
             ["state"] = entry.State,
-            ["in_rule"] = reading.InRule(entry)
+            ["in_rule"] = reading.InRule(entry),
+            ["blocked_by_web_rule"] = reading.BlockedByRule(entry)
         };
         if (entry.Reason is { } reason) node["refused_because"] = reason;
         if (!whole) return node;

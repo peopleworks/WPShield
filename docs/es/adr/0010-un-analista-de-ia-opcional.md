@@ -644,6 +644,25 @@ funcionando. Cuando está encendida y hay direcciones de la lista fuera de la re
 detenido o estar esperando a una persona, y envía al operador al centro de mando. Nunca puede encenderla ni apagarla. Sin
 herramientas ni parámetros nuevos. Sale una palabra más.
 
+## Enmienda 14 - el analista nunca afirma más de lo que leyó (2026-12-15, de la evaluación de diciembre)
+
+La [evaluación de diciembre](../evaluacion-analista-ia.md) encontró tres sitios donde WPShield le decía al operador, o al
+modelo, más de lo que decía la evidencia. Los tres se corrigen juntos:
+
+- **Nombrada no es bloqueada.** `in_rule` dice si `WPShield web` nombra una dirección, también con la regla apagada, pero la
+  nota y las instrucciones leían `in_rule: yes` como "ya bloqueada". `web_block_list` gana `blocked_by_web_rule` por
+  dirección y `listed_blocked_by_web_rule` en el resumen: `yes` solo cuando esa única regla estaba encendida y seguía siendo
+  un bloqueo de TCP 80 y 443, `no` cuando estaba apagada, `unknown` en otro caso. Las instrucciones nombran ahora ese campo,
+  y dicen que una regla apagada no bloquea nada.
+- **El aviso nombra lo que lleva un hallazgo web.** Con `mcp.detailed_records` en false, el aviso decía que no salían
+  registros sueltos. Los hallazgos web sí salen, uno por uno, con su hora, el número del sitio en IIS, la dirección, el
+  método, el estado, la puntuación y las reglas, pero sin nombres de sitio, rutas ni agentes de usuario. El aviso, la
+  descripción del ajuste y las dos guías lo dicen ahora, y una prueba ata los campos nombrados a los que lleva una respuesta.
+- **Una respuesta cortada está incompleta.** Una respuesta anterior cuyo texto se cortó al guardarse llegaba completa a una
+  pregunta de seguimiento. Ahora lleva el mismo aviso que una ejecución que llegó a un límite.
+
+Sin herramientas ni parámetros nuevos. Salen dos palabras más: `blocked_by_web_rule` y `listed_blocked_by_web_rule`.
+
 ## Cuándo revisar esta decisión
 
 - Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el
