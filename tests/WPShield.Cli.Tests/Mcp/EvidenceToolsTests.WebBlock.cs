@@ -134,6 +134,11 @@ public sealed partial class EvidenceToolsTests
         Assert.Equal("yes", (string)Ok(Tools().AddressReport("203.0.113.7", "24h"))["result"]!["web_block_list"]!["this_address"]!["blocked_by_web_rule"]!);
         var list = Ok(Tools().WebSummary("24h"))["result"]!["web_block_list"]!;
         Assert.Equal((int)list["listed"]!, (int)list["listed_blocked_by_web_rule"]!);
+
+        // Off, a rule on every address blocks nobody.
+        AddBlocks(Now.AddMinutes(-4), WebRuleOf("*", enabled: false));
+        Assert.Equal("no", (string)Ok(Tools().AddressReport("203.0.113.7", "24h"))["result"]!["web_block_list"]!["this_address"]!["blocked_by_web_rule"]!);
+        Assert.Equal(0, (int)Ok(Tools().WebSummary("24h"))["result"]!["web_block_list"]!["listed_blocked_by_web_rule"]!);
     }
 
     /// <summary>A rule that is on but no longer a TCP 80 and 443 block, or two rules with the name, is never said to block.</summary>

@@ -64,9 +64,7 @@ internal sealed partial class EvidenceTools
         /// named or not.
         /// </summary>
         public string BlockedByRule(WebBlockEntry entry) =>
-            Rule is { EveryAddress: true } ? Blocking == true ? "yes" : "unknown"
-            : !entry.InRule ? InRule(entry)
-            : Blocking switch
+            Rule is not { EveryAddress: true } && !entry.InRule ? InRule(entry) : Blocking switch
             {
                 true => "yes",
                 false => "no",
@@ -79,7 +77,6 @@ internal sealed partial class EvidenceTools
         /// </summary>
         public bool? Blocking => !Index.Complete ? null : Rule switch
         {
-            { Exists: true, EveryAddress: true, Shaped: true } => true,
             { Exists: true, Enabled: false } => false,
             { Exists: true, Enabled: true, Shaped: true, Rules: 1 } => true,
             _ => null
