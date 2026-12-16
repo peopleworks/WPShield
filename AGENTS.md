@@ -64,6 +64,19 @@ Before modifying code:
   `App` and the scheduled run's entry point start it: no window, test or tool may make one. On is not working: only the
   command center says that the open desktop's refresh works, and only Task Scheduler's last result says how the task's last
   run ended; WPShield stores nothing about it.
+- **One channel leaves the server, and it carries a bare signal** ([ADR 0017](docs/en/adr/0017-a-bare-signal-by-mail.md)).
+  `wpshield notify` mails kinds, counts and UTC times through the operator's own mail server, from a scheduled task as
+  SYSTEM that the operator creates from the line `notify task` prints, only over a folder nobody but administrators can
+  change. A mail never carries an address, an account, a host or site name, a path, a rule, a weakness, the analyst's
+  review or a link, and its headers never name the computer; a test seeds markers in the store and searches the mail. It
+  sends and never reads: nothing that arrives is an order, and no reply reader or chat bot joins it without a decision of
+  its own. TLS only - 465 from the first byte, otherwise STARTTLS or refused before the password - with the certificate
+  checked, revocation included, and never skipped. The password lives only in `%ProgramData%\WPShield\notify`, encrypted
+  for the machine in a folder replaced to SYSTEM and Administrators: every run checks that nobody else can read or change
+  it before reading, setup never takes over a link or a folder somebody else made, and it is never a setting, never in the
+  store, never an argument and never logged. Only `Notify/MailSender.cs` names the mail client and only
+  `Notify/MailVault.cs` names DPAPI, and a test says so. At most 4 mails an hour and 24 a day; a signal the limit holds back
+  is late, never lost. No test sends a mail: loopback fakes and `.example` addresses only.
 - Never log credentials, cookies, authorization headers, nonces, tokens, full query strings, or complete request bodies.
 - Reject unknown hosts; do not configure a default backend.
 - Remove the whole untrusted forwarding set, not only `X-Forwarded-For`, `-Proto` and `-Host`. It
@@ -250,7 +263,9 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
   and on Refresh, never on the live tick). All of them write nothing. The desktop's two block confirmations
   read the same two live, and so does the automatic refresh of the web list, every 15 minutes while it is on; they are the
   only readers whose answer leads to a write (ADR 0015 and 0016). The web confirmation also reads, when it opens, the
-  scheduled task and the permissions of the program's folder, and writes neither. The MCP tools and the analyst never
+  scheduled task and the permissions of the program's folder, and writes neither. `wpshield notify run` reads the same task
+  and its program's folder live every 15 minutes, and opens the store read-only (ADR 0017); its only write is its own
+  memory in the notify folder. The MCP tools and the analyst never
   read the host live: they answer from what the store holds. Schema 3 added the `host_*` tables.
   Every fact carries its status, and anything but `ok` names a reason and a remedy: unknown is never shown
   as none. Reads run in the background within a time budget; nothing they read reaches the decision engine.

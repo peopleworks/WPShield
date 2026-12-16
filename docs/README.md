@@ -44,6 +44,7 @@ Usa este índice para encontrar las guías del operador y las referencias técni
 | Offline policy preview · Vista previa offline | [Policy preview](en/policy-preview.md) | [Vista previa de políticas](es/vista-previa-politicas.md) |
 | MCP server · Servidor MCP | [Ask an assistant about the evidence](en/mcp-server.md) | [Preguntarle a un asistente por la evidencia](es/servidor-mcp.md) |
 | AI analyst · Analista de IA | [An AI analyst over the evidence](en/analyst.md) | [Un analista de IA sobre la evidencia](es/analista.md) |
+| Mail signal · Aviso por correo | [A bare signal by mail](en/mail-signal.md) | [Un aviso escueto por correo](es/aviso-por-correo.md) |
 | AI analyst assessment · Evaluación del analista de IA | [Reliability, privacy and acceptance tests](en/ai-analyst-assessment.md) | [Fiabilidad, privacidad y pruebas de aceptación](es/evaluacion-analista-ia.md) |
 | TelltaleDNS evaluation (proposal) · Evaluación (propuesta) | [Evaluation](en/telltaledns-evaluation.md) | [Evaluación](es/evaluacion-telltaledns.md) |
 | Reader-1 evaluation plan (proposal) · Plan de evaluación (propuesta) | [Evaluation plan](en/reader-1-evaluation-plan.md) | [Plan de evaluación](es/plan-evaluacion-reader-1.md) |
@@ -62,6 +63,7 @@ Usa este índice para encontrar las guías del operador y las referencias técni
 | ADR 0014 — analysis and proposals · Análisis y propuestas | [WPShield proposes, the operator blocks](en/adr/0014-analysis-and-proposals.md) | [WPShield propone, el operador bloquea](es/adr/0014-analisis-y-propuestas.md) |
 | ADR 0015 — blocking from the desktop · Bloquear desde el escritorio | [The operator clicks, WPShield writes one rule](en/adr/0015-blocking-from-the-desktop.md) | [El operador hace clic, WPShield escribe una regla](es/adr/0015-bloquear-desde-el-escritorio.md) |
 | ADR 0016 — automatic blocking (proposed) · Bloqueo automático (propuesto) | [The web list first, then logons](en/adr/0016-automatic-blocking.md) | [Primero la lista web, después los inicios de sesión](es/adr/0016-bloqueo-automatico.md) |
+| ADR 0017 — a bare signal by mail · Un aviso escueto por correo | [Kinds and counts, never details](en/adr/0017-a-bare-signal-by-mail.md) | [Clases y conteos, nunca detalles](es/adr/0017-un-aviso-escueto-por-correo.md) |
 
 The threat model's English original sits at the repository root, because `README.md`, `SECURITY.md`
 and `AGENTS.md` all point readers there; its Spanish translation lives here with the other pairs.

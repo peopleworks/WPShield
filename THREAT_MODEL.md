@@ -449,6 +449,16 @@ run checks again and writes nothing when that fails. What remains: a program som
 check, and a task left behind after the program is removed names a path that stays an administrator's to create again
 for as long as the folders above keep the permissions the check saw. The operator removes the task first.
 
+**A mail leaves for a place WPShield does not protect** ([ADR 0017](docs/en/adr/0017-a-bare-signal-by-mail.md)). Whoever
+reads the mailbox learns what the mail says, so it says kinds and counts only: never an address, an account, a site, a
+weakness or a link, and a test seeds them in the store and searches the mail for them. The mailbox's password stays on the
+server, encrypted for the machine in a folder only SYSTEM and Administrators can open. Machine encryption is no secret from
+the machine, so every run checks those permissions first and reads nothing when they fail, and setup never takes over a
+folder that is a link or that somebody else made. The mail goes out over TLS with a checked certificate, and WPShield reads
+no mail, so nothing that arrives is an order. Attackers cause the events, so at most 4 mails an hour and 24 a day. What
+remains: anybody who becomes an administrator can read the password, so the mailbox should only be able to send; and a
+server that is off sends nothing, so it is the day's counts not arriving that makes silence noticeable.
+
 **Unmitigated.** Availability is the honest gap. If the gateway stops, traffic through it stops. ADR
 0001 chose the IIS-with-ARR path over WPShield owning ports 80 and 443 **specifically** because bypass
 must be a single rewrite-rule toggle rather than a binding change made under pressure — reversibility
