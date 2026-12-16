@@ -183,7 +183,9 @@ stage 1). It is off until you do.
 
 - **Check your sites first.** The log of a site behind a CDN or a proxy, such as Cloudflare, shows the proxy's address.
   Add that site to `http.proxied_sites` in **Settings** before you turn this on, or an attacker can get the proxy
-  blocked, and its visitors with it.
+  blocked, and its visitors with it. Adding it later is enough too: from then on its requests never count, earlier
+  ones included, and the tab says how many sites it left out. An address listed only through that site leaves the rule
+  the next time the list is applied.
 - **It works while WPShield is open as administrator.** If you work through Remote Desktop, **disconnect** and it stays
   open. **Signing out** or restarting Windows closes it: the last list keeps blocking, and nothing refreshes it until you
   open WPShield again.
@@ -471,7 +473,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 4,070 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 957 for the CLI, 646 for the desktop monitor (three write to a real Windows Firewall and run only in CI), 495 for the gateway, 58 for the network sensor, 14 for the network filter, 185 for the security monitor, 516 for the evidence store, 70 for the IIS log sensor, 223 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 4,078 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 959 for the CLI, 649 for the desktop monitor (three write to a real Windows Firewall and run only in CI), 495 for the gateway, 58 for the network sensor, 14 for the network filter, 185 for the security monitor, 519 for the evidence store, 70 for the IIS log sensor, 223 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

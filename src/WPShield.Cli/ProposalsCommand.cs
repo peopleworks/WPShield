@@ -241,6 +241,8 @@ internal static class ProposalsCommand
         if (gaps > 0)
             output.WriteLine($"  The web sensor did not record all of the window ({gaps} gap(s)): an address that attacked only then is missing.");
         if (set.Truncated) output.WriteLine("  A bound stopped the scan: the list may be missing addresses.");
+        if (set.ProxiedSites > 0)
+            output.WriteLine($"  {set.ProxiedSites:N0} {(set.ProxiedSites == 1 ? "site behind a proxy (http.proxied_sites) never counts" : "sites behind a proxy (http.proxied_sites) never count")}, earlier requests included.");
         if (listed.Length > WebBlockRule.MaxAddresses)
             output.WriteLine(Invariant($"  The rule holds at most {WebBlockRule.MaxAddresses}: the {listed.Length - WebBlockRule.MaxAddresses} with the fewest requests wait."));
 

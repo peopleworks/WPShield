@@ -82,7 +82,8 @@ blocks or unblocks.
 
 `web_summary`, `web_top_sources` and `address_report` also carry `web_block_list`: the web block list of
 [ADR 0014, amendments 8 and 9](adr/0014-analysis-and-proposals.md) over its own window, the last
-`proposals.web_days` days on every site, whatever range was asked.
+`proposals.web_days` days on every site, whatever range was asked. A site behind a proxy now never counts, its
+earlier requests included, and `sites_behind_a_proxy_left_out` says how many were left out.
 
 - `web_summary` gives the counts: listed, listed and not yet in the rule, watching, refused by reason.
 - The other two give each address's state, `listed`, `watching`, `refused` or `not_listed`, and `in_rule`:

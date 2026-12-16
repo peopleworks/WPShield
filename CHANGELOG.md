@@ -118,6 +118,11 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
   collector starts. The first reading of your rules spans no time, and the seen-again section read the
   evidence over that empty range. It now says your rules were read once and that seen again starts with
   the next reading, within 15 minutes; `--json` gives `"followed": false`.
+- **A site put behind a proxy later no longer lets its proxy into the web block list** (ADR 0014, amendment 10). A
+  request keeps the mark it was written with, so a site added to `http.proxied_sites` late still counted its earlier
+  requests for the list's whole window, and the proxy's address could be listed, blocking every visitor coming through
+  it. A site behind a proxy now never counts, earlier requests included; the tab, `wpshield proposals --web` and the
+  analyst say how many sites were left out.
 
 ### Known limitations
 

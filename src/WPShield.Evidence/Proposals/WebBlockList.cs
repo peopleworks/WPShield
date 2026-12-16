@@ -61,6 +61,12 @@ public sealed record WebBlockSet(DateTimeOffset Now, DateTimeOffset From, WebBlo
     /// </summary>
     public bool Recording { get; init; }
 
+    /// <summary>
+    /// How many sites are behind a proxy now and so never count, whatever their earlier rows say: their log shows the
+    /// proxy's address, and listing it would block every visitor coming through it.
+    /// </summary>
+    public int ProxiedSites { get; init; }
+
     /// <summary>What goes into the rule: the listed addresses, most requests first, at most <see cref="WebBlockRule.MaxAddresses"/>.</summary>
     public IReadOnlyList<string> RuleAddresses() =>
         [.. InState(WebBlockStates.Listed).Take(WebBlockRule.MaxAddresses).Select(entry => entry.Address)];
@@ -305,6 +311,7 @@ public sealed class WebBlockQueries(EvidenceStore store)
         ArgumentNullException.ThrowIfNull(inRule);
         var minimum = Math.Max(2, options.MinRequests);
         var from = now - TimeSpan.FromDays(options.Days);
+        var proxiedNow = new WebEvidenceQueries(store).ProxiedNow();
 
         // The rules column holds "ID:score" entries; LIKE narrows the rows, and each one is parsed again below.
         using var command = store.Command("""
@@ -312,13 +319,15 @@ public sealed class WebBlockQueries(EvidenceStore store)
                    GROUP_CONCAT(DISTINCT rules)
             FROM web_findings
             WHERE ts >= $from AND ts < $now AND proxied = 0 AND protection IS NULL
+              AND site_id NOT IN (SELECT value FROM json_each($proxiedNow))
               AND (rules LIKE $last OR rules LIKE $inner)
             GROUP BY address
             ORDER BY COUNT(DISTINCT CAST(site_id AS TEXT) || '|' || path) DESC, MAX(ts) DESC, address
             LIMIT $n;
             """, null, ("$from", EvidenceStore.ToMs(from)), ("$now", EvidenceStore.ToMs(now)),
             ("$last", "%:" + QualifyingScore.ToString(CultureInfo.InvariantCulture)),
-            ("$inner", "%:" + QualifyingScore.ToString(CultureInfo.InvariantCulture) + ",%"), ("$n", MaxEntries + 1));
+            ("$inner", "%:" + QualifyingScore.ToString(CultureInfo.InvariantCulture) + ",%"), ("$n", MaxEntries + 1),
+            ("$proxiedNow", "[" + string.Join(",", proxiedNow.Select(id => id.ToString(CultureInfo.InvariantCulture))) + "]"));
         using var reader = command.ExecuteReader();
         var entries = new List<WebBlockEntry>();
         var truncated = false;
@@ -361,7 +370,11 @@ public sealed class WebBlockQueries(EvidenceStore store)
         var lately = now - WebBlockRule.RefreshEvery;
         var recording = sensor.Coverage(lately, now.AddMilliseconds(1)).Any(interval =>
             interval.Source != WebEvidenceWriter.SensorSource && interval.Status == "collected" && interval.To >= lately);
-        return new(now, from, options with { MinRequests = minimum }, ordered, sensor.Coverage(from, now), truncated) { Recording = recording };
+        return new(now, from, options with { MinRequests = minimum }, ordered, sensor.Coverage(from, now), truncated)
+        {
+            Recording = recording,
+            ProxiedSites = proxiedNow.Count
+        };
     }
 
     /// <summary>The rule IDs that scored <see cref="QualifyingScore"/> alone, parsed again from the stored text.</summary>

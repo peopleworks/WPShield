@@ -337,6 +337,25 @@ public sealed class WebBlockViewTests
             return Task.CompletedTask;
         }, blocker: new FakeFirewall { Rules = { WebRule } }.Blocker());
 
+    /// <summary>A site behind a proxy now never counts, its earlier requests included, and the tab says how many it left out.</summary>
+    [Theory]
+    [InlineData(false, "1 site behind a proxy never counts, earlier requests included")]
+    [InlineData(true, "1 sitio detrás de un proxy nunca cuenta, tampoco sus peticiones anteriores")]
+    public Task ASiteBehindAProxyNowIsLeftOutAndTheTabSaysSo(bool spanish, string said) =>
+        Verify(store =>
+        {
+            Seed(store);
+            new WebEvidenceWriter(store).RecordSites([new WebSiteState(4, "shop.example", "collected", null, null, false, Now)], Now);
+            new EvidenceSettings(store).Set(WebSettings.ProxiedSites, """["shop.example"]""", "test", "behind a CDN", Now);
+        }, [WebRule], (window, _) =>
+        {
+            Assert.Contains(said, window.WebBlockNote.Text, StringComparison.Ordinal);
+            var rows = window.WebBlockRows.Items.Cast<AttacksWindow.WebBlockRow>().ToArray();
+            Assert.Equal([Fresh], rows.Select(row => row.Address));
+            Assert.Equal(1, rows[0].Distinct);
+            return Task.CompletedTask;
+        }, spanish);
+
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]

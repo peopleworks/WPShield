@@ -95,13 +95,13 @@ protecciones y las exclusiones de la lista de permitidos, este servidor y las se
 **Confirmado en el código.** El sensor marca cada hallazgo como detrás de proxy al escribirlo, según `http.proxied_sites` en
 ese momento, y la lista cuenta solo los hallazgos sin esa marca. Nada vuelve a marcar las filas antiguas. Un sitio que se
 añade tarde al ajuste sigue haciendo contar sus hallazgos anteriores durante toda la ventana de la lista, y la dirección del
-proxy podría entrar en ella: cada visitante que llega por ese proxy perdería todos los sitios. Mientras no se corrija, **añade
-un sitio a `http.proxied_sites` antes de ponerlo detrás de un proxy**.
+proxy podría entrar en ella: cada visitante que llega por ese proxy perdería todos los sitios.
 
-**Propuesta.** Construir la lista sin los hallazgos de los sitios que estén detrás de un proxy ahora, digan lo que digan las
-filas, y decirlo en la confirmación. Probarlo con dos sitios sintéticos: uno pasa a proxy después de recolectar sus hallazgos,
-luego vuelve, luego se renombra. Una dirección sostenida solo por filas ambiguas nunca entra; la evidencia del otro sitio sigue
-contando.
+**Corregido** ([ADR 0014, enmienda 10](adr/0014-analisis-y-propuestas.md)). La lista deja fuera todo sitio que está detrás de
+un proxy ahora, por la marca del sensor o por el ajuste leído al construir la lista, también sus peticiones anteriores, y la
+evidencia de los demás sitios sigue contando. La confirmación que enciende la actualización automática muestra ese sitio como
+que nunca cuenta, y la pestaña, la línea de comandos y el analista dicen cuántos sitios quedaron fuera. Un sitio que sale del
+ajuste mantiene fuera sus peticiones marcadas, la dirección segura.
 
 ### B. Un sitio deja de reportar mientras otro sigue
 

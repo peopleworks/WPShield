@@ -187,4 +187,24 @@ public sealed partial class EvidenceToolsTests
         Assert.Equal("refused", (string)mark["state"]!);
         Assert.Equal("allow_list", (string)mark["refused_because"]!);
     }
+
+    /// <summary>A site put behind a proxy after its requests were read never counts, and the answer says how many were left out.</summary>
+    [Fact]
+    public void ASiteBehindAProxyNowIsLeftOutAndTheAnswerSaysSo()
+    {
+        Seed(extra: SeedWeb);
+        var before = Ok(Tools().WebSummary("24h"))["result"]!["web_block_list"]!;
+        Assert.Equal(1, (int)before["listed"]!);
+        Assert.Equal(0, (int)before["sites_behind_a_proxy_left_out"]!);
+
+        using (var store = EvidenceStore.OpenForWriting(DbPath))
+            new EvidenceSettings(store).Set(WebSettings.ProxiedSites, """["wordpress-one.example"]""", "operator", "behind a CDN", Now);
+
+        var tools = Tools();
+        var after = Ok(tools.WebSummary("24h"))["result"]!["web_block_list"]!;
+        Assert.Equal(0, (int)after["listed"]!);
+        Assert.Equal(1, (int)after["sites_behind_a_proxy_left_out"]!);
+        Assert.Contains("never count toward web_block_list", Ok(tools.WebSummary("24h")).ToJsonString(), StringComparison.Ordinal);
+        Assert.Equal("not_listed", (string)Ok(tools.AddressReport("203.0.113.7", "24h"))["result"]!["web_block_list"]!["this_address"]!["state"]!);
+    }
 }

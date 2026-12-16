@@ -196,6 +196,21 @@ public sealed partial class WebEvidenceQueries
     /// <summary>Every site the sensor knows, by site ID, with the state of its log.</summary>
     public IReadOnlyList<WebSiteCoverage> Sites() => Sites(null);
 
+    /// <summary>
+    /// The sites behind a proxy now: marked so by the sensor, or named in <c>http.proxied_sites</c> as IIS compares names.
+    /// </summary>
+    /// <remarks>
+    /// A request keeps the mark it was written with, and the sensor reads the setting again only within 15 minutes. A site
+    /// added to it late would still count its earlier requests toward the web block list, and its proxy's address could be
+    /// listed: every visitor coming through it would lose every site. The list and the confirmation that turns its refresh
+    /// on both ask this, so they cannot disagree (ADR 0014, amendment 10).
+    /// </remarks>
+    public IReadOnlyList<long> ProxiedNow()
+    {
+        var names = WebSettings.Read(new EvidenceSettings(store));
+        return [.. Sites().Where(site => site.Proxied || names.Contains(site.Name)).Select(site => site.SiteId)];
+    }
+
     private IReadOnlyList<WebSiteCoverage> Sites(SqliteTransaction? transaction)
     {
         using var command = store.Command("""

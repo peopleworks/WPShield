@@ -588,6 +588,24 @@ tiene:
   `wpshield proposals --web` y nunca escribe el comando del firewall. La divulgación y el ADR 0010, enmienda 8, dicen
   qué sale. Una pregunta guiada, **Lista de bloqueo web**, se la pide al analista.
 
+## Enmienda 10 - un sitio detrás de un proxy ahora nunca cuenta (2026-12-15, de la evaluación de diciembre)
+
+El log de un sitio detrás de una CDN o de un proxy muestra la dirección del proxy, y por eso existe
+`http.proxied_sites`. El sensor marca cada petición con lo que decía el ajuste al escribirla, y la lista leía solo esa
+marca. Un sitio añadido tarde conservaba sus peticiones anteriores durante toda la ventana de la lista,
+`proposals.web_days`, y un atacante que las hubiera enviado a través del proxy podía hacer que el proxy entrara en la
+lista: cada visitante que pasara por él perdería todos los sitios, y con la actualización automática del ADR 0016 nadie
+estaría mirando.
+
+- **La lista pregunta lo que es cierto ahora.** `WebEvidenceQueries.ProxiedNow` responde con todo sitio que el sensor
+  marca como detrás de un proxy y todo sitio nombrado en `http.proxied_sites`, leído al construir la lista, por nombre
+  como lo compara IIS. `WebBlockQueries` deja fuera esos sitios, y la confirmación que enciende la actualización
+  automática los muestra como que nunca cuentan, así que las dos no pueden discrepar. Un sitio que sale del ajuste
+  mantiene fuera sus peticiones marcadas, la dirección segura. Una dirección que entró en la lista solo por ese sitio
+  sale de la regla la próxima vez que se aplique la lista.
+- **Lo dice.** La pestaña, `wpshield proposals --web` y `web_block_list` (`sites_behind_a_proxy_left_out`) dicen
+  cuántos sitios quedaron fuera. Sin tabla, sin migración y sin ajuste nuevo: las filas guardadas conservan su marca.
+
 ## Revisar esta decisión
 
 - Tras el primer mes de propuestas en el servidor real: comparar lo propuesto con lo que el operador
