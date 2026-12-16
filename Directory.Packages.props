@@ -26,6 +26,13 @@
     <PackageVersion Include="Anthropic" Version="13.14.0" />
     <PackageVersion Include="OpenAI" Version="2.15.0" />
     <PackageVersion Include="Spectre.Console" Version="0.57.2" />
+    <!--
+      MailKit (MIT), referenced only by WPShield.Cli for the mail signal of ADR 0017: 'wpshield notify' sends a bare
+      signal through the operator's own SMTP server, with TLS on 465 or STARTTLS on 587. Never the gateway service.
+      ProtectedData keeps that server's password encrypted for this machine (DPAPI).
+    -->
+    <PackageVersion Include="MailKit" Version="5.1.0" />
+    <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
     <PackageVersion Include="QuestPDF" Version="2024.12.3" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
     <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.15" />
