@@ -87,8 +87,9 @@ blocks or unblocks.
 - `web_summary` gives the counts: listed, listed and not yet in the rule, watching, refused by reason.
 - The other two give each address's state, `listed`, `watching`, `refused` or `not_listed`, and `in_rule`:
   whether the `WPShield web` rule named it at the last firewall reading. **Named is not blocked:**
-  `blocked_by_web_rule` is `yes` only when that one rule was also on and still a TCP 80 and 443 block,
-  `no` when it was off, and `unknown` otherwise. `web_summary` counts the listed ones it blocked as
+  `blocked_by_web_rule` is `yes` only on a current reading where that one rule was also on and still a
+  TCP 80 and 443 block, or where an enabled rule blocks every address; `no` when it was off; `unknown`
+  otherwise, an old reading included. `web_summary` counts the listed ones it blocked as
   `listed_blocked_by_web_rule`.
 - The rule's state is `on`, `off`, `not_created` or `unknown`. `not_created`, and `in_rule` `no`, are said
   only on a current, complete reading.

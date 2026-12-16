@@ -651,12 +651,14 @@ modelo, más de lo que decía la evidencia. Los tres se corrigen juntos:
 
 - **Nombrada no es bloqueada.** `in_rule` dice si `WPShield web` nombra una dirección, también con la regla apagada, pero la
   nota y las instrucciones leían `in_rule: yes` como "ya bloqueada". `web_block_list` gana `blocked_by_web_rule` por
-  dirección y `listed_blocked_by_web_rule` en el resumen: `yes` solo cuando esa única regla estaba encendida y seguía siendo
-  un bloqueo de TCP 80 y 443, `no` cuando estaba apagada, `unknown` en otro caso. Las instrucciones nombran ahora ese campo,
+  dirección y `listed_blocked_by_web_rule` en el resumen: `yes` solo en una lectura al día, con esa única regla encendida y siendo
+  todavía un bloqueo de TCP 80 y 443, o con una regla encendida sobre todas las direcciones; `no` cuando estaba apagada;
+  `unknown` en otro caso, también con una lectura antigua. Las instrucciones nombran ahora ese campo,
   y dicen que una regla apagada no bloquea nada.
 - **El aviso nombra lo que lleva un hallazgo web.** Con `mcp.detailed_records` en false, el aviso decía que no salían
   registros sueltos. Los hallazgos web sí salen, uno por uno, con su hora, el número del sitio en IIS, la dirección, el
-  método, el estado, la puntuación y las reglas, pero sin nombres de sitio, rutas ni agentes de usuario. El aviso, la
+  método, el estado, la puntuación y las reglas, si se leyeron en vivo o detrás de un proxy y si la dirección nunca cuenta
+  en contra, pero sin nombres de sitio, rutas ni agentes de usuario. El aviso, la
   descripción del ajuste y las dos guías lo dicen ahora, y una prueba ata los campos nombrados a los que lleva una respuesta.
 - **Una respuesta cortada está incompleta.** Una respuesta anterior cuyo texto se cortó al guardarse llegaba completa a una
   pregunta de seguimiento. Ahora lleva el mismo aviso que una ejecución que llegó a un límite.

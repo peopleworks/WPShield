@@ -48,8 +48,8 @@ checks that never happened.
 
 `WebBlockRule.Holds` checks whether `WPShield web` names an address, also when the rule is off, and the answer said so in
 `in_rule`. The note and the instructions read `in_rule: yes` as "already blocked on TCP 80 and 443". Answers now carry
-`blocked_by_web_rule`: `yes` only with that one rule on and still a TCP 80 and 443 block, `no` with it off, `unknown`
-otherwise. The analyst is told that a rule that is off blocks nothing.
+`blocked_by_web_rule`: `yes` only on a current reading with that one rule on and still a TCP 80 and 443 block, `no` with it
+off, `unknown` otherwise, an old reading included. The analyst is told that a rule that is off blocks nothing.
 
 | Situation | What the operator should read |
 | --- | --- |
@@ -72,7 +72,8 @@ on top of the report; a verified serious signal stays visible beside the limitat
 ### P1 · What the disclosure says (fixed)
 
 With `mcp.detailed_records` false, the disclosure said that no single records leave. Web findings do, one by one, with their
-time, IIS site number, address, method, status, score and rules, without site names, paths or user agents. The disclosure,
+time, IIS site number, address, method, status, score and rules, whether they were read live or behind a proxy and whether
+the address is never counted against, without site names, paths or user agents. The disclosure,
 the setting's description and the guides now say so, and a test ties the fields the disclosure names to the fields a web
 finding carries. A profile that sends only aggregates to a remote provider remains a proposal.
 

@@ -35,8 +35,9 @@ internal sealed partial class EvidenceTools
         "desktop's Web block list also refuse this host's own addresses and any address holding a Remote Desktop session, " +
         "read live, and may list fewer. in_rule says whether the rule named the address at the last firewall reading: yes, " +
         "no, or unknown when that reading is not current and complete. Named is not blocked: blocked_by_web_rule is yes " +
-        "only when that one rule was also on and still a TCP 80 and 443 block, no when the rule was off or did not name it, " +
-        "and unknown otherwise; listed_blocked_by_web_rule counts the listed addresses it blocked. automatic_refresh is the operator's " +
+        "only on a current reading where that one rule was on and still a TCP 80 and 443 block, or where an enabled rule " +
+        "blocks every address; no when the rule was off or did not name it; unknown otherwise, an old reading included. " +
+        "listed_blocked_by_web_rule counts the listed addresses it blocked. automatic_refresh is the operator's " +
         "own switch: on means the desktop applies the list by itself every 15 minutes, but only while it is open as " +
         "administrator, which this answer cannot see, so never say that it is working: judge it by the rule's state and " +
         "listed_not_in_rule, and send the operator to the command center, which shows the last check. off means the list " +
@@ -59,18 +60,26 @@ internal sealed partial class EvidenceTools
         /// <summary>
         /// Whether the rule blocked the address on TCP 80 and 443 at that reading. Named is not blocked: a rule that is off,
         /// or one that is no longer a TCP 80 and 443 block, names addresses it does not block there. Several rules with the
-        /// name are unknown, because which of them names the address is not kept.
+        /// name are unknown, because which of them names the address is not kept. A rule on every address blocks everyone,
+        /// named or not.
         /// </summary>
-        public string BlockedByRule(WebBlockEntry entry) => !entry.InRule ? InRule(entry) : Blocking switch
-        {
-            true => "yes",
-            false => "no",
-            null => "unknown"
-        };
+        public string BlockedByRule(WebBlockEntry entry) =>
+            Rule is { EveryAddress: true } ? Blocking == true ? "yes" : "unknown"
+            : !entry.InRule ? InRule(entry)
+            : Blocking switch
+            {
+                true => "yes",
+                false => "no",
+                null => "unknown"
+            };
 
-        /// <summary>Whether the rule blocks what it names: on, one rule, still a TCP 80 and 443 block. Null when unsure.</summary>
-        public bool? Blocking => Rule switch
+        /// <summary>
+        /// Whether the rule blocks what it names, on a reading that is current: on, one rule, still a TCP 80 and 443 block.
+        /// An old reading says nothing about now, so it is null, as is anything unsure.
+        /// </summary>
+        public bool? Blocking => !Index.Complete ? null : Rule switch
         {
+            { Exists: true, EveryAddress: true, Shaped: true } => true,
             { Exists: true, Enabled: false } => false,
             { Exists: true, Enabled: true, Shaped: true, Rules: 1 } => true,
             _ => null
@@ -112,7 +121,7 @@ internal sealed partial class EvidenceTools
         node["listed_in_rule"] = listed.Count(entry => entry.InRule);
         node["listed_blocked_by_web_rule"] = reading.Blocking switch
         {
-            true => listed.Count(entry => entry.InRule),
+            true => reading.Rule is { EveryAddress: true } ? listed.Length : listed.Count(entry => entry.InRule),
             false => 0,
             null => reading.Rule is { Exists: false } && reading.Conclusive ? 0 : null
         };

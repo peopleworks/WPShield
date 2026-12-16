@@ -49,8 +49,8 @@ convincente parece apoyarse en comprobaciones que nunca ocurrieron.
 
 `WebBlockRule.Holds` comprueba si `WPShield web` nombra una dirección, también con la regla apagada, y la respuesta lo decía
 en `in_rule`. La nota y las instrucciones leían `in_rule: yes` como "ya bloqueada en TCP 80 y 443". Las respuestas llevan
-ahora `blocked_by_web_rule`: `yes` solo con esa única regla encendida y siendo todavía un bloqueo de TCP 80 y 443, `no` con
-ella apagada, `unknown` en otro caso. Al analista se le dice que una regla apagada no bloquea nada.
+ahora `blocked_by_web_rule`: `yes` solo en una lectura al día con esa única regla encendida y siendo todavía un bloqueo de
+TCP 80 y 443, `no` con ella apagada, `unknown` en otro caso, también con una lectura antigua. Al analista se le dice que una regla apagada no bloquea nada.
 
 | Situación | Lo que debe leer el operador |
 | --- | --- |
@@ -73,8 +73,8 @@ impide el "BIEN" y se dice arriba del informe; una señal grave comprobada sigue
 ### P1 · Lo que dice el aviso (corregido)
 
 Con `mcp.detailed_records` en false, el aviso decía que no salen registros sueltos. Los hallazgos web sí salen, uno por uno,
-con su hora, el número del sitio en IIS, la dirección, el método, el estado, la puntuación y las reglas, sin nombres de sitio,
-rutas ni agentes de usuario. El aviso, la descripción del ajuste y las guías lo dicen ahora, y una prueba ata los campos que
+con su hora, el número del sitio en IIS, la dirección, el método, el estado, la puntuación y las reglas, si se leyeron en
+vivo o detrás de un proxy y si la dirección nunca cuenta en contra, sin nombres de sitio, rutas ni agentes de usuario. El aviso, la descripción del ajuste y las guías lo dicen ahora, y una prueba ata los campos que
 nombra el aviso a los que lleva un hallazgo web. Un perfil que envíe solo agregados a un proveedor remoto sigue como
 propuesta.
 

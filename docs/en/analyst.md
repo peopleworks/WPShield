@@ -280,7 +280,7 @@ host](mcp-server.md#what-leaves-the-host)), so `mcp.detailed_records` decides fo
 
 | `mcp.detailed_records` | Sent to the provider |
 | --- | --- |
-| `false` (default) | Counts, source addresses and their networks, timelines, coverage (with how many SQL Server instances run and how many do not write their failed logins, never their names), block decisions, settings, and your address labels - which name your own addresses; and each web finding on its own, with its time, IIS site number, address, method, status, score and rules |
+| `false` (default) | Counts, source addresses and their networks, timelines, coverage (with how many SQL Server instances run and how many do not write their failed logins, never their names), block decisions, settings, and your address labels - which name your own addresses; and each web finding on its own, with its time, IIS site number, address, method, status, score and rules, whether it was read live or behind a proxy, and whether the address is never counted against |
 | `true` | All of the above, plus the account names that were tried (real accounts on this server among them), single attempts and events, and who requested each decision and who changed each setting |
 
 The host tools follow `mcp.host_details`, which is separate and also `false` by default: without it

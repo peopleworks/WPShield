@@ -156,8 +156,8 @@ public sealed class ReportRendererTests
         var detailed = string.Join("\n", ProviderDisclosure.Lines("anthropic", null, detailedRecords: true, spanish));
 
         string[] carried = spanish
-            ? ["uno por uno", "hora", "número del sitio", "dirección", "método", "estado", "puntuación", "reglas"]
-            : ["one by one", "time", "site number", "address", "method", "status", "score", "rules"];
+            ? ["uno por uno", "hora", "número del sitio", "dirección", "método", "estado", "puntuación", "reglas", "en vivo", "detrás de un proxy", "nunca cuentan en contra"]
+            : ["one by one", "time", "site number", "address", "method", "status", "score", "rules", "read live", "behind a proxy", "never counted against"];
         foreach (var field in carried) Assert.Contains(field, withheld, StringComparison.Ordinal);
         Assert.Contains(spanish ? "sin nombres de sitio, rutas ni agentes de usuario" : "without site names, paths or user agents", withheld, StringComparison.Ordinal);
         Assert.Contains(spanish ? "las rutas y agentes de usuario de los hallazgos web" : "the paths and user agents of web findings", detailed, StringComparison.Ordinal);

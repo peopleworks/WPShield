@@ -89,8 +89,9 @@ del [ADR 0014, enmiendas 8 y 9](adr/0014-analisis-y-propuestas.md) sobre su prop
   motivo.
 - Las otras dos dan el estado de cada dirección, `listed`, `watching`, `refused` o `not_listed`, e
   `in_rule`: si la regla `WPShield web` la nombraba en la última lectura del firewall. **Nombrada no es
-  bloqueada:** `blocked_by_web_rule` vale `yes` solo cuando esa única regla además estaba encendida y
-  seguía siendo un bloqueo de TCP 80 y 443, `no` cuando estaba apagada, y `unknown` en otro caso.
+  bloqueada:** `blocked_by_web_rule` vale `yes` solo en una lectura al día donde esa única regla además estaba
+  encendida y seguía siendo un bloqueo de TCP 80 y 443, o donde una regla encendida bloquea todas las
+  direcciones; `no` cuando estaba apagada; `unknown` en otro caso, también con una lectura antigua.
   `web_summary` cuenta las de la lista que bloqueaba como `listed_blocked_by_web_rule`.
 - El estado de la regla es `on`, `off`, `not_created` o `unknown`. `not_created`, e `in_rule` en `no`,
   solo se dicen con una lectura actual y completa.
