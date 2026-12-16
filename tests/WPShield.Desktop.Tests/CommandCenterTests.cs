@@ -202,7 +202,7 @@ public sealed class CommandCenterTests
             var writer = new EvidenceWriter(store);
             // Recording starts the given hours after the day before the logon began.
             writer.BeginCoverage(EvidenceWriter.RawSource, Now.AddHours(-25 + unrecordedHours), Now);
-            writer.Append([.. Enumerable.Range(1, failures).Select(i => new AuthFailure(Now.AddHours(-1).AddMinutes(-10 * i),
+            writer.Append([.. Enumerable.Range(1, failures).Select(i => new AuthFailure(Now.AddHours(-1).AddMinutes(-10.0 * i),
                 AttemptPairing.SecurityChannel, IPAddress.Parse("203.0.113.7"), null, "fixture-account", "bad-password", 10, i))]);
             new HostFactsWriter(store).Write(HostFactReading.Of(HostFacts.Sessions, null, Now.AddMinutes(-5), new HostSessions([],
                 [new HostRdpLogon(Now.AddHours(-1), @"HOST\operator", "203.0.113.7", "logon")])));

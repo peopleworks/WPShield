@@ -71,7 +71,7 @@ public sealed class HostCommandTests : IDisposable
     {
         store.Covered(Now.AddHours(-30), Now);
         // Six failures, twenty minutes apart, in the two hours before the logon.
-        store.Append([.. Enumerable.Range(1, 6).Select(i => store.Failure(60 + 20 * i, "203.0.113.7"))]);
+        store.Append([.. Enumerable.Range(1, 6).Select(i => store.Failure(60 + 20.0 * i, "203.0.113.7"))]);
         Logons(new HostRdpLogon(Now.AddHours(-1), @"HOST\operator", "203.0.113.7", "logon"),
             new HostRdpLogon(Now.AddHours(-29), @"HOST\operator", "198.51.100.20", "reconnect"));
 
