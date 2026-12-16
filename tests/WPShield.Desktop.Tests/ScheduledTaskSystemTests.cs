@@ -16,10 +16,9 @@ internal sealed class ScheduledTaskFactAttribute : FactAttribute
 {
     public ScheduledTaskFactAttribute()
     {
+        // Asked for and not elevated is a failure, never a skip: a step that skips its only test is green and proves nothing.
         if (Environment.GetEnvironmentVariable("WPSHIELD_SCHEDULED_TASK_TEST") != "1")
-            Skip = "Creates a scheduled task and an evidence store: only on a disposable computer (WPSHIELD_SCHEDULED_TASK_TEST=1).";
-        else if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
-            Skip = "Creating a task that runs as SYSTEM needs administrator rights.";
+            Skip = "Creates a scheduled task, an evidence store and a firewall rule: only on a disposable computer (WPSHIELD_SCHEDULED_TASK_TEST=1).";
     }
 }
 
@@ -34,6 +33,8 @@ public sealed class ScheduledTaskSystemTests
     [ScheduledTaskFact]
     public void TaskSchedulerRunsTheProgramAsSystemWithNoWindowAndReadsItsCode()
     {
+        Assert.True(new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator),
+            "Creating a task that runs as SYSTEM needs administrator rights.");
         var built = AppContext.BaseDirectory;
         var safe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WPShield Desktop CI");
         // Under the drive's root every user may change a new folder, which is the case the program must refuse.
@@ -68,6 +69,22 @@ public sealed class ScheduledTaskSystemTests
             Assert.Equal((int)RefreshExit.NeedsYou, RunOnce(program));
             Assert.DoesNotContain(new WindowsFirewallRules().Read().Policy!.Rules, WebBlockRule.Is);
 
+            // A rule WPShield made, an address the list now holds and a log read now: SYSTEM reads the store, the firewall, the
+            // Remote Desktop sessions and the logons, and replaces the rule's addresses.
+            var now = DateTimeOffset.UtcNow;
+            using (var writable = EvidenceStore.OpenForWriting(EvidenceStore.DefaultPath))
+            {
+                new WebEvidenceWriter(writable).Write(new WebBatch([Finding(now, "/.env", "EXPOSE-PATH-001"), Finding(now, "/.git/config", "EXPOSE-PATH-002")],
+                    [], [], []));
+                new EvidenceWriter(writable).BeginCoverage("iis-w3svc4", now.AddHours(-2), now.AddMinutes(10), "collected");
+            }
+            PowerShell(ProposalCommands.ForWebRule([Before], now, 90, 7).Apply);
+            var policy = new WindowsFirewallRules().Read().Policy!;
+            var expected = (policy.ActiveProfiles & policy.Disabled) != 0 ? RefreshExit.NeedsYou : RefreshExit.UpToDate;
+            Assert.Equal((int)expected, RunOnce(program));
+            Assert.True(WebBlockRule.HoldsExactly(Assert.Single(new WindowsFirewallRules().Read().Policy!.Rules, WebBlockRule.Is).RemoteAddresses, [Listed]),
+                "The task did not put the list into the rule.");
+
             PowerShell(WebRefreshTask.Delete);
             Assert.Equal(TaskFound.Missing, WebRefreshTask.Read(program).Found);
 
@@ -80,6 +97,7 @@ public sealed class ScheduledTaskSystemTests
         finally
         {
             PowerShell($"Unregister-ScheduledTask -TaskName '{WebRefreshTask.Name}' -Confirm:$false -ErrorAction SilentlyContinue", check: false);
+            PowerShell($"Remove-NetFirewallRule -DisplayName '{WebBlockRule.Name}' -ErrorAction SilentlyContinue", check: false);
             // Best effort: a failure to clean up must not hide the assertion that failed.
             foreach (var folder in (string[])[safe, open])
                 Quietly(() => { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); });
@@ -100,6 +118,13 @@ public sealed class ScheduledTaskSystemTests
         {
         }
     }
+
+    private const string Before = "203.0.113.7";
+    private const string Listed = "203.0.113.50";
+
+    /// <summary>One of two requests for different secrets from one address: enough to list it.</summary>
+    private static WebFinding Finding(DateTimeOffset now, string path, string rule) =>
+        new(now.AddMinutes(-30), 4, Listed, "GET", path, 404, [new WebHit(rule, 100)], "agent", true, false, null);
 
     /// <summary>The folder and every folder above it, deepest first, so that only those this test made are removed.</summary>
     private static IEnumerable<string> Ancestors(string folder)

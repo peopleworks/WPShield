@@ -298,9 +298,12 @@ su programa.
 comprobación de la carpeta en cada caso anterior, la línea y las palabras de la ventana. En el equipo de CI, la tarea se
 crea, en un paso propio, con la línea que muestra la ventana y corre el programa como SYSTEM en la sesión 0. Sin almacén
 termina con el código 4. Con un almacén en su ruta predeterminada y el interruptor apagado termina con el código 1, y con el
-interruptor encendido y sin regla con el código 2, sin crear ninguna: SYSTEM lee el almacén y el firewall. El mismo
-programa, copiado donde cualquier usuario puede cambiarlo, termina con el código 5. Ninguna prueba
-demuestra que SYSTEM y el escritorio de un administrador se turnen, y la tarea aún no ha corrido en ningún servidor.
+interruptor encendido y sin regla con el código 2, sin crear ninguna. Con una regla hecha por WPShield, una dirección que
+el almacén lista y un registro leído ahora, pone la lista en la regla: SYSTEM lee el almacén, el firewall, las sesiones de
+Escritorio remoto y los inicios de sesión, y escribe la regla. El mismo programa, copiado donde cualquier usuario puede
+cambiarlo, termina con el código 5. Ninguna prueba
+demuestra que SYSTEM y el escritorio de un administrador se turnen, ni que el disparador siga funcionando después de
+reiniciar, y la tarea aún no ha corrido en ningún servidor.
 
 ## Cuándo revisar esta decisión
 

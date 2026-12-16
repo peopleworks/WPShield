@@ -446,8 +446,8 @@ that address blocked from the sites for about a week.
 gives SYSTEM to anybody who can replace that program. WPShield never creates the task: the confirmation shows the line
 that does only when nobody but administrators can change the program, its folder and every folder above it, and every
 run checks again and writes nothing when that fails. What remains: a program somebody already replaced does not run that
-check, and a task left behind after the program is removed names a path that only an administrator may create again
-only for as long as the folders above keep the permissions the check saw. The operator removes the task first.
+check, and a task left behind after the program is removed names a path that stays an administrator's to create again
+for as long as the folders above keep the permissions the check saw. The operator removes the task first.
 
 **Unmitigated.** Availability is the honest gap. If the gateway stops, traffic through it stops. ADR
 0001 chose the IIS-with-ARR path over WPShield owning ports 80 and 443 **specifically** because bypass

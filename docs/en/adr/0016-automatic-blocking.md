@@ -284,9 +284,11 @@ proves nothing, so the daily review keeps showing it. The operator can tell it i
 **How it is tested.** These are tested in memory: the codes, the order of the checks, the time limit, the folder check in
 every case above, the line, and the window's words. On the CI runner, in a step of its own, the task is made with the line
 the window shows and runs the program as SYSTEM in session 0. With no store it ends with code 4. With a store at its default
-path and the switch off it ends with code 1, and with the switch on and no rule with code 2, creating none: SYSTEM reads the
-store and the firewall. The same program, copied where every user can change it, ends with code 5. No test proves that SYSTEM and an administrator's desktop take turns, and no
-server has run the task yet.
+path and the switch off it ends with code 1, and with the switch on and no rule with code 2, creating none. With a rule
+WPShield made, an address the store lists and a log read now, it puts the list into the rule: SYSTEM reads the store, the
+firewall, the Remote Desktop sessions and the logons, and writes the rule. The same program, copied where every user can
+change it, ends with code 5. No test proves that SYSTEM and an administrator's desktop take turns, or that the trigger
+keeps firing after a restart, and no server has run the task yet.
 
 ## Revisiting this decision
 

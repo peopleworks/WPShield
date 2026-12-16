@@ -595,6 +595,23 @@ public sealed class WebRefreshTests
 
     private const string Program = @"C:\Program Files\WPShield Desktop\WPShield.Desktop.exe";
 
+    /// <summary>What turning it on says follows the task the window shows: there, to create, or not offered at all.</summary>
+    [Theory]
+    [InlineData("ours", true, "The scheduled task shown above also applies the list while WPShield is closed.")]
+    [InlineData("missing", true, "or create the scheduled task shown above: you can disconnect Remote Desktop, but without the task do not sign out.")]
+    [InlineData("missing", false, "Leave WPShield open as administrator: you can disconnect Remote Desktop, but do not sign out.")]
+    [InlineData("other", true, "Leave WPShield open as administrator: you can disconnect Remote Desktop, but do not sign out.")]
+    public Task WhatTurningItOnSaysFollowsTheTask(string found, bool safe, string said) =>
+        Confirmation(new FakeFirewall { Rules = { Made([Old]) } }, Listed(Old, New), false, async (window, _, _) =>
+        {
+            window.AutomaticChoice.IsChecked = true;
+            await window.ApplyAsync();
+
+            Assert.Contains(said, window.Status.Text, StringComparison.Ordinal);
+        }, task: () => new(Program,
+            safe ? new(@"C:\Program Files\WPShield Desktop") : new(@"C:\Tools\WPShield", "writable", @"C:\Tools\WPShield", "S-1-5-32-545"),
+            new(found switch { "ours" => TaskFound.Ours, "missing" => TaskFound.Missing, _ => TaskFound.Other })));
+
     [Fact]
     public Task AnUnreadableStoreIsNeverShownAsOff() =>
         DesktopDispatcher.RunAsync(async () =>
