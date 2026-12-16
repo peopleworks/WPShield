@@ -142,6 +142,28 @@ public sealed class ReportRendererTests
         Assert.Contains("never blocks", text, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Without detail, web findings still leave one by one. The disclosure names every field a web finding carries then
+    /// (EvidenceToolsTests.WebFindingsGiveIdsAndCountsButWithholdPathsByDefault checks the answer has no other), and never
+    /// claims that only aggregates leave.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheDisclosureNamesWhatAWebFindingCarries(bool spanish)
+    {
+        var withheld = string.Join("\n", ProviderDisclosure.Lines("anthropic", null, detailedRecords: false, spanish));
+        var detailed = string.Join("\n", ProviderDisclosure.Lines("anthropic", null, detailedRecords: true, spanish));
+
+        string[] carried = spanish
+            ? ["uno por uno", "hora", "número del sitio", "dirección", "método", "estado", "puntuación", "reglas", "en vivo", "detrás de un proxy", "nunca cuentan en contra"]
+            : ["one by one", "time", "site number", "address", "method", "status", "score", "rules", "read live", "behind a proxy", "never counted against"];
+        foreach (var field in carried) Assert.Contains(field, withheld, StringComparison.Ordinal);
+        Assert.Contains(spanish ? "sin nombres de sitio, rutas ni agentes de usuario" : "without site names, paths or user agents", withheld, StringComparison.Ordinal);
+        Assert.Contains(spanish ? "las rutas y agentes de usuario de los hallazgos web" : "the paths and user agents of web findings", detailed, StringComparison.Ordinal);
+        Assert.DoesNotContain(spanish ? "ni registros sueltos" : "no single records", withheld, StringComparison.Ordinal);
+    }
+
     /// <summary>ADR 0014, amendment 6: whether your own rules block an address leaves; the rules' names only with host details.</summary>
     [Theory]
     [InlineData(false, "whether your own firewall rules already block them", "the names of your firewall rules", false)]

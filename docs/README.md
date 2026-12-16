@@ -17,6 +17,8 @@ Usa este índice para encontrar las guías del operador y las referencias técni
 | Topic · Tema | English | Español |
 | --- | --- | --- |
 | First week on a server · Primera semana en un servidor | [From preflight to reviewing Monitor decisions](en/first-week.md) | [De la verificación previa a la revisión de decisiones en Monitor](es/primera-semana.md) |
+| Security assessment · Evaluación de seguridad | [Protection and threat detection priorities](en/security-priorities.md) | [Prioridades de protección y detección de amenazas](es/prioridades-de-seguridad.md) |
+| Inbound mail assessment · Evaluación del correo entrante | [What WPShield covers and what it does not](en/inbound-mail-coverage.md) | [Qué cubre WPShield y qué no](es/cobertura-correo-entrante.md) |
 | Operator experience research | [NETworkManager evaluation](en/networkmanager-evaluation.md) | [Evaluación de NETworkManager](es/evaluacion-networkmanager.md) |
 | Windows service protection | [RdpGuard comparison and benchmark plan](en/host-protection-benchmark.md) | [Comparación con RdpGuard y plan de evaluación](es/evaluacion-proteccion-servidor.md) |
 | Offline IIS login evidence | [Read a W3C log by site](en/iis-login-evidence.md) | [Verificar accesos IIS por sitio](es/evidencia-accesos-iis.md) |
@@ -42,6 +44,7 @@ Usa este índice para encontrar las guías del operador y las referencias técni
 | Offline policy preview · Vista previa offline | [Policy preview](en/policy-preview.md) | [Vista previa de políticas](es/vista-previa-politicas.md) |
 | MCP server · Servidor MCP | [Ask an assistant about the evidence](en/mcp-server.md) | [Preguntarle a un asistente por la evidencia](es/servidor-mcp.md) |
 | AI analyst · Analista de IA | [An AI analyst over the evidence](en/analyst.md) | [Un analista de IA sobre la evidencia](es/analista.md) |
+| AI analyst assessment · Evaluación del analista de IA | [Reliability, privacy and acceptance tests](en/ai-analyst-assessment.md) | [Fiabilidad, privacidad y pruebas de aceptación](es/evaluacion-analista-ia.md) |
 | TelltaleDNS evaluation (proposal) · Evaluación (propuesta) | [Evaluation](en/telltaledns-evaluation.md) | [Evaluación](es/evaluacion-telltaledns.md) |
 | Reader-1 evaluation plan (proposal) · Plan de evaluación (propuesta) | [Evaluation plan](en/reader-1-evaluation-plan.md) | [Plan de evaluación](es/plan-evaluacion-reader-1.md) |
 | ADR 0001 — production traffic path · Ruta de tráfico en producción | [Production traffic path](en/adr/0001-production-traffic-path.md) | [Ruta de tráfico en producción](es/adr/0001-ruta-de-trafico-en-produccion.md) |

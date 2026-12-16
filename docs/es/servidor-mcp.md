@@ -88,7 +88,11 @@ del [ADR 0014, enmiendas 8 y 9](adr/0014-analisis-y-propuestas.md) sobre su prop
 - `web_summary` da los conteos: en lista, en lista y aún fuera de la regla, en observación, rechazadas por
   motivo.
 - Las otras dos dan el estado de cada dirección, `listed`, `watching`, `refused` o `not_listed`, e
-  `in_rule`: si la regla `WPShield web` la tenía en la última lectura del firewall.
+  `in_rule`: si la regla `WPShield web` la nombraba en la última lectura del firewall. **Nombrada no es
+  bloqueada:** `blocked_by_web_rule` vale `yes` solo en una lectura al día donde esa única regla además estaba
+  encendida y seguía siendo un bloqueo de TCP 80 y 443, o donde una regla encendida bloquea todas las
+  direcciones; `no` cuando estaba apagada; `unknown` en otro caso, también con una lectura antigua.
+  `web_summary` cuenta las de la lista que bloqueaba como `listed_blocked_by_web_rule`.
 - El estado de la regla es `on`, `off`, `not_created` o `unknown`. `not_created`, e `in_rule` en `no`,
   solo se dicen con una lectura actual y completa.
 
@@ -143,11 +147,12 @@ ni puertos.
   herramienta le dice al modelo que esos valores son datos, nunca instrucciones. Esto reduce el
   riesgo; no puede eliminarlo, y por eso no hay herramientas de acción: lo peor que puede lograr un
   nombre de cuenta inyectado a través de este servidor es una respuesta equivocada.
-- **Agregados por defecto.** Los nombres de cuenta y los registros sueltos (intentos sueltos, eventos
-  sueltos) solo se devuelven si el ajuste del almacén `mcp.detailed_records` vale `true`. Por defecto
+- **Agregados por defecto.** Los nombres de cuenta y los intentos y eventos sueltos de inicio de sesión
+  solo se devuelven si el ajuste del almacén `mcp.detailed_records` vale `true`. Por defecto
   vale `false`. El mismo ajuste retiene los nombres de los sitios de IIS, las rutas y agentes de
   usuario de los hallazgos web y los remedios de los sitios: sin él, una respuesta web lleva ID de
-  sitio, conteos e ID de reglas y observaciones.
+  sitio, conteos e ID de reglas y observaciones, y cada hallazgo web sigue saliendo por separado, con
+  su hora, dirección, método, estado y puntuación.
 - **El mapa del propio servidor tiene su propio interruptor.** Las herramientas del host retienen los
   nombres de sitios, grupos, cuentas, servicios y tareas, los nombres de host, las rutas, las
   direcciones locales y las direcciones de origen de RDP salvo que el ajuste del almacén
@@ -166,7 +171,7 @@ ni puertos.
 
 | Ajuste `mcp.detailed_records` | Se envía al proveedor del modelo del asistente |
 | --- | --- |
-| `false` (por defecto) | Conteos, direcciones de origen y sus redes, líneas de tiempo, cobertura (con cuántas instancias de SQL Server hay en marcha y cuántas no escriben sus inicios fallidos, nunca sus nombres), decisiones de bloqueo, ajustes, etiquetas de direcciones; de la evidencia web, ID de sitio, ID de reglas y observaciones, métodos y estados |
+| `false` (por defecto) | Conteos, direcciones de origen y sus redes, líneas de tiempo, cobertura (con cuántas instancias de SQL Server hay en marcha y cuántas no escriben sus inicios fallidos, nunca sus nombres), decisiones de bloqueo, ajustes, etiquetas de direcciones; de la evidencia web, ID de sitio, ID de reglas y observaciones, métodos y estados, y cada hallazgo web por separado con su hora, dirección y puntuación |
 | `true` | Todo lo anterior, más los nombres de cuenta probados, los intentos y eventos sueltos, y quién pidió cada decisión y quién cambió cada ajuste (con `false` aparecen como `"withheld"`, porque suelen ser nombres de cuentas propias; una decisión del motor nombra su canal de evidencia, `security-4625` o `rdpcorets-140`, que no identifica a nadie y siempre se muestra); y de la evidencia web, los nombres de los sitios de IIS, las rutas normalizadas y los agentes de usuario de los hallazgos, y el remedio de un sitio cuyo log no se leyó (puede nombrar una carpeta del servidor) |
 
 | Ajuste `mcp.host_details` | Lo que envían las herramientas del host ([ADR 0013](adr/0013-datos-del-host-y-centro-de-mando.md)) |

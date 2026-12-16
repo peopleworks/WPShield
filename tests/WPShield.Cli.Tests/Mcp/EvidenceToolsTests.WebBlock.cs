@@ -104,11 +104,56 @@ public sealed partial class EvidenceToolsTests
         Assert.Equal("not_created", (string)none["rule"]!["state"]!);
         Assert.Equal(1, (int)none["listed_not_in_rule"]!);
 
-        // The rule holds the address, switched off: in the rule, and the rule is off.
+        // The rule holds the address, switched off: in the rule, and the rule is off. Named is not blocked.
         AddBlocks(Now.AddMinutes(-4), WebRuleOf("203.0.113.7", enabled: false));
         var held = Ok(Tools().AddressReport("203.0.113.7", "24h"))["result"]!["web_block_list"]!;
         Assert.Equal("yes", (string)held["this_address"]!["in_rule"]!);
+        Assert.Equal("no", (string)held["this_address"]!["blocked_by_web_rule"]!);
         Assert.Equal("off", (string)held["rule"]!["state"]!);
+        Assert.Equal(0, (int)Ok(Tools().WebSummary("24h"))["result"]!["web_block_list"]!["listed_blocked_by_web_rule"]!);
+
+        // Switched on, the same rule blocks it.
+        AddBlocks(Now.AddMinutes(-3), WebRuleOf("203.0.113.7", enabled: true));
+        var on = Ok(Tools().AddressReport("203.0.113.7", "24h"))["result"]!["web_block_list"]!;
+        Assert.Equal("yes", (string)on["this_address"]!["blocked_by_web_rule"]!);
+        Assert.Equal(1, (int)Ok(Tools().WebSummary("24h"))["result"]!["web_block_list"]!["listed_blocked_by_web_rule"]!);
+    }
+
+    /// <summary>An old reading never says blocked; a rule on every address blocks everyone, named or not.</summary>
+    [Fact]
+    public void AnOldReadingNeverSaysBlockedAndARuleOnEveryAddressBlocksEveryone()
+    {
+        Seed(extra: SeedWeb);
+        AddBlocks(Now.AddHours(-3), WebRuleOf("203.0.113.7", enabled: true));
+        var old = Ok(Tools().AddressReport("203.0.113.7", "24h"))["result"]!["web_block_list"]!;
+        Assert.Equal("yes", (string)old["this_address"]!["in_rule"]!);
+        Assert.Equal("unknown", (string)old["this_address"]!["blocked_by_web_rule"]!);
+        Assert.Null(Ok(Tools().WebSummary("24h"))["result"]!["web_block_list"]!["listed_blocked_by_web_rule"]);
+
+        AddBlocks(Now.AddMinutes(-5), WebRuleOf("*"));
+        Assert.Equal("yes", (string)Ok(Tools().AddressReport("203.0.113.7", "24h"))["result"]!["web_block_list"]!["this_address"]!["blocked_by_web_rule"]!);
+        var list = Ok(Tools().WebSummary("24h"))["result"]!["web_block_list"]!;
+        Assert.Equal((int)list["listed"]!, (int)list["listed_blocked_by_web_rule"]!);
+
+        // Off, a rule on every address blocks nobody.
+        AddBlocks(Now.AddMinutes(-4), WebRuleOf("*", enabled: false));
+        Assert.Equal("no", (string)Ok(Tools().AddressReport("203.0.113.7", "24h"))["result"]!["web_block_list"]!["this_address"]!["blocked_by_web_rule"]!);
+        Assert.Equal(0, (int)Ok(Tools().WebSummary("24h"))["result"]!["web_block_list"]!["listed_blocked_by_web_rule"]!);
+    }
+
+    /// <summary>A rule that is on but no longer a TCP 80 and 443 block, or two rules with the name, is never said to block.</summary>
+    [Fact]
+    public void ARuleThatChangedShapeIsNeverSaidToBlock()
+    {
+        Seed(extra: SeedWeb);
+        AddBlocks(Now.AddMinutes(-5), WebRuleOf("203.0.113.7", enabled: true) with { LocalPorts = "8080" });
+        var changed = Ok(Tools().AddressReport("203.0.113.7", "24h"))["result"]!["web_block_list"]!;
+        Assert.Equal("yes", (string)changed["this_address"]!["in_rule"]!);
+        Assert.Equal("unknown", (string)changed["this_address"]!["blocked_by_web_rule"]!);
+        Assert.Null(Ok(Tools().WebSummary("24h"))["result"]!["web_block_list"]!["listed_blocked_by_web_rule"]);
+
+        AddBlocks(Now.AddMinutes(-4), WebRuleOf("203.0.113.7", enabled: true), WebRuleOf("198.51.100.4", enabled: false));
+        Assert.Equal("unknown", (string)Ok(Tools().AddressReport("203.0.113.7", "24h"))["result"]!["web_block_list"]!["this_address"]!["blocked_by_web_rule"]!);
     }
 
     private void AddBlocks(DateTimeOffset at, params FirewallRule[] rules)

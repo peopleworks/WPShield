@@ -247,6 +247,11 @@ public sealed partial class EvidenceToolsTests
         Assert.Equal(100, (long)shell["score"]!);
         Assert.Contains(shell["rules"]!.AsArray(), r => (string)r! == WebObservationIds.PhpOutsideEntryPoints);
         Assert.Contains(findings, f => (string?)f!["never_counted_against"] == "allow-list");
+
+        // What leaves one by one without detail, and nothing else: the analyst's disclosure names each of these.
+        Assert.All(findings, f => Assert.Equal(
+            ["address", "live", "method", "never_counted_against", "proxied", "rules", "score", "site_id", "status", "time"],
+            f!.AsObject().Select(p => p.Key).Order(StringComparer.Ordinal)));
     }
 
     [Fact]

@@ -73,8 +73,8 @@ public static class SettingCatalog
             new(SettingEditorKind.AddressTable, """{"203.0.113.7":"Office"}""",
                 "Nombres para direcciones y redes conocidas. Las etiquetas describen; no permiten ni bloquean."), ValidateLabels),
         SettingDefinitions.Boolean("mcp.detailed_records",
-            "Whether the MCP server may return single attempts and account names, or only aggregates. Answers leave the host.",
-            "Si el servidor MCP puede devolver intentos individuales y nombres de cuenta o solo agregados. Las respuestas salen del servidor.",
+            "Whether the MCP server may return single logon attempts, account names, and the site names, paths and user agents of web findings. Off, web findings still go one by one, without them. Answers leave the host.",
+            "Si el servidor MCP puede devolver intentos de inicio de sesión sueltos, nombres de cuenta y los nombres de sitio, rutas y agentes de usuario de los hallazgos web. Apagado, los hallazgos web salen igual uno por uno, sin ellos. Las respuestas salen del servidor.",
             SettingEffect.NextStart),
         // ADR 0013, section 5: the host's own inventory is different content from evidence detail, so it has
         // its own switch. Off, the MCP tools return counts, verdicts and gauges, and "withheld" for names.

@@ -420,9 +420,9 @@ internal sealed class AnalystReportStore : IDisposable
     public AnalystConversationContext History(long conversationId, DateTimeOffset now)
     {
         var sql = LegacySchema
-            ? "SELECT question, text, 1, 1, status FROM reports WHERE id = $id AND started_ts >= $cutoff LIMIT $n;"
+            ? "SELECT question, text, 1, 1, status, COALESCE(text_truncated, 0) FROM reports WHERE id = $id AND started_ts >= $cutoff LIMIT $n;"
             : """
-                SELECT question, text, COUNT(*) OVER (), last_turn, status
+                SELECT question, text, COUNT(*) OVER (), last_turn, status, COALESCE(text_truncated, 0)
                 FROM reports JOIN conversations ON conversations.id = reports.conversation_id
                 WHERE conversation_id = $id AND started_ts >= $cutoff ORDER BY turn DESC LIMIT $n;
                 """;
@@ -436,7 +436,8 @@ internal sealed class AnalystReportStore : IDisposable
         do
         {
             turns.Add(new(reader.IsDBNull(0) ? null : reader.GetString(0), reader.GetString(1),
-                reader.GetString(4) is ReportStatus.Partial or ReportStatus.Truncated));
+                // A text cut when it was stored is as incomplete as a run that reached a limit.
+                reader.GetString(4) is ReportStatus.Partial or ReportStatus.Truncated || reader.GetInt64(5) != 0));
         } while (reader.Read());
         turns.Reverse();
         return new(conversationId, turns.AsReadOnly(), earlierTurnsRemoved);
