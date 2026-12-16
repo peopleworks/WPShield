@@ -40,7 +40,7 @@ Two rules frame the channel:
 | Remote Desktop logon after failures | A logon newer than the last one mailed, from an address that failed 5 or more times in the 24 hours before ([ADR 0013, amendment 3](0013-host-facts-and-the-command-center.md)) | How many, and the time of the latest, in UTC |
 | Recording stopped | The logon collector has recorded nothing for 30 minutes | The time of the last record |
 | Recording again | It records again after a mail said it stopped | That it does |
-| Evidence store unreadable | The store cannot be opened | A fixed code: `missing`, `locked`, and so on |
+| Evidence store unreadable | The store cannot be opened | A fixed code: `missing`, `not-elevated`, `access-denied`, `schema` or `unreadable` |
 | The web list's task needs a person | The task `WPShield web refresh` ([ADR 0016, amendment 1](0016-automatic-blocking.md)) is disabled, its last result is not 0 or 1, it has not run for an hour, it does something else, others can change its program, or it is gone after it was seen | Which of these |
 | The day's counts | Once a day, after a local hour the operator picks (07:00 by default) | Failed logons, the addresses they came from, web attack requests, Remote Desktop logons after failures, and whether WPShield is recording |
 
@@ -131,7 +131,8 @@ An attacker can cause every event here, so:
 - A run sends at most one mail.
 - At most 4 mails an hour and 24 a day. A signal the limit holds back is raised again by the next run and sent once the
   limit allows: it is late, never lost.
-- A mail the server does not take is not marked as said, so the next run tries again.
+- A mail the server does not take is not marked as said, so the next run tries again. A logon is bounded by the last one
+  mailed, not by the day, so a mail server that refuses for longer than a day does not make it vanish.
 
 ### Exit codes of `notify run`
 

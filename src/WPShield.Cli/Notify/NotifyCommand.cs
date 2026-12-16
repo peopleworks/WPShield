@@ -106,7 +106,8 @@ internal static class NotifyCommand
           4   the settings could not be read
           5   somebody but administrators can change this program, or read the settings' folder
           6   not elevated
-        The other forms: 0 done, 1 an argument was wrong or the prompt is not elevated, 2 not sent.
+        The other forms: 0 done; 1 an argument was wrong, the prompt is not elevated, or mail is not set
+        up; 2 not sent; 5 somebody but administrators can change this program or the settings' folder.
         """;
 
     private static readonly string[] ValueOptions =
@@ -223,28 +224,34 @@ internal static class NotifyCommand
             var from = now - NotifyRules.Day;
             var collected = queries.ActiveDecisions(now).CollectedUntil;
             var logons = LogonsAfterFailures.Read(store, now);
-            var after = logons.Logons
-                .Where(check => check.AfterFailures && check.Logon.At >= from)
-                .Select(check => check.Logon.At)
-                .ToArray();
+            var after = logons.Logons.Where(check => check.AfterFailures).Select(check => check.Logon.At).ToArray();
+            var afterToday = after.Count(at => at >= from);
             var summary = queries.Summary(from, now);
             var webQueries = new WebEvidenceQueries(store);
             var web = webQueries.Summary(from, now);
             var recording = collected is { } at && at >= now - NotifyRules.Silent;
             // Each count says how much of the day it speaks for: a count nobody could take is never written as zero.
             var logonReach = summary.CoveredFrom is not { } covered ? Reach.None : covered > from ? Reach.Part : Reach.Whole;
-            var rdpReach = logons.Complete ? Reach.Whole : logons.State != LogonsAfterFailures.Current && after.Length == 0 ? Reach.None : Reach.Part;
+            var rdpReach = logons.Complete ? Reach.Whole : logons.State != LogonsAfterFailures.Current && afterToday == 0 ? Reach.None : Reach.Part;
             return new(collected, after, new(new(summary.Attempts, logonReach), new(summary.Sources, logonReach),
-                new(web.Findings, WebReach(webQueries.Coverage(from, now), from, now)), new(after.Length, rdpReach), recording));
+                new(web.Findings, WebReach(webQueries.Coverage(from, now), from, now)), new(afterToday, rdpReach), recording));
         }
         catch (EvidenceAccessException exception)
         {
-            return StoreFacts.Failed(exception.Problem.ToString().ToLowerInvariant());
+            // A closed set of codes this file spells, never an exception's text.
+            return StoreFacts.Failed(exception.Problem switch
+            {
+                EvidenceProblem.Missing => "missing",
+                EvidenceProblem.NotElevated => "not-elevated",
+                EvidenceProblem.AccessDenied => "access-denied",
+                EvidenceProblem.Schema => "schema",
+                _ => "unreadable"
+            });
         }
         catch (Exception exception) when (exception is SqliteException or InvalidOperationException or InvalidCastException or IOException or
             UnauthorizedAccessException)
         {
-            return StoreFacts.Failed(exception.GetType().Name);
+            return StoreFacts.Failed("unreadable");
         }
     }
 

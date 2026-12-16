@@ -128,7 +128,13 @@ internal sealed class MailVault(string folder, bool harden = true)
                 InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
         security.SetOwner(administrators);
         if (directory.Exists) directory.SetAccessControl(security);
-        else directory.Create(security);
+        else
+        {
+            // The folder above is made the ordinary way, as 'wpshield install' makes it: creating it with this folder's
+            // permissions would lock it to administrators too.
+            Directory.CreateDirectory(Path.GetDirectoryName(Folder)!);
+            directory.Create(security);
+        }
         return null;
     }
 

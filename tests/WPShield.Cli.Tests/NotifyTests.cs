@@ -241,6 +241,22 @@ public sealed class NotifyTests : IDisposable
         Assert.Contains("Remote Desktop logon", Assert.Single(sender.Sent).Body, StringComparison.Ordinal);
     }
 
+    /// <summary>A mail server that refuses for more than a day must not make a logon vanish: it is said once mail goes through.</summary>
+    [Fact]
+    public void ALogonIsStillMailedAfterADayOfRefusedMail()
+    {
+        Seed();
+        SetUp(state: new NotifyState { RdpUntil = Now.AddHours(-2) });
+
+        Assert.Equal(NotifyExit.NotSent, NotifyCommand.RunOnce(Host(new FakeSender("certificate")), TextWriter.Null));
+        var sender = new FakeSender();
+        Assert.Equal(NotifyExit.Done, NotifyCommand.RunOnce(Host(sender, now: Now.AddHours(25)), TextWriter.Null));
+
+        var mail = Assert.Single(sender.Sent);
+        Assert.Contains("1 Remote Desktop logon(s) after 5 or more failed attempts", mail.Body, StringComparison.Ordinal);
+        Assert.Contains("Latest: 2026-12-09 11:00 UTC", mail.Body, StringComparison.Ordinal);
+    }
+
     /// <summary>Each refusal reads nothing past the check that refused, and sends nothing.</summary>
     [Fact]
     public void ARunRefusesBeforeReadingWhatItMayNot()

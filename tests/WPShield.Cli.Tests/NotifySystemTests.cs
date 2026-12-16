@@ -57,6 +57,9 @@ public sealed class NotifySystemTests
             Assert.All(security.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>(),
                 rule => Assert.Contains(rule.IdentityReference.Value, (string[])["S-1-5-18", "S-1-5-32-544"]));
             Assert.True(ProgramFolder.ForThisHost().Check(vault.Folder, secret: true).Safe, ProgramFolder.ForThisHost().Check(vault.Folder, secret: true).ToString());
+            // The folder above keeps the ordinary shape 'wpshield install' gives it: inherited from ProgramData, where every
+            // user may create folders. The check above judged that shape, not one this test locked.
+            Assert.False(new DirectoryInfo(Path.GetDirectoryName(vault.Folder)!).GetAccessControl().AreAccessRulesProtected);
             Assert.DoesNotContain(Password, Encoding.Latin1.GetString(File.ReadAllBytes(vault.FilePath)), StringComparison.Ordinal);
 
             var (task, line) = Run(program, null, "notify", "task");
@@ -72,6 +75,16 @@ public sealed class NotifySystemTests
                 heard.Contains(Password, StringComparison.Ordinal));
             using (var state = JsonDocument.Parse(File.ReadAllBytes(vault.StatePath)))
                 Assert.Equal("no-tls", state.RootElement.GetProperty("LastError").GetString());
+
+            // Real permissions, not made-up ones: once users can read the folder, the run reads nothing and says so.
+            var heard = server.Heard.Count;
+            var readable = new DirectoryInfo(vault.Folder).GetAccessControl();
+            readable.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null),
+                FileSystemRights.ReadAndExecute, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None,
+                AccessControlType.Allow));
+            new DirectoryInfo(vault.Folder).SetAccessControl(readable);
+            Assert.Equal((int)NotifyExit.FolderUnsafe, RunOnce(program));
+            Assert.Equal(heard, server.Heard.Count);
 
             var (removed, _) = Run(program, null, "notify", "remove", "--yes");
             Assert.Equal(0, removed);

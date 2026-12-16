@@ -40,7 +40,7 @@ Dos reglas enmarcan el canal:
 | Entrada por Escritorio remoto tras fallos | Una entrada más reciente que la última avisada, desde una dirección que falló 5 veces o más en las 24 horas anteriores ([ADR 0013, enmienda 3](0013-datos-del-host-y-centro-de-mando.md)) | Cuántas, y la hora de la última, en UTC |
 | Dejó de registrar | El colector de inicios de sesión no registra nada desde hace 30 minutos | La hora del último registro |
 | Vuelve a registrar | Registra de nuevo después de un correo que dijo que se detuvo | Que lo hace |
-| Almacén de evidencia ilegible | No se puede abrir el almacén | Un código fijo: `missing`, `locked`, etc. |
+| Almacén de evidencia ilegible | No se puede abrir el almacén | Un código fijo: `missing`, `not-elevated`, `access-denied`, `schema` o `unreadable` |
 | La tarea de la lista web necesita a alguien | La tarea `WPShield web refresh` ([ADR 0016, enmienda 1](0016-bloqueo-automatico.md)) está deshabilitada, su último resultado no es 0 ni 1, lleva una hora sin ejecutarse, hace otra cosa, otros pueden cambiar su programa, o desapareció después de haberse visto | Cuál de ellas |
 | Los conteos del día | Una vez al día, después de una hora local que elige el operador (las 07:00 por defecto) | Inicios de sesión fallidos, las direcciones de origen, peticiones web de ataque, entradas por Escritorio remoto tras fallos, y si WPShield está registrando |
 
@@ -133,7 +133,9 @@ Un atacante puede causar cada uno de estos eventos, así que:
 - Una ejecución envía como mucho un correo.
 - Como mucho 4 correos por hora y 24 al día. Una señal que el límite retiene la vuelve a levantar la siguiente ejecución,
   y se envía cuando el límite lo permite: llega tarde, nunca se pierde.
-- Un correo que el servidor no acepta no se marca como dicho, así que la siguiente ejecución lo intenta de nuevo.
+- Un correo que el servidor no acepta no se marca como dicho, así que la siguiente ejecución lo intenta de nuevo. Una
+  entrada se acota por la última avisada, no por el día, así que un servidor de correo que rechaza durante más de un día no
+  la hace desaparecer.
 
 ### Códigos de salida de `notify run`
 

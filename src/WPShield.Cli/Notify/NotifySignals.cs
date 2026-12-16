@@ -90,7 +90,10 @@ internal sealed record DailyCounts(Tally FailedLogons, Tally Addresses, Tally We
 }
 
 /// <summary>What the store says, read by the run. <see cref="Unreadable"/> is a reason code when it could not be opened.</summary>
-/// <param name="RdpAfterFailures">When each Remote Desktop logon after failures of the last 24 hours happened.</param>
+/// <param name="RdpAfterFailures">
+/// When each Remote Desktop logon after failures the snapshot holds happened, up to its 7 days: a mail that failed for a day
+/// still says the logon once it goes through.
+/// </param>
 internal sealed record StoreFacts(DateTimeOffset? CollectedUntil, IReadOnlyList<DateTimeOffset> RdpAfterFailures, DailyCounts Counts,
     string? Unreadable = null)
 {
@@ -117,7 +120,9 @@ internal static class NotifySignals
 
         if (store.Unreadable is null)
         {
-            var newer = store.RdpAfterFailures.Where(at => at > now - NotifyRules.Day && (state.RdpUntil is not { } until || at > until)).ToArray();
+            // Bound by what was already said, not by the day: a mail server that refused for longer must not make a logon vanish.
+            // Only before the first mail does the day bound it, so that setting up never mails a week of old logons.
+            var newer = store.RdpAfterFailures.Where(at => at > (state.RdpUntil ?? now - NotifyRules.Day)).ToArray();
             if (newer.Length > 0)
             {
                 notices.Add(new("rdp-after-failures", newer.Length, newer.Max()));
