@@ -293,6 +293,7 @@ public sealed class CommandCenterTests
     [InlineData("none", "None yet")]
     [InlineData("complete", "2026-11-26 08:00 UTC")]
     [InlineData("partial", "2026-11-26 08:00 UTC · partial")]
+    [InlineData("unread", "2026-11-26 08:00 UTC · partial")]
     [InlineData("damaged", "Unknown")]
     public Task TheAnalystTileSaysWhenTheLastDailyReviewWas(string reports, string expected) =>
         Verify(store =>
@@ -305,10 +306,14 @@ public sealed class CommandCenterTests
         {
             var path = AnalystReportStore.PathBeside(evidence);
             if (reports == "damaged") File.WriteAllText(path, "not a database, only text that is long enough to be read as a header");
-            if (reports is not ("complete" or "partial")) return;
+            if (reports is not ("complete" or "partial" or "unread")) return;
             using var written = AnalystReportStore.Open(path);
             var at = new DateTimeOffset(2026, 11, 26, 8, 0, 0, TimeSpan.Zero);
             var id = written.Begin(new(at, "anthropic", true, "synthetic", AnalystRole.Daily, "24h", null, "en"));
+            // A completed review that never made its readings is not complete (ADR 0010, amendment 15).
+            if (reports != "unread")
+                foreach (var (reading, index) in AnalystPrompts.DailyPlan.Select((reading, index) => (reading, index)))
+                    written.AddToolCall(id, index + 1, reading.Tool, reading.Arguments, isError: false);
             written.Finish(id, new(at, reports == "partial" ? ReportStatus.Partial : ReportStatus.Completed, Text: "synthetic"));
         });
 

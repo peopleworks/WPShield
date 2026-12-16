@@ -18,7 +18,7 @@ internal static partial class ReportRenderer
     {
         var es = report.Spanish;
         write(Label(es), false);
-        if (PartialNotice(report, es) is { } partial)
+        if (Notice(report, es) is { } partial)
         {
             write(partial, false);
             write("", false);
@@ -75,6 +75,11 @@ internal static partial class ReportRenderer
             Line();
             Line(es ? "Análisis parcial: lea el aviso de WPShield al principio del informe." : "Partial analysis: read WPShield's notice at the top of the report.");
         }
+        else if (DailyNotice(report, es) is not null)
+        {
+            Line();
+            Line(es ? "Revisión diaria incompleta: lea el aviso de WPShield al principio del informe." : "Daily review not fully read: read WPShield's notice at the top of the report.");
+        }
     }
 
     /// <summary>
@@ -93,6 +98,32 @@ internal static partial class ReportRenderer
             : notice;
     }
 
+    /// <summary>
+    /// WPShield's own notice for a daily review that never got some of its readings, or null (ADR 0010, amendment 15). Built
+    /// only from the calls the store recorded, never from the model's text, so a table that says FINE about an area nobody
+    /// read is contradicted above it in every view.
+    /// </summary>
+    public static string? DailyNotice(AnalystReport report, bool es)
+    {
+        var gaps = DailyEvidence.Shown(report);
+        if (gaps.Count == 0) return null;
+        var readings = string.Join(", ", gaps.Select(gap => gap.Reading.Tool + (es
+            ? gap.Failed ? " (falló)" : " (no se hizo)"
+            : gap.Failed ? " (failed)" : " (not made)")));
+        var areas = string.Join("; ", DailyEvidence.UncheckedAreas(gaps, es));
+        var planned = AnalystPrompts.DailyPlan.Count;
+        return es
+            ? $"REVISIÓN DIARIA INCOMPLETA. Este aviso es de WPShield, no del modelo. {gaps.Count} de sus {planned} lecturas no respondieron: {readings}. Estas áreas no se comprobaron del todo, diga lo que diga la tabla: {areas}. Lea BIEN en ellas como SIN DATOS."
+            : $"DAILY REVIEW NOT FULLY READ. This notice is from WPShield, not from the model. {gaps.Count} of its {planned} readings did not answer: {readings}. These areas were not fully checked, whatever the table says: {areas}. Read FINE there as UNKNOWN.";
+    }
+
+    /// <summary>Every notice of WPShield's own that goes above an answer, in every view and in a copy: partial, then daily.</summary>
+    public static string? Notice(AnalystReport report, bool es)
+    {
+        string[] notices = [.. new[] { PartialNotice(report, es), DailyNotice(report, es) }.OfType<string>()];
+        return notices.Length == 0 ? null : string.Join(Environment.NewLine + Environment.NewLine, notices);
+    }
+
     internal static string LooseningNotice(int count, bool es) => es
         ? $"{count} línea(s) de abajo recomiendan aflojar la protección. Es justo lo que pediría un texto inyectado en la evidencia: compruébelas usted contra la evidencia y nunca las aplique desde este informe."
         : $"{count} line(s) below recommend loosening protection. That is exactly what text injected into the evidence would ask for: check each against the evidence yourself, and never apply one from this report.";
@@ -100,13 +131,15 @@ internal static partial class ReportRenderer
     /// <summary>One line per report, for <c>wpshield analyst reports</c>.</summary>
     public static string Summary(AnalystReport report) =>
         $"#{report.Id,-5} {Time(report.Started)}  {report.Role,-11} {report.Status,-10} {report.Provider,-9} " +
-        $"{N(report.InputTokens),9} in  {Subject(report)}";
+        $"{N(report.InputTokens),9} in  {Subject(report)}" +
+        (DailyEvidence.Shown(report) is { Count: > 0 } gaps ? $"  [{gaps.Count} of {AnalystPrompts.DailyPlan.Count} readings missing]" : "");
 
     public static string Summary(AnalystConversationSummary conversation, bool spanish)
     {
         var question = ShortSubject(conversation.FirstQuestion ?? (spanish ? "(pregunta sin registrar)" : "(no question recorded)"));
         var line = $"#{conversation.Id,-5} {Time(conversation.Started)}  {conversation.TurnCount} " +
-            (spanish ? "turno(s)" : "turn(s)") + $"  {conversation.LatestStatus,-10} {question}";
+            (spanish ? "turno(s)" : "turn(s)") + $"  {conversation.LatestStatus,-10} {question}" +
+            (conversation.MissingReadings ? spanish ? " [Faltan lecturas de la revisión diaria.]" : " [Daily review readings missing.]" : "");
         return conversation.EarlierTurnsRemoved
             ? line + (spanish ? " [Se eliminaron turnos anteriores.]" : " [Earlier turns were removed.]")
             : line;

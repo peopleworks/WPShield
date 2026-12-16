@@ -39,7 +39,7 @@ convincente parece apoyarse en comprobaciones que nunca ocurrieron.
 | | Hallazgo | Estado |
 | --- | --- | --- |
 | P0 | Una dirección que nombra la regla web se describía como bloqueada, también con la regla apagada | **Corregido** ([ADR 0010, enmienda 14](adr/0010-un-analista-de-ia-opcional.md)) |
-| P0 | Una revisión diaria puede terminar en "BIEN" sin las lecturas que necesita | Abierto, el siguiente |
+| P0 | Una revisión diaria puede terminar en "BIEN" sin las lecturas que necesita | **Corregido en parte** ([ADR 0010, enmienda 15](adr/0010-un-analista-de-ia-opcional.md)): lecturas que faltan o fallan |
 | P1 | El aviso no decía que los hallazgos web salen uno por uno | **Corregido**; un perfil de solo agregados sigue como propuesta |
 | P1 | Un seguimiento podía arrastrar detalles y perder avisos | **Corregido en parte**: una respuesta cortada se marca ahora incompleta |
 | P1 | Una herramienta de solo lectura puede devolver más de lo que pide la pregunta | Abierto |
@@ -59,7 +59,7 @@ TCP 80 y 443, `no` con ella apagada, `unknown` en otro caso, también con una le
 | Regla encendida, lectura completa | "La regla cubre TCP 80 y 443. Eso no dice nada de Escritorio remoto ni de SQL Server, y no prueba que se rechazara una conexión." |
 | `automatic_refresh` encendido | "La actualización está encendida. El centro de mando muestra su última comprobación." |
 
-### P0 · Una revisión diaria sin evidencia suficiente (abierto)
+### P0 · Una revisión diaria sin evidencia suficiente (corregido en parte)
 
 El [plan diario](../../src/WPShield.Analyst/AnalystPrompts.cs) pide nueve lecturas, hasta dos miradas más de cerca y ocho
 áreas, pero el modelo elige qué lecturas hace. En un último turno normal, el bucle acepta la respuesta como `completed` sin
@@ -69,6 +69,12 @@ de un error de cobertura y una respuesta vacía, todas `completed`.
 **Propuesta.** Separar el estado de la ejecución de si la evidencia alcanza. En la revisión diaria, WPShield comprueba en
 local qué lecturas del plan se hicieron y respondieron. Una lectura que faltó, falló o quedó parcial de forma importante
 impide el "BIEN" y se dice arriba del informe; una señal grave comprobada sigue visible junto a la limitación.
+
+**Corregido para las lecturas que faltan o fallan.** WPShield compara las llamadas guardadas con el plan y pone su propio
+aviso encima de la respuesta, con las lecturas y las áreas que nadie comprobó. La revisión cuenta como parcial, el comando
+termina con 2, un seguimiento lo sabe, y una respuesta vacía se guarda como fallida. Sigue abierto: los resultados de las
+herramientas no se guardan, así que una lectura que respondió con datos antiguos o parciales cuenta como leída, y solo el
+modelo puede llamar SIN DATOS a esa área.
 
 ### P1 · Lo que dice el aviso (corregido)
 

@@ -36,6 +36,25 @@ public sealed class McpAnalystToolsTests : IDisposable
 
     private IReadOnlyList<IAnalystTool> Tools() => McpAnalystTools.Create(Evidence());
 
+    /// <summary>
+    /// The daily review's check reads a left-out argument as the tool's own default (ADR 0010, amendment 15). This ties those
+    /// defaults to what each planned tool tells the model, so a changed default fails here instead of flagging every review.
+    /// </summary>
+    [Fact]
+    public void TheDailyChecksDefaultsAreTheToolsOwn()
+    {
+        var tools = Tools().ToDictionary(tool => tool.Name, StringComparer.Ordinal);
+        foreach (var reading in AnalystPrompts.DailyPlan)
+        {
+            var properties = tools[reading.Tool].InputSchema["properties"]!.AsObject();
+            if (properties["range"]?["description"]?.GetValue<string>() is { } range)
+                Assert.Contains($"default {DailyEvidence.Default(reading.Tool, "range")!.GetValue<string>()}", range, StringComparison.Ordinal);
+            if (properties["site"]?["description"]?.GetValue<string>() is { } site)
+                Assert.Contains("0 for every site", site, StringComparison.Ordinal);
+        }
+        Assert.Equal(0, DailyEvidence.Default("web_summary", "site")!.GetValue<int>());
+    }
+
     [Fact]
     public void EveryToolTheAnalystGetsIsDeclaredReadOnlyAndNonDestructive()
     {

@@ -135,6 +135,25 @@ public sealed class AnalystConsoleReportTests : IDisposable
         Assert.Contains("Análisis parcial: lea el aviso de WPShield al principio del informe.", text, StringComparison.Ordinal);
     }
 
+    /// <summary>A daily review that says FINE without its readings is printed with WPShield's notice above it and exits with 2.</summary>
+    [Fact]
+    public void ADailyReviewWithoutItsReadingsIsToldSoAndExitsWithTwo()
+    {
+        evidence.Covered(Now.AddHours(-24), Now);
+        evidence.Setting(AnalystSettings.Provider, "\"anthropic\"");
+        evidence.Setting(AnalystSettings.Enabled, "true");
+        var provider = SimulatedProvider.Scripted(SimulatedProvider.Turn("end_turn", "| Area | State |\n| --- | --- |\n| Open ports | FINE |"));
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        Assert.Equal(2, AnalystCommand.Run(["daily"], output, error, Host(provider), CancellationToken.None));
+
+        var text = output.ToString();
+        Assert.Empty(error.ToString());
+        var notice = text.IndexOf("DAILY REVIEW NOT FULLY READ. This notice is from WPShield, not from the model. 9 of its 9 readings", StringComparison.Ordinal);
+        Assert.InRange(notice, 0, text.IndexOf("Open ports", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void ARunThatUsesAllItsToolCallsPrintsThePartialAnswerAndExitsWithTwo()
     {

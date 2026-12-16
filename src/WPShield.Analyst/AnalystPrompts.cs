@@ -15,8 +15,11 @@ internal enum AnalystRole
     Ask
 }
 
-/// <summary>One reading the daily review plans: the tool, how the instructions name its arguments, and the arguments themselves.</summary>
-internal sealed record DailyReading(string Tool, string? Text, string Arguments);
+/// <summary>
+/// One reading the daily review plans: the tool, how the instructions name its arguments, the arguments themselves, and the
+/// rows of its table (<see cref="AnalystPrompts.DailyAreas"/>) that it answers for.
+/// </summary>
+internal sealed record DailyReading(string Tool, string? Text, string Arguments, IReadOnlyList<int> Areas);
 
 /// <summary>
 /// The prompts, in code so they are reviewed like code. Each is fixed for a run: the system prompt and
@@ -83,7 +86,7 @@ internal static class AnalystPrompts
         {
             var turn = earlierTurns[i];
             var part = $"Earlier question: {JsonSerializer.Serialize(turn.Question)}\n" +
-                $"The analyst's own earlier opinion{(turn.Incomplete ? ", INCOMPLETE because its run reached a limit or its stored text was cut: what it leaves out was not checked" : "")} " +
+                $"The analyst's own earlier opinion{(turn.Incomplete ? ", INCOMPLETE because its run reached a limit, its stored text was cut or, for a daily review, some of its readings never answered: what it leaves out was not checked" : "")} " +
                 $"(may quote untrusted data from tool results): {{\"untrusted\":{JsonSerializer.Serialize(turn.Answer)}}}\n\n";
             if (used + part.Length + (i > 0 ? omitted.Length : 0) > MaxFollowUpChars) break;
             kept.Add(part);
@@ -153,16 +156,21 @@ internal static class AnalystPrompts
     /// </summary>
     internal static readonly IReadOnlyList<DailyReading> DailyPlan =
     [
-        new("coverage", "24h", """{"range":"24h"}"""),
-        new("web_summary", "24h, every site", """{"range":"24h","site":0}"""),
-        new("host_inventory", "all", """{"kind":"all"}"""),
-        new("rdp_sessions", "24h", """{"range":"24h"}"""),
-        new("top_sources", "24h, limit 10", """{"range":"24h","limit":10}"""),
-        new("listening_ports", null, "{}"),
-        new("iis_posture", null, "{}"),
-        new("host_health", null, "{}"),
-        new("attack_timeline", "7d", """{"range":"7d"}""")
+        new("coverage", "24h", """{"range":"24h"}""", [7]),
+        new("web_summary", "24h, every site", """{"range":"24h","site":0}""", [0, 2, 3]),
+        new("host_inventory", "all", """{"kind":"all"}""", [0]),
+        new("rdp_sessions", "24h", """{"range":"24h"}""", [1]),
+        new("top_sources", "24h, limit 10", """{"range":"24h","limit":10}""", [1, 3]),
+        new("listening_ports", null, "{}", [4]),
+        new("iis_posture", null, "{}", [5]),
+        new("host_health", null, "{}", [6]),
+        new("attack_timeline", "7d", """{"range":"7d"}""", [1])
     ];
+
+    /// <summary>The eight rows of the daily review's table, in order. <see cref="DailyReading.Areas"/> points into it.</summary>
+    internal static IReadOnlyList<string> DailyAreas(bool spanish) => spanish
+        ? ["Señales de intrusión", "Escritorio remoto y SQL Server", "Sitios web", "Tus bloqueos", "Puertos abiertos", "Configuración de IIS", "Salud y actualizaciones", "Lo que WPShield registró"]
+        : ["Signs of a break-in", "Remote Desktop and SQL Server", "Web sites", "Your blocks", "Open ports", "IIS settings", "Health and updates", "What WPShield recorded"];
 
     /// <summary>The closer looks the daily review may add. With <see cref="DailyPlan"/> they leave one call of the default limit unused.</summary>
     internal const int DailyCloserLooks = 2;
@@ -174,9 +182,7 @@ internal static class AnalystPrompts
     private static string Daily(bool spanish)
     {
         var (critical, attention, fine, unknown) = spanish ? ("CRÍTICO", "ATENCIÓN", "BIEN", "SIN DATOS") : ("CRITICAL", "ATTENTION", "FINE", "UNKNOWN");
-        string[] areas = spanish
-            ? ["Señales de intrusión", "Escritorio remoto y SQL Server", "Sitios web", "Tus bloqueos", "Puertos abiertos", "Configuración de IIS", "Salud y actualizaciones", "Lo que WPShield registró"]
-            : ["Signs of a break-in", "Remote Desktop and SQL Server", "Web sites", "Your blocks", "Open ports", "IIS settings", "Health and updates", "What WPShield recorded"];
+        var areas = DailyAreas(spanish);
         var readings = string.Join(", ", DailyPlan.Select(reading => reading.Text is { } text ? $"{reading.Tool} ({text})" : reading.Tool));
         var columns = spanish ? "Área, Estado, Evidencia" : "Area, State, Evidence";
         return $"""

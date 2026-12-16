@@ -89,7 +89,7 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
         };
         var duration = report.Finished is { } finished ? (finished - report.Started).ToString(@"mm\:ss", CultureInfo.InvariantCulture) : "—";
         var model = report.AnsweredBy is { } answeredBy ? Line(answeredBy, 100) : L("no model answered", "ningún modelo respondió");
-        var outcome = Status(report.Status);
+        var outcome = Status(report.Status) + (DailyEvidence.Shown(report).Count > 0 ? L(", readings missing", ", faltan lecturas") : "");
         var tools = report.ToolCalls.Take(AnalystSettings.ToolCallCeiling).Select(call => Tool(call.Name, call.Arguments));
         var answer = report.Status is ReportStatus.Completed or ReportStatus.Partial or ReportStatus.Truncated ? service.Redact(report.Text) : "";
         var notice = report.Status switch
@@ -113,7 +113,7 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
             ReportRenderer.Label(spanish), L("Copy answer", "Copiar respuesta"), answer, notice,
             L($"{model} · {outcome} · {N(report.InputTokens)} in / {N(report.OutputTokens)} out tokens · {report.ToolCalls.Count} tool calls · {duration}",
               $"{model} · {outcome} · {N(report.InputTokens)} tokens de entrada / {N(report.OutputTokens)} de salida · {report.ToolCalls.Count} llamadas · {duration}"),
-            new(tools), ReportRenderer.PartialNotice(report, spanish) ?? "");
+            new(tools), ReportRenderer.Notice(report, spanish) ?? "");
     }
 
     internal string AnswerSource(string answer) => string.Join("\n", service.Redact(answer).Split('\n').Select(CleanAnswerRun));

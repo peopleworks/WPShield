@@ -184,7 +184,7 @@ public sealed class AnalystConversationTests : IDisposable
 
         var turn = Assert.Single(store.History(id, Fixtures.Now).EarlierTurns);
         Assert.True(turn.Incomplete);
-        Assert.Contains("INCOMPLETE because its run reached a limit or its stored text was cut",
+        Assert.Contains("INCOMPLETE because its run reached a limit, its stored text was cut or, for a daily review, some of its readings never answered",
             AnalystPrompts.FollowUp([turn], "Next", Fixtures.Now), StringComparison.Ordinal);
     }
 
@@ -204,7 +204,7 @@ public sealed class AnalystConversationTests : IDisposable
 
         Assert.Equal(incomplete, turn.Incomplete);
         Assert.Contains(incomplete
-            ? "opinion, INCOMPLETE because its run reached a limit or its stored text was cut: what it leaves out was not checked (may quote untrusted data from tool results): {\"untrusted\":\"An opinion.\"}"
+            ? "opinion, INCOMPLETE because its run reached a limit, its stored text was cut or, for a daily review, some of its readings never answered: what it leaves out was not checked (may quote untrusted data from tool results): {\"untrusted\":\"An opinion.\"}"
             : "opinion (may quote untrusted data from tool results): {\"untrusted\":\"An opinion.\"}", message, StringComparison.Ordinal);
     }
 
