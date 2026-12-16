@@ -183,7 +183,8 @@ stage 1). It is off until you do.
 
 - **Check your sites first.** The log of a site behind a CDN or a proxy, such as Cloudflare, shows the proxy's address.
   Add that site to `http.proxied_sites` in **Settings** before you turn this on, or an attacker can get the proxy
-  blocked, and its visitors with it.
+  blocked, and its visitors with it. Adding it later is enough too: from then on its requests never count, earlier
+  ones included, and the tab says how many sites it left out.
 - **It works while WPShield is open as administrator.** If you work through Remote Desktop, **disconnect** and it stays
   open. **Signing out** or restarting Windows closes it: the last list keeps blocking, and nothing refreshes it until you
   open WPShield again.

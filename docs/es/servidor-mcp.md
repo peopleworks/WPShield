@@ -83,7 +83,8 @@ recolector, en menos de 15 minutos. Ninguna herramienta bloquea ni desbloquea.
 
 `web_summary`, `web_top_sources` y `address_report` llevan además `web_block_list`: la lista de bloqueo web
 del [ADR 0014, enmiendas 8 y 9](adr/0014-analisis-y-propuestas.md) sobre su propia ventana, los últimos
-`proposals.web_days` días en todos los sitios, sea cual sea el periodo pedido.
+`proposals.web_days` días en todos los sitios, sea cual sea el periodo pedido. Un sitio que está detrás de un
+proxy nunca cuenta, tampoco sus peticiones anteriores, y `sites_behind_a_proxy_left_out` dice cuántos quedaron fuera.
 
 - `web_summary` da los conteos: en lista, en lista y aún fuera de la regla, en observación, rechazadas por
   motivo.

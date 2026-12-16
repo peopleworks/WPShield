@@ -551,6 +551,20 @@ tool is added, so section 8 still holds; no table and no migration either.
   never writes the firewall command. The disclosure and ADR 0010, amendment 8, say what leaves. A guided question,
   **Web block list**, asks the analyst for it.
 
+## Amendment 10 - a site behind a proxy now never counts (2026-12-15, from the December assessment)
+
+The log of a site behind a CDN or a proxy shows the proxy's address, which is why `http.proxied_sites` exists. The
+sensor marks each request with what the setting said when it wrote it, and the list read only that mark. A site added
+late kept its earlier requests for the list's whole window, `proposals.web_days`, and an attacker who had sent them
+through the proxy could get the proxy listed: every visitor coming through it would lose every site, and with the
+automatic refresh of ADR 0016 nobody would be looking.
+
+- **The list asks what is true now.** `WebBlockQueries` leaves out every site the sensor marks as proxied, and every
+  site named in `http.proxied_sites`, read when the list is built, by name as IIS compares it. A site taken out of the
+  setting keeps its marked requests out, the safe direction.
+- **It says so.** The tab, `wpshield proposals --web` and `web_block_list` (`sites_behind_a_proxy_left_out`) say how
+  many sites were left out. No table, no migration and no new setting: the stored rows keep their mark.
+
 ## Revisiting this decision
 
 - After the first month of proposals on the real host: compare what was proposed with what the

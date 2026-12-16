@@ -30,10 +30,15 @@ public sealed class WebBlockListTests : IDisposable
             proxied, protection);
 
     private WebBlockSet Build(IEnumerable<WebFinding> findings, WebBlockOptions? options = null, Func<IPNetwork, string?>? refuse = null,
-        Func<IPNetwork, bool>? inRule = null)
+        Func<IPNetwork, bool>? inRule = null, WebSiteState[]? sites = null, string? proxiedSetting = null)
     {
         using (var writable = EvidenceStore.OpenForWriting(DbPath))
+        {
             new WebEvidenceWriter(writable).Write(new WebBatch([.. findings], [], [], []));
+            if (sites is not null) new WebEvidenceWriter(writable).RecordSites(sites, Now);
+            if (proxiedSetting is not null)
+                new EvidenceSettings(writable).Set(WebSettings.ProxiedSites, proxiedSetting, "test", "a site moved behind a proxy", Now);
+        }
         using var store = EvidenceStore.OpenReadOnly(DbPath);
         return new WebBlockQueries(store).Build(Now, options ?? WebBlockOptions.Default, refuse ?? (_ => null), inRule ?? (_ => false));
     }
@@ -104,6 +109,41 @@ public sealed class WebBlockListTests : IDisposable
         ]);
 
         Assert.Empty(set.Entries);
+    }
+
+    /// <summary>
+    /// A finding keeps the mark it was written with. A site put behind a proxy later would still count its earlier requests
+    /// for the whole window, and its proxy's address could be listed: so a site behind a proxy now never counts.
+    /// </summary>
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, "[\"SHOP-FOUR.example\"]")]
+    public void ASiteBehindAProxyNowNeverCountsItsEarlierRequestsEither(bool markedBySensor, string? setting)
+    {
+        WebFinding[] findings = [
+            Finding("198.51.100.20", "/.env", site: 4), Finding("198.51.100.20", "/.git/config", site: 4),
+            Finding("203.0.113.40", "/.env", site: 5), Finding("203.0.113.40", "/.git/config", site: 5),
+        ];
+        WebSiteState[] sites = [
+            new(4, "shop-four.example", "collected", null, null, markedBySensor, Now),
+            new(5, "blog-five.example", "collected", null, null, false, Now),
+        ];
+
+        var set = Build(findings, sites: sites, proxiedSetting: setting);
+
+        Assert.DoesNotContain(set.Entries, entry => entry.Address == "198.51.100.20");
+        Assert.Equal(WebBlockStates.Listed, Only(set, "203.0.113.40").State);
+        Assert.Equal(1, set.ProxiedSites);
+    }
+
+    [Fact]
+    public void WithoutAProxiedSiteEveryEarlierRequestStillCounts()
+    {
+        var set = Build([Finding("198.51.100.20", "/.env", site: 4), Finding("198.51.100.20", "/.git/config", site: 4)],
+            sites: [new(4, "shop-four.example", "collected", null, null, false, Now)], proxiedSetting: "[\"other.example\"]");
+
+        Assert.Equal(WebBlockStates.Listed, Only(set, "198.51.100.20").State);
+        Assert.Equal(0, set.ProxiedSites);
     }
 
     [Fact]

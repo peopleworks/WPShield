@@ -196,6 +196,23 @@ public sealed class ProposalsCommandTests : IDisposable
         Assert.True((bool)json["Automatic"]!);
     }
 
+    /// <summary>A site put behind a proxy later loses its earlier requests too, and the list says how many sites it left out.</summary>
+    [Fact]
+    public void TheWebListLeavesOutASiteBehindAProxyNow()
+    {
+        SeedWeb();
+        store.Write(s =>
+        {
+            new WebEvidenceWriter(s).RecordSites([new WebSiteState(4, "shop.example", "collected", null, null, false, Now)], Now);
+            new EvidenceSettings(s).Set(WebSettings.ProxiedSites, """["shop.example"]""", "test", "behind a CDN", Now);
+        });
+
+        var text = Run([], [], "--web").Output;
+
+        Assert.Contains("listed 0 (new 0, already in your rule 0) · watching 1 · refused 0", text, StringComparison.Ordinal);
+        Assert.Contains("1 site behind a proxy (http.proxied_sites) never counts, earlier requests included.", text, StringComparison.Ordinal);
+    }
+
     /// <summary>The general command turns it off from anywhere, and never on: the sites have to be seen first.</summary>
     [Fact]
     public void SettingsSetCannotTurnTheAutomaticRefreshOn()

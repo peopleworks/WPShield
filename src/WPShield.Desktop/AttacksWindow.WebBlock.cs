@@ -200,6 +200,9 @@ public partial class AttacksWindow
                 $"El sensor web no registró toda la ventana ({gaps:N0} {(gaps == 1 ? "hueco" : "huecos")}): falta cualquier dirección que atacara solo entonces."));
         if (set.Truncated)
             lines.Add(L("A bound stopped the scan: the list may be missing addresses.", "Un límite detuvo la lectura: puede que falten direcciones."));
+        if (set.ProxiedSites > 0)
+            lines.Add(L($"{set.ProxiedSites:N0} {(set.ProxiedSites == 1 ? "site behind a proxy never counts" : "sites behind a proxy never count")}, earlier requests included: the log shows the proxy's address.",
+                $"{set.ProxiedSites:N0} {(set.ProxiedSites == 1 ? "sitio detrás de un proxy nunca cuenta" : "sitios detrás de un proxy nunca cuentan")}, tampoco sus peticiones anteriores: el log muestra la dirección del proxy."));
         if (listed.Length > WebBlockRule.MaxAddresses)
             lines.Add(L($"The rule holds at most {WebBlockRule.MaxAddresses:N0}: the {listed.Length - WebBlockRule.MaxAddresses:N0} with the fewest requests wait.",
                 $"La regla admite como máximo {WebBlockRule.MaxAddresses:N0}: esperan las {listed.Length - WebBlockRule.MaxAddresses:N0} con menos peticiones."));

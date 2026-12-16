@@ -30,7 +30,9 @@ internal sealed partial class EvidenceTools
         "proposals.web_days days, on every site), whatever range or site was asked. listed: an address that sent at least " +
         "min_distinct_requests distinct requests (site and path) that a rule refuses on its own (score 100); it goes into the " +
         "operator's own Windows Firewall rule 'WPShield web', which blocks TCP 80 and 443 only and so never cuts Remote " +
-        "Desktop, SMB or SQL Server. watching: fewer so far. refused: never listed, with the reason as a code (allow_list, " +
+        "Desktop, SMB or SQL Server. Sites behind a proxy now (http.proxied_sites) never count toward web_block_list, their " +
+        "earlier requests included, because their log shows the proxy's address: sites_behind_a_proxy_left_out says how many. " +
+        "watching: fewer so far. refused: never listed, with the reason as a code (allow_list, " +
         "special_address, private_range). These are the candidates the store supports: 'wpshield proposals --web' and the " +
         "desktop's Web block list also refuse this host's own addresses and any address holding a Remote Desktop session, " +
         "read live, and may list fewer. in_rule says whether the rule named the address at the last firewall reading: yes, " +
@@ -143,6 +145,7 @@ internal sealed partial class EvidenceTools
             ["min_distinct_requests"] = Math.Max(2, set.Options.MinRequests),
             ["web_coverage_gaps"] = set.Coverage.Count(interval => interval.Status != "collected"),
             ["truncated"] = set.Truncated,
+            ["sites_behind_a_proxy_left_out"] = set.ProxiedSites,
             ["automatic_refresh"] = reading.Automatic ? "on" : "off",
             ["rule"] = WebRuleNode(reading)
         };
