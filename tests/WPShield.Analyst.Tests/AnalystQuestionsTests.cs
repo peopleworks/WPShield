@@ -57,6 +57,8 @@ public sealed class AnalystQuestionsTests
         Assert.Contains("Make these 9 calls first, together in one round when you can: coverage (24h), web_summary (24h, every site), host_inventory (all), ", prompt, StringComparison.Ordinal);
         Assert.Contains("at most 2 closer looks", prompt, StringComparison.Ordinal);
         Assert.Contains($"A withheld name is not {unknown}", prompt, StringComparison.Ordinal);
+        // ADR 0013, amendment 3: a Remote Desktop logon after many failures means somebody may be inside.
+        Assert.Contains("a new administrator account, a Remote Desktop logon whose after_failures is true)", prompt, StringComparison.Ordinal);
         Assert.True(AnalystPrompts.DailyPlan.Count + AnalystPrompts.DailyCloserLooks < AnalystSettings.DefaultMaxToolCalls);
         Assert.DoesNotContain("daily review", AnalystPrompts.System(AnalystRole.Digest, spanish, AnalystSettings.DefaultMaxToolCalls), StringComparison.Ordinal);
     }

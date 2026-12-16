@@ -330,6 +330,9 @@ internal sealed partial class EvidenceTools
                 return;
             }
             var logons = sessions.Recent.Where(l => l.At >= period.From && l.At <= period.To).OrderByDescending(l => l.At).ToArray();
+            var checks = LogonsAfterFailures.Read(store, reading, Now);
+            var checkOf = checks.Logons.ToLookup(c => c.Logon);
+            var checkedInRange = checks.Logons.Where(c => c.Logon.At >= period.From && c.Logon.At <= period.To).ToArray();
             body["result"] = new JsonObject
             {
                 ["read"] = true,
@@ -348,17 +351,27 @@ internal sealed partial class EvidenceTools
                 ["distinct_users"] = logons.Select(l => l.User).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
                 ["distinct_source_addresses"] = logons.Select(l => l.Address).OfType<string>().Distinct(StringComparer.Ordinal).Count(),
                 ["local_logons"] = logons.Count(l => l.Address is null),
+                ["after_failures"] = new JsonObject
+                {
+                    ["rule"] = $"{LogonsAfterFailures.Threshold} or more failed Windows logons from the same address in the {LogonsAfterFailures.Window.TotalHours:0} hours before",
+                    ["logons"] = checkedInRange.Count(c => c.AfterFailures),
+                    ["could_not_check"] = checkedInRange.Count(c => c.Unknown),
+                    ["none_is_known"] = checks.Complete
+                },
                 ["recent"] = new JsonArray(logons.Take(MaxLimit).Select(l => (JsonNode)new JsonObject
                 {
                     ["at"] = Iso(l.At),
                     ["kind"] = Code(l.Kind),
                     ["user"] = HostName(l.User),
-                    ["address"] = l.Address is null ? "local" : access.HostDetails ? Address(l.Address) : Withheld
+                    ["address"] = l.Address is null ? "local" : access.HostDetails ? Address(l.Address) : Withheld,
+                    ["failed_before"] = checkOf[l].FirstOrDefault()?.Failures,
+                    ["after_failures"] = checkOf[l].FirstOrDefault() is { } check ? check.Unknown ? null : check.AfterFailures : null
                 }).ToArray()),
                 ["truncated"] = logons.Length > MaxLimit
             };
             notes.Add("Source addresses come from the LocalSessionManager log (events 21 and 25), never from the address a client reports about itself.");
             notes.Add("The snapshot holds the RDP logons of the 7 days before its read time; a logon after the read time is not here yet.");
+            notes.Add($"after_failures marks a logon from an address that failed to log on to Windows {LogonsAfterFailures.Threshold} or more times in the {LogonsAfterFailures.Window.TotalHours:0} hours before it: somebody may have guessed a password and be inside. Ask the operator whether it was them. If not, the remedy is changing that account's password and looking at what changed since (new accounts, services, tasks), never only blocking the address: it already got in. It matches the address, not the account, and does not see failures from another address. after_failures null on a remote logon, and could_not_check, mean the day before it was not recorded whole: unknown, never clean. Say that none got in only when none_is_known is true.");
         });
     });
 

@@ -157,7 +157,7 @@ internal sealed class WPShieldMcpTools(EvidenceTools tools)
     public CallToolResult ListeningPorts() => Result("listening_ports", tools.ListeningPorts);
 
     [McpServerTool(Name = "rdp_sessions", Title = "Host: Remote Desktop sessions and logons", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("The current sessions of this server and its Remote Desktop logons and reconnections in a range, with counts of users and source addresses. Source addresses come from the LocalSessionManager log, never from what a client reports about itself." + HostSnapshot + HostNames + Safety)]
+    [Description("The current sessions of this server and its Remote Desktop logons and reconnections in a range, with counts of users and source addresses, and which logons came from an address that failed to log on many times the day before (after_failures). Source addresses come from the LocalSessionManager log, never from what a client reports about itself." + HostSnapshot + HostNames + Safety)]
     public CallToolResult RdpSessions(
         [Description("24h or 7d (default 7d). The snapshot holds the last 7 days of logons.")] string? range = null) =>
         Result("rdp_sessions", () => tools.RdpSessions(range));

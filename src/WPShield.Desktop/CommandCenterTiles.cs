@@ -113,8 +113,35 @@ internal sealed class CommandCenterTiles(bool spanish)
                 Tooltip: L("Grouped from the top recorded source addresses in the last hour.", "Agrupada a partir de los principales orígenes registrados en la última hora.")),
             new(L("Real account full names tried", "Nombres completos de cuentas probados"), fullName,
                 fullName == Unknown ? CommandTone.Grey : accounts?.FullNameTargeted == true ? CommandTone.Red : CommandTone.Neutral,
-                Tooltip: Status(accountFact, read.At))
+                Tooltip: Status(accountFact, read.At)),
+            AfterFailures(read.AfterFailures)
         ]);
+    }
+
+    /// <summary>
+    /// A Remote Desktop logon from an address that failed many times the day before: somebody may have guessed a password.
+    /// Red when there is one, a number of none only when every logon of the 7 days could be checked, and unknown otherwise.
+    /// </summary>
+    private CommandMetric AfterFailures(LogonsAfterFailures? checks)
+    {
+        var name = L("Remote Desktop logons after failures · 7 days", "Inicios por Escritorio remoto tras fallos · 7 días");
+        var rule = L($"A logon from an address that failed {LogonsAfterFailures.Threshold} or more times in the {LogonsAfterFailures.Window.TotalHours:0} hours before.",
+            $"Un inicio desde una dirección que falló {LogonsAfterFailures.Threshold} o más veces en las {LogonsAfterFailures.Window.TotalHours:0} horas anteriores.");
+        if (checks is null) return new(name, Unknown, CommandTone.Grey, Tooltip: rule);
+        var after = checks.After;
+        if (after.Count > 0)
+        {
+            var newest = after[0];
+            return new(name, Number(after.Count), CommandTone.Red, Tooltip: rule + " " + L(
+                $"Newest: {Time(newest.Logon.At)}, {DisplayText.Clean(newest.Logon.User, 64)} from {newest.Address}, after {newest.Failures:N0} failures. Was it you? If not, change that account's password and look at what changed since: blocking the address is not enough, it already got in.",
+                $"La más reciente: {Time(newest.Logon.At)}, {DisplayText.Clean(newest.Logon.User, 64)} desde {newest.Address}, tras {newest.Failures:N0} fallos. ¿Fue usted? Si no, cambie la contraseña de esa cuenta y revise qué cambió desde entonces: bloquear la dirección no basta, ya entró."));
+        }
+        if (checks.Complete) return new(name, Number(0), CommandTone.Neutral, Tooltip: rule);
+        var unknown = checks.Logons.Count(l => l.Unknown);
+        return new(name, Unknown, CommandTone.Grey, Tooltip: rule + " " + (unknown > 0
+            ? L($"{unknown:N0} logon(s) could not be checked: failed logons were not recorded for the whole day before them.",
+                $"{unknown:N0} inicio(s) no se pudieron comprobar: los inicios fallidos no se registraron durante todo el día anterior.")
+            : L("The Remote Desktop logons were not read whole or are not current.", "Los inicios por Escritorio remoto no se leyeron completos o no están al día.")));
     }
 
     private CommandTile Web(CommandCenterRead? read, WebRuleText.Automatic? automatic)

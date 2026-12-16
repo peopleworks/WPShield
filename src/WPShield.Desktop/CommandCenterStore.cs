@@ -27,6 +27,9 @@ internal sealed record CommandCenterRead(DateTimeOffset At, CollectorReading Col
     /// <summary>Whether the operator turned the automatic refresh of the web block list on. It says nothing about whether it works.</summary>
     internal bool WebAutomatic { get; init; }
 
+    /// <summary>Remote Desktop logons from an address that failed many times the day before (ADR 0013, amendment 3).</summary>
+    internal LogonsAfterFailures? AfterFailures { get; init; }
+
     internal HostFactReading? Fact(string name, string? kind = null) => Facts.FirstOrDefault(f => f.Fact == name && f.Kind == kind);
 }
 
@@ -88,7 +91,10 @@ internal sealed class CommandCenterStore(string path, Func<bool> elevated)
             settings.Get(AnalystSettings.Provider)?.GetValue<string>() is { Length: > 0 };
         return new(now, collector, newest, facts, logons, webRead, restarts, host.HealthHourly(hourStart.AddHours(-23), end),
             host.PostureHistory(now.AddDays(-30), end), configured, Daily())
-        { WebAutomatic = ProposalSettings.ReadWebAuto(settings) };
+        {
+            WebAutomatic = ProposalSettings.ReadWebAuto(settings),
+            AfterFailures = LogonsAfterFailures.Read(store, facts.FirstOrDefault(f => f.Fact == HostFacts.Sessions && f.Kind is null), now)
+        };
     }
 
     /// <summary>The reports are a file of their own: one that cannot be read never hides the rest of the command center.</summary>

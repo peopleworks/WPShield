@@ -31,6 +31,9 @@ public sealed class HostFactsQueries
     /// <summary>The addresses the operator's whole blocks cover that the evidence saw again afterwards (ADR 0014, amendment 7).</summary>
     public BlockFollowUp BlocksFollowUp(DateTimeOffset now) => BlockFollowUp.Read(store, now);
 
+    /// <summary>Which Remote Desktop logons of a reading came from an address that failed many times the day before (ADR 0013, amendment 3).</summary>
+    public LogonsAfterFailures AfterFailures(HostFactReading? sessions, DateTimeOffset now) => LogonsAfterFailures.Read(store, sessions, now);
+
     public HostFactReading? Latest(string fact, string? kind = null)
     {
         if (!HostFacts.IsFact(fact)) throw new ArgumentException($"Unknown host fact '{fact}'.", nameof(fact));

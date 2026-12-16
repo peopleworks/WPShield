@@ -209,6 +209,45 @@ public sealed partial class EvidenceToolsTests
         Assert.Equal(10, (long)result["history"]![0]!["pools_as_administrator"]!);
     }
 
+    /// <summary>
+    /// ADR 0013, amendment 3: a logon from an address that failed many times the day before is marked, with its count, even
+    /// while the address itself stays withheld. A day that was not recorded whole is unknown, never clean.
+    /// </summary>
+    [Fact]
+    public void RdpSessionsMarkALogonAfterFailuresWithoutNamingItsAddress()
+    {
+        // The seed records failed logons from 30 hours ago: 30 from 203.0.113.7 in the 90 to 61 minutes before now and 3 from
+        // 192.0.2.44 twenty hours ago.
+        Seed(extra: store => new HostFactsWriter(store).Write(HostFactReading.Of(HostFacts.Sessions, null, Now.AddMinutes(-2), new HostSessions([],
+            [
+                new HostRdpLogon(Now.AddHours(-1), AccountName, "203.0.113.7", "logon"),
+                new HostRdpLogon(Now.AddHours(-2), AccountName, "192.0.2.44", "logon"),
+                new HostRdpLogon(Now.AddHours(-29), AccountName, "198.51.100.20", "reconnect")
+            ]))));
+        var tools = Tools();
+
+        var answer = Ok(tools.RdpSessions());
+        var result = answer["result"]!;
+        var after = result["after_failures"]!;
+        Assert.Equal(1, (long)after["logons"]!);
+        Assert.Equal(1, (long)after["could_not_check"]!);
+        Assert.False((bool)after["none_is_known"]!);
+        Assert.StartsWith("5 or more failed Windows logons from the same address in the 24 hours before", (string)after["rule"]!, StringComparison.Ordinal);
+        var recent = result["recent"]!.AsArray();
+        Assert.All(recent, l => Assert.Equal("withheld", (string)l!["address"]!));
+        Assert.Equal(30, (long)recent[0]!["failed_before"]!);
+        Assert.True((bool)recent[0]!["after_failures"]!);
+        Assert.Equal(3, (long)recent[1]!["failed_before"]!);
+        Assert.False((bool)recent[1]!["after_failures"]!);
+        Assert.Null(recent[2]!["after_failures"]);
+        Assert.Contains(Notes(answer), n => n.StartsWith("after_failures marks a logon", StringComparison.Ordinal) &&
+            n.Contains("never only blocking the address", StringComparison.Ordinal));
+
+        var day = Ok(tools.RdpSessions("24h"))["result"]!["after_failures"]!;
+        Assert.Equal(1, (long)day["logons"]!);
+        Assert.Equal(0, (long)day["could_not_check"]!);
+    }
+
     [Fact]
     public void RdpSessionsTakeOnlyTheNamedRangesTheSnapshotHolds()
     {

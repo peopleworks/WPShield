@@ -347,7 +347,7 @@ internal static class HostCommand
                 Ports(output, reading.Value<HostPorts>(), all);
                 break;
             case "sessions":
-                Sessions(output, reading.Value<HostSessions>());
+                Sessions(output, reading.Value<HostSessions>(), queries?.AfterFailures(reading, at));
                 break;
             case "blocks":
                 Blocks(output, reading.Value<HostFirewallBlocks>(), all);
@@ -740,7 +740,7 @@ internal static class HostCommand
         _ => "protocol " + protocol.ToString(CultureInfo.InvariantCulture)
     };
 
-    private static void Sessions(TextWriter output, HostSessions? sessions)
+    private static void Sessions(TextWriter output, HostSessions? sessions, LogonsAfterFailures? checks)
     {
         if (sessions is null) return;
         output.WriteLine("  Current sessions:");
@@ -748,8 +748,39 @@ internal static class HostCommand
             output.WriteLine($"    {session.SessionId,-4} {session.State,-13} {Text(session.User)}  {(session.LogonTime is { } t ? "since " + Time(t) : "")}");
         output.WriteLine();
         output.WriteLine("  RDP logons and reconnections, last 7 days (address from LocalSessionManager):");
+        var checkOf = checks?.Logons.ToLookup(c => c.Logon);
         foreach (var logon in sessions.Recent.Take(RowsShown))
-            output.WriteLine($"    {Time(logon.At)}  {logon.Kind,-9}  {Text(logon.User)}  {logon.Address ?? "local"}");
+        {
+            var mark = checkOf?[logon].FirstOrDefault() switch
+            {
+                { AfterFailures: true } check => $"  AFTER {check.Failures:N0} FAILURES",
+                { Unknown: true } => "  failures before: not recorded",
+                _ => ""
+            };
+            output.WriteLine($"    {Time(logon.At)}  {logon.Kind,-9}  {Text(logon.User)}  {logon.Address ?? "local"}{mark}");
+        }
+        if (checks is null) return;
+        output.WriteLine();
+        var rule = $"{LogonsAfterFailures.Threshold} or more failed Windows logons from the same address in the {LogonsAfterFailures.Window.TotalHours:0} hours before";
+        var after = checks.After;
+        if (after.Count > 0)
+        {
+            output.WriteLine($"  Logons after failures ({rule}): {after.Count}. Somebody may have guessed a password.");
+            output.WriteLine("    Was it you? If not, change that account's password and look at what changed since: wpshield host inventory accounts | services | tasks.");
+            output.WriteLine("    Blocking the address is not enough: it already got in.");
+        }
+        else if (checks.Complete)
+        {
+            output.WriteLine($"  Logons after failures ({rule}): none.");
+        }
+        else
+        {
+            var unknown = checks.Logons.Count(l => l.Unknown);
+            output.WriteLine($"  Logons after failures ({rule}): unknown. " + (unknown > 0
+                ? $"{unknown} logon(s) could not be checked: failed logons were not recorded for the whole day before them."
+                : "The Remote Desktop logons were not read whole or are not current."));
+        }
+        output.WriteLine("    It matches the address, not the account, and does not see failures from another address.");
     }
 
     private static void Inventory(TextWriter output, HostFactReading reading, IReadOnlyList<InventoryChangeRecord>? changes, bool all)
@@ -832,8 +863,30 @@ internal static class HostCommand
             document["restarts"] = Restarts(queries.Restarts(at - HostFacts.RestartWindow, at.AddSeconds(1)));
         if (queries is not null && section == "blocks")
             document["seenAgain"] = SeenAgainJson(queries.BlocksFollowUp(at));
+        if (queries is not null && section == "sessions")
+            document["afterFailures"] = AfterFailuresJson(queries.AfterFailures(snapshots.FirstOrDefault(), at));
         return document;
     }
+
+    private static JsonObject AfterFailuresJson(LogonsAfterFailures checks) => new()
+    {
+        ["state"] = checks.State,
+        ["threshold"] = LogonsAfterFailures.Threshold,
+        ["windowHours"] = LogonsAfterFailures.Window.TotalHours,
+        ["complete"] = checks.Complete,
+        ["truncated"] = checks.Truncated,
+        ["logons"] = new JsonArray([.. checks.Logons.Select(c => (JsonNode)new JsonObject
+        {
+            ["at"] = c.Logon.At,
+            ["kind"] = c.Logon.Kind,
+            ["user"] = c.Logon.User,
+            ["address"] = c.Address,
+            ["failuresBefore"] = c.Failures,
+            ["firstFailure"] = c.FirstFailure,
+            ["recorded"] = c.Recorded,
+            ["afterFailures"] = c.Unknown ? null : c.AfterFailures
+        })])
+    };
 
     private static JsonArray Restarts(IReadOnlyList<HostRestart> restarts) =>
         new([.. restarts.Select(r => (JsonNode)new JsonObject
