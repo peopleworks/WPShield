@@ -665,6 +665,29 @@ modelo, más de lo que decía la evidencia. Los tres se corrigen juntos:
 
 Sin herramientas ni parámetros nuevos. Salen dos palabras más: `blocked_by_web_rule` y `listed_blocked_by_web_rule`.
 
+## Enmienda 15 - una revisión diaria se comprueba con las lecturas que hizo (2026-12-15, de la evaluación de diciembre)
+
+La revisión diaria planea nueve lecturas, pero el modelo elige sus llamadas, y el bucle aceptaba cualquier último turno
+como una respuesta completa. La [evaluación de diciembre](../evaluacion-analista-ia.md) vio BIEN sin ninguna lectura,
+BIEN después de que una lectura fallara y una respuesta vacía, todas guardadas como completas.
+
+- **WPShield lo comprueba, con lo que guardó el almacén.** `DailyEvidence` compara las llamadas guardadas de una revisión
+  diaria con `AnalystPrompts.DailyPlan`. Una lectura cuenta cuando la herramienta planeada respondió al menos una vez sin
+  error, preguntada por el mismo periodo y el mismo sitio; un argumento omitido toma el valor por defecto de la
+  herramienta, y un límite puede ser de cualquier tamaño. Cada lectura nombra las filas de la tabla de las que responde.
+- **La respuesta se queda, bajo el aviso de WPShield.** Una revisión a la que le faltó una lectura conserva su texto y su
+  estado, para que un hallazgo grave siga visible junto a la limitación. Encima, en el escritorio, en la línea de
+  comandos, en una copia y en la lista de informes, WPShield dice qué lecturas no respondieron y qué áreas no se
+  comprobaron, diga lo que diga la tabla. Nunca con palabras del modelo: el aviso sale solo de las llamadas guardadas.
+- **No está completa.** **Última revisión diaria** del centro de mando dice parcial, `wpshield analyst daily` termina con
+  2, y un seguimiento marca esa respuesta como incompleta.
+- **Una respuesta vacía es un fallo, en cualquier función.** Un último turno normal sin texto se guarda como fallido,
+  nunca como un análisis completo.
+
+**Lo que no puede ver.** Los resultados de las herramientas no se guardan, así que una lectura que respondió con un
+resultado antiguo o parcial cuenta como leída. Las instrucciones siguen pidiendo al modelo que diga SIN DATOS ahí. Sin
+tabla, sin migración, sin herramienta nueva y sin que salga nada más.
+
 ## Cuándo revisar esta decisión
 
 - Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el

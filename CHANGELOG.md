@@ -89,6 +89,10 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 - **The disclosure before the analyst runs names what a web finding carries.** Without `mcp.detailed_records`, web findings
   still leave one by one, with their time, site number, address and rules; the disclosure said no single records left.
 - **An earlier answer cut when it was stored** reaches a follow-up marked incomplete, like a run that reached a limit.
+- **A daily review is checked against the readings it made** (ADR 0010, amendment 15). It could say FINE about an area it
+  never read. When a planned reading was not made, or every call to it failed, WPShield's own notice now goes above the
+  answer in every view, naming the readings and the areas nobody checked. That review counts as partial on the command
+  center, `wpshield analyst daily` exits with 2, and an empty answer is stored as failed instead of completed.
 - **More than 200 firewall rules no longer stop a block** (ADR 0015, amendment 2). The desktop refused **Block in the
   firewall…** and **Apply now…** once you had 200 rules, because that was all WPShield stored to mark its tables.
   - The number of rules never refuses a block now. Past 5,000, the confirmation says a table may not show it.

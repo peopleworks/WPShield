@@ -38,7 +38,7 @@ checks that never happened.
 | | Finding | Status |
 | --- | --- | --- |
 | P0 | An address the web rule names was described as blocked, also with the rule off | **Fixed** ([ADR 0010, amendment 14](adr/0010-an-optional-ai-analyst.md)) |
-| P0 | A daily review can end "FINE" without the readings it needs | Open, next in line |
+| P0 | A daily review can end "FINE" without the readings it needs | **Fixed in part** ([ADR 0010, amendment 15](adr/0010-an-optional-ai-analyst.md)): missing and failed readings |
 | P1 | The disclosure did not say that web findings leave one by one | **Fixed**; an aggregate-only profile is still a proposal |
 | P1 | A follow-up could carry details and lose warnings | **Partly fixed**: a cut answer is now marked incomplete |
 | P1 | A read-only tool can still return more than the question needs | Open |
@@ -58,7 +58,7 @@ off, `unknown` otherwise, an old reading included. The analyst is told that a ru
 | Rule on, reading complete | "The rule covers TCP 80 and 443. That says nothing about Remote Desktop or SQL Server, and does not prove a connection was refused." |
 | `automatic_refresh` on | "The refresh is turned on. The command center shows its last check." |
 
-### P0 · A daily review without enough evidence (open)
+### P0 · A daily review without enough evidence (fixed in part)
 
 The [daily plan](../../src/WPShield.Analyst/AnalystPrompts.cs) asks for nine readings, up to two closer looks and eight areas,
 but the model chooses which readings it makes. On an ordinary last turn the runner accepts the answer as `completed` without
@@ -68,6 +68,11 @@ error, and an empty answer, all `completed`.
 **Proposal.** Keep the run's status apart from whether the evidence is enough. For the daily review, WPShield checks locally
 which of the planned readings ran and answered. A missed, failed or materially partial reading rules out "FINE" and is said
 on top of the report; a verified serious signal stays visible beside the limitation.
+
+**Fixed for missing and failed readings.** WPShield compares the stored calls with the plan and puts its own notice above
+the answer, naming the readings and the areas nobody checked. The review counts as partial, the command exits with 2, a
+follow-up is told, and an empty answer is stored as failed. Still open: tool results are not stored, so a reading that
+answered with stale or partial data counts as read, and only the model can call that area UNKNOWN.
 
 ### P1 · What the disclosure says (fixed)
 

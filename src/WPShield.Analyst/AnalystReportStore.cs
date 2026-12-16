@@ -420,9 +420,9 @@ internal sealed class AnalystReportStore : IDisposable
     public AnalystConversationContext History(long conversationId, DateTimeOffset now)
     {
         var sql = LegacySchema
-            ? "SELECT question, text, 1, 1, status, COALESCE(text_truncated, 0) FROM reports WHERE id = $id AND started_ts >= $cutoff LIMIT $n;"
+            ? "SELECT question, text, 1, 1, status, COALESCE(text_truncated, 0), id, role FROM reports WHERE id = $id AND started_ts >= $cutoff LIMIT $n;"
             : """
-                SELECT question, text, COUNT(*) OVER (), last_turn, status, COALESCE(text_truncated, 0)
+                SELECT question, text, COUNT(*) OVER (), last_turn, status, COALESCE(text_truncated, 0), reports.id, role
                 FROM reports JOIN conversations ON conversations.id = reports.conversation_id
                 WHERE conversation_id = $id AND started_ts >= $cutoff ORDER BY turn DESC LIMIT $n;
                 """;
@@ -436,8 +436,10 @@ internal sealed class AnalystReportStore : IDisposable
         do
         {
             turns.Add(new(reader.IsDBNull(0) ? null : reader.GetString(0), reader.GetString(1),
-                // A text cut when it was stored is as incomplete as a run that reached a limit.
-                reader.GetString(4) is ReportStatus.Partial or ReportStatus.Truncated || reader.GetInt64(5) != 0));
+                // A text cut when it was stored, or a daily review that never got some of its readings, is as incomplete
+                // as a run that reached a limit.
+                reader.GetString(4) is ReportStatus.Partial or ReportStatus.Truncated || reader.GetInt64(5) != 0 ||
+                MissesReadings(reader.GetInt64(6), reader.GetString(7), null)));
         } while (reader.Read());
         turns.Reverse();
         return new(conversationId, turns.AsReadOnly(), earlierTurnsRemoved);
@@ -467,12 +469,15 @@ internal sealed class AnalystReportStore : IDisposable
     public (DateTimeOffset Started, bool Complete)? LatestAnswered(AnalystRole role)
     {
         using var command = Command("""
-            SELECT started_ts, status FROM reports WHERE role = $role AND status IN ($completed, $partial, $truncated)
+            SELECT started_ts, status, id FROM reports WHERE role = $role AND status IN ($completed, $partial, $truncated)
             ORDER BY started_ts DESC, id DESC LIMIT 1;
             """, null, ("$role", AnalystPrompts.RoleName(role)), ("$completed", ReportStatus.Completed), ("$partial", ReportStatus.Partial),
             ("$truncated", ReportStatus.Truncated));
         using var reader = command.ExecuteReader();
-        return reader.Read() ? (FromMs(reader.GetInt64(0)), reader.GetString(1) == ReportStatus.Completed) : null;
+        if (!reader.Read()) return null;
+        // A daily review that never got some of its readings is not complete, whatever the run's status says.
+        return (FromMs(reader.GetInt64(0)), reader.GetString(1) == ReportStatus.Completed &&
+            !MissesReadings(reader.GetInt64(2), AnalystPrompts.RoleName(role), null));
     }
 
     public (long Id, IReadOnlyList<OllamaContextReading> Readings)? LatestOllamaContext(string model)
@@ -502,13 +507,23 @@ internal sealed class AnalystReportStore : IDisposable
 
     public AnalystReport? Get(long id) => Get(id, null);
 
-    private AnalystReport? Get(long id, SqliteTransaction? transaction)
+    private List<AnalystReportToolCall> ToolCalls(long id, SqliteTransaction? transaction)
     {
         var calls = new List<AnalystReportToolCall>();
-        using (var command = Command("SELECT seq, name, arguments, is_error FROM tool_calls WHERE report_id = $id ORDER BY seq;", transaction, ("$id", id)))
-        using (var reader = command.ExecuteReader())
-            while (reader.Read())
-                calls.Add(new(reader.GetInt32(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3) != 0));
+        using var command = Command("SELECT seq, name, arguments, is_error FROM tool_calls WHERE report_id = $id ORDER BY seq;", transaction, ("$id", id));
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            calls.Add(new(reader.GetInt32(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3) != 0));
+        return calls;
+    }
+
+    /// <summary>Whether a daily review never got some of its planned readings (ADR 0010, amendment 15). False for every other role.</summary>
+    private bool MissesReadings(long id, string role, SqliteTransaction? transaction) =>
+        role == AnalystPrompts.RoleName(AnalystRole.Daily) && DailyEvidence.Gaps(role, ToolCalls(id, transaction)).Count > 0;
+
+    private AnalystReport? Get(long id, SqliteTransaction? transaction)
+    {
+        var calls = ToolCalls(id, transaction);
         const string fields = """
             SELECT id, started_ts, finished_ts, provider, operator_pays, model, answered_by, role, subject, question, language, status,
                 stop_reason, bound, refusal_category, refusal_explanation, fell_back, input_tokens, output_tokens, error, text, text_truncated,

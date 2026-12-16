@@ -9,7 +9,10 @@ internal sealed record AnalystRunRequest(AnalystRole Role, string? Subject, stri
     string? FirstMessage = null, AnalystConversationContext? Conversation = null);
 
 /// <summary>Only the stored question and cleaned answer can travel to a follow-up.</summary>
-/// <param name="Incomplete">The run reached a limit, or its text was cut when stored: the follow-up must not read its answer as a complete one.</param>
+/// <param name="Incomplete">
+/// The run reached a limit, its text was cut when stored, or a daily review never got some of its readings: the follow-up
+/// must not read its answer as a complete one.
+/// </param>
 internal sealed record AnalystConversationTurn(string? Question, string Answer, bool Incomplete = false);
 
 internal sealed record AnalystConversationContext(long Id, IReadOnlyList<AnalystConversationTurn> EarlierTurns,
@@ -120,6 +123,13 @@ internal sealed class AnalystRunner(IAnalystProvider provider, IReadOnlyList<IAn
                     var output = $"{turn.OllamaContext?.OutputReserve ?? MaxOutputTokensPerTurn:N0} output tokens per turn";
                     store.Finish(id, new ReportEnd(clock.GetUtcNow(), lastTurn ? ReportStatus.Partial : ReportStatus.Truncated, turn.StopReason,
                         Bound: lastTurn ? $"{limit} and {output}" : output, Text: turn.Text));
+                    return id;
+                }
+                if (turn.ToolCalls.Count == 0 && turn.StopReason is "end_turn" or "stop_sequence" && string.IsNullOrWhiteSpace(turn.Text))
+                {
+                    // An empty answer reviewed nothing: never stored as a completed analysis (ADR 0010, amendment 15).
+                    store.Finish(id, new ReportEnd(clock.GetUtcNow(), ReportStatus.Failed, turn.StopReason,
+                        Error: configuration.Spanish ? "El modelo terminó sin escribir una respuesta." : "The model finished without writing an answer."));
                     return id;
                 }
                 if (turn.ToolCalls.Count == 0)

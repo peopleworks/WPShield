@@ -629,6 +629,29 @@ more than the evidence said. All three are corrected together:
 
 No new tool and no new parameter. Two words more leave: `blocked_by_web_rule` and `listed_blocked_by_web_rule`.
 
+## Amendment 15 - a daily review is checked against the readings it made (2026-12-15, from the December assessment)
+
+The daily review plans nine readings, but the model chooses its calls, and the loop accepted any last turn as a completed
+answer. The [December assessment](../ai-analyst-assessment.md) saw FINE with no reading at all, FINE after a reading
+failed, and an empty answer, all stored as completed.
+
+- **WPShield checks, from what the store recorded.** `DailyEvidence` compares a daily review's stored calls with
+  `AnalystPrompts.DailyPlan`. A reading counts when the planned tool answered at least once without an error, asked about
+  the same range and site; a left-out argument takes the tool's default, and a limit may be any size. Each reading names
+  the rows of the table it answers for.
+- **The answer stays, under WPShield's notice.** A review that missed a reading keeps its text and its status, so a serious
+  finding stays visible beside the limitation. Above it, in the desktop, the command line, a copy and the report list,
+  WPShield says which readings did not answer and which areas were not checked, whatever the table says. Never the
+  model's words: the notice is built only from the stored calls.
+- **It is not complete.** The command center's **Last daily review** says partial, `wpshield analyst daily` exits with 2,
+  and a follow-up marks that answer incomplete.
+- **An empty answer is a failure, for every role.** A normal last turn with no text is stored as failed, never as a
+  completed analysis.
+
+**What it cannot see.** Tool results are not stored, so a reading that answered with a stale or partial result counts as
+read. The instructions still ask the model to say UNKNOWN there. No table, no migration, no new tool and nothing more
+leaves.
+
 ## Revisiting this decision
 
 - After phase 1 has run for two weeks on the incident host: compare the digests with what the

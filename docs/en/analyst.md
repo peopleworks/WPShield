@@ -256,6 +256,12 @@ the model allows it. As in every report, the states are a model's opinion, and i
 format: look at the evidence before you act. To have the review ready each morning, create the scheduled task by hand, as
 [below](#bounds-and-budgets).
 
+**WPShield checks the readings itself.** When a planned reading was not made, or every call to it failed, a notice from
+WPShield goes above the answer, in every view and in a copy. It names the readings and the areas nobody checked, whatever
+the table says: read **FINE** there as **UNKNOWN**. That review counts as partial on the **AI analyst** tile,
+`wpshield analyst daily` exits with 2, and a follow-up is told it is incomplete. A reading that answered with old or partial
+data still counts as read: that, only the model can say.
+
 ## Answer format
 
 The analyst is asked to use **Short answer → Findings → What to check → Coverage** in the configured

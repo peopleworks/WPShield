@@ -113,7 +113,7 @@ internal sealed class AnalystChatText(AnalystService service, bool spanish)
             ReportRenderer.Label(spanish), L("Copy answer", "Copiar respuesta"), answer, notice,
             L($"{model} · {outcome} · {N(report.InputTokens)} in / {N(report.OutputTokens)} out tokens · {report.ToolCalls.Count} tool calls · {duration}",
               $"{model} · {outcome} · {N(report.InputTokens)} tokens de entrada / {N(report.OutputTokens)} de salida · {report.ToolCalls.Count} llamadas · {duration}"),
-            new(tools), ReportRenderer.PartialNotice(report, spanish) ?? "");
+            new(tools), ReportRenderer.Notice(report, spanish) ?? "");
     }
 
     internal string AnswerSource(string answer) => string.Join("\n", service.Redact(answer).Split('\n').Select(CleanAnswerRun));

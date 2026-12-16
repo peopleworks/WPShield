@@ -310,7 +310,7 @@ internal static class AnalystCommand
             (name, arguments) => output.Progress($"  reading {name} {arguments}"), conversationId).GetAwaiter().GetResult();
         output.Progress("");
         output.Render(report);
-        return report.Status == ReportStatus.Completed ? 0 : 2;
+        return report.Status == ReportStatus.Completed && DailyEvidence.Gaps(report).Count == 0 ? 0 : 2;
     }
 
     private static int Conversations(List<string> positionals, CliOptions options, TextWriter output, AnalystService service)

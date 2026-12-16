@@ -267,6 +267,12 @@ ejecución se detiene en vez de adivinar. Suba `analyst.ollama_context` si el mo
 de un modelo, que puede ignorar este formato: mire la evidencia antes de actuar. Para tener la revisión lista cada mañana,
 cree usted a mano la tarea programada, como se explica [más abajo](#límites-y-presupuestos).
 
+**WPShield comprueba las lecturas por su cuenta.** Cuando una lectura planeada no se hizo, o todas sus llamadas fallaron,
+un aviso de WPShield va encima de la respuesta, en todas las vistas y en una copia. Nombra las lecturas y las áreas que
+nadie comprobó, diga lo que diga la tabla: lea **BIEN** ahí como **SIN DATOS**. Esa revisión cuenta como parcial en el
+mosaico **Analista de IA**, `wpshield analyst daily` termina con 2, y a un seguimiento se le dice que está incompleta. Una
+lectura que respondió con datos antiguos o parciales cuenta igualmente como leída: eso solo lo puede decir el modelo.
+
 ## Formato de la respuesta
 
 Se le pide al analista que siga el orden **Respuesta corta → Hallazgos → Qué revisar → Cobertura**
