@@ -139,7 +139,7 @@ public partial class AttacksWindow
 
     private void OnWebMode(object sender, RoutedEventArgs e)
     {
-        var mode = sender == WebSitesMode ? WebMode.Sites : sender == WebRoutesMode ? WebMode.Routes : WebMode.Addresses;
+        var mode = ReferenceEquals(sender, WebSitesMode) ? WebMode.Sites : ReferenceEquals(sender, WebRoutesMode) ? WebMode.Routes : WebMode.Addresses;
         if (mode == webMode) return;
         webMode = mode;
         WebFilters.Visibility = Only(mode != WebMode.Sites);

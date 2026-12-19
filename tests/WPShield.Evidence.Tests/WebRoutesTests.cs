@@ -10,7 +10,7 @@ public sealed class WebRoutesTests : IDisposable
     private static readonly DateTimeOffset Hour = new(2026, 12, 19, 12, 0, 0, TimeSpan.Zero);
     private readonly string directory = Directory.CreateTempSubdirectory("wpshield-routes-").FullName;
 
-    private string DbPath => Path.Combine(directory, EvidenceStore.FileName);
+    private string DbPath => Path.Join(directory, EvidenceStore.FileName);
 
     public void Dispose()
     {

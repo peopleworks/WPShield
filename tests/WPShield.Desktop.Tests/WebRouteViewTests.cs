@@ -85,7 +85,7 @@ public sealed class WebRouteViewTests
         var directory = Directory.CreateTempSubdirectory("wpshield-web-routes-");
         try
         {
-            var path = System.IO.Path.Combine(directory.FullName, EvidenceStore.FileName);
+            var path = System.IO.Path.Join(directory.FullName, EvidenceStore.FileName);
             using (var store = EvidenceStore.OpenForWriting(path)) Seed(store);
             var window = new AttacksWindow(spanish, end => new AuthFailureSnapshot(end.AddDays(-1), end, [],
                 [new(AuthFailureFeed.SecurityChannel, "read", null, null, end.AddDays(-3), 0)]),
