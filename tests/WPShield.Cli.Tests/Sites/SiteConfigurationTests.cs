@@ -88,7 +88,7 @@ public sealed class SiteConfigurationTests : IDisposable
 
         var changed = Configuration.Save([Site("real.example.test", "real.example.test")]);
 
-        Assert.True(changed);
+        Assert.True(changed.EmptiedShippedSites);
 
         using var shipped = ReadJson(SiteConfiguration.ShippedFileName);
         Assert.Empty(shipped.RootElement.GetProperty("Sites").EnumerateArray());
@@ -115,7 +115,7 @@ public sealed class SiteConfigurationTests : IDisposable
     {
         WriteShipped("""{ "Sites": [], "Gateway": {} }""");
 
-        Assert.False(Configuration.Save([Site("real.example.test", "real.example.test")]));
+        Assert.False(Configuration.Save([Site("real.example.test", "real.example.test")]).EmptiedShippedSites);
     }
 
     [Fact]
@@ -131,6 +131,34 @@ public sealed class SiteConfigurationTests : IDisposable
         Assert.Equal(
             "D:\\logs",
             overlay.RootElement.GetProperty("Logging").GetProperty("File").GetProperty("Directory").GetString());
+    }
+
+    /// <summary>A list somebody wrote decides whose word counts about a visitor, so it is never added to.</summary>
+    [Fact]
+    public void A_trust_list_somebody_wrote_is_left_alone()
+    {
+        File.WriteAllText(
+            Path.Combine(_dir, SiteConfiguration.OverlayFileName),
+            """{ "Gateway": { "TrustedProxies": [ "192.0.2.10" ], "ActivityTimeoutSeconds": 60 } }""");
+
+        Assert.False(Configuration.Save([Site("real.example.test", "real.example.test")]).TrustsLocalProxy);
+
+        using var overlay = ReadJson(SiteConfiguration.OverlayFileName);
+        var gateway = overlay.RootElement.GetProperty("Gateway");
+        Assert.Equal("192.0.2.10", Assert.Single(gateway.GetProperty("TrustedProxies").EnumerateArray()).GetString());
+        Assert.Equal(60, gateway.GetProperty("ActivityTimeoutSeconds").GetInt32());
+        Assert.False(Configuration.ServesSites());
+    }
+
+    [Fact]
+    public void Removing_the_last_site_turns_nothing_on()
+    {
+        File.WriteAllText(Path.Combine(_dir, SiteConfiguration.OverlayFileName), """{ "Evidence": { "CollectorOnly": true } }""");
+
+        Assert.Equal(new SiteSaveResult(false, false, false), Configuration.Save([]));
+
+        using var overlay = ReadJson(SiteConfiguration.OverlayFileName);
+        Assert.True(overlay.RootElement.GetProperty("Evidence").GetProperty("CollectorOnly").GetBoolean());
     }
 
     [Fact]

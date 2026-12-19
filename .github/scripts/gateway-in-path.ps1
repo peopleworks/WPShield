@@ -1,0 +1,223 @@
+# Puts the gateway in front of a site on a real IIS, the way an operator does it, and tries to get past it.
+#
+# For the disposable runners of this repository only: it installs IIS, URL Rewrite and ARR, turns on two server-wide proxy
+# settings and edits the hosts file, so it refuses to run anywhere else. The unit tests cover the order of the steps and the
+# refusals; this covers what only IIS can answer: what the rewrite rule does with a request a visitor made up.
+param([Parameter(Mandatory)][string]$Build)
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'For a disposable GitHub runner only.' }
+
+$wpshield = Join-Path $Build 'wpshield.exe'
+$appcmd = "$env:windir\System32\inetsrv\appcmd.exe"
+$work = (New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'path-test')).FullName
+$root = (New-Item -ItemType Directory -Force 'C:\lab\site').FullName
+$otherRoot = (New-Item -ItemType Directory -Force 'C:\lab\other').FullName
+$script:failed = 0
+
+function Check([string]$What, [bool]$Ok, $Detail = '') {
+    Write-Host ("{0}  {1}{2}" -f ($(if ($Ok) { 'ok  ' } else { 'FAIL' })), $What, $(if ($Ok) { '' } else { "`n      got: $Detail" }))
+    if (-not $Ok) { $script:failed++ }
+}
+# One request, as a visitor makes it: status, whether WPShield answered, where it redirects and what the page saw.
+function Ask([string]$Url, [string[]]$More = @()) {
+    $ErrorActionPreference = 'Continue'
+    $head = Join-Path $work 'head.txt'; $body = Join-Path $work 'body.txt'
+    Remove-Item $head, $body -ErrorAction SilentlyContinue
+    $status = & curl.exe -sk --path-as-is --max-time 40 -D $head -o $body -w '%{http_code}' @More $Url
+    $headers = @(Get-Content $head -ErrorAction SilentlyContinue); $lines = @(Get-Content $body -ErrorAction SilentlyContinue)
+    $saw = @{}; foreach ($line in $lines) { if ($line -match '^(\w+)=(.*)$') { $saw[$Matches[1]] = $Matches[2] } }
+    [pscustomobject]@{
+        Status = $status; Stamped = [bool]($headers -match '^X-WPShield-Request-ID:'); Saw = $saw; Body = ($lines -join ' ')
+        Location = (($headers -match '^Location:') -join '') -replace '^Location:\s*', ''
+    }
+}
+function Show($Answer) { "status $($Answer.Status), through WPShield $($Answer.Stamped), location '$($Answer.Location)', body $($Answer.Body.Substring(0, [Math]::Min(400, $Answer.Body.Length)))" }
+function Run-Shield { $ErrorActionPreference = 'Continue'; $script:said = (& $wpshield @args 2>&1 | Out-String); $script:code = $LASTEXITCODE; Write-Host $script:said }
+
+Write-Host '--- IIS with URL Rewrite and ARR'
+Install-WindowsFeature Web-Server, Web-Asp-Net45, Web-Http-Logging -IncludeManagementTools | Out-Null
+$modules = @(
+    @{ Name = 'rewrite.msi'; Url = 'https://download.microsoft.com/download/1/2/8/128E2E22-C1B9-44A4-BE2A-5859ED1D4592/rewrite_amd64_en-US.msi'; Hash = 'PENDING' }
+    @{ Name = 'arr.msi'; Url = 'https://download.microsoft.com/download/E/9/8/E9849D6A-020E-47E4-9FD0-A023E99B54EB/requestRouter_amd64.msi'; Hash = 'PENDING' }
+)
+foreach ($module in $modules) {
+    $file = Join-Path $work $module.Name
+    & curl.exe -sSfL --retry 4 -o $file $module.Url
+    $hash = (Get-FileHash $file).Hash; $signer = Get-AuthenticodeSignature $file
+    Write-Host "$($module.Name) $hash $($signer.Status) $($signer.SignerCertificate.Subject)"
+    if ($module.Hash -ne 'PENDING' -and $hash -ne $module.Hash) { throw "$($module.Name) is not the file this test was written with." }
+    if ($signer.Status -ne 'Valid' -or $signer.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw "$($module.Name) is not signed by Microsoft." }
+    $install = Start-Process msiexec.exe -ArgumentList "/i `"$file`" /qn /norestart" -Wait -PassThru
+    if ($install.ExitCode -notin 0, 3010) { throw "$($module.Name) did not install: $($install.ExitCode)" }
+}
+
+Write-Host '--- A site that behaves like WordPress over https, and a neighbour'
+$address = (Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1).IPv4Address.IPAddress
+Add-Content "$env:windir\System32\drivers\etc\hosts" "`r`n$address lab.example`r`n$address www.lab.example`r`n$address neighbour.example"
+Set-Content "$root\wp-config.php" "<?php if ( isset( `$_SERVER['HTTP_X_FORWARDED_PROTO'] ) ) { `$_SERVER['HTTPS'] = 'on'; }"
+Set-Content "$root\plain.txt" 'file=plain'
+Set-Content "$otherRoot\index.html" 'neighbour=here'
+# The page sends http visitors to https, as WordPress does, and says what reached it. With forget.txt it is a site whose
+# wp-config.php does not translate the scheme.
+Set-Content "$root\index.aspx" @'
+<%@ Page Language="C#" ValidateRequest="false" %><%
+var forwarded = Request.Headers["X-Forwarded-Proto"];
+var secure = Request.ServerVariables["HTTPS"] == "on" || (forwarded == "https" && !System.IO.File.Exists(Server.MapPath("~/forget.txt")));
+if (!secure) { Response.StatusCode = 301; Response.AddHeader("Location", "https://" + Request.Headers["Host"] + Request.RawUrl); Response.End(); }
+Response.ContentType = "text/plain";
+Response.Write("url=" + Request.RawUrl + "\nlocal=" + Request.ServerVariables["LOCAL_ADDR"] + "\nport=" + Request.ServerVariables["SERVER_PORT"]
+  + "\nremote=" + Request.ServerVariables["REMOTE_ADDR"] + "\nproto=" + forwarded + "\nclient=" + Request.Headers["X-Forwarded-For"]
+  + "\nhost=" + Request.Headers["Host"] + "\nbytes=" + Request.TotalBytes + "\n");
+%>
+'@
+$webConfig = @'
+<configuration>
+  <system.web><compilation targetFramework="4.8" /><httpRuntime targetFramework="4.8" requestPathInvalidCharacters="" requestValidationMode="2.0" maxRequestLength="65536" /></system.web>
+  <system.webServer>
+    <httpErrors existingResponse="PassThrough" />
+    <security><requestFiltering allowDoubleEscaping="true" /></security>
+    <rewrite><rules>
+      <rule name="WordPress: http://lab.example" patternSyntax="Wildcard">
+        <match url="*" />
+        <conditions>
+          <add input="{REQUEST_FILENAME}" matchType="IsFile" negate="true" />
+          <add input="{REQUEST_FILENAME}" matchType="IsDirectory" negate="true" />
+        </conditions>
+        <action type="Rewrite" url="index.aspx" />
+      </rule>
+    </rules></rewrite>
+  </system.webServer>
+</configuration>
+'@
+Set-Content "$root\web.config" $webConfig
+& $appcmd set config /section:defaultDocument "/+files.[value='index.aspx']" /commit:apphost | Out-Null
+& $appcmd stop site 'Default Web Site' | Out-Null
+$certificate = New-SelfSignedCertificate -DnsName lab.example, www.lab.example, neighbour.example -CertStoreLocation Cert:\LocalMachine\My
+foreach ($site in @{ Name = 'lab'; Root = $root; Hosts = 'lab.example', 'www.lab.example' }, @{ Name = 'neighbour'; Root = $otherRoot; Hosts = , 'neighbour.example' }) {
+    $bindings = ($site.Hosts | ForEach-Object { "http/*:80:$_", "https/*:443:$_" }) -join ','
+    & $appcmd add site "/name:$($site.Name)" "/bindings:$bindings" "/physicalPath:$($site.Root)" | Out-Host
+    foreach ($name in $site.Hosts) {
+        & $appcmd set site "$($site.Name)" "/bindings.[protocol='https',bindingInformation='*:443:$name'].sslFlags:1" | Out-Null
+        & netsh http add sslcert "hostnameport=${name}:443" "certhash=$($certificate.Thumbprint)" 'appid={4dc3e181-e14b-4a21-b022-59fc669b0914}' certstorename=MY | Out-Null
+    }
+}
+Start-Service W3SVC; & $appcmd start site lab | Out-Null; & $appcmd start site neighbour | Out-Null
+$direct = $null; foreach ($try in 1..30) { $direct = Ask 'https://lab.example/'; if ($direct.Status -eq '200') { break }; Start-Sleep 2 }
+Check 'the site answers by itself' ($direct.Status -eq '200' -and -not $direct.Stamped) (Show $direct)
+Check 'a name of the visitor does not change the address the connection arrived on' ($direct.Saw.local -eq $address -and $direct.Saw.port -eq '443') (Show $direct)
+foreach ($forged in 'lab.example:8081', 'lab.example:443', 'lab.example') {
+    $answer = Ask 'https://lab.example/' @('-H', "Host: $forged")
+    Write-Host "fact: Host '$forged' over 443 gives $(Show $answer)"
+}
+$plainHttp = Ask 'http://lab.example/'
+Check 'and sends http to https' ($plainHttp.Status -eq '301' -and $plainHttp.Location -eq 'https://lab.example/') (Show $plainHttp)
+
+# Whether the list of allowed variables may live in web.config, which is where it was written at first.
+Set-Content "$root\web.config" ($webConfig -replace '<rewrite>', '<rewrite><allowedServerVariables><add name="HTTP_X_FORWARDED_PROTO" /></allowedServerVariables>')
+Start-Sleep 3; Write-Host "fact: allowedServerVariables in web.config gives $(Show (Ask 'https://lab.example/'))"
+Set-Content "$root\web.config" $webConfig; Start-Sleep 3
+
+$paths = '/plain.txt', '/a%20b/c', '/caf%C3%A9/', '/a+b/?x=1&y=%2Fz%20w', '/wp-json/x?filter[a]=1', '/100%25/', '/a%2Fb', '/x/%252e%252e%252fy', '/%C3%B1?q=%C3%B1'
+$expected = @{}; foreach ($path in $paths) { $expected[$path] = (Ask "https://lab.example$path").Body }
+
+Write-Host '--- The service as it runs on a server that only collects'
+$config = Join-Path $work 'collector.json'
+Set-Content $config '{ "Evidence": { "Enabled": true, "CollectorOnly": true } }'
+Run-Shield install --path $Build --config $config --start
+Check 'the install succeeds' ($script:code -eq 0) $script:code
+Add-LocalGroupMember -SID S-1-5-32-573 -Member 'NT SERVICE\WPShield'
+
+$appHost = "$env:windir\System32\inetsrv\config\applicationHost.config"
+$unchanged = (Get-FileHash $appHost).Hash + (Get-FileHash "$root\web.config").Hash
+Run-Shield setup --site lab --destination-port 8081
+Check 'setup stops while ARR is not a proxy, and changes nothing in IIS' `
+    ($script:code -eq 1 -and $unchanged -eq (Get-FileHash $appHost).Hash + (Get-FileHash "$root\web.config").Hash) $script:code
+& $appcmd set config -section:system.webServer/proxy /enabled:true /preserveHostHeader:true /commit:apphost | Out-Host
+
+Write-Host '--- A site that forgets the scheme is found before any visitor is'
+Set-Content "$root\forget.txt" ''
+Run-Shield setup --site lab --destination-port 8081
+Check 'the rehearsal refuses it' ($script:code -eq 1 -and $script:said -match 'the rehearsal failed' -and $script:said -match 'ERR_TOO_MANY_REDIRECTS') $script:code
+$answer = Ask 'https://lab.example/'
+Check 'and the site never stopped answering by itself' ($answer.Status -eq '200' -and -not $answer.Stamped) (Show $answer)
+Check 'and the private binding is gone again' (-not ((& $appcmd list site lab) -match '8081')) (& $appcmd list site lab)
+Remove-Item "$root\forget.txt"
+
+Write-Host '--- In the path'
+Run-Shield setup --site lab --destination-port 8081
+Check 'setup completes' ($script:code -eq 0) $script:code
+function Assert-Path([string]$When) {
+    $home1 = Ask 'https://lab.example/'
+    Check "$When`: the site answers through WPShield" ($home1.Status -eq '200' -and $home1.Stamped) (Show $home1)
+    Check "$When`: the page is served from the private address" ($home1.Saw.local -eq '127.0.0.1' -and $home1.Saw.port -eq '8081') (Show $home1)
+    Check "$When`: WordPress is told https and the real visitor" ($home1.Saw.proto -eq 'https' -and $home1.Saw.client -eq $address) (Show $home1)
+    $www = Ask 'https://www.lab.example/'
+    Check "$When`: the www name answers through WPShield" ($www.Status -eq '200' -and $www.Stamped) (Show $www)
+    foreach ($value in 'x', '00000000000000000000000000000000') {
+        $forged = Ask 'https://lab.example/' @('-H', "X-WPShield-Request-ID: $value")
+        Check "$When`: a forged identifier does not get past it" ($forged.Status -eq '508' -and $forged.Stamped) (Show $forged)
+    }
+    $empty = Ask 'https://lab.example/' @('-H', 'X-WPShield-Request-ID;')
+    Check "$When`: nor an empty one" $empty.Stamped (Show $empty)
+    foreach ($name in 'lab.example:8081', 'lab.example:443', 'LAB.example') {
+        $forged = Ask 'https://lab.example/' @('-H', "Host: $name")
+        Check "$When`: nor the name '$name'" ($forged.Stamped -or $forged.Status -notmatch '^2') (Show $forged)
+    }
+    $forged = Ask 'https://lab.example/' @('-H', 'X-Forwarded-For: 127.0.0.1', '-H', 'X-Forwarded-Proto: http', '-H', 'X-Original-URL: /other', '-H', 'X-Forwarded-Host: 127.0.0.1:8081')
+    Check "$When`: nor forged forwarding headers, which do not reach the site" ($forged.Stamped -and $forged.Saw.client -eq $address -and $forged.Saw.proto -eq 'https' -and $forged.Saw.url -eq '/') (Show $forged)
+    $neighbour = Ask 'https://neighbour.example/'
+    Check "$When`: the neighbour is not touched" ($neighbour.Status -eq '200' -and -not $neighbour.Stamped) (Show $neighbour)
+}
+Assert-Path 'set up'
+$plainHttp = Ask 'http://lab.example/'
+Check 'http is still sent to https, through WPShield' ($plainHttp.Status -eq '301' -and $plainHttp.Stamped -and $plainHttp.Location -eq 'https://lab.example/') (Show $plainHttp)
+foreach ($path in $paths) {
+    $answer = Ask "https://lab.example$path"
+    $same = ($answer.Body -replace '(local|port|remote|proto|client)=\S*', '') -eq ($expected[$path] -replace '(local|port|remote|proto|client)=\S*', '')
+    Check "the page sees the same address for $path" ($same -and $answer.Stamped) "$(Show $answer)`n      direct: $($expected[$path])"
+}
+$upload = Join-Path $work 'upload.bin'; [IO.File]::WriteAllBytes($upload, (New-Object byte[] 3000000))
+$posted = Ask 'https://lab.example/post' @('-F', "file=@$upload;filename=photo.bin")
+Check 'a 3 MB upload arrives' ($posted.Status -eq '200' -and [int]$posted.Saw.bytes -gt 3000000) (Show $posted)
+$allowed = (& $appcmd list config neighbour -section:system.webServer/rewrite/allowedServerVariables) -join ' '
+Check 'the variable is allowed for this site only' ($allowed -notmatch 'FORWARDED_PROTO') $allowed
+
+Write-Host '--- Out, and in again'
+Run-Shield disable --site lab
+Start-Sleep 3; $answer = Ask 'https://lab.example/'
+Check 'disable gives the site back' ($script:code -eq 0 -and $answer.Status -eq '200' -and -not $answer.Stamped) (Show $answer)
+Run-Shield enable --site lab
+Check 'enable puts it back in the path' ($script:code -eq 0) $script:code
+Assert-Path 'enabled again'
+
+Write-Host '--- An upgrade over a site that is behind it'
+Run-Shield install --path $Build --start
+Check 'the upgrade succeeds' ($script:code -eq 0) $script:code
+foreach ($try in 1..30) { if ((Ask 'https://lab.example/').Status -eq '200') { break }; Start-Sleep 2 }
+Assert-Path 'upgraded'
+
+Write-Host '--- A rule that sends inspected requests back'
+$rule = "/[name='WPShield'].conditions.[input='{LOCAL_ADDR}:{SERVER_PORT}'].pattern"
+& $appcmd set config lab -section:system.webServer/rewrite/rules "${rule}:^never$" | Out-Host
+Start-Sleep 3; $watch = [Diagnostics.Stopwatch]::StartNew(); $answer = Ask 'https://lab.example/'
+Check 'it costs one refused request and not a loop' ($answer.Status -eq '508' -and $watch.Elapsed.TotalSeconds -lt 10) "$(Show $answer) in $($watch.Elapsed)"
+Run-Shield enable --site lab
+Assert-Path 'repaired'
+
+Write-Host '--- The rule WPShield used to print'
+[xml]$document = Get-Content "$root\web.config"
+$guard = $document.SelectSingleNode("//rule[@name='WPShield']/conditions")
+$guard.RemoveAll(); $old = $document.CreateElement('add'); $old.SetAttribute('input', '{HTTP_X_WPSHIELD_REQUEST_ID}'); $old.SetAttribute('pattern', '^$'); [void]$guard.AppendChild($old)
+$document.SelectSingleNode("//rule[@name='WPShield']/serverVariables/set").SetAttribute('value', 'https')
+$document.Save("$root\web.config"); Start-Sleep 3
+$honest = Ask 'https://lab.example/'; $forged = Ask 'https://lab.example/' @('-H', 'X-WPShield-Request-ID: x')
+Check 'it inspects an honest visitor and lets a forged header past, which is why it changed' ($honest.Stamped -and $forged.Status -eq '200' -and -not $forged.Stamped) "$(Show $honest) / $(Show $forged)"
+Run-Shield preflight --site lab
+Check 'preflight says so' ($script:said -match 'can be skipped by any visitor') ''
+Run-Shield enable --site lab
+Check 'enable replaces it' ($script:code -eq 0) $script:code
+Assert-Path 'replaced'
+
+if ($script:failed) { Write-Host "$script:failed check(s) failed."; exit 1 }
+Write-Host 'Every check passed.'
+exit 0

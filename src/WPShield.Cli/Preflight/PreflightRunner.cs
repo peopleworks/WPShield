@@ -364,6 +364,22 @@ internal sealed class PreflightRunner(IHostFacts host, IIisFacts iis, PreflightO
                 $"rules: {string.Join(", ", names)}. The WPShield rule must be ordered so these still behave as intended.",
                 data: PreflightReport.Fields(("site", site.Name), ("rules", names)));
 
+            // The rule WPShield itself used to print. IIS evaluates it before the gateway sees the request, so the header it
+            // trusts is whatever the visitor sent.
+            if (site.RewriteRules.Any(rule =>
+                    rule.Name.Contains("WPShield", StringComparison.OrdinalIgnoreCase) &&
+                    rule.Conditions.Any(input => input.Contains("X_WPSHIELD_REQUEST_ID", StringComparison.OrdinalIgnoreCase))))
+            {
+                report.Add(
+                    $"PRE-021.{site.Name}",
+                    PreflightStatus.Warn,
+                    $"The WPShield rule on {site.Name} can be skipped by any visitor",
+                    "It lets through every request that carries the X-WPShield-Request-ID header, and a visitor can send that " +
+                    "header. The rule has to decide by the connection instead.",
+                    $"Replace it: wpshield enable --site \"{site.Name}\"",
+                    data: PreflightReport.Fields(("site", site.Name)));
+            }
+
             foreach (var rule in site.RewriteRules)
             {
                 if (rule.ActionType.Equals("Rewrite", StringComparison.OrdinalIgnoreCase) &&

@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using WPShield.Cli.Preflight;
+using WPShield.Cli.Sites;
 
 namespace WPShield.Cli.Install;
 
@@ -45,6 +46,12 @@ internal interface IInstallEnvironment
 
     /// <summary>Writes <c>Logging:File:Directory</c> into the installed configuration.</summary>
     void SetLogDirectory(string settingsFile, string logDirectory);
+
+    /// <summary>
+    /// Empties the placeholder sites of the settings file just copied, when the operator's file has sites of its own.
+    /// </summary>
+    /// <returns>Whether it emptied them.</returns>
+    bool ClearShippedSites(string installPath);
 
     void HardenDirectory(string path, FileSystemRights serviceRights, SecurityIdentifier serviceSid);
     IReadOnlyList<string> BroadAccess(string path);
@@ -178,6 +185,12 @@ internal sealed class InstallEnvironment(TextWriter output) : IInstallEnvironmen
             settingsFile,
             root!.ToJsonString(new JsonSerializerOptions { WriteIndented = true }),
             new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+    }
+
+    public bool ClearShippedSites(string installPath)
+    {
+        var configuration = new SiteConfiguration(installPath);
+        return configuration.Read().Count > 0 && configuration.NeutraliseShippedSites();
     }
 
     /// <summary>

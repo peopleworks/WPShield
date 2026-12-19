@@ -162,6 +162,36 @@ public sealed class InstallerTests
         Assert.True(environment.Mutations.IndexOf("CopyTree") < environment.Mutations.IndexOf("SetLogDirectory"));
     }
 
+    /// <summary>
+    /// The copy brings the shipped <c>.example</c> sites back, and the gateway refuses to start on them beside real ones: an
+    /// upgrade of a server whose site is already behind WPShield would take that site down.
+    /// </summary>
+    [Fact]
+    public void AnUpgradeEmptiesThePlaceholderSitesAgain_AfterTheCopyAndBeforeTheStart()
+    {
+        var environment = Ready();
+        environment.Files.Add(@"C:\Program Files\WPShield\appsettings.Local.json");
+
+        Install(environment, options => options with { Start = true });
+
+        Assert.True(environment.Mutations.IndexOf("CopyTree") < environment.Mutations.IndexOf("ClearShippedSites"));
+        Assert.True(environment.Mutations.IndexOf("ClearShippedSites") < environment.Mutations.IndexOf("StartService"));
+    }
+
+    /// <summary>The service is stopped and half the install is done: stopping there would leave it so.</summary>
+    [Fact]
+    public void AConfigurationThatCannotBeReadDoesNotStopTheUpgradeHalfway()
+    {
+        var environment = new FakeEnvironment { ClearSitesFails = "it is not JSON" };
+        environment.Files.Add(Path.Combine(Source, "WPShield.Gateway.exe"));
+        environment.Directories.Add(Source);
+
+        Install(environment);
+
+        Assert.Contains(environment.Lines, line => line.Contains("it is not JSON", StringComparison.Ordinal));
+        Assert.Contains(@"HardenDirectory:C:\Program Files\WPShield", environment.Mutations);
+    }
+
     [Fact]
     public void BothDirectoriesAreHardened()
     {
@@ -636,6 +666,14 @@ public sealed class InstallerTests
         public int CountFiles(string path) => 350;
         public void DeleteDirectory(string path) => Mutations.Add($"DeleteDirectory:{path}");
         public void SetLogDirectory(string settingsFile, string logDirectory) => Mutations.Add("SetLogDirectory");
+
+        public bool ClearShippedSites(string installPath)
+        {
+            Mutations.Add("ClearShippedSites");
+            return ClearSitesFails is { } problem ? throw new CliArgumentException(problem) : true;
+        }
+
+        public string? ClearSitesFails { get; init; }
 
         public void HardenDirectory(string path, FileSystemRights serviceRights, SecurityIdentifier serviceSid)
         {

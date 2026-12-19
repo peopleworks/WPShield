@@ -68,6 +68,7 @@ internal sealed class SetupRunner(
     Func<IisSite, PreflightReport> preflight,
     Func<InstallationReport> installation,
     Func<IisSite, int> enable,
+    Func<RestartResult> restart,
     TextWriter output)
 {
     private readonly IHostFacts _host = host ?? throw new ArgumentNullException(nameof(host));
@@ -77,6 +78,7 @@ internal sealed class SetupRunner(
     private readonly SetupOptions _options = options ?? throw new ArgumentNullException(nameof(options));
     private readonly SiteConfiguration _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
     private readonly Func<IisSite, int> _enable = enable ?? throw new ArgumentNullException(nameof(enable));
+    private readonly Func<RestartResult> _restart = restart ?? throw new ArgumentNullException(nameof(restart));
     private readonly TextWriter _output = output ?? throw new ArgumentNullException(nameof(output));
 
     private const int TotalSteps = 5;
@@ -227,7 +229,8 @@ internal sealed class SetupRunner(
 
         if (already is not null &&
             already.DestinationPort == port &&
-            hosts.All(value => already.Hosts.Contains(value, StringComparer.OrdinalIgnoreCase)))
+            hosts.All(value => already.Hosts.Contains(value, StringComparer.OrdinalIgnoreCase)) &&
+            _configuration.ServesSites())
         {
             return new SetupStep(3, "site configuration", StepResult.Ok,
                 $"{id} -> 127.0.0.1:{port}, already configured");
@@ -251,17 +254,25 @@ internal sealed class SetupRunner(
             !string.Equals(candidate.Id, id, StringComparison.OrdinalIgnoreCase)).ToList();
         sites.Add(entry);
 
-        var shippedChanged = _configuration.Save(sites);
+        var saved = _configuration.Save(sites);
+        List<string> detail = [$"wrote {_configuration.OverlayPath}", .. saved.Describe()];
+
+        // Here and not by hand afterwards: the next steps would put visitors in front of a gateway still running without the
+        // site, which answers them 421.
+        var restarted = _restart();
+        if (restarted.Outcome != RestartOutcome.Restarted)
+        {
+            return new SetupStep(3, "site configuration", StepResult.Blocked, "written, but the gateway has not read it")
+            {
+                Detail = [.. detail, $"the service was not restarted: {restarted.Problem ?? restarted.Outcome.ToString()}", "Restart it and run setup again:", string.Empty,
+                          "    sc stop WPShield && sc start WPShield"]
+            };
+        }
 
         return new SetupStep(3, "site configuration", StepResult.Done,
-            $"{id} -> 127.0.0.1:{port}")
+            $"{id} -> 127.0.0.1:{port}, and the gateway restarted to read it")
         {
-            Detail = shippedChanged
-                ? [$"wrote {_configuration.OverlayPath}",
-                   $"emptied the shipped Sites array in {_configuration.ShippedPath}",
-                   "RESTART the service so the gateway reads it:  sc stop WPShield && sc start WPShield"]
-                : [$"wrote {_configuration.OverlayPath}",
-                   "RESTART the service so the gateway reads it:  sc stop WPShield && sc start WPShield"]
+            Detail = detail
         };
     }
 

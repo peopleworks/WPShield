@@ -9,6 +9,9 @@ internal sealed record EnableOptions
     public int DestinationPort { get; init; }
     public bool DryRun { get; init; }
     public string? BackupDirectory { get; init; }
+
+    /// <summary>How long IIS is given to start using what was just written, before an answer counts as a failure.</summary>
+    public TimeSpan Settle { get; init; } = TimeSpan.FromSeconds(10);
 }
 
 /// <summary>
@@ -60,13 +63,6 @@ internal sealed class Enabler(
         Say($"Destination : http://127.0.0.1:{plan.DestinationPort}");
         Say(string.Empty);
 
-        if (plan.Empty)
-        {
-            Say("Nothing to do: the binding, the server variable and the rule are all already in place.");
-            Say($"If the rule is disabled, re-enable it with: wpshield enable --site \"{site.Name}\"");
-            return ExitEnabled;
-        }
-
         Refuse(site, plan);
 
         if (_options.DryRun)
@@ -114,31 +110,53 @@ internal sealed class Enabler(
         // means enabling the rule cannot produce the redirect loop.
         RequireWordPressIsToldTheSchemeChanged(site);
 
-        // The gateway must already know this site's public host. Without it, the gateway resolves no
-        // site for the Host header and answers 421 Misdirected Request to every visitor - the site is
-        // down the instant the rule goes live. This has to be checked here, from configuration,
-        // because there is no way to ask a running gateway the question without first pointing
-        // traffic at it, which is the thing being guarded.
-        //
-        // The probe used to read a 421 as "the site answered", so this failure would have been
-        // applied, verified, and reported as success. The probe no longer does; this refuses before
-        // anything is written at all, which is the better of the two places to stop it.
-        if (!_gateway.Knows(plan.PublicHost))
+        // The gateway must know every name the site answers to: it refuses the one it does not with 421 Misdirected Request,
+        // and forgetting the www form would take that half of the site down the moment the rule goes live.
+        var unknown = plan.PublicHosts.Where(host => !_gateway.Knows(host)).ToArray();
+        var where = _gateway.ConfigurationDirectory is { } directory
+            ? $" Its configuration is in {directory}."
+            : " No installed gateway was found on this machine.";
+
+        if (unknown.Length > 0)
         {
             var known = _gateway.KnownHosts.Count == 0
                 ? "It has no sites configured at all."
                 : $"It knows: {string.Join(", ", _gateway.KnownHosts)}.";
 
-            var where = _gateway.ConfigurationDirectory is { } directory
-                ? $" Its configuration is in {directory}."
-                : " No installed gateway was found on this machine.";
-
             throw new CliArgumentException(
-                $"The gateway does not resolve '{plan.PublicHost}'. {known}{where} Enabling the rule now would " +
-                "forward every request for this site to a gateway that answers 421 Misdirected Request, and the " +
-                $"site would be down immediately. Add the site to {Install.Installer.OverlayFileName}, restart " +
-                "the WPShield service, confirm the resolved site table names this host, and run this again. " +
+                $"The gateway does not resolve '{string.Join("', '", unknown)}'. {known}{where} Enabling the rule now would " +
+                "forward those requests to a gateway that answers 421 Misdirected Request, and they " +
+                "would fail immediately. Add every host with 'wpshield site add' or 'wpshield setup', and run this again. " +
                 "Nothing was changed.");
+        }
+
+        if (_gateway.CollectorOnly)
+        {
+            throw new CliArgumentException(
+                $"The gateway only collects evidence (Evidence:CollectorOnly), so it ignores its sites and would answer 421 to every visitor.{where} " +
+                "'wpshield setup' turns that off. Nothing was changed.");
+        }
+
+        if (!_gateway.TrustsLocalProxy)
+        {
+            throw new CliArgumentException(
+                $"The gateway does not trust what IIS on this server tells it about a visitor: Gateway:TrustedProxies has no {GatewayFacts.LocalProxy}.{where} " +
+                "Every visitor would look like this server, sharing one sign-in limit, and WordPress would redirect to https " +
+                "for ever. 'wpshield setup' adds it when the setting is not there. Nothing was changed.");
+        }
+
+        if (_gateway.DestinationPort(plan.PublicHost) is var configured && configured != plan.DestinationPort)
+        {
+            throw new CliArgumentException(
+                $"The gateway forwards '{plan.PublicHost}' to {(configured is { } port ? $"127.0.0.1:{port}" : "an address that is not 127.0.0.1")}, and this would use " +
+                $"127.0.0.1:{plan.DestinationPort}. They must be the same, because the rule lets through only what arrives there.{where} Nothing was changed.");
+        }
+
+        if (plan.NeedsLoopbackBinding && _host.ListeningPorts.Contains(plan.DestinationPort))
+        {
+            throw new CliArgumentException(
+                $"Port {plan.DestinationPort} is already in use on this server, so it cannot be this site's private port. Choose one that nothing " +
+                "uses. Nothing was changed.");
         }
 
         // Enabling the rule while nothing answers on the loopback port takes the site down
@@ -169,6 +187,11 @@ internal sealed class Enabler(
                 "ARR's server-level proxy is disabled. With it off, the rewrite rule does not proxy - it returns 404 " +
                 "for every request, with nothing in the log explaining why. Enable it yourself; it is a server-wide " +
                 "setting. Nothing was changed.");
+        }
+
+        if (plan.HasUnnamedBinding)
+        {
+            Say("note: the site also answers to any name, through a binding without one. WPShield answers 421 to a name it does not know.");
         }
 
         if (plan.RuleOrderedBefore.Count > 0)
@@ -202,16 +225,24 @@ internal sealed class Enabler(
 
     private EnablePlan Plan(IisSite site)
     {
-        var publicHost = site.Bindings
-            .Where(binding => !binding.IsLoopback && !string.IsNullOrWhiteSpace(binding.HostHeader))
-            .Select(binding => binding.HostHeader)
-            .FirstOrDefault()
-            ?? throw new CliArgumentException(
+        // https first: it is the address visitors use, and the one a missing translation breaks.
+        var named = site.Bindings
+            .Where(binding => !binding.IsLoopback && !string.IsNullOrWhiteSpace(binding.HostHeader) &&
+                              binding.Protocol.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(binding => IsHttps(binding) ? 0 : 1)
+            .ToArray();
+
+        if (named.Length == 0)
+        {
+            throw new CliArgumentException(
                 $"Site '{site.Name}' has no binding with a host header, so there is no name to verify it by after " +
                 "the change. Nothing was changed.");
+        }
 
-        var loopback = site.Bindings.FirstOrDefault(binding => binding.IsLoopback);
-        var destination = _options.DestinationPort > 0 ? _options.DestinationPort : loopback?.Port ?? 0;
+        var publicHost = named[0].HostHeader;
+        var destination = _options.DestinationPort > 0
+            ? _options.DestinationPort
+            : _gateway.DestinationPort(publicHost) ?? site.Bindings.FirstOrDefault(binding => binding.IsLoopback)?.Port ?? 0;
 
         if (destination == 0)
         {
@@ -221,19 +252,25 @@ internal sealed class Enabler(
                 "in appsettings.Local.json. Nothing was changed.");
         }
 
-        var hasRule = site.RewriteRules.Any(rule =>
-            rule.Name.Contains(IisSiteWriter.RuleName, StringComparison.OrdinalIgnoreCase));
-
         return new EnablePlan
         {
             SiteName = site.Name,
             PublicHost = publicHost,
+            PublicHosts = [.. named.Select(binding => binding.HostHeader).Distinct(StringComparer.OrdinalIgnoreCase)],
+            Scheme = IsHttps(named[0]) ? "https" : "http",
+            HasUnnamedBinding = site.Bindings.Any(binding =>
+                !binding.IsLoopback && string.IsNullOrWhiteSpace(binding.HostHeader) &&
+                binding.Protocol.StartsWith("http", StringComparison.OrdinalIgnoreCase)),
             DestinationPort = destination,
-            NeedsLoopbackBinding = loopback is null,
-            NeedsServerVariable = true,
-            NeedsRule = !hasRule,
-            RuleOrderedBefore = [.. site.RewriteRules.Select(rule => rule.Name)]
+            NeedsLoopbackBinding = !site.Bindings.Any(binding =>
+                binding.Address == GatewayFacts.LocalProxy && binding.Port == destination &&
+                binding.Protocol.Equals("http", StringComparison.OrdinalIgnoreCase)),
+            RuleExists = site.RewriteRules.Any(IsOurs),
+            RuleOrderedBefore = [.. site.RewriteRules.Where(rule => !IsOurs(rule)).Select(rule => rule.Name)]
         };
+
+        static bool IsHttps(IisBinding binding) => binding.Protocol.Equals("https", StringComparison.OrdinalIgnoreCase);
+        static bool IsOurs(IisRewriteRule rule) => rule.Name.Equals(IisSiteWriter.RuleName, StringComparison.OrdinalIgnoreCase);
     }
 
     private void Announce(EnablePlan plan)
@@ -243,9 +280,10 @@ internal sealed class Enabler(
             Say($"would add the private loopback binding 127.0.0.1:{plan.DestinationPort}");
         }
 
+        Say($"would ask the gateway for {plan.Url} on its private port, and stop if it cannot serve it");
         Say($"would allow the server variable {IisSiteWriter.ServerVariable}");
         Say($"would add the WPShield rewrite rule, FIRST in the list, forwarding to 127.0.0.1:{_options.GatewayPort}");
-        Say($"would then request https://{plan.PublicHost}/ and revert everything if it does not answer");
+        Say($"would then request {plan.Url} and revert everything if it does not answer through WPShield");
     }
 
     // =============================================================================================
@@ -254,6 +292,15 @@ internal sealed class Enabler(
 
     private int Apply(IisSite site, EnablePlan plan)
     {
+        // Before the first change, so that a site that was failing already is not blamed on it, nor reverted for it.
+        var before = _probe.Check(plan.Url);
+        if (!before.Healthy)
+        {
+            throw new CliArgumentException(
+                $"{plan.Url} is not answering correctly now, before any change: {before.Detail}. There would be no way to tell whether " +
+                "this worked. Nothing was changed.");
+        }
+
         var backup = Path.Combine(
             _options.BackupDirectory ?? Path.GetTempPath(),
             $"web.config.{site.Name}.{DateTimeOffset.UtcNow:yyyyMMddHHmmss}.bak");
@@ -262,6 +309,7 @@ internal sealed class Enabler(
         Say($"web.config backed up to {backup}");
 
         var applied = new Stack<SiteChange>();
+        SiteHealth health;
 
         try
         {
@@ -273,17 +321,46 @@ internal sealed class Enabler(
                     () => _writer.RemoveLoopbackBinding(site.Name, plan.DestinationPort)));
             }
 
+            // The rehearsal: the whole path except the public door. The running gateway is asked for this site the way IIS will
+            // ask, while every visitor still goes straight to it.
+            health = Settle(() => _probe.CheckGateway(_options.GatewayPort, plan.PublicHost, plan.Scheme));
+            if (!health.Healthy)
+            {
+                Revert(applied, $"the rehearsal failed: {health.Detail}");
+                Say("No visitor was sent through WPShield.");
+                return ExitRevertedAfterFailure;
+            }
+
+            Say($"rehearsed on the private port: {health.Detail}");
+
             // Before the rule, always. A rule that sets a variable which is not on this list returns
             // HTTP 500 for the whole site.
+            var added = false;
             Run(applied, new SiteChange(
                 $"allow the server variable {IisSiteWriter.ServerVariable}",
-                () => _writer.AllowServerVariable(site.Name),
-                () => _writer.DisallowServerVariable(site.Name)));
+                () => added = _writer.AllowServerVariable(site.Name),
+                () =>
+                {
+                    if (added)
+                    {
+                        _writer.DisallowServerVariable(site.Name);
+                    }
+                }));
 
             Run(applied, new SiteChange(
                 "add the WPShield rewrite rule, first in the list",
-                () => _writer.AddRuleFirst(site.Name, _options.GatewayPort),
-                () => _writer.RemoveRule(site.Name)));
+                () => _writer.AddRuleFirst(site.Name, _options.GatewayPort, plan.DestinationPort),
+                () =>
+                {
+                    if (plan.RuleExists)
+                    {
+                        _writer.SetRuleEnabled(site.Name, enabled: false);
+                    }
+                    else
+                    {
+                        _writer.RemoveRule(site.Name);
+                    }
+                }));
         }
         catch (Exception exception) when (exception is not CliArgumentException)
         {
@@ -293,9 +370,9 @@ internal sealed class Enabler(
         }
 
         Say(string.Empty);
-        Say($"Verifying https://{plan.PublicHost}/ ...");
+        Say($"Verifying {plan.Url} ...");
 
-        var health = _probe.Check(plan.PublicHost);
+        health = Settle(() => _probe.CheckInPath(plan.Url));
 
         if (health.Healthy)
         {
@@ -308,6 +385,7 @@ internal sealed class Enabler(
             Say(string.Empty);
             Say("Watch the log in Monitor mode before changing anything to Block. An empty log with real");
             Say("traffic is a finding, not a quiet night.");
+            Say("In every mode, Monitor too, a request larger than Gateway:MaximumRequestBytes gets a 413: try your largest upload.");
             return ExitEnabled;
         }
 
@@ -322,8 +400,30 @@ internal sealed class Enabler(
     private void Run(Stack<SiteChange> applied, SiteChange change)
     {
         Say(change.Description);
-        change.Apply();
+
+        // On the list before it runs: a step that wrote and then failed its own check has to be undone too.
         applied.Push(change);
+        change.Apply();
+    }
+
+    /// <summary>
+    /// Asks again while IIS may still be answering with the configuration of a moment ago, and for no longer: every second
+    /// here is a second a broken site waits for its revert.
+    /// </summary>
+    private SiteHealth Settle(Func<SiteHealth> question)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        while (true)
+        {
+            var health = question();
+            if (health.Healthy || watch.Elapsed >= _options.Settle)
+            {
+                return health;
+            }
+
+            Thread.Sleep(TimeSpan.FromSeconds(1));
+        }
     }
 
     /// <summary>

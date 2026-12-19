@@ -248,6 +248,25 @@ public static class GatewayApplication
             // log line with a WordPress access log entry sees one address, not two.
             var client = context.Features.Get<ResolvedClient>()?.Address?.ToString() ?? "unknown";
 
+            // WPShield writes this header on what it forwards, so a request that arrives with it has either been through
+            // here already - IIS sent it back instead of serving it, and every further turn would start another one - or
+            // carries a forged copy. No browser sends it. Refusing answers both: a wrong rewrite rule costs one error
+            // and not every connection of the server, and a forged copy gets nothing.
+            if (context.Request.Headers.ContainsKey(WPShieldTransformer.RequestIdHeaderName))
+            {
+                logger.LogWarning(
+                    "Request rejected because it already carried the WPShield request identifier: a rewrite rule that sends " +
+                    "inspected requests back, or a forged header. RequestId={RequestId} SiteId={SiteId} Client={Client} " +
+                    "Method={Method} Path={Path}",
+                    context.TraceIdentifier,
+                    site?.Id,
+                    client,
+                    context.Request.Method,
+                    NormalizedRequestPath.Create(context.Request.Path.Value).Literal.Value);
+                await WriteGatewayErrorAsync(context, StatusCodes.Status508LoopDetected, "loop_detected");
+                return;
+            }
+
             if (site is null)
             {
                 logger.LogWarning(

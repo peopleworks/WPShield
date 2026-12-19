@@ -40,7 +40,7 @@ public sealed class SetupRunnerTests : IDisposable
         }
     }
 
-    private sealed record RunResult(int Exit, string Output, int EnableCalls);
+    private sealed record RunResult(int Exit, string Output, int EnableCalls, int Restarts);
 
     private RunResult Run(
         IHostFacts? host = null,
@@ -48,10 +48,12 @@ public sealed class SetupRunnerTests : IDisposable
         int enableExit = Enabler.ExitEnabled,
         Func<SetupOptions, SetupOptions>? adjust = null,
         PreflightReport? preflight = null,
-        InstallationReport? installation = null)
+        InstallationReport? installation = null,
+        RestartResult? restart = null)
     {
         var output = new StringWriter();
         var enableCalls = 0;
+        var restarts = 0;
 
         var options = new SetupOptions { SiteName = SiteName, GatewayPort = 10000 };
         options = adjust is null ? options : adjust(options);
@@ -64,9 +66,10 @@ public sealed class SetupRunnerTests : IDisposable
             _ => preflight ?? Ready(),
             () => installation ?? Installed(),
             _ => { enableCalls++; return enableExit; },
+            () => { restarts++; return restart ?? new RestartResult(RestartOutcome.Restarted); },
             output).Run();
 
-        return new RunResult(exit, output.ToString(), enableCalls);
+        return new RunResult(exit, output.ToString(), enableCalls, restarts);
     }
 
     /// <summary>A preflight that found nothing wrong, which is the uninteresting case for this class.</summary>
@@ -289,6 +292,45 @@ public sealed class SetupRunnerTests : IDisposable
         Assert.Equal(SetupRunner.ExitComplete, second.Exit);
         Assert.Contains("already configured", second.Output);
         Assert.Single(new SiteConfiguration(_dir).Read());
+    }
+
+    /// <summary>
+    /// The server this is for runs a collector that ignores every site, and trusts nobody. Left so, the site would be down the
+    /// moment visitors arrived.
+    /// </summary>
+    [Fact]
+    public void A_collector_becomes_a_gateway_that_trusts_iis_and_is_restarted_once()
+    {
+        var overlay = Path.Combine(_dir, SiteConfiguration.OverlayFileName);
+        File.WriteAllText(overlay, """{ "Evidence": { "Enabled": true, "CollectorOnly": true } }""");
+
+        var first = Run();
+
+        Assert.Equal(1, first.Restarts);
+        Assert.Contains("turned off Evidence:CollectorOnly", first.Output);
+        Assert.Contains("set Gateway:TrustedProxies to 127.0.0.1", first.Output);
+        var facts = GatewayFacts.ReadFrom(_dir);
+        Assert.True(facts.TrustsLocalProxy);
+        Assert.False(facts.CollectorOnly);
+        Assert.Equal(8081, facts.DestinationPort(PublicHost));
+
+        Assert.Equal(0, Run().Restarts);
+
+        // Somebody put the collector mode back: the site is still in the file, and nobody serves it.
+        File.WriteAllText(overlay, File.ReadAllText(overlay).Replace("\"CollectorOnly\": false", "\"CollectorOnly\": true", StringComparison.Ordinal));
+        Assert.Equal(1, Run().Restarts);
+    }
+
+    /// <summary>A gateway that has not read the site answers 421 to it, so nothing after this may run.</summary>
+    [Fact]
+    public void A_gateway_that_did_not_restart_stops_before_iis()
+    {
+        var result = Run(restart: new RestartResult(RestartOutcome.Failed, "access is denied"));
+
+        Assert.Equal(SetupRunner.ExitBlocked, result.Exit);
+        Assert.Equal(0, result.EnableCalls);
+        Assert.Contains("access is denied", result.Output);
+        Assert.Contains("Stopped at step 3 of 5", result.Output);
     }
 
     // =============================================================================================

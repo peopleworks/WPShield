@@ -15,13 +15,23 @@ internal sealed record EnablePlan
 {
     public required string SiteName { get; init; }
     public required string PublicHost { get; init; }
+
+    /// <summary>Every name the site answers to from outside. The gateway has to know them all: it refuses the one it does not.</summary>
+    public required IReadOnlyList<string> PublicHosts { get; init; }
+
+    /// <summary>The scheme the site is verified over: https when it has such a binding.</summary>
+    public required string Scheme { get; init; }
+
+    /// <summary>The site also answers to any name, through a binding without one.</summary>
+    public bool HasUnnamedBinding { get; init; }
+
+    public string Url => $"{Scheme}://{PublicHost}/";
     public required int DestinationPort { get; init; }
     public bool NeedsLoopbackBinding { get; init; }
-    public bool NeedsServerVariable { get; init; }
-    public bool NeedsRule { get; init; }
-    public IReadOnlyList<string> RuleOrderedBefore { get; init; } = [];
 
-    public bool Empty => !NeedsLoopbackBinding && !NeedsServerVariable && !NeedsRule;
+    /// <summary>The site has a WPShield rule already, as after <c>disable</c>: it is replaced, and a failure leaves it off.</summary>
+    public bool RuleExists { get; init; }
+    public IReadOnlyList<string> RuleOrderedBefore { get; init; } = [];
 }
 
 /// <summary>The result of asking the site whether it still works.</summary>

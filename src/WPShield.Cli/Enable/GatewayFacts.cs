@@ -14,9 +14,8 @@ namespace WPShield.Cli.Enable;
 /// reverted nothing and printed <i>enabled and verified</i>.
 /// </para>
 /// <para>
-/// The check is made from configuration rather than by asking the gateway, because it has to happen
-/// <b>before</b> anything is changed. There is no request that can ask a running gateway "would you
-/// resolve this host" without first pointing traffic at it, which is the very thing being guarded.
+/// Read from the files, so that a refusal can name the setting. It says what the gateway was told and not what it is
+/// running: <see cref="ISiteProbe.CheckGateway"/> asks the running one, before any visitor is sent there.
 /// </para>
 /// <para>
 /// Hosts are collected from the shipped <c>appsettings.json</c> and the operator's
@@ -39,54 +38,80 @@ internal interface IGatewayFacts
 
     /// <summary>Whether <paramref name="host"/> is one the gateway would resolve.</summary>
     bool Knows(string host);
+
+    /// <summary>The private 127.0.0.1 port the gateway forwards <paramref name="host"/> to, or null when it names none.</summary>
+    int? DestinationPort(string host);
+
+    /// <summary>
+    /// Whether the gateway believes what IIS tells it about a visitor (<c>Gateway:TrustedProxies</c> holds 127.0.0.1). Without
+    /// it every visitor is 127.0.0.1 and every page is plain HTTP: one shared rate limit, and a redirect loop.
+    /// </summary>
+    bool TrustsLocalProxy { get; }
+
+    /// <summary>Whether it only collects evidence (<c>Evidence:CollectorOnly</c>), which ignores every site it was given.</summary>
+    bool CollectorOnly { get; }
 }
 
 internal sealed class GatewayFacts : IGatewayFacts
 {
-    private readonly HashSet<string> _hosts;
+    internal const string LocalProxy = "127.0.0.1";
 
-    private GatewayFacts(HashSet<string> hosts, string? directory)
-    {
-        _hosts = hosts;
-        ConfigurationDirectory = directory;
-    }
+    private readonly Dictionary<string, int?> _hosts = new(StringComparer.OrdinalIgnoreCase);
 
-    public IReadOnlyList<string> KnownHosts => [.. _hosts.Order(StringComparer.OrdinalIgnoreCase)];
+    private GatewayFacts(string? directory) => ConfigurationDirectory = directory;
+
+    public IReadOnlyList<string> KnownHosts => [.. _hosts.Keys.Order(StringComparer.OrdinalIgnoreCase)];
 
     public string? ConfigurationDirectory { get; }
 
+    public bool TrustsLocalProxy { get; private set; }
+
+    public bool CollectorOnly { get; private set; }
+
     public bool Knows(string host) =>
-        !string.IsNullOrWhiteSpace(host) && _hosts.Contains(host.Trim());
+        !string.IsNullOrWhiteSpace(host) && _hosts.ContainsKey(host.Trim());
+
+    public int? DestinationPort(string host) =>
+        string.IsNullOrWhiteSpace(host) ? null : _hosts.GetValueOrDefault(host.Trim());
 
     /// <summary>Reads the installed gateway's configuration, or an empty set when there is none.</summary>
-    public static GatewayFacts Read()
+    public static GatewayFacts Read() => ReadFrom(InstallationReport.Gather().InstallDirectory);
+
+    internal static GatewayFacts ReadFrom(string? directory)
     {
-        var directory = InstallationReport.Gather().InstallDirectory;
-        var hosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        if (directory is null)
+        var facts = new GatewayFacts(directory);
+        if (directory is not null)
         {
-            return new GatewayFacts(hosts, null);
+            // In the order the gateway reads them, so that the operator's file has the last word.
+            facts.Add(Path.Combine(directory, "appsettings.json"));
+            facts.Add(Path.Combine(directory, Install.Installer.OverlayFileName));
         }
 
-        foreach (var name in new[] { "appsettings.json", Install.Installer.OverlayFileName })
-        {
-            ReadHostsInto(Path.Combine(directory, name), hosts);
-        }
-
-        return new GatewayFacts(hosts, directory);
+        return facts;
     }
 
-    /// <summary>Exposed for tests, which state the configured hosts rather than writing files.</summary>
-    internal static GatewayFacts ForHosts(IEnumerable<string> hosts, string? directory = @"C:\Tools\WPShield") =>
-        new(new HashSet<string>(hosts, StringComparer.OrdinalIgnoreCase), directory);
+    /// <summary>Exposed for tests, which state the configuration rather than writing files.</summary>
+    internal static GatewayFacts ForHosts(
+        IEnumerable<string> hosts,
+        string? directory = @"C:\Tools\WPShield",
+        int destinationPort = 8081,
+        bool trustsLocalProxy = true,
+        bool collectorOnly = false)
+    {
+        var facts = new GatewayFacts(directory) { TrustsLocalProxy = trustsLocalProxy, CollectorOnly = collectorOnly };
+        foreach (var host in hosts)
+        {
+            facts._hosts[host] = destinationPort;
+        }
+
+        return facts;
+    }
 
     /// <summary>
-    /// Pulls <c>Sites[].Hosts[]</c> out of one settings file. Anything unreadable or misshapen
-    /// contributes nothing rather than throwing: a configuration this cannot parse must make the
-    /// guard refuse, never make the command crash.
+    /// Adds what one settings file says. Anything unreadable or misshapen contributes nothing rather than throwing: a
+    /// configuration this cannot parse must make the guard refuse, never make the command crash.
     /// </summary>
-    private static void ReadHostsInto(string path, HashSet<string> hosts)
+    private void Add(string path)
     {
         if (!File.Exists(path))
         {
@@ -99,33 +124,54 @@ internal sealed class GatewayFacts : IGatewayFacts
                 File.ReadAllText(path),
                 new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
 
-            if (!document.RootElement.TryGetProperty("Sites", out var sites) ||
-                sites.ValueKind != JsonValueKind.Array)
+            var root = document.RootElement;
+
+            if (Child(Child(root, "Gateway"), "TrustedProxies") is { ValueKind: JsonValueKind.Array } trusted)
+            {
+                TrustsLocalProxy |= Strings(trusted).Contains(LocalProxy, StringComparer.Ordinal);
+            }
+
+            if (Child(Child(root, "Evidence"), "CollectorOnly") is { ValueKind: JsonValueKind.True or JsonValueKind.False } only)
+            {
+                CollectorOnly = only.GetBoolean();
+            }
+
+            if (Child(root, "Sites") is not { ValueKind: JsonValueKind.Array } sites)
             {
                 return;
             }
 
             foreach (var site in sites.EnumerateArray())
             {
-                if (site.ValueKind != JsonValueKind.Object ||
-                    !site.TryGetProperty("Hosts", out var siteHosts) ||
-                    siteHosts.ValueKind != JsonValueKind.Array)
+                if (Child(site, "Hosts") is not { ValueKind: JsonValueKind.Array } hosts)
                 {
                     continue;
                 }
 
-                foreach (var host in siteHosts.EnumerateArray())
+                var port = Child(site, "Destination") is { ValueKind: JsonValueKind.String } destination &&
+                           Uri.TryCreate(destination.GetString(), UriKind.Absolute, out var uri) && uri.Host == LocalProxy
+                    ? uri.Port
+                    : (int?)null;
+
+                foreach (var host in Strings(hosts))
                 {
-                    if (host.ValueKind == JsonValueKind.String && host.GetString() is { } value &&
-                        !string.IsNullOrWhiteSpace(value))
-                    {
-                        hosts.Add(value.Trim());
-                    }
+                    _hosts[host] = port;
                 }
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
         {
+            // Contributes nothing. An unreadable configuration leaves the host unknown, and unknown is
+            // the answer that refuses.
         }
     }
+
+    private static JsonElement? Child(JsonElement? parent, string name) =>
+        parent is { ValueKind: JsonValueKind.Object } element && element.TryGetProperty(name, out var child) ? child : null;
+
+    private static IEnumerable<string> Strings(JsonElement array) =>
+        array.EnumerateArray()
+            .Where(item => item.ValueKind == JsonValueKind.String)
+            .Select(item => item.GetString()!.Trim())
+            .Where(value => value.Length > 0);
 }

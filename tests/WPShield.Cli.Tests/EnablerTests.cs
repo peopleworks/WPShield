@@ -279,6 +279,145 @@ public sealed class EnablerTests : IDisposable
     }
 
     // =============================================================================================
+    //  What the pilot would have tripped on.
+    // =============================================================================================
+
+    private static readonly SiteHealth Well = new(true, "HTTP 200");
+
+    /// <summary>The www form is half of the site's visitors, and the gateway answers 421 to a name it was not given.</summary>
+    [Fact]
+    public void Every_public_name_of_the_site_must_be_known()
+    {
+        var failure = Assert.Throws<CliArgumentException>(() => Run(iis: Iis(sites: [Site(
+            new IisBinding("https", $"*:443:{PublicHost}"), new IisBinding("https", "*:443:www.example.test"), new IisBinding("http", "127.0.0.1:8081:"))])));
+
+        Assert.Contains("'www.example.test'", failure.Message, StringComparison.Ordinal);
+        Assert.Empty(LastWriter.Calls);
+    }
+
+    [Fact]
+    public void A_gateway_that_does_not_trust_iis_is_refused()
+    {
+        var failure = Assert.Throws<CliArgumentException>(() =>
+            Run(gateway: GatewayFacts.ForHosts([PublicHost], trustsLocalProxy: false)));
+
+        Assert.Contains("Gateway:TrustedProxies", failure.Message, StringComparison.Ordinal);
+        Assert.Empty(LastWriter.Calls);
+    }
+
+    [Fact]
+    public void A_gateway_that_only_collects_is_refused()
+    {
+        var failure = Assert.Throws<CliArgumentException>(() =>
+            Run(gateway: GatewayFacts.ForHosts([PublicHost], collectorOnly: true)));
+
+        Assert.Contains("Evidence:CollectorOnly", failure.Message, StringComparison.Ordinal);
+        Assert.Empty(LastWriter.Calls);
+    }
+
+    /// <summary>The rule lets through what arrives on one port, so the gateway has to send it to that one.</summary>
+    [Fact]
+    public void The_private_port_must_be_the_one_the_gateway_forwards_to()
+    {
+        var failure = Assert.Throws<CliArgumentException>(() => Run(adjust: o => o with { DestinationPort = 8099 }));
+
+        Assert.Contains("127.0.0.1:8081", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("127.0.0.1:8099", failure.Message, StringComparison.Ordinal);
+        Assert.Empty(LastWriter.Calls);
+    }
+
+    [Fact]
+    public void A_private_port_somebody_else_uses_is_refused()
+    {
+        var failure = Assert.Throws<CliArgumentException>(() => Run(
+            iis: Iis(sites: [Site(new IisBinding("https", $"*:443:{PublicHost}"))]),
+            host: Host(listening: [80, 443, 8081, 10000])));
+
+        Assert.Contains("already in use", failure.Message, StringComparison.Ordinal);
+        Assert.Empty(LastWriter.Calls);
+    }
+
+    /// <summary>A site that was failing already would be reverted for something this did not do.</summary>
+    [Fact]
+    public void A_site_that_is_already_failing_is_left_alone()
+    {
+        var failure = Assert.Throws<CliArgumentException>(() =>
+            Run(probe: new FakeProbe(Well) { Before = new(false, "HTTP 503") }));
+
+        Assert.Contains("HTTP 503", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("Nothing was changed", failure.Message, StringComparison.Ordinal);
+        Assert.Empty(LastWriter.Calls);
+    }
+
+    /// <summary>The whole point of the rehearsal: what would break the site is found with every visitor still going straight to it.</summary>
+    [Fact]
+    public void A_failed_rehearsal_never_reaches_the_rule()
+    {
+        var result = Run(
+            iis: Iis(sites: [Site(new IisBinding("https", $"*:443:{PublicHost}"))]),
+            probe: new FakeProbe(Well) { Gateway = new(false, "it redirects to itself") });
+
+        Assert.Equal(Enabler.ExitRevertedAfterFailure, result.Exit);
+        Assert.Equal(["BackupWebConfig", "AddLoopbackBinding", "RemoveLoopbackBinding"], result.Writer.Calls);
+        Assert.Contains("it redirects to itself", result.Output, StringComparison.Ordinal);
+        Assert.Contains("No visitor was sent through WPShield", result.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void It_asks_before_then_the_gateway_then_the_public_address()
+    {
+        var probe = new FakeProbe(Well);
+        Run(probe: probe);
+
+        Assert.Equal(
+            [$"before https://{PublicHost}/", $"gateway 10000 https {PublicHost}", $"in path https://{PublicHost}/"],
+            probe.Asked);
+    }
+
+    [Fact]
+    public void A_site_without_https_is_asked_over_http_and_https_goes_first_when_there_is_one()
+    {
+        var plain = new FakeProbe(Well);
+        Run(iis: Iis(sites: [Site(new IisBinding("http", $"*:80:{PublicHost}"), new IisBinding("http", "127.0.0.1:8081:"))]), probe: plain);
+        Assert.Contains($"in path http://{PublicHost}/", plain.Asked);
+
+        var both = new FakeProbe(Well);
+        Run(iis: Iis(sites: [Site(new IisBinding("http", $"*:80:{PublicHost}"), new IisBinding("https", $"*:443:{PublicHost}"),
+            new IisBinding("http", "127.0.0.1:8081:"))]), probe: both);
+        Assert.Contains($"in path https://{PublicHost}/", both.Asked);
+    }
+
+    [Fact]
+    public void The_rule_gets_the_private_port_its_guard_needs() => Assert.Equal(8081, Run().Writer.DestinationPort);
+
+    /// <summary>An administrator allowed it for something else. Taking it away would break that with a 500.</summary>
+    [Fact]
+    public void A_variable_that_was_already_allowed_survives_the_revert()
+    {
+        var result = Run(probe: new FakeProbe(new SiteHealth(false, "HTTP 500")), writer: new FakeWriter { VariableWasThere = true });
+
+        Assert.DoesNotContain("DisallowServerVariable", result.Writer.Calls);
+        Assert.Contains("RemoveRule", result.Writer.Calls);
+    }
+
+    /// <summary>After <c>disable</c> the rule is there, switched off, and that is how a failed attempt has to leave it.</summary>
+    [Fact]
+    public void A_rule_that_was_already_there_is_switched_off_again_by_the_revert()
+    {
+        var site = Site(new IisBinding("https", $"*:443:{PublicHost}"), new IisBinding("http", "127.0.0.1:8081:")) with
+        {
+            RewriteRules = [new IisRewriteRule("WPShield", ".*", "Rewrite", "http://127.0.0.1:10000/{R:0}", true)]
+        };
+
+        var calls = Run(iis: Iis(sites: [site]), probe: new FakeProbe(new SiteHealth(false, "HTTP 500"))).Writer.Calls;
+
+        Assert.Contains("SetRuleEnabled:False", calls);
+        Assert.DoesNotContain("RemoveRule", calls);
+    }
+
+    private IisSite Site(params IisBinding[] bindings) => new(SiteName, "Started", _root, bindings, []);
+
+    // =============================================================================================
     //  Helpers.
     // =============================================================================================
 
@@ -327,7 +466,8 @@ public sealed class EnablerTests : IDisposable
         {
             SiteName = SiteName,
             GatewayPort = 10000,
-            BackupDirectory = _root
+            BackupDirectory = _root,
+            Settle = TimeSpan.Zero
         };
 
         return adjust is null ? options : adjust(options);
@@ -382,9 +522,22 @@ public sealed class EnablerTests : IDisposable
         public void BackupWebConfig(string sitePhysicalPath, string backupPath) => Calls.Add("BackupWebConfig");
         public void AddLoopbackBinding(string siteName, int port) => Calls.Add("AddLoopbackBinding");
         public void RemoveLoopbackBinding(string siteName, int port) => Calls.Add("RemoveLoopbackBinding");
-        public void AllowServerVariable(string siteName) => Calls.Add("AllowServerVariable");
+        public bool VariableWasThere { get; init; }
+
+        public bool AllowServerVariable(string siteName)
+        {
+            Calls.Add("AllowServerVariable");
+            return !VariableWasThere;
+        }
+
         public void DisallowServerVariable(string siteName) => Calls.Add("DisallowServerVariable");
-        public void AddRuleFirst(string siteName, int gatewayPort) => Calls.Add("AddRuleFirst");
+        public void AddRuleFirst(string siteName, int gatewayPort, int destinationPort)
+        {
+            Calls.Add("AddRuleFirst");
+            DestinationPort = destinationPort;
+        }
+
+        public int DestinationPort { get; private set; }
 
         public void RemoveRule(string siteName)
         {
@@ -402,9 +555,32 @@ public sealed class EnablerTests : IDisposable
         }
     }
 
+    /// <param name="health">What the site answers once the rule is in place.</param>
     private sealed class FakeProbe(SiteHealth health) : ISiteProbe
     {
-        public SiteHealth Check(string publicHost) => health;
+        private static readonly SiteHealth Well = new(true, "HTTP 200");
+
+        public SiteHealth Before { get; init; } = Well;
+        public SiteHealth Gateway { get; init; } = Well;
+        public List<string> Asked { get; } = [];
+
+        public SiteHealth Check(string url)
+        {
+            Asked.Add($"before {url}");
+            return Before;
+        }
+
+        public SiteHealth CheckGateway(int gatewayPort, string publicHost, string scheme)
+        {
+            Asked.Add($"gateway {gatewayPort} {scheme} {publicHost}");
+            return Gateway;
+        }
+
+        public SiteHealth CheckInPath(string url)
+        {
+            Asked.Add($"in path {url}");
+            return health;
+        }
     }
 
     private sealed class FakeHost : IHostFacts

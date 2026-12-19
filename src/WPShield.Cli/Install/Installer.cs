@@ -123,6 +123,23 @@ internal sealed class Installer(IInstallEnvironment environment, InstallOptions 
                 () => _environment.CopyFile(_options.ConfigurationPath!, destination));
         }
 
+        // The copy brought back the .example sites of the shipped file, and the gateway refuses to start on them beside real
+        // ones. Over a site that is already in the path, an upgrade that stopped there would take it down.
+        Do("keep only the operator's sites, if there are any", () =>
+        {
+            // Reported and not thrown: the service is stopped and half the install is done, and stopping here would leave it so.
+            try
+            {
+                Say(_environment.ClearShippedSites(_options.InstallPath)
+                    ? $"emptied the placeholder sites of {SettingsFileName}: {OverlayFileName} has the real ones"
+                    : "no sites of the operator's, or no placeholders left");
+            }
+            catch (Exception exception) when (exception is CliArgumentException or InvalidOperationException)
+            {
+                Say($"WARNING: the sites of {OverlayFileName} could not be read, so the placeholders stay: {exception.Message}");
+            }
+        });
+
         Step("4. Register the service");
         var executable = Path.Combine(_options.InstallPath, ExecutableName);
 

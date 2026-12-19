@@ -90,7 +90,11 @@ internal sealed record IisRewriteRule(
     string MatchUrl,
     string ActionType,
     string ActionUrl,
-    bool StopProcessing);
+    bool StopProcessing)
+{
+    /// <summary>What its conditions read, such as <c>{HTTP_HOST}</c>.</summary>
+    public IReadOnlyList<string> Conditions { get; init; } = [];
+}
 
 // =================================================================================================
 //  The real implementations. Everything below reads.
@@ -388,7 +392,10 @@ internal sealed class IisFacts : IIisFacts
                     rule.GetChildElement("match")["url"] as string ?? string.Empty,
                     rule.GetChildElement("action")["type"]?.ToString() ?? string.Empty,
                     rule.GetChildElement("action")["url"] as string ?? string.Empty,
-                    rule["stopProcessing"] as bool? ?? false))
+                    rule["stopProcessing"] as bool? ?? false)
+                {
+                    Conditions = [.. rule.GetChildElement("conditions").GetCollection().Select(condition => condition["input"] as string ?? string.Empty)]
+                })
             ];
         }
         catch (Exception exception) when (

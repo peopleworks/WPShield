@@ -60,6 +60,29 @@ jobs:
         run: ./.github/scripts/install-end-to-end.ps1 -Build (Get-ChildItem "$env:RUNNER_TEMP\package" -Directory | Select-Object -First 1 -ExpandProperty FullName)
         shell: pwsh
 
+  # The gateway in front of a site, on a real IIS with URL Rewrite and ARR. The rule that puts it there is evaluated by IIS
+  # before WPShield sees the request, so only IIS can say whether a visitor can talk it out of the way: the first version
+  # believed a header that any visitor can send, and every test passed.
+  gateway-in-path:
+    name: In front of a real IIS site (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build the package
+        run: dotnet run --project src/WPShield.Cli --configuration Release -- publish --skip-archive --output "$env:RUNNER_TEMP\package"
+        shell: pwsh
+      - name: Put it in the path, and try to get past it
+        run: ./.github/scripts/gateway-in-path.ps1 -Build (Get-ChildItem "$env:RUNNER_TEMP\package" -Directory | Select-Object -First 1 -ExpandProperty FullName)
+        shell: powershell
+
   # WPShield.Abstractions and WPShield.Core are required to stay free of ASP.NET Core,
   # YARP, IIS and Windows dependencies. That claim is only credible if it is verified,
   # so the platform-independent half of the solution is built and tested on Linux too. The evidence
