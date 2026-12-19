@@ -116,7 +116,7 @@ to Monitor. An operator who locked himself out gets back in by waiting.
 **Before stage 2 can be accepted:**
 
 1. The three unknowns above, measured on a virtual machine.
-2. PR #86 merged. Today it conflicts with `main` in two files.
+2. PR #86 merged, after completing its validation.
 3. The `protected` and `refused` decisions of the real host read by reason. They show whether the check of Remote
    Desktop sessions works under the service's account. If it does not, no logon can be blocked safely.
 4. The operator's own address in `defense.allow`.

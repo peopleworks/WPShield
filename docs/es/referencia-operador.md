@@ -527,9 +527,9 @@ evidencia predeterminada de WPShield. La herramienta está disponible en el cód
 | Inspección de archivos comprimidos | Planificada | Los ZIP de plugins o temas quedan fuera de la cobertura. El trabajo carece de hito asignado |
 | Límite de cargas concurrentes | Disponible | `Gateway:Multipart:MaximumConcurrentInspections` vale 10 de forma predeterminada y admite hasta 50. Monitor reenvía y advierte y Block responde 429 |
 | Monitor de tráfico del servidor | Vista previa | `wpshield network-monitor --flows` muestra endpoints TCP/UDP, bytes e iniciador por adaptador. Los resultados identifican estado de captura y puertos. Las auditorías de accesos muestran ventana UTC y motivo si la fuente falta. `--history` muestra tasas y huecos. `--rdp-port` aporta evidencia RDP y `--sql-instance` permite consultar accesos SQL incluso sin captura. [Alcance](diseno-sensor-red.md#vista-de-flujos-del-servidor) |
-| Bloqueo de paquetes en el servidor | No disponible | La CLI rechaza `network-filter`. El reemplazo está en el [PR #86](https://github.com/peopleworks/WPShield/pull/86). |
+| Bloqueo WFP del servidor | Vista preliminar de laboratorio | Ejecuta `wpshield network-filter --check` en una VM desechable. Monitor es el modo predeterminado. [Diseño del filtro de red](diseno-filtro-red.md) |
 | Monitor de eventos de seguridad | Disponible | `wpshield security-monitor` informa fuerza bruta RDP y fallos repetidos desde el registro de seguridad de Windows |
-| Aplicación de bloqueos según hallazgos | Planificada | La biblioteca de integración tiene una lista en memoria. La CLI emite los hallazgos para observación |
+| Aplicación de bloqueos según hallazgos | Planificada | Existen el aplicador independiente de laboratorio y el receptor de integración. El motor de decisiones sigue en Monitor; el bloqueo automático de inicios de sesión queda pendiente de la etapa 2 del [ADR 0016](adr/0016-bloqueo-automatico.md). |
 | Limitación de tasa y observabilidad | Parcial | Presupuestos de ventana fija por cliente, sitio y regla. Logs estructurados y pruebas de redacción. Continúa el trabajo M3/M4 |
 | Trazabilidad de evidencia | Disponible | Los eventos finales versionados correlacionan hallazgos, versiones, configuración activa, completitud y resultado del reenvío |
 | Pérdidas de evidencia y exportaciones | Disponible | Diagnósticos de cola llena, lotes fallidos y etapas omitidas. El PDF señala huecos conocidos y `wpshield preview --format community` exporta agregados de un sitio con etiqueta sintética |
@@ -559,7 +559,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-Consulta el [desglose por proyecto de las pruebas](../en/operator-reference.md#prerequisites). La duración depende de la máquina y las pruebas del gateway incluyen plazos y cancelación.
+Consulta el [desglose por proyecto de las pruebas](../en/operator-reference.md#prerequisites). Las pruebas que escriben filtros WFP o reglas del firewall, o crean tareas programadas, se ejecutan solo en entornos de CI desechables. La duración depende de la máquina y las pruebas del gateway incluyen plazos y cancelación.
 
 ### Compilar el artefacto para el servidor
 

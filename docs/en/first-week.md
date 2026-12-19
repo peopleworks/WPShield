@@ -4,7 +4,7 @@
 
 > **Research preview. WPShield is not approved for production traffic.** Keep the gateway on
 > loopback during M1 and M2 and leave public IIS bindings in place. Monitor is the default;
-> host-level blocking is unavailable on `main`.
+> host-wide blocking is a research preview for disposable VMs only.
 
 This guide assumes you have copied the CLI and desktop preview to a Windows Server host with IIS.
 Use an elevated PowerShell prompt in the extracted CLI folder for the CLI steps. Plan any firewall,

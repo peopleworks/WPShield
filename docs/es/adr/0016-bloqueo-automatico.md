@@ -121,7 +121,7 @@ todo y vuelve a Monitor. Un operador que se dejó fuera vuelve a entrar con solo
 **Antes de poder aceptar la etapa 2:**
 
 1. Las tres incógnitas de arriba, medidas en una máquina virtual.
-2. El PR #86 fusionado. Hoy tiene conflictos con `main` en dos archivos.
+2. El PR #86 fusionado, una vez completada su validación.
 3. Las decisiones `protected` y `refused` del host real, leídas por motivo. Muestran si la comprobación de las sesiones de
    Escritorio remoto funciona con la cuenta del servicio. Si no funciona, ningún inicio de sesión se puede bloquear con
    seguridad.

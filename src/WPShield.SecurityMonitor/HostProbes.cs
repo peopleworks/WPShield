@@ -21,7 +21,7 @@ namespace WPShield.SecurityMonitor;
 public static class HostProbes
 {
     /// <summary>The probes the service uses.</summary>
-    public static AddressProtection Protection() => new(OwnAddresses, RemoteDesktop, RemoteDesktopLogonLog.Read);
+    public static AddressProtection Protection() => new(OwnAddresses, RemoteDesktop, RemoteDesktopLogons);
 
     /// <summary>
     /// Every unicast address bound to any interface of this host, up or down: sites on a shared host call

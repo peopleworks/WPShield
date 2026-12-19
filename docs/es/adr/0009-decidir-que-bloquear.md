@@ -235,8 +235,8 @@ leerlo, el motivo dice `access-denied` y la comprobación funciona como antes.
   directa. En otros, la protección es el tercer caso de arriba, y solo funciona mientras esa sesión
   está abierta.
 
-**Lo que no cambia aquí.** El aplicador del ADR 0006 no está en `main`. Su propia protección contra
-quedarse fuera sigue contando cualquier conexión, y necesita su propia enmienda y su propio cambio.
+**El aplicador usa la misma regla.** La guarda contra el encierro del
+[ADR 0006](0006-bloqueo-en-capa-de-red.md) consulta la misma función, por su enmienda del 2026-11-30.
 
 **Revisar** cuando el servidor real lleve una semana con esto: comparar los registros `would-block` y
 `protected` con los números de arriba, por motivo.
