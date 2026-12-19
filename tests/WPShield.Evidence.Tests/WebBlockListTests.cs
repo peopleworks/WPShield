@@ -99,6 +99,43 @@ public sealed class WebBlockListTests : IDisposable
         Assert.Empty(set.Entries);
     }
 
+    /// <summary>
+    /// An address of Cloudflare's network stands for every visitor of the sites behind it. It is refused whatever the caller's
+    /// own check says, even when the rule already holds it, so the next refresh takes it out.
+    /// </summary>
+    [Theory]
+    [InlineData("104.15.255.255", false)]
+    [InlineData("104.16.0.0", true)]
+    [InlineData("104.27.255.255", true)]
+    [InlineData("104.28.0.0", false)]
+    [InlineData("172.63.255.255", false)]
+    [InlineData("172.64.0.0", true)]
+    [InlineData("172.71.255.255", true)]
+    [InlineData("172.72.0.0", false)]
+    [InlineData("2606:4700::1", true)]
+    [InlineData("2606:4701::1", false)]
+    [InlineData("2a06:98c7::1", true)]
+    [InlineData("2a06:98c8::1", false)]
+    public void ACloudflareAddressIsNeverListed(string address, bool cloudflare)
+    {
+        var set = Build([Finding(address, "/.env"), Finding(address, "/.git/config"), Finding("203.0.113.7", "/.env"),
+            Finding("203.0.113.7", "/.git/config")], inRule: _ => true);
+
+        var entry = Only(set, address);
+        Assert.Equal(cloudflare ? WebBlockStates.Refused : WebBlockStates.Listed, entry.State);
+        Assert.Equal(cloudflare ? CloudflareRanges.Reason : null, entry.Reason);
+        Assert.Equal(!cloudflare, set.RuleAddresses().Contains(address));
+        Assert.Contains("203.0.113.7", set.RuleAddresses());
+    }
+
+    /// <summary>A more precise reason, such as the operator's allow-list, is the one shown.</summary>
+    [Fact]
+    public void TheCallersReasonComesBeforeCloudflares()
+    {
+        var set = Build([Finding("104.16.0.9"), Finding("104.16.0.9", "/.git/config")], refuse: _ => "on the allow-list (104.16.0.9)");
+        Assert.Equal("on the allow-list (104.16.0.9)", Only(set, "104.16.0.9").Reason);
+    }
+
     [Fact]
     public void AProxiedSiteAProtectedAddressAndAnOldRequestNeverCount()
     {

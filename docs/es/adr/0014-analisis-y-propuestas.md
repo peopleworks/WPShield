@@ -606,6 +606,32 @@ estaría mirando.
 - **Lo dice.** La pestaña, `wpshield proposals --web` y `web_block_list` (`sites_behind_a_proxy_left_out`) dicen
   cuántos sitios quedaron fuera. Sin tabla, sin migración y sin ajuste nuevo: las filas guardadas conservan su marca.
 
+## Enmienda 11 - Cloudflare nunca entra en la lista, y el código en una ruta cuenta (2026-12-19, pedida por Pedro Hernández)
+
+Dos cosas que la lista hacía mal. Podía contener una dirección de la red de Cloudflare, y esas direcciones las comparten todos
+los visitantes de un sitio que está detrás de Cloudflare. Y nunca incluía una dirección que solo enviara el ataque a
+CVE-2026-142748: esas peticiones solo coincidían con `IIS-PATH-001`, que puntúa 60, y la lista pide una regla de 100.
+
+- **Una dirección que Cloudflare publica como suya se rechaza.** `WebBlockQueries` consulta `CloudflareRanges` por sí misma,
+  después de la comprobación de quien llama, así que la CLI, el escritorio, su actualización, la tarea programada y el analista
+  no pueden discrepar. Se muestra el motivo, y el analista recibe el código `cloudflare_address`. Una dirección que ya está en
+  la regla sale la próxima vez que se aplique la lista.
+- **Los rangos son una copia dentro del programa,** tomada de las listas que publica Cloudflare el 2026-12-19. WPShield no
+  descarga nada. Un rango añadido después se desconoce hasta que una versión lo traiga. `http.proxied_sites` sigue siendo la
+  respuesta para cualquier otro proxy.
+- **Esto no permite decir que un sitio está «detrás de Cloudflare».** Un atacante puede salir por la red de Cloudflare hacia
+  cualquier sitio, y el almacén guarda las direcciones de las peticiones sospechosas, no las de todos los visitantes, así que no
+  puede saberlo.
+- **Lo que cuesta:** quien escanea desde la red de Cloudflare nunca entra en la lista, tampoco por un sitio que no usa
+  Cloudflare. Bloquear a los visitantes de uno que sí lo usa es peor. Las reglas del gateway siguen rechazando cada una de esas
+  peticiones en modo Block.
+- **`IIS-PATH-003`, puntaje 100:** código fuente en la ruta de una petición sin cookies de ASP.NET, la forma del ataque a
+  CVE-2026-142748. `IIS-PATH-001` conserva su 60, porque una ruta rara por sí sola puede venir de un cliente descuidado. El
+  gateway también ejecuta la regla nueva. No corrige nada: solo las actualizaciones de Microsoft cierran la falla.
+- **No es retroactiva.** Un hallazgo guardado conserva las reglas con las que se escribió, así que una dirección entra por la
+  regla nueva solo cuando vuelve a enviar.
+- **El bloqueo a mano no cambia** (ADR 0015): la dirección la nombra el operador, y nada avisa todavía de que es de Cloudflare.
+
 ## Revisar esta decisión
 
 - Tras el primer mes de propuestas en el servidor real: comparar lo propuesto con lo que el operador

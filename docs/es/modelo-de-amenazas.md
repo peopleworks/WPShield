@@ -475,7 +475,9 @@ el escritorio pone la lista de bloqueo web en `WPShield web` cada 15 minutos sin
 ([ADR 0016](adr/0016-bloqueo-automatico.md), etapa 1). Lo único que toma de la evidencia es una dirección canónica, la regla
 cubre solo TCP 80 y 443, y lo máximo que añade de una vez son 200 direcciones nuevas. Lo que queda: un atacante que comparte
 dirección con visitantes reales, detrás del NAT de un operador de Internet o de un proxy que falta en `http.proxied_sites`,
-puede hacer que los sitios bloqueen esa dirección durante una semana, más o menos.
+puede hacer que los sitios bloqueen esa dirección durante una semana, más o menos. Las direcciones que publica Cloudflare nunca
+entran en la lista (ADR 0014, enmienda 11), así que a quien escanea desde su red no lo detiene esta regla, tampoco en un sitio que
+no usa Cloudflare.
 
 **Una tarea programada puede hacer esa actualización como SYSTEM** (ADR 0016, enmienda 1), y una tarea que ejecuta un
 programa como SYSTEM le da SYSTEM a cualquiera que pueda reemplazar ese programa. WPShield nunca crea la tarea: la

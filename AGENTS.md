@@ -142,6 +142,9 @@ Before modifying code:
   legitimate HTTP caller. `assets`, `css`, `js`, `media` and `vendor` are excluded from the asset
   directory list on purpose — older plugins really do serve generated CSS and JS from PHP — and adding
   a name for which that sentence stops being true makes the score wrong, not the list longer.
+  `IIS-PATH-003` blocks alone only with its three signs together: a cookieless segment, a quote, and a control character, a line
+  separator or code.
+  Never key it on a tool's marker.
 - **An exposure rule matches a shape, never a scanner's list of paths.** A `.env` segment in any
   position, a `.git` folder anywhere: measured against real logs, a list taken from a scanner
   catalogue missed most of the probes, because scanners walk every folder name they can guess. Score
@@ -212,6 +215,9 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
   through `EvidenceSettings`, never a reader. `wpshield settings set`, the desktop's elevated
   **Settings** window and the Attacks view's **Label…** and **Allow…** actions are such tools; all open the store through `EvidenceAccess.OpenForSettings`,
   which never creates the file, and only for the length of one change.
+- **The web block list never holds an address of Cloudflare's network** (ADR 0014, amendment 11). `WebBlockQueries` refuses it
+  itself, from the copy in `CloudflareRanges`; nothing fetches those ranges. Never infer that a site is behind Cloudflare from
+  stored addresses: the store keeps the suspicious ones, not every visitor's.
 - **The writer never creates the directory.** `wpshield install` creates it with replaced permissions
   (SYSTEM, Administrators, the service SID, by SID); a directory created by the writer would inherit
   `ProgramData`, which every local user can read.

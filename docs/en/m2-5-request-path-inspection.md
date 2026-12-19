@@ -80,9 +80,20 @@ refusing: sloppy clients and old caching layers produce paths that need tidying.
 log line — an operator who sees `traversal` or `doubleEncoded` is looking at reconnaissance, whether
 or not this attempt reached anything.
 
+### `IIS-PATH-003` — code in an ASP.NET cookieless path
+
+Score **100**, which blocks alone. Added in December 2026, when the attack on CVE-2026-142748 was published.
+
+ASP.NET can keep a session in the path, as a segment such as `(S(...))`. The attack uses one to reach the compiler of ASP.NET
+on .NET Framework, with source code in the rest of the path. The rule asks for three things together: a cookieless segment, a
+double quote (plain or typographic), and a line break, another control character or words of Visual Basic source. Each one alone has an innocent caller
+— an old ASP.NET site, a link copied with its quotes, a page about programming — and tests assert that none of them fires.
+
+It does not replace the updates: a request shaped another way can reach the same flaw.
+
 ## The exposure family
 
-The three rules above answer "is someone running a shell". These nine answer a different question:
+The rules above answer "is someone running a shell, or sending code in the path". These nine answer a different question:
 **is someone asking this site for a file that gives the server away?** A scan sends the same requests
 to every site on a host — WordPress, .NET, Blazor alike — and before this family, none of them met a
 rule.
@@ -105,7 +116,7 @@ position**: a `.env` anywhere, a `.git` folder anywhere.
 | `PHP-PATH-001` | `vendor/phpunit`, or `eval-stdin.php`, anywhere | **100** | ~50 |
 | `PHP-PATH-002` | A `phpinfo` or test page: `phpinfo.php`, `info.php`, `test.php`… | 30 | ~14,000 |
 
-Together with the three rules above, about **110,000** requests in that week reach the default block
+Together with `WP-PATH-001`, `WP-PATH-002` and `IIS-PATH-001`, about **110,000** requests in that week reach the default block
 threshold, and none of them was a legitimate page a block would have broken. Every one a site
 answered with a 2xx was a catch-all page that answers any path, an empty answer to a client that had
 already disconnected, or a script the path rules exist to refuse.

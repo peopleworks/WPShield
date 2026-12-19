@@ -295,7 +295,7 @@ public sealed record WebBlockRuleState(bool Exists, bool Enabled, int Addresses,
 /// <para>
 /// <b>Observations never count.</b> <c>WEB-OBS-*</c> have no score and are never enough to decide anything (ADR 0011,
 /// amendment 1); neither do the rules that observe at 30. Findings from a site behind a proxy, or from a protected address,
-/// never count either (ADR 0011, section 5).
+/// never count either (ADR 0011, section 5). An address of Cloudflare's network is refused (amendment 11).
 /// </para>
 /// </remarks>
 public sealed class WebBlockQueries(EvidenceStore store)
@@ -354,7 +354,8 @@ public sealed class WebBlockQueries(EvidenceStore store)
             var distinct = (int)Math.Min(int.MaxValue, reader.GetInt64(2));
             string state;
             string? reason = null;
-            if (refuse(address) is { } refused)
+            // Asked here and not in each caller's check, so no surface can list one (ADR 0014, amendment 11).
+            if ((refuse(address) ?? (CloudflareRanges.Contains(address) ? CloudflareRanges.Reason : null)) is { } refused)
             {
                 state = WebBlockStates.Refused;
                 reason = EvidenceText.Clean(refused, 200);

@@ -374,6 +374,8 @@ public sealed class WebBlockViewTests
     [InlineData("in the private range 10.0.0.0/8 (defense.include_private is false)", "en un rango privado (defense.include_private es false)")]
     [InlineData("on the allow-list (198.51.100.0/24)", "en la lista de permitidas (198.51.100.0/24)")]
     [InlineData("the Remote Desktop connections could not be read (x)", "no se pudieron leer las conexiones de Escritorio remoto")]
+    [InlineData(WPShield.Evidence.Proposals.CloudflareRanges.Reason,
+        "una dirección de Cloudflare, compartida por los visitantes de todos los sitios que están detrás")]
     [InlineData("something new", "something new")]
     public Task RefusalsAreSaidInSpanish(string reason, string expected) =>
         DesktopDispatcher.RunAsync(() =>

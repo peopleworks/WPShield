@@ -84,9 +84,21 @@ no rechazo: clientes descuidados y capas de caché viejas producen rutas que nec
 real es la línea de log — un operador que ve `traversal` o `doubleEncoded` está mirando
 reconocimiento, haya alcanzado algo ese intento o no.
 
+### `IIS-PATH-003` — código en una ruta sin cookies de ASP.NET
+
+Puntaje **100**, que bloquea por sí solo. Añadida en diciembre de 2026, cuando se publicó el ataque a CVE-2026-142748.
+
+ASP.NET puede guardar la sesión en la ruta, en un segmento como `(S(...))`. El ataque usa uno para llegar al compilador de
+ASP.NET en .NET Framework, con código fuente en el resto de la ruta. La regla pide tres cosas juntas: un segmento sin cookies,
+una comilla doble (recta o tipográfica) y un salto de línea, otro carácter de control o palabras de código de Visual Basic. Cada una por separado tiene un
+origen inocente —un sitio ASP.NET antiguo, un enlace copiado con sus comillas, una página sobre programación— y las pruebas
+comprueban que ninguna la activa.
+
+No sustituye a las actualizaciones: una petición con otra forma puede llegar a la misma falla.
+
 ## La familia de exposición
 
-Las tres reglas anteriores responden a «¿alguien está usando un shell?». Estas nueve responden a otra
+Las reglas anteriores responden a «¿alguien está usando un shell, o enviando código en la ruta?». Estas nueve responden a otra
 pregunta: **¿alguien le está pidiendo a este sitio un archivo que delata al servidor?** Un escaneo
 envía las mismas peticiones a todos los sitios de un servidor —WordPress, .NET y Blazor por igual— y,
 antes de esta familia, ninguna encontraba una regla.
@@ -110,7 +122,7 @@ en cualquier sitio, una carpeta `.git` en cualquier sitio.
 | `PHP-PATH-001` | `vendor/phpunit`, o `eval-stdin.php`, en cualquier lugar | **100** | ~50 |
 | `PHP-PATH-002` | Una página `phpinfo` o de prueba: `phpinfo.php`, `info.php`, `test.php`… | 30 | ~14.000 |
 
-Junto con las tres reglas anteriores, cerca de **110.000** peticiones de esa semana alcanzan el umbral
+Junto con `WP-PATH-001`, `WP-PATH-002` e `IIS-PATH-001`, cerca de **110.000** peticiones de esa semana alcanzan el umbral
 de bloqueo por omisión, y ninguna era una página legítima que un bloqueo hubiera roto. Todas las que
 un sitio respondió con un 2xx eran páginas atrapa-todo que responden a cualquier ruta, respuestas
 vacías a un cliente que ya se había desconectado, o scripts que las reglas de ruta existen para

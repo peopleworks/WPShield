@@ -39,6 +39,7 @@ public static class RequestPathRuleCatalog
         new BackupCopyRequestRule(),
         new DatabaseDumpRequestRule(),
         new IisConfigurationRequestRule(),
+        new CookielessCodeRequestRule(),
         new AppSettingsRequestRule(),
         new PhpUnitRequestRule(),
         new PhpInfoRequestRule()

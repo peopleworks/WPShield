@@ -445,7 +445,8 @@ puts the web block list into `WPShield web` every 15 minutes with nobody watchin
 ([ADR 0016](docs/en/adr/0016-automatic-blocking.md), stage 1). The only thing it takes from the evidence is a canonical
 address, the rule covers TCP 80 and 443 only, and 200 new addresses at once is the most it adds. What remains: an attacker
 who shares an address with real visitors, behind a carrier's NAT or a proxy missing from `http.proxied_sites`, can get
-that address blocked from the sites for about a week.
+that address blocked from the sites for about a week. Cloudflare's published addresses are never listed (ADR 0014,
+amendment 11), so whoever scans from its network is not stopped by this rule, even on a site that does not use Cloudflare.
 
 **A scheduled task can run that refresh as SYSTEM** (ADR 0016, amendment 1), and a task that runs a program as SYSTEM
 gives SYSTEM to anybody who can replace that program. WPShield never creates the task: the confirmation shows the line

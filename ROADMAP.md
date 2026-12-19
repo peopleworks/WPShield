@@ -131,6 +131,7 @@ not read as more than they claim:
       `updraft`.
 - [x] `WP-PATH-002` — refuse an executable requested from a build-output or asset-only directory.
 - [x] `IIS-PATH-001` — report an unsafe path form as an observation.
+- [x] `IIS-PATH-003` — refuse source code in an ASP.NET cookieless path, the shape of the attack on CVE-2026-142748.
 - [x] Run before the body is touched, so a refusal costs no buffer, no parse and no sample.
 - [x] Prove on real gateway traffic that Block refuses and Monitor forwards, and that ordinary
       WordPress, Elementor and Site Kit paths stay untouched in Block mode.
