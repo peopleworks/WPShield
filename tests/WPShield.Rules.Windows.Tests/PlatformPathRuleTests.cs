@@ -69,6 +69,7 @@ public sealed class PlatformPathRuleTests
     [InlineData("/(x(1))/a\u201D\u2029b/c.aspx")]
     [InlineData("/app/(A(one)S(two))/a\uFF02\nb")] // a control character, which normalization removes and reports
     [InlineData("/(S(synthetic))/a\"?Shared Sub Marker?")] // as a log keeps it when the separators were lost
+    [InlineData("/(S(synthetic))/a\"\tb")] // any control character: normalization says only that there was one
     [InlineData("/(S(synthetic))/a%22%E2%80%A8b")] // encoded twice: the second view
     public async Task CodeInACookielessPath_IsBlocked(string path)
     {

@@ -209,8 +209,9 @@ En la misma confirmación, marca **Además, mantenerla al día sola cada 15 minu
 
 ![La confirmación con el automático marcado pregunta primero si algún sitio está detrás de una CDN o un proxy, muestra los sitios de los que sale la lista, dice qué hará WPShield solo y después quién entra y quién sale de la regla.](../assets/screenshots/web-automatic-es.png)
 
-- **Revisa antes tus sitios.** El log de un sitio detrás de una CDN o de un proxy muestra la dirección del proxy. WPShield conoce
-  las direcciones de Cloudflare y nunca las pone en la lista; no conoce las de ningún otro proxy. Añade ese sitio a `http.proxied_sites` en **Ajustes** antes de encenderlo. Si no, un atacante puede hacer que se
+- **Revisa antes tus sitios.** El log de un sitio detrás de una CDN o de un proxy, como Cloudflare, muestra la dirección del
+  proxy. WPShield lleva una copia de las direcciones que publica Cloudflare y nunca las pone en la lista, pero el ajuste es lo
+  que le dice que un sitio está detrás de un proxy, y la única protección con cualquier otro. Añade ese sitio a `http.proxied_sites` en **Ajustes** antes de encenderlo. Si no, un atacante puede hacer que se
   bloquee el proxy, y con él a sus visitantes. Añadirlo después también basta: desde entonces sus peticiones nunca
   cuentan, tampoco las anteriores, y la pestaña dice cuántos sitios dejó fuera. Una dirección que entró en la lista solo
   por ese sitio sale de la regla la próxima vez que se aplique la lista.

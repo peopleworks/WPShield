@@ -203,8 +203,9 @@ stage 1). It is off until you do.
 
 ![The confirmation with the automatic refresh ticked asks first whether a site is behind a CDN or a proxy, lists the sites the list is built from, says what WPShield will do by itself and then shows who enters and who leaves the rule.](../assets/screenshots/web-automatic-en.png)
 
-- **Check your sites first.** The log of a site behind a CDN or a proxy shows the proxy's address. WPShield knows Cloudflare's
-  addresses and never lists one; it knows no other proxy.
+- **Check your sites first.** The log of a site behind a CDN or a proxy, such as Cloudflare, shows the proxy's address.
+  WPShield carries a copy of the addresses Cloudflare publishes and never lists one, but the setting is what tells it that
+  a site is behind a proxy, and the only protection for any other proxy.
   Add that site to `http.proxied_sites` in **Settings** before you turn this on, or an attacker can get the proxy
   blocked, and its visitors with it. Adding it later is enough too: from then on its requests never count, earlier
   ones included, and the tab says how many sites it left out. An address listed only through that site leaves the rule
@@ -536,7 +537,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 4,325 tests across fourteen projects — 251 for the abstractions, 90 for the core, 249 for the Windows rules, 327 for the WordPress rules, 1,027 for the CLI (one creates a scheduled task and runs only in CI, and one needs administrator rights), 700 for the desktop monitor (three write to a real Windows Firewall and one creates a scheduled task; they run only in CI), 496 for the gateway, 58 for the network sensor, 14 for the network filter, 185 for the security monitor, 570 for the evidence store, 102 for the IIS log sensor, 251 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 4,326 tests across fourteen projects — 251 for the abstractions, 90 for the core, 250 for the Windows rules, 327 for the WordPress rules, 1,027 for the CLI (one creates a scheduled task and runs only in CI, and one needs administrator rights), 700 for the desktop monitor (three write to a real Windows Firewall and one creates a scheduled task; they run only in CI), 496 for the gateway, 58 for the network sensor, 14 for the network filter, 185 for the security monitor, 570 for the evidence store, 102 for the IIS log sensor, 251 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

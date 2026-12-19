@@ -142,7 +142,8 @@ Before modifying code:
   legitimate HTTP caller. `assets`, `css`, `js`, `media` and `vendor` are excluded from the asset
   directory list on purpose — older plugins really do serve generated CSS and JS from PHP — and adding
   a name for which that sentence stops being true makes the score wrong, not the list longer.
-  `IIS-PATH-003` blocks alone only with its three signs together: a cookieless segment, a quote, and a line break or code.
+  `IIS-PATH-003` blocks alone only with its three signs together: a cookieless segment, a quote, and a control character, a line
+  separator or code.
   Never key it on a tool's marker.
 - **An exposure rule matches a shape, never a scanner's list of paths.** A `.env` segment in any
   position, a `.git` folder anywhere: measured against real logs, a list taken from a scanner

@@ -621,7 +621,10 @@ CVE-2026-142748: esas peticiones solo coincidían con `IIS-PATH-001`, que puntú
   respuesta para cualquier otro proxy.
 - **Esto no permite decir que un sitio está «detrás de Cloudflare».** Un atacante puede salir por la red de Cloudflare hacia
   cualquier sitio, y el almacén guarda las direcciones de las peticiones sospechosas, no las de todos los visitantes, así que no
-  puede saberlo. A quien ataca a través de Cloudflare se le detiene allí, no con esta lista.
+  puede saberlo.
+- **Lo que cuesta:** quien escanea desde la red de Cloudflare nunca entra en la lista, tampoco por un sitio que no usa
+  Cloudflare. Bloquear a los visitantes de uno que sí lo usa es peor. Las reglas del gateway siguen rechazando cada una de esas
+  peticiones en modo Block.
 - **`IIS-PATH-003`, puntaje 100:** código fuente en la ruta de una petición sin cookies de ASP.NET, la forma del ataque a
   CVE-2026-142748. `IIS-PATH-001` conserva su 60, porque una ruta rara por sí sola puede venir de un cliente descuidado. El
   gateway también ejecuta la regla nueva. No corrige nada: solo las actualizaciones de Microsoft cierran la falla.

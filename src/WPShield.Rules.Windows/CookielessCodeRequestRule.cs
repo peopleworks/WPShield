@@ -15,8 +15,8 @@ namespace WPShield.Rules.Windows;
 /// </para>
 /// <para>
 /// <b>Three things together, in one path.</b> A cookieless segment; a double quote, plain or typographic, which is what
-/// closes the string the code is written into; and proof that what surrounds it is code: a line break, or words of Visual
-/// Basic source. Each one alone has an innocent caller - an old ASP.NET site, a link copied with its quotes, a page about
+/// closes the string the code is written into; and proof that what surrounds it is code: a line break or another control
+/// character, or words of Visual Basic source. Each one alone has an innocent caller - an old ASP.NET site, a link copied with its quotes, a page about
 /// programming - and none of them fires. No marker a tool leaves in its request is matched: a tool changes it in a second.
 /// </para>
 /// <para>

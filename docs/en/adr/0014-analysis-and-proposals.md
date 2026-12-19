@@ -580,8 +580,9 @@ matched only `IIS-PATH-001`, which scores 60, and the list asks for one rule at 
 - **The ranges are a copy in the program,** taken from Cloudflare's published lists on 2026-12-19. WPShield fetches nothing.
   A range added later is unknown until a release carries it. `http.proxied_sites` stays the answer for every other proxy.
 - **A site is not called "behind Cloudflare" from this.** An attacker can send from Cloudflare's network to any site, and the
-  store keeps the addresses of suspicious requests, not of every visitor, so it cannot tell. Whoever attacks through
-  Cloudflare is stopped there, not by this list.
+  store keeps the addresses of suspicious requests, not of every visitor, so it cannot tell.
+- **What it costs:** whoever scans from Cloudflare's network is never listed, not even for a site that does not use Cloudflare.
+  Blocking the visitors of a site that does is worse. The gateway's rules still refuse each such request in Block mode.
 - **`IIS-PATH-003`, score 100:** source code in the path of an ASP.NET cookieless request, the shape of the attack on
   CVE-2026-142748. `IIS-PATH-001` keeps its 60, because an odd path alone can be a sloppy client. The gateway runs the new
   rule too. It patches nothing: only Microsoft's updates close the flaw.
