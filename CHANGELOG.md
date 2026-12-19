@@ -14,6 +14,14 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Added
 
+- **Which routes fail, and with which IIS code** (ADR 0011, amendment 3). **Attacks → Web → Failing routes** lists the routes
+  a site answered with an error, server errors first, with the status and substatus (`500.30`), what Microsoft documents
+  about it, a count and the last time. `wpshield web`, its Markdown report and `--json` carry the same, and 2xx and 3xx are
+  counted apart. A kept address also shows where it got errors. Numbers and identifiers in a path are replaced by `{n}`
+  and `{id}` before anything is stored, and a scan of missing pages cannot push a broken page off the list. The analyst
+  has a new guided analysis, **What is failing**; it gets codes and counts, and the routes only with
+  `mcp.detailed_records`. **Upgrade:** this is schema 4. Install the service first, then the desktop, and keep
+  the tasks `WPShield web refresh` and `WPShield notify` disabled until both are updated.
 - **WPShield says when an IIS site is not being read** (ADR 0017, amendment 1). A site added after the installation has a log
   folder the service may not read, and that was shown only to somebody who looked at that site. Now the command center says
   how many sites are not being read, which, and why, with the lines that grant the access ready to copy; `wpshield web`
@@ -168,6 +176,9 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Known limitations
 
+- **"No failing routes" is not "no failures".** An error that HTTP.sys answers itself, such as some 503s, goes to the HTTPERR
+  log, which WPShield does not read yet.
+- **A name in a path is kept.** `/author/maria` reads like any other route. Routes are kept for 14 days by default.
 - **A site with no log reads as "no requests yet".** WPShield cannot tell it from a site that logs somewhere else, for example
   only to Event Tracing for Windows, so it raises no notice for it.
 - WPShield reads SQL Server's login auditing as configured, and SQL Server applies a change only when it restarts. The newest reading speaks for every range, so days before you corrected the setting still read as recorded (ADR 0013, amendment 2). A translated instance's reasons all read `other`: they count as failures, never as names that exist or not. Lockouts (18486) and expired logins (18487, 18488) are not read yet. Past the detailed retention, the hourly aggregates no longer say which service an attempt came from.

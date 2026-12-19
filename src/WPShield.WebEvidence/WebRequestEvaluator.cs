@@ -12,7 +12,9 @@ namespace WPShield.WebEvidence;
 /// <param name="PhpOutsideEntryPoints"><c>WEB-OBS-001</c>: a 2xx answer to PHP that is not a WordPress entry point.</param>
 /// <param name="LoginPost"><c>WEB-OBS-002</c>: a POST to <c>wp-login.php</c>.</param>
 /// <param name="XmlrpcPost"><c>WEB-OBS-003</c>: a POST to <c>xmlrpc.php</c>.</param>
-public sealed record WebEvaluation(string Path, IReadOnlyList<WebHit> Rules, bool PhpOutsideEntryPoints, bool LoginPost, bool XmlrpcPost)
+/// <param name="FailingRoute">The <see cref="RoutePattern"/> of a request answered 4xx or 5xx; <see langword="null"/> for any other.</param>
+public sealed record WebEvaluation(string Path, IReadOnlyList<WebHit> Rules, bool PhpOutsideEntryPoints, bool LoginPost, bool XmlrpcPost,
+    string? FailingRoute = null)
 {
     /// <summary>Whether the request is stored as a finding row: a rule fired, or <c>WEB-OBS-001</c> did.</summary>
     public bool Stored => Rules.Count > 0 || PhpOutsideEntryPoints;
@@ -97,7 +99,8 @@ public sealed class WebRequestEvaluator
             PhpOutsideEntryPoints: request.Status is >= 200 and < 300 &&
                 path.FirstAcrossViews(view => Script(view) is { } s && !s.EntryPoint && !(read && s.Placeholder) ? s : null) is not null,
             LoginPost: post && script is { EntryPoint: true, Name: "wp-login.php" },
-            XmlrpcPost: post && script is { EntryPoint: true, Name: "xmlrpc.php" });
+            XmlrpcPost: post && script is { EntryPoint: true, Name: "xmlrpc.php" },
+            FailingRoute: request.Status >= 400 ? RoutePattern.Of(path.Literal.Segments) : null);
     }
 
     /// <summary>The PHP file a request executes, path-info included: the first segment that ends in <c>.php</c>.</summary>

@@ -530,6 +530,9 @@ agent cleaned and bounded at 256 characters.
 - every request is counted per site and hour: requests, 4xx, 5xx and bytes received;
 - an address is kept per hour only when a rule or an observation flagged it, or it sent more than 50
   client errors;
+- every answer is counted by IIS status and substatus, and the routes that failed most are kept per site
+  and hour, with numbers and identifiers replaced: `/orders/{n}/lines`
+  ([ADR 0011, amendment 3](adr/0011-http-evidence-from-iis-logs.md)). Routes last as long as findings;
 - findings are kept like detailed failed logons (`retention.raw_days`), and the hourly counts like the
   other aggregates.
 

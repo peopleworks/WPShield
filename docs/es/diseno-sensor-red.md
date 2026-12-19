@@ -569,6 +569,10 @@ como se registró; el agente de usuario, limpio y acotado a 256 caracteres.
 - cada petición se cuenta por sitio y hora: peticiones, 4xx, 5xx y bytes recibidos;
 - una dirección se guarda por hora solo si una regla o una observación la marcó, o si envió más de 50
   errores de cliente;
+- cada respuesta se cuenta por estado y subestado de IIS, y por sitio y hora se guardan las rutas que más
+  fallaron, con los números e identificadores reemplazados: `/orders/{n}/lines`
+  ([ADR 0011, enmienda 3](adr/0011-evidencia-http-desde-los-logs-de-iis.md)). Las rutas duran lo mismo que los
+  hallazgos;
 - los hallazgos se conservan como los intentos de inicio de sesión detallados (`retention.raw_days`), y
   los recuentos por hora como los demás agregados.
 

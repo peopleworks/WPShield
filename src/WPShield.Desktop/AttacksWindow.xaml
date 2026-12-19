@@ -210,6 +210,7 @@
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                 <RadioButton x:Name="WebAddressesMode" Style="{StaticResource Range}" GroupName="WebMode" Checked="OnWebMode"/>
                 <RadioButton x:Name="WebSitesMode" Style="{StaticResource Range}" GroupName="WebMode" Checked="OnWebMode"/>
+                <RadioButton x:Name="WebRoutesMode" Style="{StaticResource Range}" GroupName="WebMode" Checked="OnWebMode"/>
               </StackPanel>
               <StackPanel x:Name="WebFilters" Orientation="Horizontal">
                 <Label x:Name="WebSiteLabel" Target="{Binding ElementName=WebSite}" Padding="0,5,8,5"/>
@@ -277,6 +278,20 @@
                   <DataGrid x:Name="SiteRows" MouseDoubleClick="OnSiteDoubleClick" PreviewKeyDown="OnSiteKey"/>
                 </DockPanel>
                 <TextBlock x:Name="WebSitesEmpty" Grid.Row="1" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           IsHitTestVisible="False" TextWrapping="Wrap" TextAlignment="Center" Margin="25"/>
+              </Grid>
+            </Border>
+            <!-- "Failing routes": what answered with an error, server errors first (ADR 0011, amendment 3). -->
+            <Border x:Name="WebRoutesCard" Grid.Row="3" Grid.RowSpan="2" BorderBrush="#CFDCE2" BorderThickness="1" Background="White"
+                    CornerRadius="6" ClipToBounds="True" Visibility="Collapsed">
+              <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                <StackPanel Margin="12,9,12,7">
+                  <TextBlock x:Name="WebRoutesTitle" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                  <TextBlock x:Name="WebRoutesCodes" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                </StackPanel>
+                <DockPanel Grid.Row="1"><DataGrid x:Name="RouteRows"/></DockPanel>
+                <TextBlock x:Name="WebRoutesEmpty" Grid.Row="1" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"
                            IsHitTestVisible="False" TextWrapping="Wrap" TextAlignment="Center" Margin="25"/>
               </Grid>
             </Border>
@@ -423,6 +438,10 @@
             <StackPanel x:Name="WebDetailContent" Visibility="Collapsed">
               <TextBlock x:Name="WebDetailRulesLabel" FontWeight="SemiBold" Margin="0,0,0,6"/>
               <ItemsControl x:Name="WebDetailRules" ItemTemplate="{StaticResource Line}" Margin="0,0,0,14"/>
+              <StackPanel x:Name="WebDetailRoutesBox" Visibility="Collapsed">
+                <TextBlock x:Name="WebDetailRoutesLabel" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                <ItemsControl x:Name="WebDetailRoutes" ItemTemplate="{StaticResource Line}" Margin="0,0,0,14"/>
+              </StackPanel>
               <TextBlock x:Name="WebDetailFindingsLabel" FontWeight="SemiBold" Margin="0,0,0,6"/>
               <TextBlock x:Name="WebDetailStatus" TextWrapping="Wrap" Margin="0,0,0,8"/>
               <ItemsControl x:Name="WebDetailFindings">

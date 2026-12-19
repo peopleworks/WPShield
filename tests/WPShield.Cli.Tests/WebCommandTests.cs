@@ -143,6 +143,58 @@ public sealed class WebCommandTests : IDisposable
         Assert.Contains("requests 60, 4xx 52, findings 1", output, StringComparison.Ordinal);
     }
 
+    private void RecordedRoutes()
+    {
+        Recorded();
+        store.Write(s => new WebEvidenceWriter(s).Write(new WebBatch([], [], [], [])
+        {
+            Statuses = [new(4, Hour, 200, 0, 900), new(4, Hour, 302, null, 17), new(4, Hour, 404, 0, 80), new(4, Hour, 500, 30, 3)],
+            Routes =
+            [
+                new(4, Hour, null, true, [new("/cart/{n}", 500, 30, 2, Now.AddMinutes(-20))]),
+                new(4, Hour, null, false, [new("/old|page\u001b[2J", 404, 0, 50, Now.AddMinutes(-25))]),
+                new(4, Hour, "203.0.113.7", false, [new("/api/{id}", 403, 4, 52, Now.AddMinutes(-30))])
+            ]
+        }));
+    }
+
+    [Fact]
+    public void FailingRoutesAreShownWithTheirCodeAndWhatIsLeftOutIsSaid()
+    {
+        RecordedRoutes();
+
+        var (exit, output, _) = Run();
+
+        Assert.Equal(0, exit);
+        Assert.Contains("2xx 900, 3xx 17; 200 requests of hours with no status codes are in neither", output, StringComparison.Ordinal);
+        Assert.Matches(@"2\s+500\.30\s+4\s+2026-11-24 11:40\s+/cart/\{n\}\s+the ASP\.NET Core app did not start", output);
+        Assert.Contains("1 more in routes not listed. By status code, all of them: 500.30 3", output, StringComparison.Ordinal);
+        Assert.Contains("30 more in routes not listed. By status code, all of them: 404.0 80", output, StringComparison.Ordinal);
+        Assert.True(output.IndexOf("(5xx)", StringComparison.Ordinal) < output.IndexOf("(4xx)", StringComparison.Ordinal));
+        Assert.DoesNotContain('\u001b', output);
+        // One address shows its own, and never the site's.
+        var own = Run("--source", "203.0.113.7").Output;
+        Assert.Contains("/api/{id}", own, StringComparison.Ordinal);
+        Assert.DoesNotContain("/cart/{n}", own, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void JsonAndMarkdownCarryTheFailingRoutesAndMarkThemAsData()
+    {
+        RecordedRoutes();
+
+        using var document = JsonDocument.Parse(Run("--json").Output);
+        var routes = document.RootElement.GetProperty("failingRoutes");
+        Assert.Equal("/cart/{n}", routes.GetProperty("serverErrors")[0].GetProperty("path").GetProperty("value").GetString());
+        Assert.Equal(1, routes.GetProperty("otherServerErrors").GetInt64());
+        Assert.Equal(200, document.RootElement.GetProperty("statuses").GetProperty("notBrokenDown").GetInt64());
+
+        var (_, markdown, _) = Run("--site", "4", "--markdown");
+        Assert.Contains("## Failing routes", markdown, StringComparison.Ordinal);
+        Assert.Contains("2 | 500.30 | 2026-11-24 11:40", markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("203.0.113.7", markdown, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ASiteIsChosenByIdOrByName()
     {

@@ -157,6 +157,8 @@ internal static class DemoData
         var totals = new List<WebSiteCounts>();
         var sources = new List<WebSourceCounts>();
         var findings = new List<WebFinding>();
+        var statuses = new List<WebStatusCounts>();
+        var routes = new List<WebRouteSet>();
         for (var site = 1; site <= Sites.Length; site++)
         {
             var name = Sites[site - 1];
@@ -192,13 +194,31 @@ internal static class DemoData
                 var observed = site == 1 && hoursAgo == 0;
                 var login = flagged ? 3 + (site + hoursAgo) % 11 + loginRun : 0;
                 var xmlrpc = flagged ? (site + 2 * hoursAgo) % 5 + xmlrpcRun : 0;
-                totals.Add(new(site, hour, requests, 2 + login, 0, flagged ? 1 : 0, observed ? 1 : 0, login, xmlrpc, requests * 510L));
+                // One shop page breaks after a deployment, and the course site loses its application for an hour.
+                var server = (site, hoursAgo) switch { (2, <= 4) => 9 + 4 * hoursAgo, (6, 11) => 37, _ => 0 };
+                var missing = 2 + login;
+                statuses.Add(new(site, hour, 200, 0, requests - 12 - missing - server));
+                statuses.Add(new(site, hour, 302, 0, 12));
+                statuses.Add(new(site, hour, 404, 0, missing));
+                if (site == 2 && server > 0) statuses.Add(new(site, hour, 500, 0, server));
+                if (site == 6 && server > 0) statuses.Add(new(site, hour, 500, 30, server));
+                if (server > 0)
+                    routes.Add(new(site, hour, null, true, site == 2
+                        ? [new("/checkout/{n}/payment", 500, 0, server, hour.AddMinutes(31))]
+                        : [new("/courses/calendar", 500, 30, 22, hour.AddMinutes(18)), new("/", 500, 30, 15, hour.AddMinutes(19))]));
+                routes.Add(new(site, hour, null, false, site == 5
+                    ? [new("/downloads/{id}.pdf", 404, 0, missing, hour.AddMinutes(27))]
+                    : login > 0 ? [new("/wp-login.php", 404, 0, login, hour.AddMinutes(29)), new("/favicon.ico", 404, 0, 2, hour.AddMinutes(12))]
+                    : [new("/favicon.ico", 404, 0, missing, hour.AddMinutes(12))]));
+                totals.Add(new(site, hour, requests, missing, server, flagged ? 1 : 0, observed ? 1 : 0, login, xmlrpc, requests * 510L));
                 if (!flagged) continue;
 
                 var address = Addresses[(site - 1 + 2 * hoursAgo) % Addresses.Length];
                 var at = hour.AddMinutes(5 + (site * 7 + hoursAgo) % 34);
                 sources.Add(new(site, hour, address, 8 + login + xmlrpc, 2 + login, 1, observed ? 1 : 0, login, xmlrpc,
                     hour.AddMinutes(2), at, null));
+                routes.Add(new(site, hour, address, false,
+                    [new("/wp-login.php", 404, 0, login, at), new("/wp-content/uploads/demo-marker.php", 404, 0, 2, at)]));
                 IReadOnlyList<WebHit> hits = observed
                     ? [new("WP-PATH-001", 100), new(WebObservationIds.PhpOutsideEntryPoints, 0)]
                     : [new("WP-PATH-001", 100)];
@@ -207,7 +227,7 @@ internal static class DemoData
             }
         }
         writer.RecordSites(states, Now);
-        writer.Write(new(findings, totals, sources, []));
+        writer.Write(new(findings, totals, sources, []) { Statuses = statuses, Routes = routes });
     }
 
     private static void WriteHost(EvidenceStore store)

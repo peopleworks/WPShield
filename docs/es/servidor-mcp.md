@@ -66,10 +66,13 @@ carpeta de log `W3SVC`; `web_summary` lista los ID que conoce el sensor.
   sitio necesitan `mcp.detailed_records`.
 - `counted_only` dice cuántos hallazgos y observaciones tienen un conteo y ninguna fila, para que una lista de reglas
   nunca se tome por el total.
+- `answered`, `error_codes` y `failing_routes` dicen qué falla (ADR 0011, enmienda 3): los 2xx y los 3xx por separado,
+  cada código de IIS con su significado, y las rutas que más fallan como ID de sitio, código y recuento mínimo. La ruta
+  en sí necesita `mcp.detailed_records`. Con un `site`, hablan solo de ese sitio.
 
 `address_report` responde sobre una dirección desde todas las fuentes en una sola llamada: sus inicios
 de sesión fallidos, las decisiones sobre ella o su /24 o /64 y la que está en vigor ahora, sus conteos
-web y sus hallazgos más recientes, su etiqueta, y si la lista de permitidos o un rango privado impiden
+web, sus hallazgos más recientes y los errores que recibió, su etiqueta, y si la lista de permitidos o un rango privado impiden
 que el motor de decisiones decida contra ella.
 
 `top_sources`, `web_top_sources`, `source_history` y `address_report` dicen además qué hacen tus propias
@@ -158,7 +161,7 @@ ni puertos.
 - **Agregados por defecto.** Los nombres de cuenta y los intentos y eventos sueltos de inicio de sesión
   solo se devuelven si el ajuste del almacén `mcp.detailed_records` vale `true`. Por defecto
   vale `false`. El mismo ajuste retiene los nombres de los sitios de IIS, las rutas y agentes de
-  usuario de los hallazgos web y los remedios de los sitios: sin él, una respuesta web lleva ID de
+  usuario de los hallazgos web, las rutas que fallaron y los remedios de los sitios: sin él, una respuesta web lleva ID de
   sitio, conteos e ID de reglas y observaciones, y cada hallazgo web sigue saliendo por separado, con
   su hora, dirección, método, estado y puntuación.
 - **El mapa del propio servidor tiene su propio interruptor.** Las herramientas del host retienen los
@@ -179,8 +182,8 @@ ni puertos.
 
 | Ajuste `mcp.detailed_records` | Se envía al proveedor del modelo del asistente |
 | --- | --- |
-| `false` (por defecto) | Conteos, direcciones de origen y sus redes, líneas de tiempo, cobertura (con cuántas instancias de SQL Server hay en marcha y cuántas no escriben sus inicios fallidos, nunca sus nombres), decisiones de bloqueo, ajustes, etiquetas de direcciones; de la evidencia web, ID de sitio, ID de reglas y observaciones, métodos y estados, y cada hallazgo web por separado con su hora, dirección y puntuación |
-| `true` | Todo lo anterior, más los nombres de cuenta probados, los intentos y eventos sueltos, y quién pidió cada decisión y quién cambió cada ajuste (con `false` aparecen como `"withheld"`, porque suelen ser nombres de cuentas propias; una decisión del motor nombra su canal de evidencia, `security-4625` o `rdpcorets-140`, que no identifica a nadie y siempre se muestra); y de la evidencia web, los nombres de los sitios de IIS, las rutas normalizadas y los agentes de usuario de los hallazgos, y el remedio de un sitio cuyo log no se leyó (puede nombrar una carpeta del servidor) |
+| `false` (por defecto) | Conteos, direcciones de origen y sus redes, líneas de tiempo, cobertura (con cuántas instancias de SQL Server hay en marcha y cuántas no escriben sus inicios fallidos, nunca sus nombres), decisiones de bloqueo, ajustes, etiquetas de direcciones; de la evidencia web, ID de sitio, ID de reglas y observaciones, métodos y estados, cada ruta que falla como código de IIS, recuento y hora sin la ruta, y cada hallazgo web por separado con su hora, dirección y puntuación |
+| `true` | Todo lo anterior, más los nombres de cuenta probados, los intentos y eventos sueltos, y quién pidió cada decisión y quién cambió cada ajuste (con `false` aparecen como `"withheld"`, porque suelen ser nombres de cuentas propias; una decisión del motor nombra su canal de evidencia, `security-4625` o `rdpcorets-140`, que no identifica a nadie y siempre se muestra); y de la evidencia web, los nombres de los sitios de IIS, las rutas normalizadas y los agentes de usuario de los hallazgos, las rutas que respondieron con un error a tus visitantes (con números e identificadores reemplazados, aunque un nombre en la ruta se queda), y el remedio de un sitio cuyo log no se leyó (puede nombrar una carpeta del servidor) |
 
 | Ajuste `mcp.host_details` | Lo que envían las herramientas del host ([ADR 0013](adr/0013-datos-del-host-y-centro-de-mando.md)) |
 | --- | --- |

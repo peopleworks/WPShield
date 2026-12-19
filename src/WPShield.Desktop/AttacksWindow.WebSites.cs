@@ -16,11 +16,13 @@ namespace WPShield.Desktop;
 /// </summary>
 public partial class AttacksWindow
 {
-    private bool webBySite;
+    private enum WebMode { Addresses, Sites, Routes }
+
+    private WebMode webMode;
     private HeatAxis? siteAxis;
 
-    /// <summary>What the Web tab shows now. The map reads every site; the site chosen for the address list waits.</summary>
-    private (AttackRange Range, long? Site, bool BySite) WebSelection => (webRange, webBySite ? null : webSiteId, webBySite);
+    /// <summary>What the Web tab shows now. The map reads every site; the site chosen for the other modes waits.</summary>
+    private (AttackRange Range, long? Site, WebMode Mode) WebSelection => (webRange, webMode == WebMode.Sites ? null : webSiteId, webMode);
 
     /// <param name="Rank">
     /// The query's order: signals, then WEB-OBS-001 answers. A site nobody attacked by the counts, where a stray PHP file
@@ -137,13 +139,17 @@ public partial class AttacksWindow
 
     private void OnWebMode(object sender, RoutedEventArgs e)
     {
-        var bySite = sender == WebSitesMode;
-        if (bySite == webBySite) return;
-        webBySite = bySite;
-        WebFilters.Visibility = WebChartCard.Visibility = WebRowsCard.Visibility = bySite ? Visibility.Collapsed : Visibility.Visible;
-        WebSitesCard.Visibility = bySite ? Visibility.Visible : Visibility.Collapsed;
+        var mode = sender == WebSitesMode ? WebMode.Sites : sender == WebRoutesMode ? WebMode.Routes : WebMode.Addresses;
+        if (mode == webMode) return;
+        webMode = mode;
+        WebFilters.Visibility = Only(mode != WebMode.Sites);
+        WebChartCard.Visibility = WebRowsCard.Visibility = WebPendingOnly.Visibility = Only(mode == WebMode.Addresses);
+        WebSitesCard.Visibility = Only(mode == WebMode.Sites);
+        WebRoutesCard.Visibility = Only(mode == WebMode.Routes);
         if (showingWeb) ResetWebFilter();
     }
+
+    private static Visibility Only(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;
 
     private void OnSiteDoubleClick(object sender, MouseButtonEventArgs e)
     {

@@ -7,9 +7,10 @@ namespace WPShield.Desktop;
 internal sealed record StoredWebEvidence(EvidenceWindow Window, long? SiteId, IReadOnlyList<WebSiteCoverage> Sites,
     CoverageReport Coverage, CoverageReport? SiteCoverage, WebSummary Summary, IReadOnlyList<WebSource> Sources,
     IReadOnlyList<WebBucket> Timeline, AddressLabels Labels, bool HasData, WebSiteWatch Watch, OperatorBlockIndex? Blocks = null,
-    WebSiteMap? SiteMap = null);
+    WebSiteMap? SiteMap = null, WebFailingRoutes? Routes = null, WebStatusSplit? Statuses = null);
 
-internal sealed record StoredWebDetail(IReadOnlyList<WebRuleCount> Counts, IReadOnlyList<WebFindingRecord> Findings);
+internal sealed record StoredWebDetail(IReadOnlyList<WebRuleCount> Counts, IReadOnlyList<WebFindingRecord> Findings,
+    IReadOnlyList<WebRoute> Routes);
 
 /// <summary>Each read opens and closes its own read-only connection like the Attacks store.</summary>
 /// <param name="firewall">
@@ -22,9 +23,12 @@ internal sealed class EvidenceWebStore(string path, Func<bool> elevated, Func<Da
 {
     internal const int SourceLimit = 500;
     internal const int DetailLimit = 100;
+    internal const int RouteLimit = 200;
+    internal const int DetailRouteLimit = 20;
 
     /// <param name="bySite">Also reads the attack map by site, which only the "Attacks by site" mode shows.</param>
-    internal StoredWebEvidence Read(AttackRange range, long? siteId, bool bySite = false)
+    /// <param name="routes">Also reads the failing routes and the answers by status, which only the "Failing routes" mode shows.</param>
+    internal StoredWebEvidence Read(AttackRange range, long? siteId, bool bySite = false, bool routes = false)
     {
         using var store = EvidenceAccess.OpenReadOnly(path, elevated());
         var window = EvidenceRanges.Window(StoredAttackBoard.Name(range), now());
@@ -62,7 +66,9 @@ internal sealed class EvidenceWebStore(string path, Func<bool> elevated, Func<Da
         return new(window, siteId, sites, coverage, logCoverage, summary,
             queries.TopSources(window.From, window.To, siteId, SourceLimit), timeline, AddressLabels.Read(store), hasData, WebSiteWatch.From(store, now()),
             OperatorBlockIndex.ReadFrom(store, now()),
-            bySite ? queries.SiteMap(window.From, window.To, daily: StoredAttackBoard.IsStored(range)) : null);
+            bySite ? queries.SiteMap(window.From, window.To, daily: StoredAttackBoard.IsStored(range)) : null,
+            routes ? queries.FailingRoutes(window.From, window.To, siteId, RouteLimit) : null,
+            routes ? queries.Statuses(window.From, window.To, siteId) : null);
     }
 
     /// <summary>
@@ -81,7 +87,8 @@ internal sealed class EvidenceWebStore(string path, Func<bool> elevated, Func<Da
         var queries = new WebEvidenceQueries(store);
         var (from, to) = (snapshot.Window.From, snapshot.Window.To);
         return new(queries.RuleCounts(from, to, snapshot.SiteId, address),
-            queries.Findings(from, to, snapshot.SiteId, address, DetailLimit + 1));
+            queries.Findings(from, to, snapshot.SiteId, address, DetailLimit + 1),
+            queries.AddressRoutes(from, to, address, snapshot.SiteId, DetailRouteLimit));
     }
 
     private static EvidenceCoverage[] LogIntervals(IReadOnlyList<EvidenceCoverage> intervals) => intervals

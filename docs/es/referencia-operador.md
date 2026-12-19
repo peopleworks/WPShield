@@ -100,8 +100,8 @@ registrada. [Datos del host](datos-del-host.md)
 
 Inicia el servicio WPShield en el servidor IIS y revisa su cobertura por sitio.
 En el escritorio, abre **Ataques → Web** o inicia el ejecutable con `--web`. La pestaña abre
-el almacén de evidencia en modo de solo lectura. Si el almacén es anterior al esquema 2, el
-recolector actual lo migra al abrirlo para escritura. Después, actualiza la pestaña.
+el almacén de evidencia en modo de solo lectura. El servicio actual migra un almacén de
+una versión anterior al abrirlo. Actualiza primero el servicio, luego el escritorio, y después la pestaña.
 
 Selecciona **1 h**, **6 h**, **24 h**, **7 d** o **30 d** y elige **Todos los sitios** o un sitio por
 nombre. **En vivo** vuelve a leer el almacén cada 10 segundos mientras la pestaña está abierta.
@@ -112,8 +112,8 @@ intervalo. La tabla por dirección muestra los POST de inicio de sesión y XML-R
 por hora. La tarjeta roja de `WEB-OBS-001` cuenta las respuestas 2xx de PHP fuera de los puntos de
 entrada de WordPress, una señal de posible actividad de un web shell.
 
-Selecciona una dirección para ver la hora, el sitio, el método, la ruta normalizada, el estado y
-los identificadores registrados. **Etiquetar…** y **Permitir…** usan el mismo editor de ajustes
+Selecciona una dirección para ver las rutas donde recibió errores, y de sus hallazgos la hora, el sitio,
+el método, la ruta normalizada, el estado y los identificadores registrados. **Etiquetar…** y **Permitir…** usan el mismo editor de ajustes
 elevado y auditado que **Ataques**. La evidencia web sirve para revisión y no genera decisiones
 ni bloqueos.
 
@@ -134,6 +134,22 @@ Tiene una fila por sitio de IIS, primero el más atacado, y una celda por hora, 
 - **ID** es el número del sitio en IIS, el que usan el analista de IA y la carpeta de logs `W3SVC`.
 - **Haz doble clic en un sitio,** o pulsa Entrar, para ver sus direcciones. Con el clic derecho tienes **Analizar este
   sitio con IA…**.
+
+#### Rutas que fallan
+
+**Rutas que fallan** responde qué está roto. Enumera las rutas que IIS respondió con un error, primero los errores del
+servidor (5xx), de todos los sitios o del que elijas en **Sitio**.
+
+![Las rutas que respondieron con un error, primero los del servidor: una página de pago de shop.example falla con 500.0, learn.example no arrancó y dio 500.30, y después vienen los 404 de los escáneres.](../assets/screenshots/web-routes-es.png)
+
+- **Código** es el estado y subestado de IIS, y **Significado** es lo que Microsoft documenta sobre él: `500.30` es una
+  aplicación ASP.NET Core que no arrancó, `500.19` una configuración no válida. Queda vacío cuando aquí no se conoce.
+- **Al menos** es un mínimo, porque cada hora guarda solo las rutas que más fallan. El pie dice cuántos errores están en
+  rutas no listadas.
+- **En una ruta, `{n}` reemplaza un número e `{id}` cualquier otro identificador.** Un nombre en la ruta se queda igual.
+- **Un error que responde el propio HTTP.sys, como algunos 503, no está en el log de IIS y no aparece aquí.** Una lista
+  vacía nunca demuestra que un sitio no falló.
+- Con el clic derecho tienes **Analizar qué está fallando con IA…**.
 
 ### Bloqueo web en el escritorio
 
@@ -272,6 +288,10 @@ wpshield web --site shop.example --markdown --range 7d | Out-File -Encoding utf8
 `--site` acepta el ID o el nombre del sitio en IIS. El periodo predeterminado es `24h`; se aceptan
 `1h`, `6h`, `24h`, `7d` y `30d`. No combines `--markdown` con `--json` ni `--source`. El comando
 solo lee el almacén de evidencia y no modifica IIS ni los ajustes de protección.
+
+Sin `--markdown`, `wpshield web` imprime también las rutas que fallan con su código de IIS, primero los 5xx, y
+`--source` imprime dónde recibió errores una dirección. El informe en Markdown trae la misma tabla en **Failing
+routes** (rutas que fallan).
 
 Lee **Coverage** (cobertura) antes de **Totals** (totales): cero solicitudes registradas no
 significa que no hubiera solicitudes en un periodo sin lectura. Los totales abarcan horas UTC

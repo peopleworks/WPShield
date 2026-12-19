@@ -70,6 +70,18 @@ public sealed class WebLogSensor
     /// </summary>
     public const int ReservedRowsPerId = 50;
 
+    /// <summary>Failing routes counted in memory per site and hour, for 5xx and for 4xx each.</summary>
+    internal const int MaxRoutesPerSiteHour = 500;
+
+    /// <summary>The same per address, site and hour.</summary>
+    internal const int MaxRoutesPerSourceHour = 20;
+
+    /// <summary>
+    /// Addresses whose failing routes are counted at a time. Past it an address keeps its counts and not its routes, which a
+    /// reader sees as client errors with no route.
+    /// </summary>
+    internal const int MaxSourcesWithRoutes = 20_000;
+
     public const string ServiceAccount = @"NT SERVICE\WPShield";
 
     public WebLogSensor(Func<IisLogConfiguration> sites, Func<IReadOnlyCollection<IPAddress>?> ownAddresses, ILogger logger)
@@ -110,7 +122,9 @@ public sealed class WebLogSession
     private readonly EvidenceSettings settings;
     private readonly Dictionary<long, Tail> tails = [];
     private readonly Dictionary<(long Hour, long Site, string Address), SourceCounts> sources = [];
+    private readonly Dictionary<(long Hour, long Site, bool ServerErrors), RouteCounter> routes = [];
     private readonly DateTimeOffset started;
+    private int sourcesWithRoutes;
     private (long Id, string Status, string? Reason)? sensorInterval;
     private IReadOnlySet<string> proxiedSites = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyCollection<IPAddress>? ownAddresses;
@@ -322,6 +336,8 @@ public sealed class WebLogSession
         var options = DefenseOptions.Read(settings);
         var hourNow = EvidenceStore_Hour(now);
         foreach (var key in sources.Keys.Where(k => k.Hour < hourNow - 1).ToArray()) sources.Remove(key);
+        foreach (var key in routes.Keys.Where(k => k.Hour < hourNow - 1).ToArray()) routes.Remove(key);
+        sourcesWithRoutes = sources.Values.Count(s => s.Routes is not null);
 
         foreach (var tail in tails.Values)
         {
@@ -345,9 +361,23 @@ public sealed class WebLogSession
             pair.Value.ClientErrors, pair.Value.ServerErrors, pair.Value.Findings, pair.Value.Observations, pair.Value.LoginPosts,
             pair.Value.XmlrpcPosts, pair.Value.BytesReceived)).ToArray();
 
+        var failing = routes.Where(r => r.Value.Changed).ToArray();
+        var failingSources = batch.TouchedSources.Select(key => (Key: key, sources[key].Qualifies, sources[key].Routes))
+            .Where(s => s is { Qualifies: true, Routes.Changed: true }).ToArray();
+        WebRouteSet[] routeSets =
+        [
+            .. failing.Select(r => new WebRouteSet(r.Key.Site, Hour(r.Key.Hour), null, r.Key.ServerErrors, r.Value.Busiest())),
+            .. failingSources.Select(s => new WebRouteSet(s.Key.Site, Hour(s.Key.Hour), s.Key.Address, false, s.Routes!.Busiest()))
+        ];
+        var statuses = batch.Statuses.Select(s => new WebStatusCounts(s.Key.Site, Hour(s.Key.Hour), s.Key.Status, s.Key.SubStatus, s.Value)).ToArray();
+
         // Positions are written in the same transaction as what was read up to them, and applied to the
         // tails only once written: a failure here re-reads the same lines next time, never skips them.
-        writer.Write(new WebBatch(batch.Findings, siteCounts, sourceCounts, [.. batch.Extra, .. batch.Positions.Select(p => p.Position)]));
+        writer.Write(new WebBatch(batch.Findings, siteCounts, sourceCounts, [.. batch.Extra, .. batch.Positions.Select(p => p.Position)])
+        {
+            Statuses = statuses,
+            Routes = routeSets
+        });
         foreach (var (tail, position, resync) in batch.Positions)
         {
             tail.Offset = position.Offset;
@@ -355,6 +385,8 @@ public sealed class WebLogSession
             tail.LastLine = position.LastLine;
         }
         foreach (var key in batch.TouchedSources) if (sources[key].Qualifies) sources[key].MarkWritten();
+        foreach (var (_, counter) in failing) counter.MarkWritten();
+        foreach (var source in failingSources) source.Routes!.MarkWritten();
 
         if (untracked > reportedUntracked)
         {
@@ -679,6 +711,9 @@ public sealed class WebLogSession
         if (evaluation.LoginPost) site.LoginPosts++;
         if (evaluation.XmlrpcPost) site.XmlrpcPosts++;
         site.BytesReceived += request.BytesReceived ?? 0;
+        batch.AddStatus(tail.Site.Id, hour, request.Status, request.SubStatus);
+        if (evaluation.FailingRoute is { } route)
+            SiteRoutes(hour, tail.Site.Id, request.Status >= 500).Add(route, request.Status, request.SubStatus, request.Timestamp);
         window.Requests++;
         if (evaluation.Rules.Count > 0) window.Findings++;
         if (evaluation.PhpOutsideEntryPoints) window.Observations++;
@@ -705,6 +740,8 @@ public sealed class WebLogSession
         {
             counts.Add(request, evaluation);
             batch.TouchedSources.Add(key);
+            if (evaluation.FailingRoute is { } failed && SourceRoutes(key, counts) is { } own)
+                own.Add(failed, request.Status, request.SubStatus, request.Timestamp);
         }
 
         if (!evaluation.Stored) return;
@@ -713,6 +750,34 @@ public sealed class WebLogSession
         batch.Findings.Add(new WebFinding(request.Timestamp, tail.Site.Id, address, request.Method, evaluation.Path, request.Status,
             hits, request.UserAgent, live, tail.Proxied, protection));
     }
+
+    private RouteCounter SiteRoutes(long hour, long site, bool serverErrors)
+    {
+        if (routes.TryGetValue((hour, site, serverErrors), out var counter)) return counter;
+        counter = new RouteCounter(WebLogSensor.MaxRoutesPerSiteHour);
+        if (MayBeStored(hour)) counter.Seed(writer.StoredRoutes(site, Hour(hour), null, serverErrors));
+        return routes[(hour, site, serverErrors)] = counter;
+    }
+
+    /// <summary>
+    /// An address's failing routes, from its first error: by the time it has sent enough errors to be kept, what it asked for
+    /// first would be gone. Nothing is held for the visitors that get no error, and nothing is written until the address is kept.
+    /// </summary>
+    private RouteCounter? SourceRoutes((long Hour, long Site, string Address) key, SourceCounts counts)
+    {
+        if (counts.Routes is not null) return counts.Routes;
+        if (sourcesWithRoutes >= WebLogSensor.MaxSourcesWithRoutes) return null;
+        sourcesWithRoutes++;
+        var counter = new RouteCounter(WebLogSensor.MaxRoutesPerSourceHour);
+        if (MayBeStored(key.Hour)) counter.Seed(writer.StoredRoutes(key.Site, Hour(key.Hour), key.Address, serverErrors: false));
+        return counts.Routes = counter;
+    }
+
+    /// <summary>
+    /// Whether an earlier run, or this one before it let the hour go, can have stored routes for an hour. A set replaces what
+    /// is stored, so it has to go on from it.
+    /// </summary>
+    private bool MayBeStored(long hour) => hour <= EvidenceStore_Hour(started) || hour < EvidenceStore_Hour(lastRead) - 1;
 
     /// <summary>
     /// Why the evidence never counts against an address (ADR 0011, section 5, the protections of ADR 0009,
@@ -856,6 +921,7 @@ public sealed class WebLogSession
         public DateTimeOffset First { get; private set; } = first;
         public DateTimeOffset Last { get; private set; } = first;
         public string? Protection { get; } = protection;
+        public RouteCounter? Routes { get; set; }
         /// <summary>An address is kept when it fired something, or sent many client errors.</summary>
         public bool Qualifies => Findings + Observations + LoginPosts + XmlrpcPosts > 0 || ClientErrors > WebEvidenceWriter.ClientErrorThreshold;
 
@@ -902,8 +968,15 @@ public sealed class WebLogSession
         public List<WebFinding> Findings { get; } = [];
         public Dictionary<(long Site, long Hour), SiteCounts> Sites { get; } = [];
         public HashSet<(long Hour, long Site, string Address)> TouchedSources { get; } = [];
+        public Dictionary<(long Site, long Hour, int Status, int? SubStatus), long> Statuses { get; } = [];
         public int Malformed { get; set; }
         public int LongLines { get; set; }
+
+        public void AddStatus(long site, long hour, int status, int? subStatus)
+        {
+            var key = (site, hour, status, subStatus);
+            Statuses[key] = Statuses.GetValueOrDefault(key) + 1;
+        }
 
         public IEnumerable<(Tail Tail, WebLogPosition Position, bool Resync)> Positions =>
             positions.Select(p => (p.Key, p.Value.Position, p.Value.Resync));

@@ -59,6 +59,7 @@ public partial class AttacksWindow
         WebLegendObservations.Text = WebObservationIds.PhpOutsideEntryPoints;
         WebLegendGap.Text = L("no data", "sin datos");
         WebDetailRulesLabel.Text = L("Rules and observations", "Reglas y observaciones");
+        WebDetailRoutesLabel.Text = L("Where it got errors · at least · untrusted text", "Dónde recibió errores · como mínimo · texto no confiable");
         WebDetailFindingsLabel.Text = L("Latest findings · paths are untrusted text", "Últimos hallazgos · rutas como texto no confiable");
 
         (string Title, string Short, string? Property, int Width, GridColumnKind Kind)[] columns =
@@ -118,6 +119,7 @@ public partial class AttacksWindow
         AttachAnalystAction<WebRow>(WebRows, row => row.Source.Address);
         AttachBlockActions<WebRow>(WebRows, Request, RequestNetwork);
         InitializeWebSites();
+        InitializeWebRoutes();
         BindWebSites([]);
         RenderWebUnread(L("Reading the evidence store…", "Leyendo el almacén de evidencia…"));
         evidenceLive.Tick += (_, _) =>
@@ -240,7 +242,7 @@ public partial class AttacksWindow
             var access = ReadSettingsAsync();
             try
             {
-                var data = await ReadInBackground(() => webStore.Read(wanted.Range, wanted.Site, wanted.BySite));
+                var data = await ReadInBackground(() => webStore.Read(wanted.Range, wanted.Site, wanted.Mode == WebMode.Sites, wanted.Mode == WebMode.Routes));
                 await access;
                 if (closed || !showingWeb || wanted != WebSelection) continue;
                 if (wanted.Site is not null && !data.Sites.Any(site => site.SiteId == wanted.Site))
@@ -324,6 +326,7 @@ public partial class AttacksWindow
         WebCards.ItemsSource = WebMetrics(data).ToArray();
         RenderWebChart();
         RenderWebSites(data.SiteMap);
+        RenderWebRoutes(data);
 
         var requests = data.Summary.Requests;
         var marked = data.Sources.Select(source =>
@@ -357,6 +360,7 @@ public partial class AttacksWindow
             "  ·  " + BlocksFooter(hidden);
         if (!data.HasData) WebFooter.Text = EvidenceOnly;
         else if (data.SiteMap is { } map) WebFooter.Text = SitesFooter(map);
+        else if (data.Routes is { } routes) WebFooter.Text = RoutesFooter(data, routes);
     }
 
     private string EvidenceOnly => L("Evidence only: no decision is made from web evidence. Only the Web block list tab uses it, for your own firewall rule.",
@@ -372,7 +376,8 @@ public partial class AttacksWindow
         WebEmpty.Visibility = Visibility.Visible;
         GridRefresh.Replace(WebRows, null);
         RenderWebSites(null);
-        WebSitesEmpty.Text = message;
+        RenderWebRoutes(null);
+        WebSitesEmpty.Text = WebRoutesEmpty.Text = message;
         WebPlot.Children.Clear();
         WebChartTitle.Text = WebChartStart.Text = WebChartEnd.Text = "";
         WebFooter.Text = EvidenceOnly;
@@ -481,7 +486,8 @@ public partial class AttacksWindow
                webSnapshot is { } snapshot && webSelected is { } address)
         {
             webDetailReload = false;
-            WebDetailRules.ItemsSource = WebDetailFindings.ItemsSource = null;
+            WebDetailRules.ItemsSource = WebDetailFindings.ItemsSource = WebDetailRoutes.ItemsSource = null;
+            WebDetailRoutesBox.Visibility = Visibility.Collapsed;
             WebDetailStatus.Text = L("Reading the address history…", "Leyendo el historial de la dirección…");
             try
             {
@@ -503,6 +509,10 @@ public partial class AttacksWindow
             $"{DisplayText.Clean(count.Id, 32)} · {count.Requests:N0} · " +
             (count.Observation ? L("observation", "observación") : L("rule", "regla"))).ToArray();
         var sites = snapshot.Sites.ToDictionary(site => site.SiteId);
+        WebDetailRoutes.ItemsSource = data.Routes.Select(route =>
+            $"{route.Requests:N0} × {route.Code} · {DisplayText.Clean(route.Path, DisplayedPathLength)}" +
+            (snapshot.SiteId is null && sites.TryGetValue(route.SiteId, out var at) ? " · " + WebSiteName(at) : "")).ToArray();
+        WebDetailRoutesBox.Visibility = Only(data.Routes.Count > 0);
         WebDetailFindings.ItemsSource = data.Findings.Take(EvidenceWebStore.DetailLimit).Select(finding =>
         {
             var site = sites.TryGetValue(finding.SiteId, out var known) ? WebSiteName(known) : finding.SiteId.ToString(CultureInfo.InvariantCulture);

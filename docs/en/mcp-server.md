@@ -65,9 +65,12 @@ its ID, the number of its `W3SVC` log folder; `web_summary` lists the IDs the se
   `mcp.detailed_records`.
 - `counted_only` says how many findings and observations have a count and no row, so a list of rules is never
   mistaken for the whole.
+- `answered`, `error_codes` and `failing_routes` say what fails (ADR 0011, amendment 3): 2xx and 3xx apart, each IIS code
+  with its meaning, and the busiest failing routes as a site ID, a code and a minimum count. The route itself needs
+  `mcp.detailed_records`. With a `site`, they cover that site.
 
 `address_report` answers one address from every source in one call: its failed logons, the decisions
-about it or its /24 or /64 and the one in force now, its web counts and newest findings, its label, and
+about it or its /24 or /64 and the one in force now, its web counts, newest findings and the errors it got, its label, and
 whether the allow-list or a private range keeps the decision engine from deciding against it.
 
 `top_sources`, `web_top_sources`, `source_history` and `address_report` also say what your own Windows
@@ -148,7 +151,7 @@ IIS setting, DNS record, certificate, firewall rule, service or port.
   the worst an injected account name can do through this server is a wrong answer.
 - **Aggregates by default.** Account names and single logon attempts and events are
   returned only when the store setting `mcp.detailed_records` is `true`. It is `false` by default. The
-  same setting holds back IIS site names, the request paths and user agents of web findings, and site
+  same setting holds back IIS site names, the request paths and user agents of web findings, the routes that failed, and site
   remedies: without it a web answer carries site IDs, counts and rule and observation IDs, and each
   web finding still comes back on its own, with its time, address, method, status and score.
 - **The server's own map has its own switch.** The host tools withhold the names of sites, pools,
@@ -167,8 +170,8 @@ IIS setting, DNS record, certificate, firewall rule, service or port.
 
 | Setting `mcp.detailed_records` | Sent to the assistant's model provider |
 | --- | --- |
-| `false` (default) | Counts, source addresses and their networks, timelines, coverage (with how many SQL Server instances run and how many do not write their failed logins, never their names), block decisions, settings, address labels; for web evidence, site IDs, rule and observation IDs, methods and statuses, and each web finding on its own with its time, address and score |
-| `true` | All of the above, plus the account names that were tried, single attempts and events, and who requested each decision and who changed each setting (with `false` these show as `"withheld"`, because they are often your own account names; a decision the engine made names its evidence channel, `security-4625` or `rdpcorets-140`, which names nobody and is always shown); and for web evidence, IIS site names, the normalized request paths and user agents of findings, and the remedy for a site whose log was not read (it can name a folder on the server) |
+| `false` (default) | Counts, source addresses and their networks, timelines, coverage (with how many SQL Server instances run and how many do not write their failed logins, never their names), block decisions, settings, address labels; for web evidence, site IDs, rule and observation IDs, methods and statuses, each failing route as an IIS code, a count and a time without the route, and each web finding on its own with its time, address and score |
+| `true` | All of the above, plus the account names that were tried, single attempts and events, and who requested each decision and who changed each setting (with `false` these show as `"withheld"`, because they are often your own account names; a decision the engine made names its evidence channel, `security-4625` or `rdpcorets-140`, which names nobody and is always shown); and for web evidence, IIS site names, the normalized request paths and user agents of findings, the routes that answered your visitors with an error (numbers and identifiers replaced, though a name in a path stays), and the remedy for a site whose log was not read (it can name a folder on the server) |
 
 | Setting `mcp.host_details` | Sent by the host tools ([ADR 0013](adr/0013-host-facts-and-the-command-center.md)) |
 | --- | --- |

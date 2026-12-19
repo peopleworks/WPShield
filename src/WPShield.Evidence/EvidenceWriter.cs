@@ -188,6 +188,16 @@ public sealed class EvidenceWriter
             webBounded = true;
         }
         WebEvidenceWriter.PrunePositions(store, webCutoff);
+        // The routes are detail too. Their counts by status code outlive them, as long as the events do.
+        Delete("DELETE FROM web_hourly_statuses WHERE hour < $c;", EvidenceStore.ToMs(now - limits.EventRetention) / 3_600_000);
+        var routesFrom = webCutoff / 3_600_000;
+        long routes = 0;
+        foreach (var table in RouteTables)
+        {
+            routes += Delete($"DELETE FROM {table} WHERE hour < $c;", routesFrom);
+            var routeCount = store.Scalar<long>($"SELECT COUNT(*) FROM {table};");
+            if (routeCount > limits.MaxRouteRows) DropOldestRoutes(table, routeCount - limits.MaxRouteRows);
+        }
         var aggregateCutoff = EvidenceStore.ToMs(now - limits.AggregateRetention);
         aggregates += Delete("DELETE FROM hourly_sources WHERE hour < $c;", aggregateCutoff / 3_600_000);
         aggregates += Delete("DELETE FROM web_hourly_sites WHERE hour < $c;", aggregateCutoff / 3_600_000);
@@ -201,7 +211,9 @@ public sealed class EvidenceWriter
         {
             var remaining = store.Scalar<long>("SELECT COUNT(*) FROM auth_failures;");
             var webRemaining = store.Scalar<long>("SELECT COUNT(*) FROM web_findings;");
-            if (remaining == 0 && webRemaining == 0) break;
+            var routesRemaining = RouteTables.Select(table => (Table: table, Rows: store.Scalar<long>($"SELECT COUNT(*) FROM {table};"))).ToArray();
+            if (remaining == 0 && webRemaining == 0 && routesRemaining.All(t => t.Rows == 0)) break;
+            foreach (var (table, rows) in routesRemaining.Where(t => t.Rows > 0)) DropOldestRoutes(table, Math.Max(1, rows / 10));
             if (remaining > 0)
             {
                 var boundary = store.Scalar<long>("SELECT ts FROM auth_failures ORDER BY ts LIMIT 1 OFFSET $n;", null,
@@ -226,12 +238,27 @@ public sealed class EvidenceWriter
                 ("$k", WebEvidenceQueries.WebPrunedBeforeKey),
                 ("$v", Math.Max(boundary, webCutoff).ToString(System.Globalization.CultureInfo.InvariantCulture)));
         }
+        if (routes > 0)
+            store.Execute("INSERT INTO meta(key, value) VALUES ($k, $v) ON CONFLICT(key) DO UPDATE SET value = excluded.value;", null,
+                ("$k", WebEvidenceQueries.RoutesPrunedBeforeKey),
+                // Never earlier than it said before: the age alone would move it back to hours a bound on rows had already cut.
+                ("$v", Math.Max(routesFrom * 3_600_000, EvidenceStore.ToMs(WebEvidenceQueries.RoutesPrunedBefore(store) ?? DateTimeOffset.UnixEpoch)).ToString(System.Globalization.CultureInfo.InvariantCulture)));
         var previous = RawPrunedBefore();
         if (raw > 0 || previous is null || EvidenceStore.ToMs(previous.Value) < rawCutoff)
             store.Execute("INSERT INTO meta(key, value) VALUES ($k, $v) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
                 null, ("$k", RawPrunedBeforeKey), ("$v", rawCutoff.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-        return new(raw, aggregates, decisions, events, EvidenceStore.FromMs(rawCutoff)) { WebRowsDeleted = web, HostRowsDeleted = host };
+        return new(raw, aggregates, decisions, events, EvidenceStore.FromMs(rawCutoff)) { WebRowsDeleted = web + routes, HostRowsDeleted = host };
+
+        // Whole hours, so an hour is never left with part of its routes, and the reader is told from which hour they are kept.
+        void DropOldestRoutes(string table, long rows)
+        {
+            var hour = store.Scalar<long>($"SELECT hour FROM {table} ORDER BY hour LIMIT 1 OFFSET $n;", null, ("$n", rows - 1)) + 1;
+            routes += Delete($"DELETE FROM {table} WHERE hour < $c;", hour);
+            routesFrom = Math.Max(routesFrom, hour);
+        }
     }
+
+    private static readonly string[] RouteTables = ["web_hourly_routes", "web_hourly_source_routes"];
 
     internal DateTimeOffset? RawPrunedBefore() => EvidenceQueries.RawPrunedBefore(store);
 

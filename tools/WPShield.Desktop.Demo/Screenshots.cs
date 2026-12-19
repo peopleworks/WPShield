@@ -19,7 +19,7 @@ internal static class Screenshots
     private const int Height = 900;
     private const int Dpi = 96;
     private static readonly string[] Languages = ["en", "es"];
-    private static readonly string[] Views = ["command-center", "attacks", "block", "web", "web-sites", "web-block", "web-apply", "web-automatic", "web-task", "protection", "settings", "audit-references", "analyst"];
+    private static readonly string[] Views = ["command-center", "attacks", "block", "web", "web-sites", "web-routes", "web-block", "web-apply", "web-automatic", "web-task", "protection", "settings", "audit-references", "analyst"];
     private static readonly TimeProvider Clock = new DemoClock();
 
     internal static readonly IReadOnlyList<string> Filenames =
@@ -76,6 +76,15 @@ internal static class Screenshots
                 sites.WebSitesMode.IsChecked = true;
                 await sites.LoadWebAsync();
                 RequireContent(sites.SiteRows.HasItems, "Attacks by site");
+            });
+            var failing = Attacks();
+            await Capture(failing, Output("web-routes"), async () =>
+            {
+                await failing.LoadAsync();
+                failing.OpenWebView();
+                failing.WebRoutesMode.IsChecked = true;
+                await failing.LoadWebAsync();
+                RequireContent(failing.RouteRows.HasItems, "Failing routes");
             });
             var block = Attacks();
             await Capture(block, Output("web-block"), async () =>

@@ -37,6 +37,9 @@ The desktop’s **Web** tab shows which IIS logs were read, groups findings by a
 
 ![One row per IIS site with its attack signals by kind and one shaded cell per hour: one site took most of them in one night, and a site whose log was not read is hatched instead of empty.](docs/assets/screenshots/web-sites-en.png)
 
+**Failing routes** shows which pages answer with an error, and what the IIS code means.
+[Failing routes](docs/en/operator-reference.md#failing-routes)
+
 ![The Web tab shows an unreadable IIS site above the timeline and highlights a recorded PHP observation in red.](docs/assets/screenshots/web-en.png)
 
 The **Web block list** tab proposes the addresses that keep sending requests no visitor sends, such as `/.env` or a
