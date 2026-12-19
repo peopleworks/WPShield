@@ -298,8 +298,15 @@ internal sealed class InstallEnvironment(TextWriter output) : IInstallEnvironmen
             return;
         }
 
+        // Asked before the stop: a stopped service names no process any more.
+        var process = ServiceProcess.IdOf(controller);
         controller.Stop();
         controller.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30));
+        if (!ServiceProcess.WaitUntilGone(process, TimeSpan.FromSeconds(30)))
+        {
+            throw new IOException($"The service {name} stopped, but its process {process} is still open and holds the installed files. " +
+                                  "No file was replaced or removed. Close it, or restart the server, and run this command again.");
+        }
     }
 
     public void StartService(string name)

@@ -129,6 +129,9 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Fixed
 
+- **An upgrade no longer copies over a process that is still closing.** Windows reports the service as stopped a moment before
+  its process ends, and an upgrade in that moment failed on a file in use, with the service stopped and some files replaced.
+  It now waits for the process, and copies nothing if it does not end.
 - **The day's mail called its web count whole while sites went unread.** It now reads "at least".
 - **A site removed from IIS no longer counts as "not read" for ever** in the desktop, `wpshield web` and the analyst's
   answers, and sites without an HTTP binding no longer keep the web coverage at "partial".
