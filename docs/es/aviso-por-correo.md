@@ -16,10 +16,11 @@ detalle. Abra WPShield en el servidor para ver qué pasó. La decisión y sus ra
 | Una entrada por Escritorio remoto tras 5 intentos fallidos o más | Una nueva, contada y con su hora |
 | WPShield dejó de registrar inicios de sesión, o vuelve a hacerlo | 30 minutos sin registro; y otra vez cuando registra |
 | No se pudo leer el almacén de evidencia | Cuando no se puede abrir |
+| Hay sitios de IIS sin leer | Cuando son más que en la última ejecución, una vez cuando no queda ninguno, y una vez cuando ya no se puede saber. Solo el número: abra el centro de mando o ejecute `wpshield web` para ver cuáles y por qué |
 | La tarea `WPShield web refresh` necesita atención | Deshabilitada, un último resultado distinto de 0 o 1, una hora sin ejecutarse, cambiada, un programa que otros pueden cambiar, o desaparecida después de haberse visto |
 | Los conteos del día | Una vez al día después de la hora que elija: inicios de sesión fallidos, direcciones, peticiones web de ataque, entradas por Escritorio remoto tras fallos, y si WPShield registra |
 
-Un conteo dice «como mínimo» cuando el almacén cubre solo parte del día, y «sin registro» cuando no se registró nada.
+Un conteo dice «como mínimo» cuando el almacén cubre solo parte del día o, en las peticiones web, cuando algún sitio quedó sin leer; y «sin registro» cuando no se registró nada.
 Nunca se escribe como cero cuando nadie contó.
 
 El límite es de 4 correos por hora y 24 al día como mucho. Una señal que el límite retiene la envía una ejecución

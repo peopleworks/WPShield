@@ -578,7 +578,10 @@ wpshield web --source 203.0.113.7    # one address
 wpshield web --json                  # paths and agents wrapped as untrusted
 ```
 
-The answer starts with which sites were read and which were not, and why. Then come the totals over
+The answer starts with which sites were read and which were not, and why. For a log folder that refuses the service it prints
+the lines that grant the read access to that folder only; WPShield never runs them. When the IIS configuration cannot be read
+or the sensor is not recording, it says that the number is unknown. A site named in `http.unwatched_sites` stays listed and
+asks for nothing. Then come the totals over
 the whole hours that overlap the range, the rules and observations with their counts, the addresses
 kept, and the newest findings. Paths are labelled untrusted text and cleaned for the console. Exit 2
 means the sensor recorded nothing for the range: no data, never zero.

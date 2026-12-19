@@ -41,6 +41,7 @@ Two rules frame the channel:
 | Recording stopped | The logon collector has recorded nothing for 30 minutes | The time of the last record |
 | Recording again | It records again after a mail said it stopped | That it does |
 | Evidence store unreadable | The store cannot be opened | A fixed code: `missing`, `not-elevated`, `access-denied`, `schema` or `unreadable` |
+| Sites not read (amendment 1) | More IIS sites than at the last run have a log WPShield cannot read; once more when none is left; and once when nobody can tell any longer | How many, and nothing else |
 | The web list's task needs a person | The task `WPShield web refresh` ([ADR 0016, amendment 1](0016-automatic-blocking.md)) is disabled, its last result is not 0 or 1, it has not run for an hour, it does something else, others can change its program, or it is gone after it was seen | Which of these |
 | The day's counts | Once a day, after a local hour the operator picks (07:00 by default) | Failed logons, the addresses they came from, web attack requests, Remote Desktop logons after failures, and whether WPShield is recording |
 
@@ -165,6 +166,41 @@ The analyst knows the signal exists and that it cannot see whether the signal is
 
 No MCP tool or answer changes.
 
+## Amendment 1 — Sites nobody is reading (2026-12-19)
+
+**Requested by** Pedro Hernández ([issue 238](https://github.com/peopleworks/WPShield/issues/238)). Merging the pull
+request that builds it accepts it.
+
+A site added to IIS after WPShield was installed has a log folder without the service's read grant. WPShield recorded that
+gap and showed the remedy only to somebody who opened the Web page and looked at that site. Until then, an attack on that
+site is in no count.
+
+**One answer for every reader.** `WebSiteWatch` decides what each site's state means. The desktop, `wpshield web`, this
+mail and the analyst all ask it:
+
+| State | Meaning | Asks for attention |
+| --- | --- | --- |
+| Not read | The folder refuses the service, logging is off, the format is not W3C, or the log of a site that was read before is gone | Yes |
+| Not read on purpose | The same, and the operator named the site in `http.unwatched_sites` | No; it stays listed |
+| No requests yet | IIS has written no log, because the site answered no request | No |
+| No HTTP binding, or removed from IIS | There is no log to read | No; not counted |
+| Unknown | The IIS configuration cannot be read, IIS logs every site to one file, or the sensor is not recording | Said as unknown, never as zero |
+
+- **A stopped site whose folder refuses the service asks for attention too.** The service cannot see reliably whether a
+  site runs, and that site would be unread from its first request. Name it in the setting if that is fine.
+- **The mail carries the count only.** The reason, the folder and the name stay on the server. What a run remembers is the
+  count too, so one site granted while another breaks between two runs changes nothing and is not mailed.
+- **"No requests yet" is an inference.** WPShield sees no log where IIS is set to write one. A site that logs somewhere
+  else, for example only to Event Tracing for Windows, looks the same and does not ask for attention.
+- **Unknown is mailed once,** and only where the count was known before: a computer without IIS reads the same as one whose
+  configuration is closed.
+- **The day's web count reads "at least" while a site is unread.** The sensor runs on while a folder refuses it, and the
+  first version called that count whole.
+
+**WPShield still grants nothing.** The desktop and `wpshield web` give the lines to run by hand. They carry site IDs only:
+the folders come from the IIS configuration when the operator runs them, so a name or a path can never become part of a
+command.
+
 ## Alternatives considered
 
 - **Mail the review or the findings.** This is what ADR 0010 left out. Rejected for the same reason: a mailbox is not
@@ -216,4 +252,4 @@ One CI step needs a disposable computer (`WPSHIELD_SCHEDULED_TASK_TEST=1`) and d
 - When an operator asks for details in the mail, the answer stays no. The mail says where to look, and the server says
   what happened.
 - If MailKit changes its licence or stops being maintained.
-- If the four signals turn out to be noise on real servers, the thresholds come from the evidence, not from a guess.
+- If the signals turn out to be noise on real servers, the thresholds come from the evidence, not from a guess.

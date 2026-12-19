@@ -14,6 +14,13 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Added
 
+- **WPShield says when an IIS site is not being read** (ADR 0017, amendment 1). A site added after the installation has a log
+  folder the service may not read, and that was shown only to somebody who looked at that site. Now the command center says
+  how many sites are not being read, which, and why, with the lines that grant the access ready to copy; `wpshield web`
+  prints the same lines, for the refused folders only; and `wpshield notify` mails the number, and nothing else, when it goes
+  up and once when none is left. A site with no requests yet raises nothing, and an IIS configuration that cannot be read is
+  said to be unknown, never zero. `http.unwatched_sites` names the sites you leave unread on purpose. The analyst sees the
+  same numbers.
 - **A bare signal by mail** (ADR 0017). `wpshield notify` mails you through your own mail server when a Remote Desktop
   logon follows 5 or more failed attempts, when WPShield stops recording or records again, when the task
   `WPShield web refresh` needs you, and once a day with the counts of the last 24 hours. A mail says what kind of thing
@@ -109,6 +116,11 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Fixed
 
+- **The day's mail called its web count whole while sites went unread.** It now reads "at least".
+- **A site removed from IIS no longer counts as "not read" for ever** in the desktop, `wpshield web` and the analyst's
+  answers, and sites without an HTTP binding no longer keep the web coverage at "partial".
+- **`list_settings` gave the analyst the site names of `http.proxied_sites`** without `mcp.detailed_records`. It now gives
+  their number, like every web answer.
 - **The analyst never reads "in the rule" as "blocked"** (ADR 0010, amendment 14). An address that `WPShield web` names is
   blocked only while the rule is on: answers now say `blocked_by_web_rule` beside `in_rule`, and a rule that is off blocks
   nothing.
@@ -156,6 +168,8 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Known limitations
 
+- **A site with no log reads as "no requests yet".** WPShield cannot tell it from a site that logs somewhere else, for example
+  only to Event Tracing for Windows, so it raises no notice for it.
 - WPShield reads SQL Server's login auditing as configured, and SQL Server applies a change only when it restarts. The newest reading speaks for every range, so days before you corrected the setting still read as recorded (ADR 0013, amendment 2). A translated instance's reasons all read `other`: they count as failures, never as names that exist or not. Lockouts (18486) and expired logins (18487, 18488) are not read yet. Past the detailed retention, the hourly aggregates no longer say which service an attempt came from.
 
 ## [0.3.0] - 2026-12-09

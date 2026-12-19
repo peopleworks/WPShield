@@ -243,7 +243,10 @@ Después, `Restart-Service WPShield`, para ver el resultado enseguida y no dentr
 - **`applicationHost.config` describe todos los sitios del servidor.** Microsoft lo reserva a los administradores. Una
   contraseña que contenga está cifrada, pero los nombres, las rutas y los enlaces no.
 - **Para menos sitios,** omita las últimas cuatro líneas y conceda `(OI)(CI)RX` en cada carpeta `W3SVC<id>` que elija.
-- **Un sitio agregado después** también necesita el permiso en su carpeta: ejecute el bloque otra vez.
+- **Un sitio agregado después** también necesita el permiso en su carpeta. El centro de mando lo avisa por sí solo, con las
+  líneas de ese sitio para copiar; `wpshield web` imprime las mismas líneas. También sirve ejecutar el bloque entero otra vez.
+- **Un sitio que deja sin leer a propósito:** añada su nombre a `http.unwatched_sites` en **Ajustes**. Deja de pedir
+  atención y sigue en la lista como no leído.
 - **Una configuración compartida** está en otra carpeta, y el servicio también necesita leerla.
 
 
