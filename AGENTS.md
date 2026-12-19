@@ -245,7 +245,7 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
   the normalized path is stored, never the logged stem. **A failing request outside the findings leaves a
   `RoutePattern`, never a path** (amendment 3): an allow-list of what may stay, with every other segment
   replaced. Never turn it into a list of what to remove, and never store the route of a request that
-  succeeded. A reader shows such counts as minimums, with what they leave out. Schema 4 added its tables. Its observations (`WEB-OBS-*`) are evidence
+  succeeded. A name or a letters-only code still reads like a word: say so wherever routes are described. A reader shows such counts as minimums, with what they leave out. Schema 4 added its tables. Its observations (`WEB-OBS-*`) are evidence
   only: no score, never a rule, and nothing from web evidence reaches the decision engine until an
   amendment to ADR 0009 says so.
 - **The SQL Server sensor (ADR 0009, amendment 3) never stores the reason text of an 18456.** SQL

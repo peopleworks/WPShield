@@ -116,6 +116,22 @@ public sealed class WebRoutesTests : IDisposable
     }
 
     [Fact]
+    public void ManyAddressesNeverCostASiteItsRoutes()
+    {
+        using var store = EvidenceStore.OpenForWriting(DbPath);
+        var sites = Enumerable.Range(0, 4).Select(i => new WebRouteSet(4, Hour.AddHours(-i), null, true, [Route("/a", 500, 1)]));
+        var addresses = Enumerable.Range(0, 40).Select(i => new WebRouteSet(4, Hour.AddHours(-i % 4), $"203.0.113.{i}", false, [Route("/b", 404, 60)]));
+        new WebEvidenceWriter(store).Write(new WebBatch([], [], [], []) { Routes = [.. sites, .. addresses] });
+
+        new EvidenceWriter(store).Prune(Now, new EvidenceLimits { MaxRouteRows = 10 });
+
+        Assert.InRange(store.Scalar<long>("SELECT COUNT(*) FROM web_hourly_source_routes;"), 1, 10);
+        var kept = new WebEvidenceQueries(store).FailingRoutes(Now.AddDays(-1), Now);
+        Assert.Equal(4, Assert.Single(kept.ServerErrors).Requests);
+        Assert.Null(kept.RoutesFrom);
+    }
+
+    [Fact]
     public void ACodeWithoutADocumentedMeaningOffersNone()
     {
         Assert.Equal("500.30", IisStatus.Code(500, 30));

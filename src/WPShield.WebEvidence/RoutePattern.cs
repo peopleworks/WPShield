@@ -14,8 +14,8 @@ namespace WPShield.WebEvidence;
 /// everything else.
 /// </para>
 /// <para>
-/// <b>What it cannot tell.</b> A name in a path (<c>/author/maria</c>) is a word like any other, and stays. That is why routes
-/// are kept for two weeks, only on the server, and leave it only with <c>mcp.detailed_records</c>.
+/// <b>What it cannot tell.</b> A name in a path (<c>/author/maria</c>), or a code of letters that can be pronounced
+/// (<c>/invite/akubezoqi</c>), is a word like any other, and stays. That is why routes are kept for two weeks, only on the server, and leave it only with <c>mcp.detailed_records</c>.
 /// </para>
 /// </remarks>
 public static class RoutePattern
@@ -27,6 +27,7 @@ public static class RoutePattern
     private const string Identifier = "{id}";
     private const string More = "/{more}";
 
+    /// <summary>The route of a normalized path, as it may be kept.</summary>
     /// <param name="segments">Normalized segments (<see cref="Abstractions.RequestPathView.Segments"/>), never a raw path.</param>
     public static string Of(IReadOnlyList<string> segments)
     {
@@ -41,7 +42,9 @@ public static class RoutePattern
     private static string Segment(string segment)
     {
         if (segment.Length > 0 && segment.All(char.IsAsciiDigit)) return Number;
-        if (segment.Length <= MaxSegmentLength && segment.Split('-', '_', '.', ' ').All(IsWord)) return segment;
+        // One short versioned name is part of a route (v2, bootstrap-v5). Two are how a coupon or a license is grouped (ab12-cd34).
+        if (segment.Length <= MaxSegmentLength && segment.Split('-', '_', '.', ' ') is var words && words.All(IsWord) &&
+            words.Count(word => word.Any(char.IsAsciiDigit)) <= 1) return segment;
         // The extension says which handler answered, and is kept when it is a short word. The name before it is not.
         var dot = segment.LastIndexOf('.');
         return dot >= 0 && segment.Length - dot is > 1 and <= 6 && segment.AsSpan(dot + 1).IndexOfAnyExceptInRange('a', 'z') < 0

@@ -272,10 +272,12 @@ This is the first time the path of an ordinary visitor's request is stored, so w
 not everything except a few shapes:
 
 - A path segment is kept only when it reads like a word: letters, at most 20 of them in each part between `-`, `_`, `.`
-  or a space, or a very short name with a version such as `v2`. A segment of digits becomes `{n}`. Everything else (a
+  or a space, or, once per
+  segment, a very short name with a version such as `v2`. A segment of digits becomes `{n}`. Everything else (a
   GUID, an e-mail address, a token, `user42`) becomes `{id}`, and a short extension stays.
 - At most 8 segments. The query string is still never read.
-- **What it cannot tell:** a name in a path, `/author/maria`, is a word like any other, and stays. That is why routes
+- **What it cannot tell:** a name in a path, `/author/maria`, or a code made only of letters, `/invite/akubezoqi`, is a word
+  like any other, and stays. That is why routes
   live as long as findings (`retention.raw_days`, 14 by default) and leave the server only with `mcp.detailed_records`. The codes and their
   counts live for 90 days and carry no path.
 

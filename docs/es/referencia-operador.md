@@ -146,7 +146,8 @@ servidor (5xx), de todos los sitios o del que elijas en **Sitio**.
   aplicación ASP.NET Core que no arrancó, `500.19` una configuración no válida. Queda vacío cuando aquí no se conoce.
 - **Al menos** es un mínimo, porque cada hora guarda solo las rutas que más fallan. El pie dice cuántos errores están en
   rutas no listadas.
-- **En una ruta, `{n}` reemplaza un número e `{id}` cualquier otro identificador.** Un nombre en la ruta se queda igual.
+- **En una ruta, `{n}` reemplaza un número e `{id}` cualquier otro identificador.** Un nombre, o un
+  código solo de letras, se queda igual.
 - **Un error que responde el propio HTTP.sys, como algunos 503, no está en el log de IIS y no aparece aquí.** Una lista
   vacía nunca demuestra que un sitio no falló.
 - Con el clic derecho tienes **Analizar qué está fallando con IA…**.

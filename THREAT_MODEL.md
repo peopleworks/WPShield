@@ -389,6 +389,11 @@ anomaly kinds, never the raw attacker-supplied name. Error responses carry only 
 request ID. [SECURITY.md](SECURITY.md) treats a secret appearing in a log as a vulnerability rather
 than a rough edge.
 
+The IIS log sensor keeps the routes that failed most, ordinary visitors' included, without their address. An
+allow-list decides which parts of a path may stay, and numbers and identifiers are replaced before anything is stored
+([ADR 0011, amendment 3](docs/en/adr/0011-http-evidence-from-iis-logs.md)). A name or a code made only of letters reads
+like a word and stays, so routes are kept for 14 days by default and leave the server only with `mcp.detailed_records`.
+
 **Validation and residual risk.** Automated redaction tests cover sensitive headers, query strings,
 upload content and normalized request paths. JSON Lines rotation and retention are implemented;
 restricted directory permissions are part of installation. Tests do not prove the absence of every

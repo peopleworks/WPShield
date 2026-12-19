@@ -107,7 +107,7 @@ public sealed class FailingRouteTests : IDisposable
     [Fact]
     public void AnIdentifierInAFailingPathIsStoredNowhere()
     {
-        string[] markers = ["8123459", "6f9619ff-8b86-d011-b42d-00c04fc964ff", "maria@mail.example", "a7f3k9qz2lmx8v"];
+        string[] markers = ["8123459", "6f9619ff-8b86-d011-b42d-00c04fc964ff", "maria@mail.example", "a7f3k9qz2lmx8v", "ab12-cd34-ef56"];
         var lines = string.Concat(markers.SelectMany(marker => Enumerable.Range(0, 60).Select(i =>
             Get($"/account/{marker}/edit", i % 2 == 0 ? 500 : 404, ip: "203.0.113.9"))));
         Read(lines);

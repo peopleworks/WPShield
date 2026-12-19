@@ -292,10 +292,11 @@ Es la primera vez que se guarda la ruta de la petición de un visitante normal. 
 corta, y no todo menos algunas formas:
 
 - Un segmento de la ruta se conserva solo si parece una palabra: letras, como máximo 20 en cada parte entre `-`, `_`, `.`
-  o un espacio, o un nombre muy corto con versión, como `v2`. Un segmento de dígitos pasa a ser `{n}`. Todo lo demás (un
+  o un espacio, o, una vez por segmento, un nombre muy corto con versión, como `v2`. Un segmento de dígitos pasa a ser `{n}`. Todo lo demás (un
   GUID, un correo, un token, `user42`) pasa a ser `{id}`, y una extensión corta se queda.
 - Como máximo 8 segmentos. La cadena de consulta sigue sin leerse nunca.
-- **Lo que no puede distinguir:** un nombre en una ruta, `/author/maria`, es una palabra como otra cualquiera, y se queda.
+- **Lo que no puede distinguir:** un nombre en una ruta, `/author/maria`, o un código solo de letras, `/invite/akubezoqi`, es
+  una palabra como otra cualquiera, y se queda.
   Por eso las rutas duran lo mismo que los hallazgos (`retention.raw_days`, 14 días por defecto) y solo salen del servidor con `mcp.detailed_records`. Los
   códigos y sus recuentos duran 90 días y no llevan ninguna ruta.
 

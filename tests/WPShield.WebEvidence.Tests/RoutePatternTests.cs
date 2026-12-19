@@ -15,6 +15,11 @@ public sealed class RoutePatternTests
     [InlineData("/wp-json/wp/v2/posts", "/wp-json/wp/v2/posts")]
     [InlineData("/Reports/Order_Details.aspx", "/reports/order_details.aspx")]
     [InlineData("/.env", "/.env")]
+    [InlineData("/css/bootstrap-v5.css", "/css/bootstrap-v5.css")]
+    [InlineData("/css/site-v5.css", "/css/site-v5.css")]
+    // The stated limit: a name, or a code of letters that can be pronounced, reads like a word (ADR 0011, amendment 3).
+    [InlineData("/author/maria", "/author/maria")]
+    [InlineData("/invite/akubezoqi", "/invite/akubezoqi")]
     [InlineData("/categoría/niños", "/categoría/niños")]
     public void ARouteKeepsItsWordsAndLosesItsNumbers(string path, string expected) => Assert.Equal(expected, Of(path));
 
@@ -26,6 +31,8 @@ public sealed class RoutePatternTests
     [InlineData("/unsubscribe/maria@mail.example", "/unsubscribe/{id}")]
     [InlineData("/invoices/invoice-2026-00412.pdf", "/invoices/{id}.pdf")]
     [InlineData("/users/user42", "/users/{id}")]
+    [InlineData("/coupon/ab12-cd34-ef56", "/coupon/{id}")]
+    [InlineData("/license/abc1.de2", "/license/{id}")]
     [InlineData("/t/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmN", "/t/{id}")]
     [InlineData("/app/(S(lit3py55t21z5v55vlm25s55))/page.aspx", "/app/{id}/page.aspx")]
     [InlineData("/call/+34-600-123-456", "/call/{id}")]

@@ -62,7 +62,7 @@ internal sealed partial class EvidenceTools
         "The IIS log sensor has not run against this store: it knows no site. That is no data, not zero requests.";
 
     private const string KeptAddresses =
-        "An address is kept per hour only when a rule or an observation flagged it, or it sent more than 50 client errors to one site; an ordinary visitor leaves only counts, so an address missing here may still have sent requests.";
+        "An address is kept per hour only when a rule or an observation flagged it, or it sent more than 50 client errors to one site; an ordinary visitor leaves counts and, for a request that failed, its route without the address, so an address missing here may still have sent requests.";
 
     public ToolAnswer WebSummary(string? range = null, int? site = null) => Guard("web_summary", () =>
     {

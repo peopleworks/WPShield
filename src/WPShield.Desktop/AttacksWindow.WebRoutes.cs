@@ -16,6 +16,7 @@ public partial class AttacksWindow
 {
     private const int CodesShown = 8;
 
+    /// <summary>One row of the table.</summary>
     /// <param name="Meaning">What IIS documents about the code; empty when nothing is documented here.</param>
     internal sealed record WebRouteRow(WebRoute Route, string Site, string Path, string Meaning)
     {
@@ -53,7 +54,8 @@ public partial class AttacksWindow
     private void AddRouteColumn(string title, string shortTitle, string property, DataGridLength width, double minimum, GridColumnKind kind,
         string? sort = null, string? hint = null)
     {
-        var header = new TextBlock { Text = shortTitle, ToolTip = hint is null ? title : title + " · " + hint, TextTrimming = TextTrimming.CharacterEllipsis };
+        // A hint is an object and not text, because the sort line and the export take a text tooltip as the column's name.
+        var header = new TextBlock { Text = shortTitle, ToolTip = hint is null ? title : new TextBlock { Text = title + ": " + hint }, TextTrimming = TextTrimming.CharacterEllipsis };
         AutomationProperties.SetName(header, title);
         var column = new DataGridTextColumn
         {

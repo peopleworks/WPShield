@@ -406,6 +406,7 @@ internal static class WebCommand
         WebSummary? Summary, IReadOnlyList<WebRuleCount>? Rules, IReadOnlyList<WebSource>? Addresses, IReadOnlyList<FindingDto>? Findings,
         bool FindingsTruncated, StatusDto? Statuses, RoutesDto? FailingRoutes, IReadOnlyList<RouteDto>? AddressRoutes);
 
+    /// <summary>The answers by status, for <c>--json</c>.</summary>
     /// <param name="NotBrokenDown">Requests of hours with no status codes: in no other number here.</param>
     private sealed record StatusDto(long Informational, long Success, long Redirects, long NotBrokenDown, IReadOnlyList<CodeDto> Errors)
     {

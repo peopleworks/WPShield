@@ -178,7 +178,7 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 - **"No failing routes" is not "no failures".** An error that HTTP.sys answers itself, such as some 503s, goes to the HTTPERR
   log, which WPShield does not read yet.
-- **A name in a path is kept.** `/author/maria` reads like any other route. Routes are kept for 14 days by default.
+- **A name in a path is kept, and so is a code made only of letters.** `/author/maria` reads like any other route. Routes are kept for 14 days by default.
 - **A site with no log reads as "no requests yet".** WPShield cannot tell it from a site that logs somewhere else, for example
   only to Event Tracing for Windows, so it raises no notice for it.
 - WPShield reads SQL Server's login auditing as configured, and SQL Server applies a change only when it restarts. The newest reading speaks for every range, so days before you corrected the setting still read as recorded (ADR 0013, amendment 2). A translated instance's reasons all read `other`: they count as failures, never as names that exist or not. Lockouts (18486) and expired logins (18487, 18488) are not read yet. Past the detailed retention, the hourly aggregates no longer say which service an attempt came from.

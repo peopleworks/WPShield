@@ -141,7 +141,8 @@ every site or the one chosen in **Site**.
   Core application that did not start, `500.19` a configuration that is not valid. It is empty when none is known here.
 - **At least** is a minimum, because each hour keeps only its busiest failing routes. The footer says how many errors are
   in routes not listed.
-- **In a route, `{n}` stands for a number and `{id}` for any other identifier.** A name in a path stays as it is.
+- **In a route, `{n}` stands for a number and `{id}` for any other identifier.** A name, or a code
+  made only of letters, stays as it is.
 - **An error that HTTP.sys answers itself, such as some 503s, is not in the IIS log and is not here.** An empty list never
   proves that a site did not fail.
 - Right-click for **Analyze what is failing with AI…**.
@@ -534,7 +535,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 4,282 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 1,023 for the CLI (one creates a scheduled task and runs only in CI), 699 for the desktop monitor (three write to a real Windows Firewall and one creates a scheduled task; they run only in CI), 495 for the gateway, 58 for the network sensor, 14 for the network filter, 185 for the security monitor, 556 for the evidence store, 95 for the IIS log sensor, 251 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 4,289 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 1,023 for the CLI (one creates a scheduled task and runs only in CI), 699 for the desktop monitor (three write to a real Windows Firewall and one creates a scheduled task; they run only in CI), 495 for the gateway, 58 for the network sensor, 14 for the network filter, 185 for the security monitor, 557 for the evidence store, 101 for the IIS log sensor, 251 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

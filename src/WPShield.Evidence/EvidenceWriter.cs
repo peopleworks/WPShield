@@ -191,10 +191,10 @@ public sealed class EvidenceWriter
         // The routes are detail too. Their counts by status code outlive them, as long as the events do.
         Delete("DELETE FROM web_hourly_statuses WHERE hour < $c;", EvidenceStore.ToMs(now - limits.EventRetention) / 3_600_000);
         var routesFrom = webCutoff / 3_600_000;
-        long routes = 0;
+        long routes = 0, siteRoutes = 0;
         foreach (var table in RouteTables)
         {
-            routes += Delete($"DELETE FROM {table} WHERE hour < $c;", routesFrom);
+            CountRoutes(table, Delete($"DELETE FROM {table} WHERE hour < $c;", webCutoff / 3_600_000));
             var routeCount = store.Scalar<long>($"SELECT COUNT(*) FROM {table};");
             if (routeCount > limits.MaxRouteRows) DropOldestRoutes(table, routeCount - limits.MaxRouteRows);
         }
@@ -238,7 +238,7 @@ public sealed class EvidenceWriter
                 ("$k", WebEvidenceQueries.WebPrunedBeforeKey),
                 ("$v", Math.Max(boundary, webCutoff).ToString(System.Globalization.CultureInfo.InvariantCulture)));
         }
-        if (routes > 0)
+        if (siteRoutes > 0)
             store.Execute("INSERT INTO meta(key, value) VALUES ($k, $v) ON CONFLICT(key) DO UPDATE SET value = excluded.value;", null,
                 ("$k", WebEvidenceQueries.RoutesPrunedBeforeKey),
                 // Never earlier than it said before: the age alone would move it back to hours a bound on rows had already cut.
@@ -253,12 +253,20 @@ public sealed class EvidenceWriter
         void DropOldestRoutes(string table, long rows)
         {
             var hour = store.Scalar<long>($"SELECT hour FROM {table} ORDER BY hour LIMIT 1 OFFSET $n;", null, ("$n", rows - 1)) + 1;
-            routes += Delete($"DELETE FROM {table} WHERE hour < $c;", hour);
-            routesFrom = Math.Max(routesFrom, hour);
+            CountRoutes(table, Delete($"DELETE FROM {table} WHERE hour < $c;", hour));
+            if (table == SiteRouteTable) routesFrom = Math.Max(routesFrom, hour);
+        }
+
+        // Only a site's own routes say from when routes are kept: the addresses' table is larger and fills up on its own.
+        void CountRoutes(string table, long rows)
+        {
+            routes += rows;
+            if (table == SiteRouteTable) siteRoutes += rows;
         }
     }
 
-    private static readonly string[] RouteTables = ["web_hourly_routes", "web_hourly_source_routes"];
+    private const string SiteRouteTable = "web_hourly_routes";
+    private static readonly string[] RouteTables = [SiteRouteTable, "web_hourly_source_routes"];
 
     internal DateTimeOffset? RawPrunedBefore() => EvidenceQueries.RawPrunedBefore(store);
 
