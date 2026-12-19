@@ -821,8 +821,11 @@ internal sealed partial class EvidenceTools
         _ => null
     };
 
-    private static JsonNode? SettingValueNode(string key, JsonNode value)
+    private JsonNode? SettingValueNode(string key, JsonNode value)
     {
+        // Site names leave behind the same gate here as in every web answer.
+        if (key is WebSettings.ProxiedSites or WebSettings.UnwatchedSites && !access.DetailedRecords)
+            return new JsonObject { ["sites"] = (value as JsonArray)?.Count ?? 0, ["names"] = "withheld" };
         if (key == "labels.addresses")
             return new JsonArray(LabelList(value).Take(MaxLimit).Select(l => (JsonNode)new JsonObject
             {

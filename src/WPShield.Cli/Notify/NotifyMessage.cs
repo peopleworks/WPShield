@@ -74,6 +74,11 @@ internal static class NotifyMessage
             "recording-again" => L("WPShield is recording logons again.", "WPShield vuelve a registrar inicios de sesión."),
             "store-unreadable" => L($"The evidence store could not be read ({notice.Detail}): nothing is known about this period.",
                 $"No se pudo leer el almacén de evidencia ({notice.Detail}): no se sabe nada de este periodo."),
+            "sites-unread" => L($"{notice.Count} IIS site(s) are not being read: attacks on them are not recorded.",
+                $"{notice.Count} sitio(s) de IIS sin leer: los ataques contra ellos no quedan registrados."),
+            "sites-read-again" => L("No IIS site needs your attention any more: the logs WPShield watches are being read.",
+                "Ningún sitio de IIS necesita ya su atención: los logs que WPShield vigila se están leyendo."),
+            "sites-unknown" => L("WPShield can no longer tell which IIS sites are being read.", "WPShield ya no puede saber qué sitios de IIS se están leyendo."),
             "web-task" => notice.Detail switch
             {
                 "changed" => L("The task 'WPShield web refresh' was changed: it no longer runs only WPShield as SYSTEM. Check it in Task Scheduler.",

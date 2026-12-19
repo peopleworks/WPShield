@@ -87,6 +87,18 @@
         <TextBlock x:Name="AutomaticAlert" TextWrapping="Wrap" Foreground="#7A1F23" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
       </DockPanel>
     </Border>
+    <Border x:Name="SitesBox" DockPanel.Dock="Top" Background="#FFF4DF" BorderBrush="#E9C27A" BorderThickness="1"
+            CornerRadius="7" Padding="10,8" Margin="0,0,8,8" Visibility="Collapsed">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="SitesCopy" Click="OnSitesCopy" Padding="12,5" Margin="10,0,0,0"/>
+          <Button x:Name="SitesOpen" Click="OnSitesOpen" Padding="12,5" Margin="10,0,0,0"/>
+        </StackPanel>
+        <ScrollViewer MaxHeight="132" VerticalScrollBarVisibility="Auto">
+          <TextBlock x:Name="SitesNotice" TextWrapping="Wrap" Foreground="#5E3F0B" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
     <ScrollViewer x:Name="DashboardScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" SizeChanged="OnDashboardSize">
       <ItemsControl x:Name="Tiles" Tag="280">
         <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>

@@ -18,6 +18,15 @@ internal sealed record NotifyState
     /// <summary>The web task has been seen: from then on, its disappearance is a problem too.</summary>
     public bool TaskSeen { get; init; }
 
+    /// <summary>
+    /// How many sites the last run that could tell found unread; <see langword="null"/> before the first one. A count only: which
+    /// sites they are stays in the store.
+    /// </summary>
+    public int? SitesUnread { get; init; }
+
+    /// <summary>A mail said nobody can tell which sites are read, and nothing since could.</summary>
+    public bool SitesUnknown { get; init; }
+
     /// <summary>The local date of the last daily mail, as <c>yyyy-MM-dd</c>.</summary>
     public string? Daily { get; init; }
 
@@ -57,7 +66,8 @@ internal static class NotifyRules
 
 /// <summary>One thing a mail says: a kind and a number, never who or where.</summary>
 /// <param name="Kind">
-/// <c>rdp-after-failures</c>, <c>stopped</c>, <c>recording-again</c>, <c>store-unreadable</c>, <c>web-task</c> or <c>daily</c>.
+/// <c>rdp-after-failures</c>, <c>stopped</c>, <c>recording-again</c>, <c>store-unreadable</c>, <c>sites-unread</c>,
+/// <c>sites-read-again</c>, <c>sites-unknown</c>, <c>web-task</c> or <c>daily</c>.
 /// </param>
 /// <param name="Detail">
 /// For <c>web-task</c>, its problem: <c>result 2</c>, <c>idle</c>, <c>disabled</c>, <c>missing</c>, <c>unsafe</c> or
@@ -89,13 +99,21 @@ internal sealed record DailyCounts(Tally FailedLogons, Tally Addresses, Tally We
     internal static readonly DailyCounts Unknown = new(Tally.Unknown, Tally.Unknown, Tally.Unknown, Tally.Unknown, false);
 }
 
+/// <summary>How many IIS sites need the operator because their log is not read, as a run sees it.</summary>
+/// <param name="Unread">The count, or <see langword="null"/> when this run cannot tell.</param>
+/// <param name="Lost">
+/// It cannot tell for a reason that lasts: the IIS configuration is unreadable, IIS logs to one file, or the web sensor has been
+/// silent for <see cref="NotifyRules.Silent"/>. Without it, the service has just started and the next run knows.
+/// </param>
+internal sealed record SiteFacts(int? Unread, bool Lost = false);
+
 /// <summary>What the store says, read by the run. <see cref="Unreadable"/> is a reason code when it could not be opened.</summary>
 /// <param name="RdpAfterFailures">
 /// When each Remote Desktop logon after failures the snapshot holds happened, up to its 7 days: a mail that failed for a day
 /// still says the logon once it goes through.
 /// </param>
 internal sealed record StoreFacts(DateTimeOffset? CollectedUntil, IReadOnlyList<DateTimeOffset> RdpAfterFailures, DailyCounts Counts,
-    string? Unreadable = null)
+    string? Unreadable = null, SiteFacts? Sites = null)
 {
     internal static StoreFacts Failed(string reason) => new(null, [], DailyCounts.Unknown, reason);
 }
@@ -140,6 +158,9 @@ internal static class NotifySignals
                 notices.Add(new("recording-again", At: store.CollectedUntil));
                 next = next with { Stopped = false };
             }
+
+            // A stopped collector reads no site either, and its own signal already says so.
+            if (!silent && store.Sites is { } sites) next = Sites(state, sites, notices, next);
         }
         else if (!state.Stopped)
         {
@@ -163,6 +184,24 @@ internal static class NotifySignals
         var lastDay = state.Sent.Count(at => at > now - NotifyRules.Day);
         var limited = notices.Count > 0 && (lastHour >= NotifyRules.PerHour || lastDay >= NotifyRules.PerDay);
         return new(notices, notices.Count == 0 ? next : next with { Sent = [.. state.Sent, now] }, limited);
+    }
+
+    /// <summary>
+    /// The unread sites: said when there are more than the last run found, and once when none is left. A host whose sites could
+    /// never be read is not told that they cannot be: it may have no IIS at all.
+    /// </summary>
+    private static NotifyState Sites(NotifyState state, SiteFacts sites, List<Notice> notices, NotifyState next)
+    {
+        if (sites.Unread is { } unread)
+        {
+            var before = state.SitesUnread ?? 0;
+            if (unread > before || unread > 0 && state.SitesUnknown) notices.Add(new("sites-unread", unread));
+            else if (unread == 0 && (before > 0 || state.SitesUnknown)) notices.Add(new("sites-read-again"));
+            return next with { SitesUnread = unread, SitesUnknown = false };
+        }
+        if (!sites.Lost || state.SitesUnread is null || state.SitesUnknown) return next;
+        notices.Add(new("sites-unknown"));
+        return next with { SitesUnknown = true };
     }
 
     /// <summary>

@@ -328,7 +328,12 @@ internal sealed class CommandCenterTiles(bool spanish)
 
     private static bool IsStale(HostFactReading reading, DateTimeOffset now) => now - reading.TakenAt > HostFacts.Cadence(reading.Fact);
 
-    private string Sites(CommandWeb web) => web.Sites.Count == 0 ? NoData : $"{web.ReadSites:N0} / {web.Sites.Count:N0}";
+    private string Sites(CommandWeb web) => web.Watch switch
+    {
+        { Sites.Count: 0 } => NoData,
+        { Known: false } => Unknown,
+        var watch => $"{watch.Read:N0} / {watch.Total:N0}"
+    };
     private string Flag(bool? value) => value is null ? Unknown : value.Value ? L("Yes", "Sí") : L("No", "No");
     private string Count(int? value) => value is { } n ? Number(n) : Unknown;
     private string Safe(string? value) => string.IsNullOrWhiteSpace(value) ? Unknown : DisplayText.Clean(value, HostFacts.MaxNameLength);

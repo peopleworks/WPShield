@@ -292,11 +292,7 @@ public partial class AttacksWindow
         bindingWeb = false;
     }
 
-    private static string WebSiteName(WebSiteCoverage site)
-    {
-        var name = DisplayText.Clean(site.Name, 100);
-        return name.Length > 0 ? name : site.SiteId.ToString(CultureInfo.InvariantCulture);
-    }
+    private static string WebSiteName(WebSiteCoverage site) => WebSiteText.Name(site);
 
     private IEnumerable<WebCard> WebMetrics(StoredWebEvidence? data)
     {
@@ -309,7 +305,7 @@ public partial class AttacksWindow
         yield return new(L("Observations", "Observaciones"), Number(observations));
         yield return new(L("Addresses kept", "Direcciones guardadas"), Number(summary?.Sources));
         yield return new(L("Sites read", "Sitios leídos"), sites is { Length: > 0 }
-            ? $"{sites.Count(s => s.Status == "collected"):N0} / {sites.Length:N0}" : "—",
+            ? !data!.Watch.Known ? L("Unknown", "Desconocido") : data.SiteId is null ? $"{data.Watch.Read:N0} / {data.Watch.Total:N0}" : $"{sites.Count(s => s.Status == "collected"):N0} / {sites.Length:N0}" : "—",
             L("Latest reported log status for the selected sites.", "Último estado de lectura registrado para los sitios seleccionados."));
         yield return new(WebObservationIds.PhpOutsideEntryPoints, Number(php),
             L("2xx response from PHP outside WordPress entry points. Possible web shell activity.",
@@ -390,9 +386,16 @@ public partial class AttacksWindow
                 "Sin datos en este periodo. Compruebe el servicio WPShield y sus permisos de lectura en IIS."));
         if (data.Sites.Count == 0)
             lines.Add(L("The sensor has recorded no site inventory.", "El sensor aún no ha registrado un inventario de sitios."));
-        foreach (var site in data.Sites.Where(site => (data.SiteId is null || data.SiteId == site.SiteId) && site.Status != "collected"))
+        foreach (var (site, reading, onPurpose) in data.Watch.Sites.Where(s => (data.SiteId is null || data.SiteId == s.Site.SiteId) &&
+            s.Reading != WebSiteReading.Read).OrderByDescending(s => s.NeedsYou))
         {
-            var status = site.Status == "ignored" ? L("ignored", "omitido") : L("not read", "sin lectura");
+            var status = reading switch
+            {
+                WebSiteReading.NoHttp => L("ignored", "omitido"),
+                WebSiteReading.NoRequestsYet => L("no requests yet", "sin peticiones aún"),
+                WebSiteReading.Removed => L("removed from IIS", "quitado de IIS"),
+                _ => onPurpose ? L("not read on purpose", "sin lectura a propósito") : L("not read", "sin lectura")
+            };
             var remedy = DisplayText.Clean(site.Remedy, 500);
             lines.Add($"{WebSiteName(site)} · {status} · {WebReason(site.Reason)}" +
                 (remedy.Length == 0 ? "" : $" · {L("Remedy", "Remedio")} · {remedy}"));
@@ -415,25 +418,7 @@ public partial class AttacksWindow
             lines.Add(L($"{coverage.Omitted:N0} more gaps in this range.", $"{coverage.Omitted:N0} huecos más en este periodo."));
     }
 
-    private string WebReason(string? reason) => reason switch
-    {
-        null => L("no interval recorded", "sin intervalo registrado"),
-        "access-denied" => L("access denied", "acceso denegado"),
-        "central-logging-mode" => L("IIS uses central logging", "IIS usa registro centralizado"),
-        "iis-configuration-unreadable" => L("IIS configuration could not be read", "no se pudo leer la configuración de IIS"),
-        "no-http-binding" => L("no HTTP or HTTPS binding", "sin binding HTTP ni HTTPS"),
-        "logging-disabled" => L("logging disabled", "registro deshabilitado"),
-        "log-format-not-w3c" => L("the log format is not W3C", "el formato del log no es W3C"),
-        "no-log-directory" => L("no log directory configured", "sin carpeta de logs configurada"),
-        "no-log-folder" => L("log folder is missing", "falta la carpeta de logs"),
-        "no-log-file" => L("log file is missing", "falta el archivo de log"),
-        "no-fields-directive" => L("missing W3C field list", "falta la lista de campos W3C"),
-        "not-read-yet" => L("the log has not been read yet", "el log aún no se ha leído"),
-        "not-in-configuration" => L("site is absent from the current IIS configuration", "el sitio no figura en la configuración actual de IIS"),
-        "catch-up-bound" => L("catch-up limit reached", "se alcanzó el límite de lectura histórica"),
-        "file-restarted" => L("the log file was restarted", "se reinició el archivo de log"),
-        _ => DisplayText.Clean(reason, 100)
-    };
+    private string WebReason(string? reason) => WebSiteText.Reason(reason, spanish);
 
     private static string Minute(DateTimeOffset time) => time.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
 

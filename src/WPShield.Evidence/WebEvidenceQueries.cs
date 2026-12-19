@@ -197,6 +197,31 @@ public sealed partial class WebEvidenceQueries
     public IReadOnlyList<WebSiteCoverage> Sites() => Sites(null);
 
     /// <summary>
+    /// The sensor's newest interval that says whether it runs. Asked for directly: <see cref="Coverage(DateTimeOffset, DateTimeOffset)"/>
+    /// returns a bounded list from its oldest end, and a flood of marks such as <c>address-bound</c> would push this one out of it.
+    /// </summary>
+    internal EvidenceCoverage? SensorState()
+    {
+        using var command = store.Command("""
+            SELECT from_ts, to_ts, status, reason FROM coverage WHERE source = $s AND status IN ('collected', 'unavailable')
+            ORDER BY to_ts DESC, from_ts DESC, id DESC LIMIT 1;
+            """, null, ("$s", WebEvidenceWriter.SensorSource));
+        using var reader = command.ExecuteReader();
+        return reader.Read()
+            ? new(WebEvidenceWriter.SensorSource, EvidenceStore.FromMs(reader.GetInt64(0)), EvidenceStore.FromMs(reader.GetInt64(1)),
+                reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3))
+            : null;
+    }
+
+    /// <summary>Whether this site's log was ever read, as far back as the store keeps coverage.</summary>
+    internal bool WasRead(long siteId)
+    {
+        using var command = store.Command("SELECT 1 FROM coverage WHERE source = $s AND status = 'collected' LIMIT 1;", null,
+            ("$s", WebEvidenceWriter.SiteSource(siteId)));
+        return command.ExecuteScalar() is not null;
+    }
+
+    /// <summary>
     /// The sites behind a proxy now: marked so by the sensor, or named in <c>http.proxied_sites</c> as IIS compares names.
     /// </summary>
     /// <remarks>

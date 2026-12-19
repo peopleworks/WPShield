@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -19,6 +20,7 @@ public partial class CommandCenterView : UserControl
     private readonly WebRuleText webRule;
     private Window? owner;
     private Task? loading;
+    private string? grantCommand;
 
     public CommandCenterView() : this(App.Spanish(),
         new CommandCenterStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated).Read, () => DateTimeOffset.UtcNow)
@@ -39,6 +41,9 @@ public partial class CommandCenterView : UserControl
         DailyButton.ToolTip = L("Asks the AI analyst what is most critical on this server today. You press Send.",
             "Pregunta al analista de IA qué es lo más crítico del servidor hoy. Tú pulsas Enviar.");
         AutomaticOpen.Content = L("Open the list", "Abrir la lista");
+        SitesOpen.Content = L("Open Web", "Abrir Web");
+        SitesCopy.ToolTip = L("The lines grant the service read access to those log folders only. Run them in a PowerShell opened as administrator; WPShield never runs them.",
+            "Las líneas dan al servicio lectura solo en esas carpetas de log. Ejecútelas en un PowerShell abierto como administrador; WPShield nunca las ejecuta.");
         ReadingTime.Text = L("Reading the evidence store…", "Leyendo el almacén de evidencia…");
         Tiles.ItemsSource = presentation.Build(null);
         timer.Tick += async (_, _) => await LoadAsync();
@@ -47,6 +52,8 @@ public partial class CommandCenterView : UserControl
     internal Action<CommandTile>? OpenTile { get; set; }
     internal Action? OpenDaily { get; set; }
     internal Action? OpenWebBlock { get; set; }
+    internal Action? OpenWeb { get; set; }
+    internal Action<string> CopyText { get; set; } = Clipboard.SetText;
 
     /// <summary>
     /// The last automatic refresh of the web block list, from the program's memory: asking it never reads the firewall, so
@@ -74,6 +81,7 @@ public partial class CommandCenterView : UserControl
             Tiles.ItemsSource = presentation.Build(snapshot, automatic);
             AutomaticAlert.Text = automatic.Alert ?? "";
             AutomaticBox.Visibility = automatic.Alert is null ? Visibility.Collapsed : Visibility.Visible;
+            ShowSites(WebSiteText.For(snapshot.Web.Watch, spanish));
             ProblemBox.Visibility = Visibility.Collapsed;
             var time = at.UtcDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
             ReadingTime.Text = L($"Evidence store read at {time} UTC", $"Almacén leído a las {time} UTC");
@@ -94,6 +102,7 @@ public partial class CommandCenterView : UserControl
         if (!IsLoaded) return;
         Tiles.ItemsSource = presentation.Build(null);
         AutomaticBox.Visibility = Visibility.Collapsed;
+        ShowSites(null);
         ReadingTime.Text = L("No data", "Sin datos");
         Problem.Text = text;
         ProblemBox.Visibility = Visibility.Visible;
@@ -136,6 +145,29 @@ public partial class CommandCenterView : UserControl
     private void OnDaily(object sender, RoutedEventArgs e) => OpenDaily?.Invoke();
 
     private void OnAutomaticOpen(object sender, RoutedEventArgs e) => OpenWebBlock?.Invoke();
+
+    /// <summary>The sites nobody is reading, without choosing one: the Web page says it only of a site somebody looks at.</summary>
+    private void ShowSites(WebSiteText.Notice? notice)
+    {
+        if (grantCommand != notice?.Command || notice is null) SitesCopy.Content = L("Copy the command", "Copiar el comando");
+        grantCommand = notice?.Command;
+        SitesNotice.Text = notice?.Text ?? "";
+        SitesCopy.Visibility = grantCommand is null ? Visibility.Collapsed : Visibility.Visible;
+        SitesBox.Visibility = notice is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void OnSitesOpen(object sender, RoutedEventArgs e) => OpenWeb?.Invoke();
+
+    private void OnSitesCopy(object sender, RoutedEventArgs e)
+    {
+        if (grantCommand is null) return;
+        try
+        {
+            CopyText(grantCommand);
+            SitesCopy.Content = L("Copied", "Copiado");
+        }
+        catch (ExternalException) { SitesCopy.Content = L("Clipboard busy", "Portapapeles ocupado"); }
+    }
 
     private void OnTile(object sender, RoutedEventArgs e)
     {

@@ -581,6 +581,24 @@ public sealed class AnalystRunnerTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThePromptKnowsThatAnUnreadSiteIsNotAQuietOne(bool spanish)
+    {
+        foreach (var role in Enum.GetValues<AnalystRole>())
+        {
+            var prompt = AnalystPrompts.System(role, spanish, AnalystSettings.DefaultMaxToolCalls);
+            Assert.Contains("not_read above zero means attacks on those sites are not recorded", prompt, StringComparison.Ordinal);
+            Assert.Contains("When not_read_is_known is false", prompt, StringComparison.Ordinal);
+            Assert.Contains("http.unwatched_sites", prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain("icacls", prompt, StringComparison.Ordinal);
+        }
+        var (lines, loosening) = ReportRenderer.Mark("Add old.example to http.unwatched_sites.", spanish);
+        Assert.Equal(1, loosening);
+        Assert.NotEqual("Add", lines[0][..3]);
+    }
+
     /// <summary>
     /// ADR 0013, amendment 2: a SQL Server that writes no failed logins must never be reported as a quiet one, and the
     /// analyst says what correcting it costs.

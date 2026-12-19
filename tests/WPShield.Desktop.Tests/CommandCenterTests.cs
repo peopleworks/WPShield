@@ -395,6 +395,60 @@ public sealed class CommandCenterTests
         }
     }
 
+    /// <summary>
+    /// A site added later is unread until somebody grants its folder, and nobody opens the Web page to look at it: this page says
+    /// it by itself, and stops when it is granted or left so on purpose.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "1 of 2 IIS sites is not being read.", "access denied", "Copied")]
+    [InlineData(true, "1 de 2 sitios de IIS sin leer.", "acceso denegado", "Copiado")]
+    public Task AnUnreadSiteIsSaidHereWithoutChoosingIt(bool spanish, string headline, string reason, string copied) =>
+        Verify(store =>
+        {
+            SeedWeb(store, 0, true);
+            new WebEvidenceWriter(store).RecordSites([new(4, "blog.example", "collected", null, null, false, Now),
+                new(7, "shop.example", "unavailable", "access-denied", "a remedy", false, Now),
+                new(9, "ftp.example", "ignored", "no-http-binding", null, false, Now)], Now);
+        }, (view, _) =>
+        {
+            Assert.Equal(Visibility.Visible, view.SitesBox.Visibility);
+            Assert.StartsWith(headline, view.SitesNotice.Text, StringComparison.Ordinal);
+            Assert.Contains("shop.example · " + reason, view.SitesNotice.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("blog.example", view.SitesNotice.Text, StringComparison.Ordinal);
+            Assert.Equal("1 / 2", Metric(Tile(view, CommandSection.Web), spanish ? "Sitios leídos" : "Sites read").Value);
+
+            string? text = null;
+            var opened = 0;
+            view.CopyText = value => text = value;
+            view.OpenWeb = () => opened++;
+            view.SitesCopy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            view.SitesOpen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Contains("$_.id -in 7 }", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("shop.example", text, StringComparison.Ordinal);
+            Assert.Equal((copied, 1), ((string)view.SitesCopy.Content, opened));
+        }, spanish);
+
+    [Theory]
+    [InlineData("collected", null, """["shop.example"]""", null)]
+    [InlineData("collected", null, "[]", "1 of 2 IIS sites")]
+    [InlineData("unavailable", "iis-configuration-unreadable", "[]", "Nobody can tell which IIS sites are being read")]
+    public Task TheSitesNoticeFollowsTheSettingAndSaysWhenNobodyKnows(string sensor, string? why, string onPurpose, string? notice) =>
+        Verify(store =>
+        {
+            SeedWeb(store, 0, true);
+            new WebEvidenceWriter(store).RecordSites([new(4, "blog.example", "collected", null, null, false, Now),
+                new(7, "shop.example", "unavailable", "logging-disabled", null, false, Now)], Now);
+            if (sensor != "collected")
+                new EvidenceWriter(store).BeginCoverage(WebEvidenceWriter.SensorSource, Now, Now, sensor, why);
+            new EvidenceSettings(store).Set(WebSettings.UnwatchedSites, onPurpose, "test", "a test", Now);
+        }, (view, _) =>
+        {
+            Assert.Equal(notice is null ? Visibility.Collapsed : Visibility.Visible, view.SitesBox.Visibility);
+            Assert.StartsWith(notice ?? "", view.SitesNotice.Text, StringComparison.Ordinal);
+            // Only a refused folder has a command to copy.
+            Assert.Equal(Visibility.Collapsed, view.SitesCopy.Visibility);
+        });
+
     private static Task Verify(Action<EvidenceStore> seed, Action<CommandCenterView, Window> verify, bool spanish = false,
         Action<string>? beside = null) =>
         DesktopDispatcher.RunAsync(async () =>

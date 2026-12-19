@@ -30,6 +30,7 @@ public sealed partial class EvidenceToolsTests
         Assert.Equal(1, (long)sites["read"]!);
         Assert.Equal(1, (long)sites["not_read"]!);
         Assert.Equal(1, (long)sites["ignored_no_http_binding"]!);
+        Assert.True((bool)sites["not_read_is_known"]!);
         var notRead = sites["sites"]!.AsArray().Single(s => (long)s!["site_id"]! == 2)!;
         Assert.Equal("not-read", (string)notRead["state"]!);
         Assert.Equal("access-denied", (string)notRead["reason"]!);
@@ -383,6 +384,45 @@ public sealed partial class EvidenceToolsTests
     // ---------------------------------------------------------------------------------------------
     //  Fixture
     // ---------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void WithoutACurrentReadingTheNumberOfUnreadSitesIsNullAndSaysWhy()
+    {
+        Seed(extra: store =>
+        {
+            SeedWeb(store);
+            new EvidenceWriter(store).BeginCoverage(WebEvidenceWriter.SensorSource, Now, Now, "unavailable", "iis-configuration-unreadable");
+        });
+
+        var sites = Ok(Tools().WebSummary("24h"))["coverage"]!["sites"]!;
+
+        Assert.False((bool)sites["not_read_is_known"]!);
+        Assert.Equal("iis-configuration-unreadable", (string)sites["why_unknown"]!);
+        Assert.Null(sites["not_read"]);
+        Assert.Null(sites["read"]);
+    }
+
+    /// <summary>Both settings hold site names, which leave only with <c>mcp.detailed_records</c>, as in every web answer.</summary>
+    [Fact]
+    public void ASiteLeftUnreadOnPurposeIsCountedApartAndItsNameStaysHere()
+    {
+        Seed(extra: store =>
+        {
+            SeedWeb(store);
+            var settings = new EvidenceSettings(store);
+            settings.Set(WebSettings.UnwatchedSites, """["shop-two.example"]""", "test", "retired", Now);
+            settings.Set(WebSettings.ProxiedSites, """["wordpress-one.example"]""", "test", "behind a CDN", Now);
+        });
+
+        var sites = Ok(Tools().WebSummary("24h"))["coverage"]!["sites"]!;
+        Assert.Equal((0, 1), ((int)sites["not_read"]!, (int)sites["not_read_on_purpose"]!));
+        Assert.Equal("not-read-on-purpose", (string)sites["sites"]!.AsArray().Single(s => (long)s!["site_id"]! == 2)!["state"]!);
+
+        var settings = Ok(Tools().ListSettings()).ToJsonString();
+        Assert.Contains("http.unwatched_sites", settings, StringComparison.Ordinal);
+        Assert.DoesNotContain("shop-two.example", settings, StringComparison.Ordinal);
+        Assert.DoesNotContain("wordpress-one.example", settings, StringComparison.Ordinal);
+    }
 
     /// <summary>
     /// Three sites (one read, one the sensor could not read, one FTP-only), an hour of counts, four
