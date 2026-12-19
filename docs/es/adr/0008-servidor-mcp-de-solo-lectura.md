@@ -73,7 +73,7 @@ Llegar al almacén desde otra máquina es otra decisión, con autenticación, y 
 | `iis_posture` | El último resumen del `audit` y la historia de los grupos que corren como administrador | `HostFactsQueries.Latest`, `.PostureHistory` |
 | `listening_ports` | Los puertos a la escucha con su veredicto de exposición según las reglas del Firewall de Windows | `HostFactsQueries.Latest` |
 | `rdp_sessions` | Las sesiones abiertas y los inicios por RDP en un rango; usuarios y direcciones de origen solo si se permite | `HostFactsQueries.Latest` |
-| `host_inventory` | Cuentas, servicios o tareas, con sus marcas y cambios; nombres y rutas solo si se permite | `HostFactsQueries.Latest`, `.InventoryChanges`, `.InventoryOverflows` |
+| `host_inventory` | Cuentas, servicios o tareas, con sus marcas y cambios, o las tres en conteos (`all`); nombres y rutas solo si se permite | `HostFactsQueries.Latest`, `.InventoryChanges`, `.InventoryOverflows` |
 
 Las cuatro filas anteriores a las del host se añadieron el 2026-11-25, con la evidencia de los logs de
 IIS del ADR 0011; las seis herramientas del host, el 2026-11-26, con los datos del host del ADR 0013.

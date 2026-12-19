@@ -19,6 +19,93 @@ public sealed class ProtectionStatusTests
     private static EvidenceCoverage Row(string status, DateTimeOffset from, DateTimeOffset to, string? reason = null) =>
         new(EvidenceWriter.RawSource, from, to, status, reason);
 
+    private static EvidenceCoverage SqlRow(string status, DateTimeOffset from, DateTimeOffset to, string? reason = null) =>
+        new(EvidenceWriter.SqlServerSource, from, to, status, reason);
+
+    /// <summary>
+    /// The SQL Server chip is earned from its own coverage (ADR 0009, amendment 3): green while it records, amber with the
+    /// remedy when the Application log cannot be read, and never green because Windows logons are being recorded.
+    /// </summary>
+    [Fact]
+    public void TheSqlServerChipIsEarnedFromItsOwnCoverage()
+    {
+        var collector = ProtectionStatus.Collector(Read());
+
+        var recording = ProtectionStatus.SqlLogins(Read() with { SqlCoverage = [SqlRow("collected", Now.AddHours(-3), Now)], SqlAudit = Audit(2) }, collector, Running, false);
+        Assert.Equal((Tone.Green, "recording"), (recording.Tone, recording.Status));
+        Assert.Contains("18456", recording.Tooltip, StringComparison.Ordinal);
+        Assert.Contains("a quiet log, not a blind sensor", recording.Tooltip, StringComparison.Ordinal);
+        Assert.False(recording.Planned);
+
+        var blind = ProtectionStatus.SqlLogins(Read() with { SqlCoverage = [SqlRow("unavailable", Now.AddMinutes(-30), Now, "mssql-18456: access-denied")] },
+            collector, Running, false);
+        Assert.Equal((Tone.Amber, "configured but blind"), (blind.Tone, blind.Status));
+        Assert.Contains("the Application log (SQL Server logins) could not be read: access denied", blind.Tooltip, StringComparison.Ordinal);
+        Assert.Contains(EvidenceCollector.EventLogReadersRemedy, blind.Tooltip, StringComparison.Ordinal);
+
+        var retrying = ProtectionStatus.SqlLogins(Read() with
+        {
+            SqlCoverage = [SqlRow("collected", Now.AddHours(-3), Now.AddSeconds(-30)), SqlRow("unavailable", Now.AddSeconds(-30), Now, "mssql-18456: query-failed")]
+        }, collector, Running, true);
+        Assert.Equal((Tone.Amber, "registrando, con un problema"), (retrying.Tone, retrying.Status));
+        Assert.Contains("cada minuto", retrying.Tooltip, StringComparison.Ordinal);
+    }
+
+    private static SqlAuditState Audit(object? level, bool running = true, int minutesAgo = 5) =>
+        SqlAuditState.From(SqlLoginAudit.Read([new("SALES", level, running)], null, Now.AddMinutes(-minutesAgo)), Now);
+
+    /// <summary>
+    /// Reading the log is not enough for green: an instance set not to write its failed logins leaves nothing to read
+    /// (ADR 0013, amendment 2). Amber says so, with the instance and the remedy, and an unknown setting is never green.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheSqlServerChipIsGreenOnlyWhenSqlServerWritesItsFailedLogins(bool spanish)
+    {
+        var collector = ProtectionStatus.Collector(Read());
+        SensorChip Chip(SqlAuditState? audit) => ProtectionStatus.SqlLogins(
+            Read() with { SqlCoverage = [SqlRow("collected", Now.AddHours(-3), Now)], SqlAudit = audit }, collector, Running, spanish);
+
+        var silent = Chip(Audit(0));
+        Assert.Equal((Tone.Amber, spanish ? "SQL Server no escribe los fallidos" : "SQL Server writes no failures"), (silent.Tone, silent.Status));
+        Assert.Contains("SALES", silent.Tooltip, StringComparison.Ordinal);
+        Assert.Contains(spanish ? "desconecta a todas las aplicaciones" : "disconnects every application", silent.Tooltip, StringComparison.Ordinal);
+        Assert.DoesNotContain(spanish ? "registro tranquilo" : "quiet log", silent.Tooltip, StringComparison.Ordinal);
+
+        foreach (var audit in new[] { null, Audit(null), Audit(2, minutesAgo: 300) })
+        {
+            var unknown = Chip(audit);
+            Assert.Equal((Tone.Amber, spanish ? "registrando, ajuste desconocido" : "recording, setting not known"), (unknown.Tone, unknown.Status));
+            Assert.Contains("wpshield host sql --live", unknown.Tooltip, StringComparison.Ordinal);
+            Assert.DoesNotContain(spanish ? "registro tranquilo" : "quiet log", unknown.Tooltip, StringComparison.Ordinal);
+        }
+
+        var none = Chip(Audit(0, running: false));
+        Assert.Equal(Tone.Green, none.Tone);
+        Assert.Contains(spanish ? "No hay ninguna instancia" : "No SQL Server instance is running", none.Tooltip, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheSqlServerChipNamesAnOlderCollectorAndNeverBlamesAStoppedOne()
+    {
+        // Windows logons recording and nothing at all from the SQL Server sensor: the collector running predates it.
+        var older = ProtectionStatus.SqlLogins(Read(), ProtectionStatus.Collector(Read()), Running, false);
+        Assert.Equal((Tone.Grey, "not read by this service"), (older.Tone, older.Status));
+        Assert.Contains("older than this desktop", older.Tooltip, StringComparison.Ordinal);
+
+        var stopped = Read(current: false) with { SqlCoverage = [SqlRow("collected", Now.AddHours(-3), Now.AddHours(-1))] };
+        var chip = ProtectionStatus.SqlLogins(stopped, ProtectionStatus.Collector(stopped), Stopped, false);
+        Assert.Equal((Tone.Grey, "not recording"), (chip.Tone, chip.Status));
+        Assert.Contains(ProtectionStatus.Time(Now.AddHours(-1)), chip.Tooltip, StringComparison.Ordinal);
+
+        var never = ProtectionStatus.SqlLogins(Read(current: false), ProtectionStatus.Collector(Read(current: false)), Stopped, false);
+        Assert.Contains("never recorded", never.Tooltip, StringComparison.Ordinal);
+
+        var unread = ProtectionStatus.SqlLogins(null, ProtectionStatus.Collector(null), Running, true);
+        Assert.Equal((Tone.Grey, "sin lectura"), (unread.Tone, unread.Status));
+    }
+
     private static DecisionRecord Decision(string action, string target, string rule, DateTimeOffset at, DateTimeOffset? until,
         string reason = "10 failed logons in 2 minutes (threshold 10 in 10 minutes)") =>
         new(at, action, target, rule, DecisionActions.MonitorMode, reason, "security-4625", until);
@@ -31,6 +118,47 @@ public sealed class ProtectionStatusTests
             new ActiveDecisions(Now, engine ? Now.AddHours(-3) : null, collectedUntil ?? (current ? Now : Now.AddHours(-1)), current,
                 active ?? [], false),
             day ?? [], month ?? [], dayRows ?? [], monthRows ?? [], dayCoverage, monthCoverage, JsonValue.Create("monitor"), labels);
+
+    /// <summary>A decision beside the operator's own rule: marked, and muted only when the rule blocks it whole on every port.</summary>
+    [Fact]
+    public void ADecisionRowSaysWhetherTheOperatorsOwnFirewallAlreadyBlocksItsTarget()
+    {
+        var active = new DecisionRecord[]
+        {
+            new(Now.AddMinutes(-20), DecisionActions.WouldBlock, "203.0.113.0/24", DecisionRules.Network, DecisionActions.MonitorMode,
+                "Synthetic", AttemptPairing.SecurityChannel, Now.AddMinutes(40)),
+            new(Now.AddMinutes(-20), DecisionActions.WouldBlock, "198.51.100.7", DecisionRules.RepeatedFailures, DecisionActions.MonitorMode,
+                "Synthetic", AttemptPairing.SecurityChannel, Now.AddMinutes(40))
+        };
+        var blocks = OperatorBlockIndex.From(FirewallBlocks.Read(new FirewallPolicy(1, 0, 0,
+            [new FirewallRule(true, true, false, 256, null, "203.0.113.0/24", 7, null, "WPShield_WEB_BLOCK")]), null, Now.AddMinutes(-5)), Now);
+
+        var rows = ProtectionStatus.Rows(Read(active: active) with { Blocks = blocks }, DecisionTab.InForce, "", spanish: true, Now);
+
+        Assert.Equal("Bloqueada por ti · WPShield_WEB_BLOCK", rows.Single(r => r.Target == "203.0.113.0/24").Firewall);
+        Assert.True(rows.Single(r => r.Target == "203.0.113.0/24").Blocked);
+        Assert.Equal("", rows.Single(r => r.Target == "198.51.100.7").Firewall);
+        Assert.Equal("203.0.113.0/24", Assert.Single(ProtectionStatus.Rows(Read(active: active) with { Blocks = blocks }, DecisionTab.InForce,
+            "web_block", false, Now)).Target);
+        // Without a reading, nothing is marked and nothing is muted.
+        Assert.All(ProtectionStatus.Rows(Read(active: active), DecisionTab.InForce, "", false, Now), r => Assert.False(r.Blocked));
+    }
+
+    [Theory]
+    [InlineData(false, 5, "firewall: 1 rule of yours that blocks, 2 entries, read 2026-")]
+    [InlineData(true, 5, "firewall: 1 regla tuya que bloquea, 2 entradas, leídas 2026-")]
+    [InlineData(false, 120, "firewall: old reading (2026-")]
+    [InlineData(true, 120, "firewall: lectura antigua (2026-")]
+    public void TheFooterSaysHowFreshTheFirewallReadingIs(bool spanish, int minutesAgo, string expected)
+    {
+        var blocks = OperatorBlockIndex.From(FirewallBlocks.Read(new FirewallPolicy(1, 0, 0,
+            [new FirewallRule(true, true, false, 256, null, "203.0.113.0/24,198.51.100.0/24", 7, null, "WPShield_WEB_BLOCK")]), null,
+            Now.AddMinutes(-minutesAgo)), Now);
+
+        Assert.StartsWith(expected, FirewallMarks.Status(blocks, spanish), StringComparison.Ordinal);
+        Assert.Equal(spanish ? "firewall: el servicio aún no ha leído tus reglas" : "firewall: the service has not read your rules yet",
+            FirewallMarks.Status(OperatorBlockIndex.None, spanish));
+    }
 
     [Fact]
     public void TheCollectorIsRecordingOnlyWhenTheStoresOneDefinitionSaysSo()
@@ -157,7 +285,8 @@ public sealed class ProtectionStatusTests
     {
         var planned = ProtectionStatus.Planned(spanish: false);
 
-        Assert.Equal(["SQL Server logins", "Requests to the sites (gateway)"], planned.Select(p => p.Name));
+        // SQL Server logins left this list when their sensor began recording (ADR 0009, amendment 3).
+        Assert.Equal(["Requests to the sites (gateway)"], planned.Select(p => p.Name));
         Assert.All(planned, p =>
         {
             Assert.True(p.Planned);

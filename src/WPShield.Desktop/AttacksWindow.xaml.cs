@@ -75,7 +75,13 @@ public partial class AttacksWindow : Window
     private string? selected;
     private Task? loading;
     private AddressLabels labels = AddressLabels.None;
+    private OperatorBlockIndex blocksRead = OperatorBlockIndex.None;
+    private bool pendingOnly;
     private EvidenceProblem? storeProblem;
+
+    /// <summary>What the last live read could not see, kept because the store's answer about SQL Server arrives on its own.</summary>
+    private IReadOnlyList<string> coverageMessages = [];
+    private SqlAuditState sqlAudit = SqlAuditState.Unread;
     private bool defaultApplied;
     private string? storedError;
     private StoredDetail? storedDetail;
@@ -103,10 +109,12 @@ public partial class AttacksWindow : Window
     /// <summary>One source's decisions from the store: read, being read, or failed.</summary>
     private sealed record DecisionDetail(string Address, IReadOnlyList<DecisionRecord>? Rows, bool Loading, string? Error);
 
-    public AttacksWindow(bool spanish) : this(spanish, end => AuthFailureFeed.ReadRecent(end, TimeSpan.FromHours(24)),
-        AuthFailureFeed.Watch, new EvidenceAttackStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated),
+    public AttacksWindow(bool spanish) : this(spanish, end => LogonFeeds.ReadRecent(end, TimeSpan.FromHours(24)),
+        LogonFeeds.Watch, new EvidenceAttackStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated),
         new EvidenceSettingsStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, EvidenceAccess.CurrentUser),
-        new EvidenceWebStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, () => DateTimeOffset.UtcNow))
+        new EvidenceWebStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, () => DateTimeOffset.UtcNow,
+            ProposalsCommand.ReadFirewallRules, WPShield.SecurityMonitor.HostProbes.Protection), blocker: FirewallBlocker.ForThisHost(),
+        automatic: WebAutomaticSwitch.ForThisHost(), refreshTask: WebRefreshTask.ReadThisHost)
     {
     }
 
@@ -122,7 +130,8 @@ public partial class AttacksWindow : Window
 
     internal AttacksWindow(bool spanish, Func<DateTimeOffset, AuthFailureSnapshot> read,
         Func<Action<AuthFailure>, Action<string, string>, IDisposable> watch, IAttackStore? store, ISettingsStore? settings,
-        EvidenceWebStore? webStore = null, TimeProvider? clock = null)
+        EvidenceWebStore? webStore = null, TimeProvider? clock = null, FirewallBlocker? blocker = null, WebAutomaticSwitch? automatic = null,
+        Func<WebRefreshTaskReading>? refreshTask = null)
     {
         this.spanish = spanish;
         this.read = read;
@@ -131,6 +140,9 @@ public partial class AttacksWindow : Window
         this.settings = settings;
         this.webStore = webStore;
         this.clock = clock ?? TimeProvider.System;
+        this.blocker = blocker;
+        this.automatic = automatic;
+        this.refreshTask = refreshTask;
         InitializeComponent();
         SetViewHeading();
         Live.Content = L("Live", "En vivo");
@@ -159,38 +171,26 @@ public partial class AttacksWindow : Window
         DetailRecentLabel.Text = L("Latest attempts", "Últimos intentos");
         string[] headers = [L("Address", "Dirección"), L("Label", "Etiqueta"), L("Attempts", "Intentos"), L("Accounts", "Cuentas"),
             L("Most tried", "Más probadas"), L("Nonexistent", "Inexistentes"), L("Type", "Tipo"), L("Network", "Red"),
-            L("Neighbors", "Vecinas"), L("Decision", "Decisión"), L("Last (UTC)", "Último (UTC)")];
+            L("Neighbors", "Vecinas"), L("Firewall", "Firewall"), L("Decision", "Decisión"), L("Last (UTC)", "Último (UTC)")];
         DetailDecisionsLabel.Text = L("Decisions, last 30 days (Monitor: nothing is blocked)", "Decisiones, últimos 30 días (Monitor: no se bloquea nada)");
         for (var i = 0; i < headers.Length; i++) Rows.Columns[i].Header = headers[i];
+        FirewallMarks.MuteBlockedRows(Rows);
         GridTable.Attach(Rows, "attacks", spanish, Search, refilter: Render);
         AttachAnalystAction<AttackSource>(Rows, row => row.Address);
+        AttachBlockActions<AttackSource>(Rows, Request, RequestNetwork);
         RangeWeek.ToolTip = RangeMonth.ToolTip = L("Checking the WPShield evidence store…", "Comprobando el almacén de evidencia de WPShield…");
         RangeDay.IsChecked = true;
         flush.Tick += OnFlush;
         InitializeWeb();
+        InitializeWebBlock();
         InitializeNetworks();
+        UpdatePendingToggles();
     }
 
     private string L(string english, string es) => spanish ? es : english;
 
-    private void AttachAnalystAction<T>(DataGrid grid, Func<T, string> target)
-    {
-        var item = new MenuItem { Header = L("Analyze with AI…", "Analizar con IA…") };
-        string? selectedTarget = null;
-        grid.ContextMenuOpening += (_, e) =>
-        {
-            var row = e.CursorLeft < 0 && e.CursorTop < 0 ? grid.SelectedItem
-                : e.OriginalSource is DependencyObject origin && ItemsControl.ContainerFromElement(grid, origin) is DataGridRow source
-                    ? source.Item : null;
-            selectedTarget = row is T value ? target(value) : null;
-            item.IsEnabled = selectedTarget is not null;
-        };
-        item.Click += (_, _) =>
-        {
-            if (selectedTarget is not null) AnalystWindow.Open(Owner ?? this, spanish, selectedTarget);
-        };
-        grid.ContextMenu.Items.Add(item);
-    }
+    private void AttachAnalystAction<T>(DataGrid grid, Func<T, string?> target) =>
+        AnalystMenu.AttachTarget(grid, spanish, target, chosen => AnalystWindow.Open(Owner ?? this, spanish, chosen));
 
     internal AttackBoard Board => board;
 
@@ -265,6 +265,9 @@ public partial class AttacksWindow : Window
             if (closed) return;
             labels = status.Labels;
             decisions = status.Decisions;
+            TakeBlocks(status.Blocks);
+            sqlAudit = status.SqlAudit ?? SqlAuditState.Unread;
+            RenderBanner();
             ShowStore(null);
             if (!defaultApplied)
             {
@@ -362,6 +365,7 @@ public partial class AttacksWindow : Window
             if (closed) return;
             stored[wanted] = data;
             labels = data.Labels;
+            TakeBlocks(data.Blocks);
             storedDetail = null;
         }
         catch (EvidenceAccessException ex)
@@ -420,9 +424,46 @@ public partial class AttacksWindow : Window
             messages.Add(L("Remote Desktop's own log was not available", "El registro propio de Escritorio remoto no estaba disponible") +
                 $" ({Reason(rdp.Reason)}). " + L("Attempts recorded without an address stay unattributed.",
                     "Los intentos registrados sin dirección quedan sin atribuir."));
-        Banner.Visibility = messages.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        BannerText.Text = string.Join("  ", messages);
+        if (SqlServerCoverage(snapshot, spanish) is { } sqlServer) messages.Add(sqlServer);
+        coverageMessages = messages;
         ElevateButton.Visibility = elevate ? Visibility.Visible : Visibility.Collapsed;
+        RenderBanner();
+    }
+
+    /// <summary>
+    /// What this view cannot see: the logs it could not read, and SQL Server instances set not to write failed logins,
+    /// whose attempts no log holds. Only a known silence is said here; an unknown one is the Protection window's to explain.
+    /// </summary>
+    private void RenderBanner()
+    {
+        var text = string.Join("  ", coverageMessages);
+        // On its own line: it is about SQL Server's setting, not about the logs above it.
+        if (sqlAudit.State == SqlAuditState.NotWritten)
+            text += (text.Length > 0 ? "\n" : "") + ProtectionStatus.SqlSilent(sqlAudit, spanish) + " " + ProtectionStatus.SqlAuditRemedy(spanish);
+        BannerText.Text = text;
+        Banner.Visibility = BannerText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// What the live view could not see of SQL Server's failed logins, in words; <see langword="null"/> when it saw all of
+    /// the window. A host without SQL Server reads an Application log with no 18456 in it, which is all of the window.
+    /// </summary>
+    internal static string? SqlServerCoverage(AuthFailureSnapshot snapshot, bool spanish)
+    {
+        static string L(bool spanish, string english, string es) => spanish ? es : english;
+        var sql = snapshot.Coverage.FirstOrDefault(c => c.Channel == SqlLogonFeed.Channel);
+        if (sql is null) return null;
+        if (sql.Status == "unavailable")
+            return L(spanish, "SQL Server's failed logins could not be read from the Application log", "No se pudieron leer del registro de aplicación los inicios de sesión fallidos de SQL Server") +
+                $" ({Reason(sql.Reason, spanish)}). " + L(spanish, "The table counts Windows logons only.", "La tabla solo cuenta inicios de sesión de Windows.");
+        var from = snapshot.WindowStart;
+        if (sql.LogStartsAt > from) from = sql.LogStartsAt.Value;
+        if (sql.Status == "limited" && sql.OldestRead > from) from = sql.OldestRead.Value;
+        if (from <= snapshot.WindowStart) return null;
+        return L(spanish, $"SQL Server's failed logins start at {from:yyyy-MM-dd HH:mm} UTC: ", $"Los inicios de sesión fallidos de SQL Server empiezan el {from:yyyy-MM-dd HH:mm} UTC: ") +
+            (sql.Status == "limited"
+                ? L(spanish, $"the {sql.Count:N0} newest were read and the reading stopped there.", $"se leyeron los {sql.Count:N0} más recientes y la lectura se detuvo ahí.")
+                : L(spanish, "the Application log does not reach back further.", "el registro de aplicación no llega más atrás."));
     }
 
     private void StartLive()
@@ -434,7 +475,9 @@ public partial class AttacksWindow : Window
                 if (closed) return;
                 Footer.Text = (channel == AuthFailureFeed.SecurityChannel
                         ? L("Live updates stopped for the Security log", "Se detuvo la actualización en vivo del registro de seguridad")
-                        : L("Live updates stopped for Remote Desktop's log", "Se detuvo la actualización en vivo del registro de Escritorio remoto")) +
+                        : channel == SqlLogonFeed.Channel
+                            ? L("Live updates stopped for SQL Server's failed logins", "Se detuvo la actualización en vivo de los inicios de sesión fallidos de SQL Server")
+                            : L("Live updates stopped for Remote Desktop's log", "Se detuvo la actualización en vivo del registro de Escritorio remoto")) +
                     $" ({Reason(reason)}).";
             }));
         flush.Start();
@@ -470,7 +513,9 @@ public partial class AttacksWindow : Window
         if (Rows.Columns[^1] is DataGridTextColumn { Binding: Binding { StringFormat: var current } } last && current != lastFormat)
             last.Binding = new Binding(nameof(AttackSource.Last)) { StringFormat = lastFormat };
         var filter = GridTable.For(Rows).Filter();
-        var maxRows = filter is null ? rowLimit : int.MaxValue;
+        UpdatePendingToggles();
+        // A filter or "Pending only" reads every row first, so what is left is never cut before it is counted.
+        var maxRows = filter is null && !Hiding ? rowLimit : int.MaxValue;
         var now = clock.GetUtcNow();
         view = isStored
             ? data is null ? null : StoredAttackBoard.View(data, "", maxRows)
@@ -485,11 +530,24 @@ public partial class AttacksWindow : Window
         }
         // Search the bounded evidence snapshot before taking the display limit, including the displayed decision.
         var active = storeProblem is null ? decisions : null;
-        var marked = view.Rows.Select(row => row with { Decision = AttackDecisions.Mark(active, row.Address, spanish, now) });
-        var visible = (filter is null ? marked : marked.Where(row => filter(row))).Take(rowLimit).ToArray();
+        var marked = view.Rows.Select(row =>
+        {
+            var mark = blocks.For(row.Address);
+            return row with
+            {
+                Type = TypeText(row.LogonTypes, spanish),
+                Decision = AttackDecisions.Mark(active, row.Address, spanish, now),
+                Firewall = FirewallMarks.Text(mark, spanish),
+                Blocked = FirewallMarks.Hides(blocks, mark)
+            };
+        }).ToArray();
+        // "Pending only" sets aside what the operator's rules already block whole; the cards keep counting everything.
+        var hidden = Hiding ? marked.Count(row => row.Blocked) : 0;
+        var pending = Hiding ? marked.Where(row => !row.Blocked) : marked;
+        var visible = (filter is null ? pending : pending.Where(row => filter(row))).Take(rowLimit).ToArray();
         RenderCards(view);
         RenderChart(view.Buckets);
-        GridRefresh.Replace(Rows, visible, static item => (item as AttackSource)?.Address, view.MatchingRows);
+        GridRefresh.Replace(Rows, visible, static item => (item as AttackSource)?.Address, view.MatchingRows - hidden);
         Empty.Text = isStored
             ? view.NoData
                 ? L("No data: the WPShield service recorded nothing for this period. That is not the same as no attacks.",
@@ -508,6 +566,7 @@ public partial class AttacksWindow : Window
         Footer.Text += " · " + (probing && store is not null
             ? L("decisions: reading…", "decisiones: leyendo…")
             : AttackDecisions.Status(storeProblem is null && store is not null ? decisions : null, spanish, clock.GetUtcNow()));
+        Footer.Text += " · " + BlocksFooter(hidden);
         if (selected is not null) RenderDetail(selected);
     }
 
@@ -708,7 +767,7 @@ public partial class AttacksWindow : Window
             ? new[] { L("Single attempts are not kept for this period.", "Los intentos individuales no se guardan para este periodo.") }
             : detail.Recent.Select(f =>
                 $"{f.Timestamp.ToString(time, CultureInfo.InvariantCulture)}   {(f.Account.Length > 0 ? DisplayText.Clean(f.Account, 32) : "—")}   ·   {AuthReason(f.Reason)}" +
-                (f.LogonType is int t ? $"   ·   {LogonTypes(t.ToString(CultureInfo.InvariantCulture))}" : "")).ToArray();
+                (AttackBoard.Type(f) is { } type ? $"   ·   {LogonTypes(type)}" : "")).ToArray();
         RenderDecisions(address);
     }
 
@@ -845,6 +904,7 @@ public partial class AttacksWindow : Window
             "Asigna o reemplaza la etiqueta propia de esta dirección en labels.addresses. Necesita un motivo, que queda registrado con quién hizo el cambio.");
         AllowButton.ToolTip = why ?? allowed ?? L("Adds this exact address, never its network, to defense.allow, after a confirmation.",
             "Añade esta dirección exacta, nunca su red, a defense.allow, tras una confirmación.");
+        RenderBlockButton(address);
         ActionNote.Text = why ?? allowed ?? "";
         ActionNote.Visibility = ActionNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (editingAddress is not null && editingAddress != canonical) CloseEditor();
@@ -1035,6 +1095,7 @@ public partial class AttacksWindow : Window
                 if (closed) return;
                 labels = status.Labels;
                 decisions = status.Decisions;
+                TakeBlocks(status.Blocks);
                 foreach (var key in stored.Keys.ToArray()) stored[key] = stored[key] with { Labels = labels };
                 if (storedDetail is { Detail: { } detail } state)
                     storedDetail = state with { Detail = detail with { Source = detail.Source with { Label = AttackBoard.LabelFor(labels, detail.Source.Address) } } };
@@ -1078,11 +1139,32 @@ public partial class AttacksWindow : Window
     private string LogonTypes(string types) => string.Join(", ", types.Split(", ", StringSplitOptions.RemoveEmptyEntries).Select(t => t switch
     {
         "2" => L("local", "local"),
-        "3" => L("network (NLA or SMB)", "red (NLA o SMB)"),
+        "3" => L("network (Remote Desktop with NLA, or SMB)", "red (Escritorio remoto con NLA, o SMB)"),
         "8" => L("network, clear text (IIS basic)", "red en texto claro (IIS básica)"),
-        "10" => L("remote desktop", "escritorio remoto"),
+        AttackBoard.RemoteDesktopType => L("Remote Desktop", "Escritorio remoto"),
+        AttackBoard.SqlServerType => "SQL Server",
         _ => L("type ", "tipo ") + t
     })) is { Length: > 0 } text ? text : "—";
+
+    /// <summary>
+    /// The Type column: the same tokens, short. Windows' number 3 is only ever "RDP or SMB" - a wrong password over Remote
+    /// Desktop with Network Level Authentication and one over SMB read alike - unless Remote Desktop's own log confirms it.
+    /// </summary>
+    internal static string TypeText(string types, bool spanish)
+    {
+        if (types == StoredAttackBoard.NotAsked) return types;
+        var tokens = types.Split(", ", StringSplitOptions.RemoveEmptyEntries);
+        // Beside a confirmed RDP, "RDP or SMB" would read as a contradiction: the rest is some other or unconfirmed network logon.
+        var confirmed = tokens.Contains(AttackBoard.RemoteDesktopType);
+        return string.Join(", ", tokens.Select(t => t switch
+        {
+            "2" => "Local",
+            "3" => confirmed ? spanish ? "red" : "network" : spanish ? "RDP o SMB" : "RDP or SMB",
+            "8" => spanish ? "IIS básica" : "IIS basic",
+            AttackBoard.RemoteDesktopType or AttackBoard.SqlServerType => t,
+            _ => (spanish ? "Tipo " : "Type ") + t
+        }));
+    }
 
     internal static string AuthReason(string code, bool spanish) => code switch
     {
@@ -1098,16 +1180,19 @@ public partial class AttacksWindow : Window
         "workstation-restricted" => spanish ? "equipo no permitido" : "workstation not allowed",
         "logon-type-denied" => spanish ? "tipo de inicio no permitido" : "logon type not granted",
         "clock-skew" => spanish ? "reloj desfasado" : "clock skew",
+        "sql-auth-off" => spanish ? "SQL Server solo admite inicios de Windows" : "SQL Server accepts Windows logins only",
         _ => spanish ? "otro motivo" : "other reason"
     };
 
     private string AuthReason(string code) => AuthReason(code, spanish);
 
-    private string Reason(string? code) => code switch
+    private string Reason(string? code) => Reason(code, spanish);
+
+    private static string Reason(string? code, bool spanish) => code switch
     {
-        "access-denied" => L("access denied", "acceso denegado"),
-        "channel-missing" => L("log not present on this system", "registro no presente en este sistema"),
-        "query-failed" => L("query failed", "la consulta falló"),
+        "access-denied" => spanish ? "acceso denegado" : "access denied",
+        "channel-missing" => spanish ? "registro no presente en este sistema" : "log not present on this system",
+        "query-failed" => spanish ? "la consulta falló" : "query failed",
         null => "—",
         _ => DisplayText.Clean(code, 40)
     };
@@ -1206,6 +1291,7 @@ public partial class AttacksWindow : Window
     {
         if (showingWeb) await LoadWebAsync();
         else if (showingNetworks) await LoadNetworksAsync();
+        else if (showingWebBlock) await LoadWebBlockAsync();
         else await RefreshAttacksAsync();
     }
 
@@ -1225,7 +1311,7 @@ public partial class AttacksWindow : Window
             {
                 UseShellExecute = true,
                 Verb = "runas",
-                Arguments = (spanish ? "--es" : "--en") + (showingWeb ? " --web" : " --attacks")
+                Arguments = (spanish ? "--es" : "--en") + (showingWeb ? " --web" : showingWebBlock ? " --web-block" : " --attacks")
             });
             Application.Current.Shutdown();
         }

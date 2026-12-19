@@ -220,12 +220,14 @@ public sealed class ProtectionWindowTests
             {
                 window.Show();
                 await window.LoadAsync();
-                foreach (var chip in new FrameworkElement[] { window.SqlChip, window.GatewayChip, window.BlockChip })
+                foreach (var chip in new FrameworkElement[] { window.GatewayChip, window.BlockChip })
                 {
                     Assert.False(chip.IsEnabled);
                     Assert.True(ToolTipService.GetShowOnDisabled(chip));
                 }
-                Assert.Equal("planned", window.SqlStatus.Text);
+                // SQL Server logins are recorded now: their chip is earned like the logon chip, never drawn as planned.
+                Assert.True(window.SqlChip.IsEnabled);
+                Assert.NotEqual("planned", window.SqlStatus.Text);
                 Assert.Contains("not recording", (string)window.GatewayChip.ToolTip, StringComparison.Ordinal);
                 Assert.Contains("ADR 0006", (string)window.BlockChip.ToolTip, StringComparison.Ordinal);
                 // A service controller that throws is "could not be read", and the store's state is still shown.

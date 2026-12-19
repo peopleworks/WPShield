@@ -27,6 +27,12 @@ public static class HostFacts
     public const string Sessions = "rdp_sessions";
     public const string Inventory = "host_inventory";
 
+    /// <summary>The operator's own Windows Firewall rules, read back (ADR 0014, section 5).</summary>
+    public const string Blocks = "firewall_blocks";
+
+    /// <summary>Whether each SQL Server instance is set to write its failed logins (amendment 2).</summary>
+    public const string SqlAudit = "sql_login_audit";
+
     public const string Accounts = "accounts";
     public const string Services = "services";
     public const string Tasks = "tasks";
@@ -39,7 +45,7 @@ public static class HostFacts
 
     public const string EventSource = "host-facts";
 
-    public static readonly IReadOnlyList<string> All = [Health, Sites, Posture, Ports, Sessions, Inventory];
+    public static readonly IReadOnlyList<string> All = [Health, Sites, Posture, Ports, Sessions, Inventory, Blocks, SqlAudit];
     public static readonly IReadOnlyList<string> InventoryKinds = [Accounts, Services, Tasks];
 
     public static readonly TimeSpan HealthCadence = TimeSpan.FromMinutes(5);
@@ -47,6 +53,12 @@ public static class HostFacts
     public static readonly TimeSpan SitesCadence = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan PortsCadence = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan SessionsCadence = TimeSpan.FromMinutes(15);
+
+    /// <summary>The same cadence as <see cref="Ports"/>, whose firewall read it repeats.</summary>
+    public static readonly TimeSpan BlocksCadence = TimeSpan.FromMinutes(15);
+
+    /// <summary>A registry value and a service state per instance: cheap, and a person who corrects it wants to see it soon.</summary>
+    public static readonly TimeSpan SqlAuditCadence = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan PostureCadence = TimeSpan.FromHours(6);
     public static readonly TimeSpan InventoryCadence = TimeSpan.FromHours(6);
 
@@ -78,6 +90,30 @@ public static class HostFacts
     public const int MaxChangeEventsPerDay = 500;
     public const int MaxVolumes = 64;
 
+    /// <summary>SQL Server supports 50 instances on one computer.</summary>
+    public const int MaxSqlInstances = 50;
+
+    /// <summary>
+    /// The operator's rules kept in one <see cref="Blocks"/> snapshot. Windows reads 5,000 in about 0.2 seconds. It bounds
+    /// what WPShield can show, and never whether a block can be made (ADR 0015, amendment 2).
+    /// </summary>
+    public const int MaxBlockRules = 5_000;
+
+    /// <summary>Remote-address entries kept across those rules.</summary>
+    public const int MaxBlockEntries = 20_000;
+
+    /// <summary>The longest remote-address entry kept, such as a range of two IPv6 addresses.</summary>
+    public const int MaxBlockEntryLength = 96;
+
+    /// <summary>The characters of all those entries together, so the snapshot stays inside <see cref="MaxBlocksPayloadBytes"/>.</summary>
+    public const int MaxBlockEntryChars = 600_000;
+
+    /// <summary>The bound of a <see cref="Blocks"/> payload, whose rules take about 250 bytes each.</summary>
+    public const int MaxBlocksPayloadBytes = 2 * 1024 * 1024;
+
+    /// <summary>What every <see cref="Blocks"/> snapshot but the newest may take together, so they never push evidence out.</summary>
+    public const long MaxBlocksHistoryBytes = 64L * 1024 * 1024;
+
     /// <summary>The time one snapshot may take before it is stored as <c>partial</c>.</summary>
     public static readonly TimeSpan ReadBudget = TimeSpan.FromSeconds(90);
 
@@ -90,6 +126,8 @@ public static class HostFacts
         Sessions => SessionsCadence,
         Posture => PostureCadence,
         Inventory => InventoryCadence,
+        Blocks => BlocksCadence,
+        SqlAudit => SqlAuditCadence,
         _ => throw new ArgumentException($"Unknown host fact '{fact}'.", nameof(fact))
     };
 

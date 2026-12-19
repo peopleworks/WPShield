@@ -83,6 +83,8 @@ Then, elevated:
 wpshield install --path C:\staging\wpshield --config C:\staging\appsettings.Local.json
 ```
 
+`--path .` and a path that ends in `\` are fine. The package must be in a folder of its own, outside the installation.
+
 What it does:
 
 - **Refuses to run if `--install-path` or `--log-path` is inside a directory IIS serves**, before it has
@@ -103,6 +105,16 @@ What it does:
   inherited entries are discarded rather than copied, because copying them keeps exactly the broad
   access this removes.
 - Configures the service to restart itself after a crash: 5s, 15s, 60s.
+
+**Over a service that already exists** it also:
+
+- **Sets the account, whatever the service was.** A service allowed to interact with the desktop can only run as
+  LocalSystem, and Windows refuses the new account with error 87. The install clears that permission in the same step.
+- **Makes it start with Windows,** when it was disabled or manual, and says what it was.
+- **Keeps your configuration.** If `--config` brings a different `appsettings.Local.json`, the one that was there stays
+  beside it as `appsettings.Local.json.<UTC time>.bak`.
+
+`wpshield status` shows the account, when the service starts and where it is installed.
 
 Principals are granted by well-known SID, not by name. `BUILTIN\Administrators` is
 `BUILTIN\Administradores` on a Spanish Windows, and a script that grants by name silently grants
@@ -138,8 +150,8 @@ same directory, and exercises the edit against a real copy of the shipped file.
 
 ### The evidence collector and Event Log Readers
 
-The service continuously records **failed Windows logons**, **IIS W3C evidence** and **host facts**
-into the local evidence store of
+The service continuously records **failed Windows logons**, **failed SQL Server logins**, **IIS W3C
+evidence** and **host facts** into the local evidence store of
 [ADR 0007](adr/0007-local-evidence-store.md),
 `C:\ProgramData\WPShield\evidence\wpshield-evidence.db`. It runs inside the gateway's process,
 because there is one WPShield service. On start it catches up from the Windows logs since the last
@@ -150,6 +162,15 @@ could not, and why. A quiet period and an unrecorded one never look alike.
 
 Stored history never restores a block. The live logon decision engine remains in Monitor. The IIS
 and host-fact readers write evidence only.
+
+Failed SQL Server logins (event 18456, from every Database Engine instance on the host) come from
+the **Application log**, which the service account reads without joining any group, and only from
+the network: a login from the host itself is not read. They keep a coverage of their own
+(`sql-logons`), so an unreadable Application log is SQL Server's gap, retried every minute, and never
+stops Windows logon collection. An instance writes 18456 only while its login auditing records
+failed logins, which is SQL Server's default; WPShield never changes that setting, and `wpshield host sql`
+says whether [each instance writes them](host-facts.md#does-sql-server-write-its-failed-logins).
+[ADR 0009, amendment 3](adr/0009-deciding-what-to-block.md)
 
 To read Security event 4625, add the service account to **Event Log Readers** from elevated
 PowerShell. The SID works on every Windows language. **Do not run the service as an administrator:**
@@ -178,6 +199,10 @@ log, every connection counts as a session and `wpshield decisions` says why:
 wevtutil sl Microsoft-Windows-TerminalServices-LocalSessionManager/Operational /ms:16777216
 ```
 
+The [automatic refresh of the web block list](operator-reference.md#keep-the-web-block-list-up-to-date-by-itself) reads the
+same log. It only needs the log to reach back as many days as the list does (`proposals.web_days`, 7), so a larger log helps
+it within a week, with no restart.
+
 The collector never creates its directory: one it created would inherit `C:\ProgramData`'s
 permissions, which let every local user read it. If the directory is missing it logs one warning
 naming `wpshield install` and stays idle until the service restarts. A failure of the store or of a
@@ -188,20 +213,36 @@ location. [Operator configuration](operator-configuration.md#evidence-store)
 
 #### Optional IIS read grants
 
-`wpshield install` prints these grants. An administrator applies them only to the resources
-chosen for the service. For a local IIS configuration, read access to the named files can unlock
-site discovery, log settings and portions of the site inventory. Review the files' contents and
-ACLs first. Shared or redirected configuration can require different file access. Per-site read
-and traversal let the service read existing and newly created W3C logs for that site. Replace the
-example folder with the site's actual `W3SVC<id>` folder. These commands use the service SID.
+Without these the service cannot say which sites exist or read their W3C logs, and `wpshield web` stays empty.
+`wpshield install` prints this block and never runs it. It gives the service read access, by SID, to the IIS
+configuration and to the log folder of every site. Review it, then paste it whole in an elevated PowerShell. It works in
+Windows PowerShell 5.1 and in PowerShell 7.
 
 ```powershell
-$wpshieldServiceSid = ([System.Security.Principal.NTAccount]'NT SERVICE\WPShield').Translate([System.Security.Principal.SecurityIdentifier]).Value
-icacls "$env:windir\System32\inetsrv\config\applicationHost.config" /grant ("*{0}:R" -f $wpshieldServiceSid)
-icacls "$env:windir\System32\inetsrv\config\redirection.config" /grant ("*{0}:R" -f $wpshieldServiceSid)
-$wpshieldSiteLogFolder = 'C:\IISLogs\W3SVC123'
-icacls $wpshieldSiteLogFolder /grant ("*{0}:(OI)(CI)RX" -f $wpshieldServiceSid)
+$wpSid = ([System.Security.Principal.NTAccount]'NT SERVICE\WPShield').Translate([System.Security.Principal.SecurityIdentifier]).Value
+$wpConfig = "$env:windir\System32\inetsrv\config"
+icacls $wpConfig /grant "*${wpSid}:(RX)"
+icacls "$wpConfig\applicationHost.config" /grant "*${wpSid}:(R)"
+icacls "$wpConfig\redirection.config" /grant "*${wpSid}:(R)"
+$wpSites = ([xml](Get-Content "$wpConfig\applicationHost.config" -Raw)).configuration.'system.applicationHost'.sites
+$wpDefault = if ($wpSites.siteDefaults.logFile.directory) { $wpSites.siteDefaults.logFile.directory } else { '%SystemDrive%\inetpub\logs\LogFiles' }
+$wpFolders = foreach ($site in $wpSites.site) { $root = if ($site.logFile.directory) { $site.logFile.directory } else { $wpDefault }; Join-Path ([Environment]::ExpandEnvironmentVariables($root)) "W3SVC$($site.id)" }
+$wpFolders | Where-Object { Test-Path $_ } | ForEach-Object { icacls $_ /grant "*${wpSid}:(OI)(CI)RX" }
 ```
+
+Then `Restart-Service WPShield`, to see the result at once instead of within 15 minutes.
+
+- **The first `icacls`, on the folder, is needed.** IIS watches its configuration folder while it reads the files in it.
+  With the two files alone it does not refuse the service: it never answers. Measured on Windows Server 2022 and 2025.
+- **`applicationHost.config` describes every site on the server.** Microsoft keeps it for administrators. A password in it
+  is encrypted, but names, paths and bindings are not.
+- **For fewer sites,** leave out the last four lines and grant `(OI)(CI)RX` on each `W3SVC<id>` folder you choose.
+- **A site added later** needs its folder granted too. The command center says so by itself, with the lines for that site to
+  copy; `wpshield web` prints the same lines. Running the whole block again works too.
+- **A site you leave unread on purpose:** add its name to `http.unwatched_sites` in **Settings**. It stops asking for
+  attention and stays listed as not read.
+- **A shared configuration** lives in another folder, and the service needs read access there too.
+
 
 The service records uncovered logs and unavailable facts with a reason. Use the recorded statuses
 to verify the effect of each grant. Facts that need wider access, such as a complete IIS posture

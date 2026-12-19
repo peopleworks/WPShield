@@ -50,6 +50,7 @@ internal sealed class SettingPresentation(bool spanish)
             SettingProblemCode.AddressList => L("Enter one IP address or network per row", "Escribe una dirección IP o red por fila"),
             SettingProblemCode.AddressTable => L("Enter an IP address or network and a label in each row", "Escribe una dirección IP o red y una etiqueta en cada fila"),
             SettingProblemCode.SiteList => L("Enter one IIS site name per row", "Escribe un nombre de sitio IIS por fila"),
+            SettingProblemCode.RuleNameList => L("Enter one firewall rule name per row", "Escribe un nombre de regla del firewall por fila"),
             SettingProblemCode.TooMany => L($"Remove entries until there are at most {max}", $"Quita entradas hasta que queden como máximo {max}"),
             SettingProblemCode.InvalidAddress => subject.Length == 0
                 ? L("Fill in the IP address or network", "Rellena la dirección IP o red")
@@ -65,6 +66,8 @@ internal sealed class SettingPresentation(bool spanish)
             SettingProblemCode.SpecialAddress => L($"'{subject}' is reserved. Use an address the engine can act on",
                 $"'{subject}' es una dirección reservada. Usa una dirección sobre la que pueda actuar el motor"),
             SettingProblemCode.LabelLength => L($"Enter a label of {min} to {max} characters", $"Escribe una etiqueta de {min} a {max} caracteres"),
+            SettingProblemCode.RuleName => L($"Enter a rule name of {min} to {max} characters without control characters",
+                $"Escribe un nombre de regla de {min} a {max} caracteres y sin caracteres de control"),
             SettingProblemCode.SiteName => L($"Enter an IIS site name of {min} to {max} characters without control characters",
                 $"Escribe un nombre de sitio IIS de {min} a {max} caracteres y sin caracteres de control"),
             _ => L("Expected ", "Se espera: ") + DisplayText.Clean(problem.English, 200)

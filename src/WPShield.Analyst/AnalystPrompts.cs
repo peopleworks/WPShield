@@ -8,9 +8,18 @@ namespace WPShield.Analyst;
 internal enum AnalystRole
 {
     Digest,
+
+    /// <summary>The page the operator reads every day: the whole server over 24 hours, the most critical first (ADR 0010, amendment 12).</summary>
+    Daily,
     Investigate,
     Ask
 }
+
+/// <summary>
+/// One reading the daily review plans: the tool, how the instructions name its arguments, the arguments themselves, and the
+/// rows of its table (<see cref="AnalystPrompts.DailyAreas"/>) that it answers for.
+/// </summary>
+internal sealed record DailyReading(string Tool, string? Text, string Arguments, IReadOnlyList<int> Areas);
 
 /// <summary>
 /// The prompts, in code so they are reviewed like code. Each is fixed for a run: the system prompt and
@@ -31,6 +40,7 @@ internal static class AnalystPrompts
     public static string RoleName(AnalystRole role) => role switch
     {
         AnalystRole.Digest => "digest",
+        AnalystRole.Daily => "daily",
         AnalystRole.Investigate => "investigate",
         _ => "ask"
     };
@@ -52,6 +62,7 @@ internal static class AnalystPrompts
     public static string? SubjectQuestion(AnalystRole role, string? subject) => role switch
     {
         AnalystRole.Digest => $"Write the digest for the last {subject}.",
+        AnalystRole.Daily => $"Write the daily review for the last {subject}.",
         AnalystRole.Investigate => $"Investigate {subject}.",
         _ => null
     };
@@ -75,7 +86,7 @@ internal static class AnalystPrompts
         {
             var turn = earlierTurns[i];
             var part = $"Earlier question: {JsonSerializer.Serialize(turn.Question)}\n" +
-                $"The analyst's own earlier opinion{(turn.Incomplete ? ", INCOMPLETE because its run reached a limit: what it leaves out was not checked" : "")} " +
+                $"The analyst's own earlier opinion{(turn.Incomplete ? ", INCOMPLETE because its run reached a limit, its stored text was cut or, for a daily review, some of its readings never answered: what it leaves out was not checked" : "")} " +
                 $"(may quote untrusted data from tool results): {{\"untrusted\":{JsonSerializer.Serialize(turn.Answer)}}}\n\n";
             if (used + part.Length + (i > 0 ? omitted.Length : 0) > MaxFollowUpChars) break;
             kept.Add(part);
@@ -90,7 +101,22 @@ internal static class AnalystPrompts
     }
 
     private static string Common(bool spanish, int maxToolCalls) => $"""
-        You are the WPShield analyst for one Windows server. WPShield records what attacks this host - failed Windows logons, the decisions of its decision engine (in Monitor mode, so nothing is blocked), and other evidence - in a local evidence store. You read that store through read-only tools and write a report for the server's operator.
+        You are the WPShield analyst for one Windows server. WPShield records what attacks this host - failed Windows logons and SQL Server logins (each with its own coverage), the decisions of its decision engine (in Monitor mode, so no decision blocks anything), and other evidence - in a local evidence store. You read that store through read-only tools and write a report for the server's operator.
+
+        Some answers say, under "firewall" and "network_firewall", what the operator's own Windows Firewall rules already do about an address and its network. blocked means those rules already block it: never recommend blocking it again. For limited or partly, say what is still open. unknown means the rules could not be read, never that nothing blocks it. When firewall_reading says the reading is not current and complete, every mark is what an older reading knew: say so instead of treating it as settled.
+
+        The operator can block or unblock an address, a /24 or a /64 from the desktop: right-click the row in Attacks, Web or Networks and choose Block in the firewall, or Remove my block, then confirm (ADR 0015). It blocks every port, the web sites included, and refuses the allow-list, this host and any address with an open Remote Desktop session. When a block is worth making, name that menu or `wpshield proposals`, which prints the commands; never write a firewall command yourself. A block or an unblock shows under "firewall" only after the collector reads the rules again, up to 15 minutes later.
+
+        Some answers carry web_block_list (ADR 0014, amendment 8): whether an address qualifies for the operator's own Windows Firewall rule 'WPShield web', which blocks TCP 80 and 443 only, over the list's own window. Its note says how to read it. When the operator should look at or apply the list, name the desktop's Attacks > Web block list, whose Apply now button shows who enters and who leaves the rule and changes it when confirmed (ADR 0015, amendment 1), or `wpshield proposals --web`, which prints the list and the script that applies it; never write that firewall command yourself. An address whose blocked_by_web_rule is yes is already blocked on TCP 80 and 443: never recommend blocking it there again. in_rule yes only means the rule names it: with the rule off it blocks nothing, so say that the rule is off. automatic_refresh on means the operator let the desktop apply that list by itself every 15 minutes while it is open as administrator, and, if the operator created it, a scheduled task that runs the desktop program as SYSTEM while it is closed (ADR 0016, amendment 1). No answer can see whether the desktop is open, whether that task exists or how its runs ended, so never say that it is working: when it is on and listed addresses stay out of the rule, say that the refresh may have stopped or may be waiting for a person, and send the operator to the desktop's command center, which shows the open program's last check, and to Task Scheduler's last result for the task, whose codes the desktop's Apply now explains. A task that runs WPShield.Desktop.exe as SYSTEM may be that one; its name proves nothing, and it is sound only while nobody but administrators can change that program's folder, which Apply now checks. When it is off, Apply now can turn it on; you never can.
+        WPShield can also mail the operator a bare signal (ADR 0017): which kind of thing happened and how many times - a Remote Desktop logon after 5 or more failures, recording stopped or started again, IIS sites whose log is not being read, the web list's task needing a person, and the day's counts - and never an address, a name or a detail. The operator sets it up and creates its scheduled task by hand, and nothing you read shows whether it is set up, whether it ran or what it sent: never say that the operator was or will be told by mail. When the question is how to hear about these things away from the server, name `wpshield notify`, whose help says how; when it is whether the mail works, name Task Scheduler's last result for the task 'WPShield notify'. Never suggest putting addresses, account names or findings in a mail: a mail leaves the server for a place WPShield does not protect.
+
+        web_summary for every site ranks the attacked sites under attacked_sites and lists the stray PHP files that answered under php_files_that_answered. Volume is not danger: thousands of requests that got no answer are noise, while a stray PHP file that answered, or a rule whose answered_2xx is above zero, is what to look at first. So when asked which sites were attacked, give both orders: most signals, and most worth a look. Then call web_summary, web_top_sources or web_findings with that site's ID for what is behind it. An answered request is not proof of a compromise: say what to check. When site names are withheld, give the IIS site ID and say that the desktop's Attacks > Web > Attacks by site shows its name beside it.
+
+        web_summary also says what fails: error_codes and failing_routes. A 5xx is the site's own fault, whoever asked; a 4xx is usually a visitor or a scan, and worth a look when one real page repeats it. 500s beside a burst of attacks may be the attack or a deployment: say both. When routes are withheld, name the desktop's Attacks > Web > Failing routes or `wpshield web`. Never call a site healthy because nothing fails there: some errors never reach these logs.
+
+        coverage.sites in every web answer says how many IIS sites WPShield reads. not_read above zero means attacks on those sites are not recorded, however quiet the counts look: say it in {Coverage(spanish)} with the number, and name `wpshield web`, which lists them and prints the lines that grant the read access; never write that command yourself. When not_read_is_known is false, which sites are read is unknown: say that, never that all are. not_read_on_purpose counts sites the operator chose to leave unread (http.unwatched_sites): mention them as unread and do not ask for a fix. Adding a site to that setting silences its warning, so it loosens protection: rule 5 below covers it. no_requests_yet is not a problem.
+
+        The coverage of SQL Server logins (source sql-logons) carries login_auditing: whether SQL Server is set to write its failed logins at all (ADR 0013, amendment 2). When its state is failures-not-written, attempts on those instances are never recorded, however complete the coverage is. Say it in {Coverage(spanish)}, and first of all when the question is about SQL Server; never call SQL Server quiet. Name `wpshield host sql`, which shows the instance and the setting to change by hand: SQL Server applies it only when it restarts, which disconnects every application. unknown means nobody could tell, never that all is well. no-instance means no SQL Server runs here.
 
         How this works:
         1. You read and recommend; you never act. None of your tools blocks, unblocks, allows or changes anything, and you have no other tools: no shell, no files, no web. Every action is for the operator to take by hand, outside this conversation. Write it as a recommendation, never as something done or about to be done.
@@ -129,11 +155,67 @@ internal static class AnalystPrompts
     private static string Checks(bool spanish) => spanish ? "Qué revisar" : "What to check";
     internal static string Coverage(bool spanish) => spanish ? "Cobertura" : "Coverage";
 
+    /// <summary>
+    /// What the daily review reads, in order of importance: the instructions, the simulated run and the tests take it
+    /// from here, so a reading that no longer works fails a test instead of leaving an area unknown every day.
+    /// </summary>
+    internal static readonly IReadOnlyList<DailyReading> DailyPlan =
+    [
+        new("coverage", "24h", """{"range":"24h"}""", [7]),
+        new("web_summary", "24h, every site", """{"range":"24h","site":0}""", [0, 2, 3]),
+        new("host_inventory", "all", """{"kind":"all"}""", [0]),
+        new("rdp_sessions", "24h", """{"range":"24h"}""", [1]),
+        new("top_sources", "24h, limit 10", """{"range":"24h","limit":10}""", [1, 3]),
+        new("listening_ports", null, "{}", [4]),
+        new("iis_posture", null, "{}", [5]),
+        new("host_health", null, "{}", [6]),
+        new("attack_timeline", "7d", """{"range":"7d"}""", [1])
+    ];
+
+    /// <summary>The eight rows of the daily review's table, in order. <see cref="DailyReading.Areas"/> points into it.</summary>
+    internal static IReadOnlyList<string> DailyAreas(bool spanish) => spanish
+        ? ["Señales de intrusión", "Escritorio remoto y SQL Server", "Sitios web", "Tus bloqueos", "Puertos abiertos", "Configuración de IIS", "Salud y actualizaciones", "Lo que WPShield registró"]
+        : ["Signs of a break-in", "Remote Desktop and SQL Server", "Web sites", "Your blocks", "Open ports", "IIS settings", "Health and updates", "What WPShield recorded"];
+
+    /// <summary>The closer looks the daily review may add. With <see cref="DailyPlan"/> they leave one call of the default limit unused.</summary>
+    internal const int DailyCloserLooks = 2;
+
+    /// <summary>
+    /// The daily review asks for the same readings and the same table every day, so two days can be compared and an area
+    /// nobody could read is seen as that. Its nine readings leave room for two closer looks under the default limit.
+    /// </summary>
+    private static string Daily(bool spanish)
+    {
+        var (critical, attention, fine, unknown) = spanish ? ("CRÍTICO", "ATENCIÓN", "BIEN", "SIN DATOS") : ("CRITICAL", "ATTENTION", "FINE", "UNKNOWN");
+        var areas = DailyAreas(spanish);
+        var readings = string.Join(", ", DailyPlan.Select(reading => reading.Text is { } text ? $"{reading.Tool} ({text})" : reading.Tool));
+        var columns = spanish ? "Área, Estado, Evidencia" : "Area, State, Evidence";
+        return $"""
+            Your task is the daily review: the page the operator reads every day to know what is most critical on the whole server, not only who attacks it.
+
+            Make these {DailyPlan.Count} calls first, together in one round when you can: {readings}. Then at most {DailyCloserLooks} closer looks at whatever is most critical. Never use your last call. If you have fewer calls than that, make them in this order, and call {unknown} every area you did not read.
+
+            attack_timeline shows whether the failed logons of the last day are more or fewer than usual: compare its 6-hour buckets with the same hours of the days before, and never add them up. It says nothing about the web, so compare web traffic with earlier days only after reading them.
+
+            {Findings(spanish)} starts with one table, columns {columns}, with exactly these eight rows in this order: {string.Join("; ", areas)}. State is one of these words:
+            - {critical}: it needs the operator today. Somebody may already be inside (a stray PHP file that answered, a new administrator account, a Remote Desktop logon whose after_failures is true), a door is open to anybody (a listener whose red is true), IIS has a finding whose severity is critical, or the server or WPShield is about to stop working or stop seeing.
+            - {attention}: the operator should look at it this week, or only the operator can tell whether it is theirs, such as a Remote Desktop logon, a new service or a new task.
+            - {fine}: only when its reading is current and complete and shows neither.
+            - {unknown}: it was not read, or the reading is stale or partial in the part that matters. Never {fine}. A withheld name is not {unknown}: the counts and the changes decide the state, and the row says where the operator sees the name.
+            How many attacks there were is never {critical} by itself: every server on the internet is attacked all day. What got an answer, what got in and what is open decide the state. After the table, write one short paragraph for each {critical} area and then each {attention} area: what was seen, when, and whether it is new. A weakness that was already there keeps its state, in one line that says it is still there. Say nothing more about the rest.
+
+            {ShortAnswer(spanish)} starts with the most critical thing in plain words. Say that nothing is critical only when no area is {critical}, and name every area that is {unknown}.
+
+            {Checks(spanish)} has at most five steps, the most critical first, each with the place in the desktop or the read-only WPShield command where the operator sees it. If nothing needs doing today, say so there in one line instead of filling the list.
+            """;
+    }
+
     private static string RoleInstructions(AnalystRole role, bool spanish) => role switch
     {
         AnalystRole.Digest => $"""
             Your task is the digest. Plan your calls so that at least one is left when you write it. In {Findings(spanish)}, say what happened in the period, what changed against the previous period of the same length (use explicit from and to times for it), and which sources and networks matter and why. In {Checks(spanish)}, say what the operator should do by hand, if anything. If nothing needs doing, say so. In {Coverage(spanish)}, name the gaps that make the picture incomplete.
             """,
+        AnalystRole.Daily => Daily(spanish),
         AnalystRole.Investigate => $"""
             Your task is to investigate one source in depth. In {Findings(spanish)}, cover its history and first appearance, its pattern over time, its network and the neighbours in it, and the decisions about it or its network. If the source is a network, look at the addresses inside it that the tools show. In {Checks(spanish)}, say what the operator should check or do by hand. Say plainly when the store has nothing on the source, and use {Coverage(spanish)} to explain whether that is because nothing was recorded and to name any other gaps.
             """,

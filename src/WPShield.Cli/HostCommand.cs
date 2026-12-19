@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using WPShield.Evidence;
+using WPShield.Evidence.Proposals;
 using WPShield.SecurityMonitor;
 
 namespace WPShield.Cli;
@@ -27,7 +28,7 @@ internal static class HostCommand
         wpshield host - what this server is: the host facts of ADR 0013, from the snapshots the evidence
         collector takes. Read-only; nothing on this server is changed.
 
-        Usage: wpshield host [health|sites|posture|ports|sessions|inventory <accounts|services|tasks>]
+        Usage: wpshield host [health|sites|posture|ports|sessions|blocks|sql|inventory <accounts|services|tasks>]
                              [--all] [--live] [--json] [--store PATH]
 
           (no section)   One screen: every fact with its age and status.
@@ -41,18 +42,25 @@ internal static class HostCommand
                          to any address, each with the rules that open it. Never "reachable": other
                          network filters decide too.
           sessions       Current sessions and RDP logons of the last 7 days with their source address.
+          blocks         Your own Windows Firewall rules - group WPShield, or a name that starts with
+                         WPShield - and what each blocks: its ports and its addresses and networks.
+                         Read-only: WPShield never creates, changes or removes a rule.
+          sql            SQL Server instances, and whether each one is set to write the failed logins
+                         WPShield reads. One that is not looks like one nobody attacks.
           inventory      Non-Microsoft accounts, services or tasks, and what changed. Arguments of
                          services and tasks are never stored or shown, only flags.
           --all          With 'ports': the rules behind every port open to any address, not only the
-                         red ones. With 'inventory tasks': also the Microsoft tasks listed only
-                         because they run a script host, which are otherwise folded into a count.
+                         red ones. With 'blocks': every rule, and every address and network of each, not
+                         only the first 50 and the first 20. With 'inventory tasks': also the
+                         Microsoft tasks listed only because they run a script host, which are
+                         otherwise folded into a count.
           --live         Read the host now instead of the snapshots, and write nothing. For when the
                          collector is not running. Run it elevated.
           --json         One JSON document on stdout. Errors go to stderr.
           --store PATH   The evidence store. Default: %ProgramData%\WPShield\evidence\wpshield-evidence.db
 
         The WPShield service takes the snapshots: health every 5 minutes,
-        sites, ports and sessions every 15, posture and inventory every 6 hours.
+        sites, ports, sessions, your block rules and SQL Server's login auditing every 15, posture and inventory every 6 hours.
 
         Exit codes:
           0   answered
@@ -61,7 +69,10 @@ internal static class HostCommand
           3   there is no evidence store
         """;
 
-    private static readonly string[] Sections = ["health", "sites", "posture", "ports", "sessions", "inventory"];
+    /// <summary>The rules <c>host blocks</c> lists without <c>--all</c>.</summary>
+    private const int MaxRulesListed = 50;
+
+    private static readonly string[] Sections = ["health", "sites", "posture", "ports", "sessions", "blocks", "sql", "inventory"];
     private static readonly string[] Flags = ["--live", "--json", "--all"];
     private static readonly string[] Valued = ["--store"];
     internal const int RowsShown = 60;
@@ -149,8 +160,8 @@ internal static class HostCommand
             if (!HostFacts.IsInventoryKind(kind)) throw new CliArgumentException("inventory needs a kind: accounts, services or tasks.");
         }
         else if (positional.Count > 1) throw new CliArgumentException("Only 'inventory' takes a second word.");
-        if (options.Has("--all") && section != "ports" && !(section == "inventory" && kind == HostFacts.Tasks))
-            throw new CliArgumentException("--all goes with 'ports' or 'inventory tasks'.");
+        if (options.Has("--all") && section is not ("ports" or "blocks") && !(section == "inventory" && kind == HostFacts.Tasks))
+            throw new CliArgumentException("--all goes with 'ports', 'blocks' or 'inventory tasks'.");
         return (section, kind, options);
     }
 
@@ -162,6 +173,8 @@ internal static class HostCommand
         "posture" => HostFacts.Posture,
         "ports" => HostFacts.Ports,
         "sessions" => HostFacts.Sessions,
+        "blocks" => HostFacts.Blocks,
+        "sql" => HostFacts.SqlAudit,
         _ => HostFacts.Inventory
     };
 
@@ -215,6 +228,9 @@ internal static class HostCommand
         if (fact is null or HostFacts.Ports) readings.Add(Guard(HostFacts.Ports, null, () => source.ReadPorts(token)));
         if (fact is null or HostFacts.Sessions)
             readings.Add(Guard(HostFacts.Sessions, null, () => source.ReadSessions(at - HostFacts.SessionWindow, token)));
+        if (fact is null or HostFacts.Blocks)
+            readings.Add(Guard(HostFacts.Blocks, null, () => source.ReadBlocks(RuleNames(path, elevated()), token)));
+        if (fact is null or HostFacts.SqlAudit) readings.Add(Guard(HostFacts.SqlAudit, null, () => source.ReadSqlAudit(token)));
         foreach (var inventoryKind in fact is null ? HostFacts.InventoryKinds : fact == HostFacts.Inventory ? [kind!] : [])
         {
             readings.Add(Guard(HostFacts.Inventory, inventoryKind, () =>
@@ -239,6 +255,20 @@ internal static class HostCommand
     }
 
     /// <summary>The attempted account names, for the full-name indicator of a live read; <see langword="null"/> when the store is unreadable.</summary>
+    /// <summary>The operator's own rule names from the store's settings; none when the store cannot be read.</summary>
+    private static IReadOnlyList<string> RuleNames(string path, bool elevated)
+    {
+        try
+        {
+            using var store = EvidenceAccess.OpenReadOnly(path, elevated);
+            return OperatorRuleSettings.Read(new EvidenceSettings(store));
+        }
+        catch (Exception exception) when (exception is EvidenceAccessException or SqliteException)
+        {
+            return [];
+        }
+    }
+
     private static IReadOnlyList<string>? AttemptedNames(string path, bool elevated, DateTimeOffset at)
     {
         try
@@ -288,7 +318,7 @@ internal static class HostCommand
                 if (snapshot.Status != HostFactStatus.Ok) output.WriteLine($"  {"",-16} {Problem(snapshot)}");
             }
             output.WriteLine();
-            output.WriteLine("Details: wpshield host health | sites | posture | ports | sessions | inventory <accounts|services|tasks>");
+            output.WriteLine("Details: wpshield host health | sites | posture | ports | sessions | blocks | sql | inventory <accounts|services|tasks>");
             return;
         }
 
@@ -317,7 +347,14 @@ internal static class HostCommand
                 Ports(output, reading.Value<HostPorts>(), all);
                 break;
             case "sessions":
-                Sessions(output, reading.Value<HostSessions>());
+                Sessions(output, reading.Value<HostSessions>(), queries?.AfterFailures(reading, at));
+                break;
+            case "blocks":
+                Blocks(output, reading.Value<HostFirewallBlocks>(), all);
+                if (!live && queries is not null) SeenAgain(output, queries.BlocksFollowUp(at), all);
+                break;
+            case "sql":
+                SqlInstances(output, reading, at);
                 break;
             default:
                 Inventory(output, reading, queries?.InventoryChanges(at.AddDays(-7), at.AddSeconds(1), kind), all);
@@ -373,6 +410,16 @@ internal static class HostCommand
                        $"{ports.Listeners.Count(l => l.Verdict == ExposureVerdicts.OpenToAny)}" +
                        (red.Length > 0 ? $"; RED: {string.Join(", ", red)}" : "; none red") +
                        (ports.FirewallRead ? "" : "; firewall policy not read");
+            case HostFacts.Blocks when snapshot.Value<HostFirewallBlocks>() is { } b:
+                var blocking = b.Blocking.ToArray();
+                return $"{b.Rules.Count} of your rules, {blocking.Length} blocking {blocking.Sum(rule => rule.RemoteAddresses.Count)} " +
+                       $"addresses or networks; limited to some ports: {blocking.Count(rule => rule.PortLimited)}" +
+                       (b.Rules.Sum(rule => rule.Unparsed) is > 0 and var unknown ? $"; entries WPShield cannot check: {unknown}" : "");
+            case HostFacts.SqlAudit when snapshot.Value<HostSqlAudit>() is { } sql:
+                var audit = SqlAuditState.From(snapshot, now);
+                return sql.Instances.Count == 0 ? "no SQL Server instance is installed"
+                    : $"{sql.Instances.Count} SQL Server instance(s), {audit.Running} running; set not to write failed logins: {audit.Silent.Count}" +
+                      (audit.Unknown > 0 ? $"; setting not known: {audit.Unknown}" : "");
             case HostFacts.Sessions when snapshot.Value<HostSessions>() is { } r:
                 return $"{r.Current.Count} sessions ({r.Current.Count(c => c.State == "active")} active); {r.Recent.Count} RDP logons in 7 days " +
                        $"from {r.Recent.Select(x => x.Address).OfType<string>().Distinct().Count()} addresses";
@@ -538,7 +585,162 @@ internal static class HostCommand
             output.WriteLine($"  The rules behind the other {hidden} listener(s) open to any address: wpshield host ports --all");
     }
 
-    private static void Sessions(TextWriter output, HostSessions? sessions)
+    /// <summary>Each SQL Server instance and what it is set to write. A silent one is not a quiet one, and it says so.</summary>
+    private static void SqlInstances(TextWriter output, HostFactReading reading, DateTimeOffset at)
+    {
+        if (reading.Value<HostSqlAudit>() is not { } sql) return;
+        if (sql.Instances.Count == 0)
+        {
+            output.WriteLine("  No SQL Server instance is installed on this server.");
+            return;
+        }
+        output.WriteLine($"  {"STATE",-9} {"LOGIN AUDITING",-28} {"FAILED LOGINS",-14} INSTANCE");
+        foreach (var instance in sql.Instances)
+            output.WriteLine($"  {(instance.Running is null ? "unknown" : instance.Running.Value ? "running" : "stopped"),-9} " +
+                $"{AuditingText(instance.Auditing),-28} {(instance.WritesFailures is null ? "unknown" : instance.WritesFailures.Value ? "written" : "NOT WRITTEN"),-14} " +
+                Text(instance.Name));
+        output.WriteLine();
+        output.WriteLine("  This is the setting as configured. SQL Server applies it when it starts, so a change made since then is not in force yet.");
+        if (SqlAuditState.From(reading, at).Silent.Count > 0)
+        {
+            output.WriteLine("  NOT WRITTEN: attempts on that instance are never recorded. Seeing none is not the same as nobody trying.");
+            output.WriteLine("  Remedy, by hand. WPShield never changes it.");
+            output.WriteLine("  " + SqlLoginAudit.Remedy);
+        }
+    }
+
+    private static string AuditingText(string auditing) => auditing switch
+    {
+        SqlLoginAudit.Failed => "failed logins only",
+        SqlLoginAudit.Both => "failed and successful logins",
+        SqlLoginAudit.Successful => "successful logins only",
+        SqlLoginAudit.Nothing => "none",
+        _ => "unknown"
+    };
+
+    /// <summary>The operator's own rules. Their addresses are the operator's to read; the console is theirs.</summary>
+    private static void Blocks(TextWriter output, HostFirewallBlocks? blocks, bool all)
+    {
+        if (blocks is null) return;
+        output.WriteLine("  Your rules: group WPShield, or a name that starts with WPShield. WPShield only reads them.");
+        output.WriteLine("  A rule limited to some ports blocks those ports only: the address can still reach the others.");
+        output.WriteLine();
+        if (blocks.Rules.Count == 0)
+        {
+            output.WriteLine("  None of your rules was found. A rule counts when its group is WPShield or its name starts with WPShield.");
+            return;
+        }
+        output.WriteLine($"  {"STATE",-9} {"PORTS",-18} {"ENTRIES",7}  NAME");
+        // Thousands of rules that each block one target would bury the few that need reading: those go first.
+        var rules = all || blocks.Rules.Count <= MaxRulesListed ? blocks.Rules : [.. blocks.Rules
+            .OrderBy(rule => rule is { Blocks: true, PortLimited: false, Unparsed: 0, Truncated: false, RemoteAddresses.Count: 1 }).Take(MaxRulesListed)];
+        foreach (var rule in rules)
+        {
+            var state = !rule.Enabled ? "disabled" : rule.Block ? "block" : "allow";
+            var ports = rule.PortLimited ? $"{ProtocolName(rule.Protocol)} {Text(rule.LocalPorts!)}" : "all";
+            output.WriteLine($"  {state,-9} {ports,-18} {rule.RemoteAddresses.Count,7}  {Text(rule.Name)}");
+            if (!rule.Blocks) output.WriteLine($"  {"",-9} not counted as a block: it is {(rule.Enabled ? "an allow rule" : "disabled")}.");
+            if (rule.ReviewBy is { } review) output.WriteLine($"  {"",-9} review by {review:yyyy-MM-dd}");
+            if (rule.Unparsed > 0)
+                output.WriteLine($"  {"",-9} entries WPShield cannot check: {rule.Unparsed}. What they cover is unknown, never nothing.");
+            if (rule.Truncated)
+                output.WriteLine($"  {"",-9} more entries than this snapshot keeps: what the rest cover is unknown.");
+            var shown = all ? rule.RemoteAddresses : rule.RemoteAddresses.Take(20).ToArray();
+            if (shown.Count > 0) output.WriteLine($"  {"",-9} {string.Join(", ", shown.Select(Text))}");
+            if (shown.Count < rule.RemoteAddresses.Count)
+                output.WriteLine($"  {"",-9} and {rule.RemoteAddresses.Count - shown.Count} more: wpshield host blocks --all");
+        }
+        if (rules.Count < blocks.Rules.Count)
+            output.WriteLine($"  and {blocks.Rules.Count - rules.Count} more rules: wpshield host blocks --all");
+    }
+
+    /// <summary>
+    /// Addresses your whole blocks cover that the evidence saw again afterwards (ADR 0014, amendment 7). It says "seen
+    /// again", never "failed": the reasons it can happen are named, and quiet is never offered as proof.
+    /// </summary>
+    private static void SeenAgain(TextWriter output, BlockFollowUp follow, bool all)
+    {
+        output.WriteLine();
+        output.WriteLine("  Seen again after your rules covered them (failed logons and IIS log requests, from the store):");
+        if (follow.State != OperatorBlockIndex.Read)
+        {
+            output.WriteLine($"  Not judged: the newest reading of your rules is {follow.State}. Only a complete reading from the last 45 minutes is judged.");
+            return;
+        }
+        output.WriteLine($"  Judged: {follow.Judged.Count} rule(s) that close every protocol, port and profile.");
+        if (follow.NotJudged.Count > 0)
+            output.WriteLine($"  Not judged: {follow.NotJudged.Count} rule(s) limited to some ports, protocols or profiles - the store does not record which local port an attempt reached.");
+        if (!follow.Followed)
+        {
+            output.WriteLine($"  Your rules have been read once so far{(follow.ReadAt is { } once ? ", at " + Time(once) : "")}. Seen again starts with " +
+                $"the next reading, within {(int)HostFacts.BlocksCadence.TotalMinutes} minutes.");
+            return;
+        }
+        if (follow.OldestReading is { } oldest && follow.ReadAt is { } read)
+            output.WriteLine($"  Readings of your rules kept from {Time(oldest)} to {Time(read)}. A rule older than the oldest reading shows as covered since at least then.");
+        if (follow.LogonGaps) output.WriteLine("  Failed logons were not recorded for part of that span: quiet there proves nothing.");
+        if (follow.WebGaps) output.WriteLine("  The IIS logs were not read for part of that span: quiet there proves nothing.");
+        output.WriteLine();
+        if (follow.Addresses.Count == 0)
+        {
+            output.WriteLine(follow.Truncated
+                ? "  More evidence than one answer reads, and none of the newest part read was covered: this says nothing about the rest."
+                : "  Nothing was seen again after your rules covered it. Quiet is not proof: an attacker may simply have stopped.");
+            return;
+        }
+        output.WriteLine($"  {"ADDRESS",-40} {"COVERED SINCE",-23} {"LOGONS",8} {"WEB",8}  RULE");
+        var shown = all ? follow.Addresses : follow.Addresses.Take(RowsShown).ToArray();
+        foreach (var seen in shown)
+        {
+            var since = (seen.SinceAtLeast ? ">= " : "") + Time(seen.Since);
+            output.WriteLine($"  {Text(seen.Address),-40} {since,-23} {Count(seen.Logons),8} {Count(seen.WebRequests),8}  {Text(seen.Rule)}");
+        }
+        if (shown.Count < follow.Addresses.Count)
+            output.WriteLine($"  and {follow.Addresses.Count - shown.Count} more: wpshield host blocks --all");
+        if (follow.Truncated) output.WriteLine($"  More addresses than one answer keeps: this list is a lower bound.");
+        output.WriteLine();
+        output.WriteLine("  Counts are lower bounds: an hour that straddles the cover time counts once. Seen again is not proof a rule failed.");
+        output.WriteLine("  Check: the firewall is on for the active profile, nothing changed the rule between readings, and the address");
+        output.WriteLine("  is not handed on by a gateway or proxy, whose own address is the one the firewall sees.");
+
+        static string Count(long value) => value == 0 ? "-" : ">= " + value.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static JsonObject SeenAgainJson(BlockFollowUp follow) => new()
+    {
+        ["state"] = follow.State,
+        ["reason"] = follow.Reason,
+        ["readAt"] = follow.ReadAt,
+        ["oldestReading"] = follow.OldestReading,
+        ["followed"] = follow.Followed,
+        ["judgedRules"] = follow.Judged.Count,
+        ["notJudgedRules"] = follow.NotJudged.Count,
+        ["logonGaps"] = follow.LogonGaps,
+        ["webGaps"] = follow.WebGaps,
+        ["truncated"] = follow.Truncated,
+        ["countsAreLowerBounds"] = true,
+        ["addresses"] = new JsonArray([.. follow.Addresses.Select(s => (JsonNode)new JsonObject
+        {
+            ["address"] = s.Address,
+            ["rule"] = s.Rule,
+            ["coveredSince"] = s.Since,
+            ["coveredSinceAtLeast"] = s.SinceAtLeast,
+            ["logons"] = s.Logons,
+            ["lastLogon"] = s.LastLogon,
+            ["webRequests"] = s.WebRequests,
+            ["lastWeb"] = s.LastWeb
+        })])
+    };
+
+    private static string ProtocolName(int protocol) => protocol switch
+    {
+        6 => "TCP",
+        17 => "UDP",
+        256 => "any",
+        _ => "protocol " + protocol.ToString(CultureInfo.InvariantCulture)
+    };
+
+    private static void Sessions(TextWriter output, HostSessions? sessions, LogonsAfterFailures? checks)
     {
         if (sessions is null) return;
         output.WriteLine("  Current sessions:");
@@ -546,8 +748,39 @@ internal static class HostCommand
             output.WriteLine($"    {session.SessionId,-4} {session.State,-13} {Text(session.User)}  {(session.LogonTime is { } t ? "since " + Time(t) : "")}");
         output.WriteLine();
         output.WriteLine("  RDP logons and reconnections, last 7 days (address from LocalSessionManager):");
+        var checkOf = checks?.Logons.ToLookup(c => c.Logon);
         foreach (var logon in sessions.Recent.Take(RowsShown))
-            output.WriteLine($"    {Time(logon.At)}  {logon.Kind,-9}  {Text(logon.User)}  {logon.Address ?? "local"}");
+        {
+            var mark = checkOf?[logon].FirstOrDefault() switch
+            {
+                { AfterFailures: true } check => $"  AFTER {check.Failures:N0} FAILURES",
+                { Unknown: true } => "  failures before: not recorded",
+                _ => ""
+            };
+            output.WriteLine($"    {Time(logon.At)}  {logon.Kind,-9}  {Text(logon.User)}  {logon.Address ?? "local"}{mark}");
+        }
+        if (checks is null) return;
+        output.WriteLine();
+        var rule = $"{LogonsAfterFailures.Threshold} or more failed Windows logons from the same address in the {LogonsAfterFailures.Window.TotalHours:0} hours before";
+        var after = checks.After;
+        if (after.Count > 0)
+        {
+            output.WriteLine($"  Logons after failures ({rule}): {after.Count}. Somebody may have guessed a password.");
+            output.WriteLine("    Was it you? If not, change that account's password and look at what changed since: wpshield host inventory accounts | services | tasks.");
+            output.WriteLine("    Blocking the address is not enough: it already got in.");
+        }
+        else if (checks.Complete)
+        {
+            output.WriteLine($"  Logons after failures ({rule}): none.");
+        }
+        else
+        {
+            var unknown = checks.Logons.Count(l => l.Unknown);
+            output.WriteLine($"  Logons after failures ({rule}): unknown. " + (unknown > 0
+                ? $"{unknown} logon(s) could not be checked: failed logons were not recorded for the whole day before them."
+                : "The Remote Desktop logons were not read whole or are not current."));
+        }
+        output.WriteLine("    It matches the address, not the account, and does not see failures from another address.");
     }
 
     private static void Inventory(TextWriter output, HostFactReading reading, IReadOnlyList<InventoryChangeRecord>? changes, bool all)
@@ -628,8 +861,32 @@ internal static class HostCommand
         };
         if (queries is not null && (section is null or "health"))
             document["restarts"] = Restarts(queries.Restarts(at - HostFacts.RestartWindow, at.AddSeconds(1)));
+        if (queries is not null && section == "blocks")
+            document["seenAgain"] = SeenAgainJson(queries.BlocksFollowUp(at));
+        if (queries is not null && section == "sessions")
+            document["afterFailures"] = AfterFailuresJson(queries.AfterFailures(snapshots.FirstOrDefault(), at));
         return document;
     }
+
+    private static JsonObject AfterFailuresJson(LogonsAfterFailures checks) => new()
+    {
+        ["state"] = checks.State,
+        ["threshold"] = LogonsAfterFailures.Threshold,
+        ["windowHours"] = LogonsAfterFailures.Window.TotalHours,
+        ["complete"] = checks.Complete,
+        ["truncated"] = checks.Truncated,
+        ["logons"] = new JsonArray([.. checks.Logons.Select(c => (JsonNode)new JsonObject
+        {
+            ["at"] = c.Logon.At,
+            ["kind"] = c.Logon.Kind,
+            ["user"] = c.Logon.User,
+            ["address"] = c.Address,
+            ["failuresBefore"] = c.Failures,
+            ["firstFailure"] = c.FirstFailure,
+            ["recorded"] = c.Recorded,
+            ["afterFailures"] = c.Unknown ? null : c.AfterFailures
+        })])
+    };
 
     private static JsonArray Restarts(IReadOnlyList<HostRestart> restarts) =>
         new([.. restarts.Select(r => (JsonNode)new JsonObject

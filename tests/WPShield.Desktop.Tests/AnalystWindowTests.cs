@@ -466,6 +466,57 @@ public sealed class AnalystWindowTests
                 paragraph => new TextRange(paragraph.ContentStart, paragraph.ContentEnd).Text.Trim().Length == 0);
         });
 
+    /// <summary>
+    /// The shape that broke: eight columns, the last one the longest. At the width the operator used, every cell fits
+    /// on one line; at the narrowest window, every column keeps some width and the last is not starved again. The
+    /// window's content is laid out at a fixed width, as the screenshot tool does: a window cannot be wider than the
+    /// screen it is on, and a CI runner's screen is smaller than the operator's.
+    /// </summary>
+    [Fact]
+    public Task AnEightColumnTableGivesEveryColumnItsWordsAndTheLastOneItsRoom() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            const string source = """
+                ## Hallazgos
+                | Dirección | Red /24 | Fallidos | Inexistentes | Cuentas | Primera | Última | Decisión (Monitor) |
+                |---|---|---|---|---|---|---|---|
+                | 203.0.113.242 | 203.0.113.0/24 | 3102 | 0 | 1 | 2026-12-07T07:10:31Z | 2026-12-07T08:42:20Z | would-block 07:11:06Z (60 min) y 08:11:32Z (2 h por repetición) |
+                | 198.51.100.247 | 198.51.100.0/24 | 89 | 0 | 1 | 2026-12-07T10:35:27Z | 2026-12-07T10:41:36Z | would-block 10:41:00Z (60 min) |
+                | 192.0.2.36 | 192.0.2.0/24 | 12 | 12 | 2 | 2026-12-07T11:32:12Z | 2026-12-07T16:55:31Z | ninguna |
+                """;
+            using var fixture = new Fixture { Key = TestKey };
+            fixture.Enable();
+            fixture.Set(AnalystSettings.Language, "\"es\"");
+            fixture.Provider = SimulatedProvider.Scripted(SimulatedProvider.Turn("end_turn", source.ReplaceLineEndings("\n")));
+            using var window = fixture.Window(spanish: true);
+            var view = window.Value;
+            var content = (UIElement)view.Content;
+            view.Content = null;
+            var surface = new Border { Child = content, Width = 1720, Height = 1000 };
+            view.Content = new Canvas { Children = { surface } };
+            await view.LoadAsync();
+            await FirstTurn(view);
+            await Layout(view);
+
+            var reader = Descendants<RichTextBox>(view.Transcript).First();
+            Assert.True(reader.ActualWidth > 1000, $"the reader is {reader.ActualWidth} wide");
+            var table = Assert.Single(reader.Document.Blocks.OfType<Table>());
+            var needs = Assert.IsType<AnswerTableLayout.Source>(table.Tag)
+                .Measure(reader.Document.FontFamily, reader.Document.FontSize, VisualTreeHelper.GetDpi(reader).PixelsPerDip);
+            Assert.All(table.Columns, column => Assert.True(column.Width.IsAbsolute, $"{column.Width}"));
+            for (var i = 0; i < needs.Length; i++)
+                Assert.True(table.Columns[i].Width.Value >= Math.Floor(needs[i].Preferred),
+                    $"column {i}: {table.Columns[i].Width.Value} < {needs[i].Preferred}");
+            Assert.True(table.Columns.Sum(column => column.Width.Value) <= reader.ActualWidth, "the table is wider than its reader");
+
+            surface.Width = view.MinWidth;
+            await Layout(view);
+            Assert.All(table.Columns, column => Assert.True(column.Width.IsAbsolute && column.Width.Value >= 1, $"{column.Width}"));
+            Assert.True(table.Columns.Sum(column => column.Width.Value) <= reader.ActualWidth, "the narrow table is wider than its reader");
+            Assert.True(table.Columns[^1].Width.Value > table.Columns.Min(column => column.Width.Value),
+                "the last column is the narrowest again");
+        });
+
     [Theory]
     [InlineData("2026-11-23T12:42:00Z", "2026-11-23 12:42 UTC")]
     [InlineData("2026-11-23T12:42:07.5Z", "2026-11-23 12:42 UTC")]
@@ -702,6 +753,66 @@ public sealed class AnalystWindowTests
             finally { owner.Close(); }
         });
 
+    /// <summary>The right-click on a local port: the exposure guide is chosen, and nothing leaves until Send.</summary>
+    [Fact]
+    public Task OpeningWithAGuideChoosesItAndWaitsForSend() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            using var fixture = new Fixture { Key = TestKey };
+            fixture.Enable();
+            var owner = new Window();
+            owner.Show();
+            try
+            {
+                AnalystWindow? view = null;
+                AnalystWindow.Open(owner, null, "host-health", () => view = fixture.Create());
+                Assert.NotNull(view);
+                await view.LoadAsync();
+                Assert.True(Chip(view, "host-health").IsChecked);
+                Assert.StartsWith("Using the host facts:", view.FreeBox.Text, StringComparison.Ordinal);
+                Assert.False(view.SendButton.IsEnabled);
+                Assert.Empty(fixture.Provider.Started);
+
+                // A second right-click on a source brings the same window forward with that source.
+                AnalystWindow.Open(owner, "203.0.113.7", null, () => throw new InvalidOperationException("A second window."));
+                await view.PreviewReady;
+                Assert.True(Chip(view, "investigate-target").IsChecked);
+                Assert.Equal("203.0.113.7", view.TargetBox.Text);
+
+                // And one on a site of the attack map, with that site and the map's range.
+                AnalystWindow.Open(owner, null, "site-attacks", () => throw new InvalidOperationException("A second window."), (7, "7d"));
+                await view.PreviewReady;
+                Assert.True(Chip(view, "site-attacks").IsChecked);
+                Assert.StartsWith("For IIS site 7, over the last 7d:", view.FreeBox.Text, StringComparison.Ordinal);
+                Assert.Empty(fixture.Provider.Started);
+            }
+            finally { owner.Close(); }
+        });
+
+    /// <summary>The attack map hands over its own range, so the question is about what the operator was looking at.</summary>
+    [Fact]
+    public Task OpeningFromASiteKeepsTheMapsRangeInANewWindow() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            Assert.Equal(AnalystQuestions.Ranges, Enum.GetValues<AttackRange>().Select(StoredAttackBoard.Name));
+            using var fixture = new Fixture { Key = TestKey };
+            fixture.Enable();
+            var owner = new Window();
+            owner.Show();
+            try
+            {
+                AnalystWindow? view = null;
+                AnalystWindow.Open(owner, null, "site-attacks", () => view = fixture.Create(), (7, StoredAttackBoard.Name(AttackRange.Month)));
+                Assert.NotNull(view);
+                await view.LoadAsync();
+                Assert.True(Chip(view, "site-attacks").IsChecked);
+                Assert.Equal(("7", "30d"), (view.SiteBox.Text, (string)view.Ranges.SelectedItem));
+                Assert.StartsWith("For IIS site 7, over the last 30d:", view.FreeBox.Text, StringComparison.Ordinal);
+                Assert.Empty(fixture.Provider.Started);
+            }
+            finally { owner.Close(); }
+        });
+
     [Fact]
     public Task LegacyDigestsAppearAsOneTurnAndReadingDoesNotMigrateTheStore() =>
         DesktopDispatcher.RunAsync(async () =>
@@ -748,6 +859,30 @@ public sealed class AnalystWindowTests
             Assert.Single(view.ConversationsGrid.Items.Cast<object>());
             var turn = Assert.IsType<AnalystChatTurn>(Assert.Single(view.Transcript.Items.Cast<object>()));
             Assert.Equal("An older opinion.", turn.Answer);
+        });
+
+    /// <summary>A daily review without its readings says so in the chat, its footer, the list and a copy (ADR 0010, amendment 15).</summary>
+    [Fact]
+    public Task ADailyReviewWithoutItsReadingsSaysSoEverywhereItIsShown() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            using var fixture = new Fixture { Key = TestKey };
+            fixture.Enable();
+            var id = fixture.AddUnreadDailyReview("| Open ports | FINE |");
+            using var window = fixture.Window();
+            var view = window.Value;
+            await view.LoadAsync();
+            await view.SelectConversationAsync(id);
+            await Layout(view);
+
+            var turn = Assert.IsType<AnalystChatTurn>(Assert.Single(view.Transcript.Items.Cast<object>()));
+            Assert.True(turn.IsPartial);
+            Assert.StartsWith("DAILY REVIEW NOT FULLY READ. This notice is from WPShield, not from the model.", turn.Partial, StringComparison.Ordinal);
+            Assert.Contains("completed, readings missing", turn.Footer, StringComparison.Ordinal);
+            Assert.Contains(Descendants<TextBlock>(view.ConversationsGrid), block => block.Text.Contains("readings missing", StringComparison.Ordinal));
+
+            Click(Assert.Single(Descendants<Button>(view.Transcript), button => Equals(button.Content, "Copy answer")));
+            Assert.StartsWith(ReportRenderer.Label(false) + Environment.NewLine + "DAILY REVIEW NOT FULLY READ", fixture.Clipboard, StringComparison.Ordinal);
         });
 
     [Theory]
@@ -896,6 +1031,15 @@ public sealed class AnalystWindowTests
             Set(AnalystSettings.Enabled, "true");
             Set(AnalystSettings.Provider, "\"relay\"");
             Set(AnalystSettings.RelayUrl, "\"https://relay.example\"");
+        }
+
+        /// <summary>A completed daily review that made none of its readings, as a model that skipped them would leave it.</summary>
+        public long AddUnreadDailyReview(string answer)
+        {
+            using var store = AnalystReportStore.Open(ReportPath);
+            var report = store.Begin(new(Clock.Now, "simulated", false, "simulated", AnalystRole.Daily, "24h", null, "en"));
+            store.Finish(report, new(Clock.Now, ReportStatus.Completed, Text: answer));
+            return store.Get(report)!.ConversationId;
         }
 
         public long AddReport(string question, string answer, long? id = null)

@@ -1,5 +1,6 @@
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.ServiceProcess;
 using WPShield.Cli.Install;
 using WPShield.Cli.Preflight;
 
@@ -252,18 +253,158 @@ public sealed class InstallerTests
 
         Assert.Contains(environment.Lines, line => line.Contains(
             @"([System.Security.Principal.NTAccount]'NT SERVICE\WPShield').Translate([System.Security.Principal.SecurityIdentifier]).Value", StringComparison.Ordinal));
-        var grants = environment.Lines.Select(line => line.Trim()).Where(line => line.StartsWith("icacls ", StringComparison.Ordinal)).ToArray();
-        Assert.Equal([
-            """icacls "$env:windir\System32\inetsrv\config\applicationHost.config" /grant ("*{0}:R" -f $wpshieldServiceSid)""",
-            """icacls "$env:windir\System32\inetsrv\config\redirection.config" /grant ("*{0}:R" -f $wpshieldServiceSid)""",
-            """icacls $wpshieldSiteLogFolder /grant ("*{0}:(OI)(CI)RX" -f $wpshieldServiceSid)"""
-        ], grants);
+        var printed = environment.Lines.Select(line => line.Trim()).ToArray();
+        var first = Array.IndexOf(printed, IisReadGrants.Commands[0]);
+        Assert.Equal(IisReadGrants.Commands, printed.Skip(first).Take(IisReadGrants.Commands.Count));
         if (dryRun)
             Assert.Empty(environment.Mutations);
         else
             Assert.Equal(3, environment.Rights.Count);
         Assert.DoesNotContain(environment.Mutations, action => action.Contains("IISLogs", StringComparison.OrdinalIgnoreCase)
             || action.Contains("inetsrv", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// The guide's copy of the block is the one an operator reads first. It named two files and not the folder for a while,
+    /// and IIS never answered the service with those two alone.
+    /// </summary>
+    [Theory]
+    [InlineData("docs/en/deployment.md")]
+    [InlineData("docs/es/despliegue.md")]
+    public void TheGuidesCarryTheSameGrantsTheInstallerPrints(string guide)
+    {
+        var text = File.ReadAllText(Path.Combine(RepositoryRoot(), guide.Replace('/', Path.DirectorySeparatorChar))).ReplaceLineEndings("\n");
+
+        Assert.Contains(string.Join('\n', IisReadGrants.Commands), text, StringComparison.Ordinal);
+    }
+
+    // =============================================================================================
+    //  Over a service that is already there.
+    // =============================================================================================
+
+    /// <summary>A disabled service refuses to start, so an install over one ended with nothing recording.</summary>
+    [Theory]
+    [InlineData(ServiceStartMode.Disabled, true)]
+    [InlineData(ServiceStartMode.Manual, true)]
+    [InlineData(ServiceStartMode.Automatic, false)]
+    public void AnUpgradeMakesTheServiceStartWithWindows(ServiceStartMode before, bool set)
+    {
+        var environment = Ready();
+        environment.ServiceInstalled = true;
+        environment.StartMode = before;
+
+        Install(environment);
+
+        Assert.Equal(set, environment.Mutations.Contains("SetServiceStartsWithWindows"));
+        Assert.Equal(set, environment.Lines.Any(line => line.Contains($"it was {before}", StringComparison.Ordinal)));
+        Assert.DoesNotContain("CreateService", environment.Mutations);
+        // Anything that can fail between registering the service and restricting the directories leaves them open.
+        if (set)
+            Assert.True(environment.Mutations.IndexOf("SetServiceStartsWithWindows") >
+                environment.Mutations.FindLastIndex(m => m.StartsWith("HardenDirectory", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void ANewServiceIsCreatedStartingWithWindows()
+    {
+        var environment = Ready();
+
+        Install(environment);
+
+        Assert.Contains("CreateService", environment.Mutations);
+        Assert.DoesNotContain("SetServiceStartsWithWindows", environment.Mutations);
+    }
+
+    /// <summary>The operator's configuration names the sites and their private ports, and nothing else holds it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AConfigurationThatIsReplacedIsKeptFirst(bool carriedByTheBuild)
+    {
+        var environment = Ready();
+        var installed = Path.Combine(Installer.DefaultInstallPath, Installer.OverlayFileName);
+        var given = carriedByTheBuild ? Path.Combine(Source, Installer.OverlayFileName) : @"C:\staging\config.json";
+        environment.Files.UnionWith([installed, given]);
+
+        Install(environment, o => o with { ConfigurationPath = carriedByTheBuild ? null : given });
+
+        var kept = Assert.Single(environment.Mutations, m => m.StartsWith($"CopyFile:{installed}.", StringComparison.Ordinal));
+        Assert.EndsWith(".bak", kept, StringComparison.Ordinal);
+        Assert.True(environment.Mutations.IndexOf(kept) < environment.Mutations.IndexOf("CopyTree"));
+        Assert.Contains(environment.Lines, line => line.Contains("is kept as", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void NoCopyIsKeptOfAConfigurationThatStaysOrWasNotThere(bool there, bool same)
+    {
+        var environment = Ready();
+        var installed = Path.Combine(Installer.DefaultInstallPath, Installer.OverlayFileName);
+        environment.Files.Add(@"C:\staging\config.json");
+        if (there) environment.Files.Add(installed);
+        if (same) environment.Same.Add((installed, @"C:\staging\config.json"));
+
+        Install(environment, o => o with { ConfigurationPath = @"C:\staging\config.json" });
+
+        Assert.DoesNotContain(environment.Mutations, m => m.EndsWith(".bak", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(Source)]
+    [InlineData(Source + @"\installed")]
+    public void ABuildIsNotInstalledIntoItself(string installPath)
+    {
+        var environment = Ready();
+
+        var exception = Assert.Throws<CliArgumentException>(() => Install(environment, o => o with { InstallPath = installPath }));
+
+        Assert.Contains("Nothing was changed", exception.Message, StringComparison.Ordinal);
+        Assert.Empty(environment.Mutations);
+    }
+
+    // =============================================================================================
+    //  The paths an operator types.
+    // =============================================================================================
+
+    [Fact]
+    public void ATypedPathIsTheWholePathWithNothingAtTheEnd()
+    {
+        Assert.Equal(Path.TrimEndingDirectorySeparator(Environment.CurrentDirectory), InstallCommand.FullPath("--path", "."));
+        Assert.Equal(@"C:\staging\wpshield", InstallCommand.FullPath("--path", @"C:\staging\wpshield\"));
+        Assert.Equal(@"C:\staging\wpshield", InstallCommand.FullPath("--path", @"C:\staging\other\..\wpshield\\"));
+        Assert.Throws<CliArgumentException>(() => InstallCommand.FullPath("--path", "C:\\a\0b"));
+    }
+
+    /// <summary>
+    /// The copy used to replace the source's text inside each path. With a source ending in a separator every file landed
+    /// beside the installation folder, and with "." every dot of every name was replaced.
+    /// </summary>
+    [Fact]
+    public void EveryFileOfTheBuildLandsAtTheSamePlaceInsideTheInstallation()
+    {
+        var root = Directory.CreateTempSubdirectory("wpshield-copy-").FullName;
+        try
+        {
+            var source = Directory.CreateDirectory(Path.Combine(root, "build.1")).FullName;
+            var destination = Path.Combine(root, "installed");
+            Directory.CreateDirectory(Path.Combine(source, "runtimes", "win.x64"));
+            File.WriteAllText(Path.Combine(source, "WPShield.Gateway.exe"), "synthetic");
+            File.WriteAllText(Path.Combine(source, "runtimes", "win.x64", "a.b.dll"), "synthetic");
+            Directory.CreateDirectory(destination);
+
+            new InstallEnvironment(TextWriter.Null).CopyTree(source + Path.DirectorySeparatorChar, destination);
+
+            Assert.Equal(["WPShield.Gateway.exe", Path.Combine("runtimes", "win.x64", "a.b.dll")],
+                Directory.GetFiles(destination, "*", SearchOption.AllDirectories)
+                    .Select(file => Path.GetRelativePath(destination, file)).Order(StringComparer.Ordinal));
+            Assert.Equal(["build.1", "installed"], Directory.GetDirectories(root).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+            Assert.Empty(Directory.GetFiles(root));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]
@@ -429,6 +570,13 @@ public sealed class InstallerTests
     //  Helpers.
     // =============================================================================================
 
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "WPShield.slnx"))) directory = directory.Parent;
+        return directory?.FullName ?? throw new InvalidOperationException("The repository root was not found above the tests.");
+    }
+
     private static void Install(FakeEnvironment environment, Func<InstallOptions, InstallOptions>? adjust = null)
     {
         var options = new InstallOptions { SourcePath = Source };
@@ -459,6 +607,11 @@ public sealed class InstallerTests
         /// <summary>A fresh host has none; the uninstall tests turn it on.</summary>
         public bool ServiceInstalled { get; set; }
 
+        public ServiceStartMode? StartMode { get; set; } = ServiceStartMode.Automatic;
+
+        /// <summary>Pairs of files that hold the same bytes.</summary>
+        public HashSet<(string, string)> Same { get; } = [];
+
         public List<string> Mutations { get; } = [];
         public List<string> Lines { get; } = [];
         public HashSet<string> Files { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -479,6 +632,7 @@ public sealed class InstallerTests
 
         public void CopyTree(string source, string destination) => Mutations.Add("CopyTree");
         public void CopyFile(string source, string destination) => Mutations.Add($"CopyFile:{destination}");
+        public bool SameContents(string left, string right) => Same.Contains((left, right));
         public int CountFiles(string path) => 350;
         public void DeleteDirectory(string path) => Mutations.Add($"DeleteDirectory:{path}");
         public void SetLogDirectory(string settingsFile, string logDirectory) => Mutations.Add("SetLogDirectory");
@@ -492,7 +646,7 @@ public sealed class InstallerTests
         public IReadOnlyList<string> BroadAccess(string path) => [];
 
         public InstalledService? QueryService(string name) =>
-            ServiceInstalled ? new InstalledService("Stopped", @"NT SERVICE\WPShield", null) : null;
+            ServiceInstalled ? new InstalledService("Stopped", @"NT SERVICE\WPShield", null, StartMode) : null;
 
         public void StopService(string name) => Mutations.Add("StopService");
         public void StartService(string name) => Mutations.Add("StartService");
@@ -501,6 +655,7 @@ public sealed class InstallerTests
         public void SetServiceBinaryPath(string a, string b) => Mutations.Add("SetServiceBinaryPath");
         public void EnableServiceSid(string name) => Mutations.Add("EnableServiceSid");
         public void SetServiceIdentity(string a, string b) => Mutations.Add("SetServiceIdentity");
+        public void SetServiceStartsWithWindows(string name) => Mutations.Add("SetServiceStartsWithWindows");
         public void ConfigureServiceRecovery(string name) => Mutations.Add("ConfigureServiceRecovery");
 
         public SecurityIdentifier ResolveServiceSid(string name) =>

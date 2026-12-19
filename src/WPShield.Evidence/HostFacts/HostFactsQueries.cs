@@ -28,6 +28,12 @@ public sealed class HostFactsQueries
     public HostFactsQueries(EvidenceStore store) => this.store = store ?? throw new ArgumentNullException(nameof(store));
 
     /// <summary>The newest snapshot of one fact (and inventory kind), or <see langword="null"/> when none was ever taken.</summary>
+    /// <summary>The addresses the operator's whole blocks cover that the evidence saw again afterwards (ADR 0014, amendment 7).</summary>
+    public BlockFollowUp BlocksFollowUp(DateTimeOffset now) => BlockFollowUp.Read(store, now);
+
+    /// <summary>Which Remote Desktop logons of a reading came from an address that failed many times the day before (ADR 0013, amendment 3).</summary>
+    public LogonsAfterFailures AfterFailures(HostFactReading? sessions, DateTimeOffset now) => LogonsAfterFailures.Read(store, sessions, now);
+
     public HostFactReading? Latest(string fact, string? kind = null)
     {
         if (!HostFacts.IsFact(fact)) throw new ArgumentException($"Unknown host fact '{fact}'.", nameof(fact));
@@ -179,7 +185,8 @@ public sealed class HostFactsQueries
     }
 
     /// <summary>
-    /// The distinct account names attempted since a time, from the detailed failed logons. They are
+    /// The distinct account names attempted since a time, from the detailed failed logons - Windows logons and SQL
+    /// Server logins alike, since a local full name tried as either says the same about who is trying. They are
     /// attacker-chosen text, already cleaned when stored; the collector compares them with local full names in
     /// memory for the full-name indicator and keeps only the count.
     /// </summary>

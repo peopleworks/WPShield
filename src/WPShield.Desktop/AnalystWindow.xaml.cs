@@ -115,28 +115,46 @@ public partial class AnalystWindow : Window
         UpdateCounter();
     }
 
-    internal static void Open(Window owner, bool spanish, string? target = null) =>
-        Open(owner, target, () =>
+    /// <summary>
+    /// Opens the analyst, or brings it forward, with the guided analysis <paramref name="guide"/> chosen, or with
+    /// "Investigate a source" and <paramref name="target"/> filled in. <paramref name="site"/> fills the IIS site and
+    /// the range of a guide that asks about one site. Nothing is sent until the operator presses Send.
+    /// </summary>
+    internal static void Open(Window owner, bool spanish, string? target = null, string? guide = null, (long Id, string Range)? site = null) =>
+        Open(owner, target, guide, () =>
         {
             var host = AnalystHost.System;
             return new AnalystWindow(spanish, new AnalystService(host, host.DefaultStore),
                 createKeySettings: () => new SettingsWindow(spanish, AnalystSettings.Provider));
-        });
+        }, site);
 
-    internal static void Open(Window owner, string? target, Func<AnalystWindow> create)
+    internal static void Open(Window owner, string? target, Func<AnalystWindow> create) => Open(owner, target, null, create);
+
+    internal static void Open(Window owner, string? target, string? guide, Func<AnalystWindow> create, (long Id, string Range)? site = null)
     {
         if (active is { closed: true }) return;
         if (active is null)
         {
             active = create();
             active.Owner = owner;
-            if (target is not null) active.SelectTarget(target);
+            active.Select(target, guide, site);
             active.Show();
             return;
         }
-        if (target is not null && active.operation is null) active.SelectTarget(target);
+        if (active.operation is null) active.Select(target, guide, site);
         if (active.WindowState == WindowState.Minimized) active.WindowState = WindowState.Normal;
         active.Activate();
+    }
+
+    private void Select(string? target, string? guide, (long Id, string Range)? site)
+    {
+        if (site is { } chosenSite)
+        {
+            SiteBox.Text = chosenSite.Id.ToString(CultureInfo.InvariantCulture);
+            Ranges.SelectedItem = chosenSite.Range;
+        }
+        if (target is not null) SelectTarget(target);
+        else if (guide is not null && AnalystQuestions.Catalog.FirstOrDefault(item => item.Id == guide) is { } chosen) SelectTemplate(chosen);
     }
 
     private void SelectTarget(string target)
@@ -308,7 +326,7 @@ public partial class AnalystWindow : Window
             var title = summary.FirstQuestion is { Length: > 0 } question ? text.Line(question, 80)
                 : text.Role((summary.Id == selected ? reports : service.Turns(summary.Id)).FirstOrDefault()?.Role);
             var utc = summary.Started.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
-            var outcome = text.Status(summary.LatestStatus);
+            var outcome = text.Status(summary.LatestStatus) + (summary.MissingReadings ? L(", readings missing", ", faltan lecturas") : "");
             var detail = L($"{utc} · {summary.TurnCount} turn(s) · {outcome}", $"{utc} · {summary.TurnCount} turno(s) · {outcome}");
             if (summary.EarlierTurnsRemoved) detail += L(" · earlier turns removed", " · turnos anteriores eliminados");
             return new ConversationRow(summary.Id, title, detail, summary.EarlierTurnsRemoved);

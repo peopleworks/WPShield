@@ -41,6 +41,12 @@
       and stdout belongs to the protocol. Nothing here opens a socket.
     -->
     <PackageReference Include="ModelContextProtocol" />
+    <!--
+      The mail signal of ADR 0017. It sends, never reads: no reply, link or message that arrives is ever an order. Only
+      Notify/MailSender.cs names the SMTP client, and a test says so.
+    -->
+    <PackageReference Include="MailKit" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
   </ItemGroup>
 
   <ItemGroup>

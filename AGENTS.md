@@ -34,6 +34,49 @@ Before modifying code:
   automatically", which was already not literally true: `wpshield install` creates the WPShield
   service, sets its identity and rewrites two directories' ACLs, and always did. What the old line
   was protecting was never the list - it was the sixty-five other applications on a shared host.
+
+  **One exception for firewall rules, and only from the desktop**
+  ([ADR 0015](docs/en/adr/0015-blocking-from-the-desktop.md)): the operator picks an address, a /24 or a
+  /64 and confirms it, and WPShield creates or removes the one inbound block rule named after it, in group
+  `WPShield`. It never edits a rule, so a block rule can never be left without an address and block
+  everybody. It checks the allow-list, this host and open Remote Desktop sessions live, when the
+  confirmation opens and again when it is confirmed, and refuses when one cannot be read. It reads the rule
+  back and removes it unless it is exactly the one asked for. How many rules WPShield can keep to mark its
+  tables never refuses a block (amendment 2). Only `FirewallRules.cs` in the desktop writes, and a test fails
+  if the service, the CLI, the MCP server or the analyst ever names it. No test writes to the firewall of a
+  developer's computer or a server.
+
+  **The same exception covers one list** (ADR 0015, amendment 1): on a confirmation that shows who enters and
+  who leaves, the desktop replaces `WPShield web`, inbound TCP 80 and 443 only, with the web block list.
+  Windows keeps an empty address list as "everybody", so the rule is never refilled: the new one is built and
+  checked outside the policy, then the old one is removed, and the new one is added and read back. A failure
+  leaves the sites open or the earlier list back. Never reorder those steps, and never write an unchecked list.
+
+  **One confirmation can turn on the refresh of that list, and only of that list** ([ADR 0016](docs/en/adr/0016-automatic-blocking.md),
+  stage 1): the open desktop then applies it every 15 minutes with the same code, and so does one run of
+  `WPShield.Desktop.exe --refresh-web-list` from a scheduled task as SYSTEM (amendment 1). The operator creates that task by
+  hand from the line the confirmation shows; WPShield never creates, changes or removes a task, and a scan says so. The line
+  is shown, and every run goes on, only when nobody but administrators can change the program, its folder and every folder
+  above it, read by SID; the run decides before WPF starts and answers with an exit code. Nobody is looking, so whatever the
+  confirmation would show as a warning writes nothing instead: an unreadable fact, a rule that is missing or was changed
+  by hand, no log being read, more than 200 new addresses. `proposals.web_auto` is turned on only by that confirmation
+  (`SettingDefinition.Confirmation`) and off from anywhere. The refresher is handed one function, never the writer, and only
+  `App` and the scheduled run's entry point start it: no window, test or tool may make one. On is not working: only the
+  command center says that the open desktop's refresh works, and only Task Scheduler's last result says how the task's last
+  run ended; WPShield stores nothing about it.
+- **One channel leaves the server, and it carries a bare signal** ([ADR 0017](docs/en/adr/0017-a-bare-signal-by-mail.md)).
+  `wpshield notify` mails kinds, counts and UTC times through the operator's own mail server, from a scheduled task as
+  SYSTEM that the operator creates from the line `notify task` prints, only over a folder nobody but administrators can
+  change. A mail never carries an address, an account, a host or site name, a path, a rule, a weakness, the analyst's
+  review or a link, and its headers never name the computer; a test seeds markers in the store and searches the mail. It
+  sends and never reads: nothing that arrives is an order, and no reply reader or chat bot joins it without a decision of
+  its own. TLS only - 465 from the first byte, otherwise STARTTLS or refused before the password - with the certificate
+  checked, revocation included, and never skipped. The password lives only in `%ProgramData%\WPShield\notify`, encrypted
+  for the machine in a folder replaced to SYSTEM and Administrators: every run checks that nobody else can read or change
+  it before reading, setup never takes over a link or a folder somebody else made, and it is never a setting, never in the
+  store, never an argument and never logged. Only `Notify/MailSender.cs` names the mail client and only
+  `Notify/MailVault.cs` names DPAPI, and a test says so. At most 4 mails an hour and 24 a day; a signal the limit holds back
+  is late, never lost. No test sends a mail: loopback fakes and `.example` addresses only.
 - Never log credentials, cookies, authorization headers, nonces, tokens, full query strings, or complete request bodies.
 - Reject unknown hosts; do not configure a default backend.
 - Remove the whole untrusted forwarding set, not only `X-Forwarded-For`, `-Proto` and `-Host`. It
@@ -173,7 +216,9 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
   (SYSTEM, Administrators, the service SID, by SID); a directory created by the writer would inherit
   `ProgramData`, which every local user can read.
 - **History, never the source of a block.** Nothing restores blocks from `decisions` or feeds stored
-  history to the decision engine at start. ADR 0006's process-lifetime guarantee depends on it.
+  history to the decision engine at start. ADR 0006's process-lifetime guarantee depends on it. The one exception is
+  outside the engine: the web block list is built from the stored findings of the last `proposals.web_days`, and the
+  desktop can apply it by itself (ADR 0016, stage 1).
 - **Never stored: request bodies, query strings, cookies, authorization headers, nonces, tokens,
   passwords, file contents.** No public entry point of the assembly accepts a `Stream` or raw bytes, and
   a test enforces it. Account names, subjects and event details are attacker-chosen text: cleaned with
@@ -197,13 +242,34 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
 - **The IIS log sensor (ADR 0011) never reads the query string, the referer or the user name of a
   request.** Those W3C columns are skipped by position before any string exists for them, and a test
   puts markers in them and searches the database files, the log output and every reader answer. Only
-  the normalized path is stored, never the logged stem. Its observations (`WEB-OBS-*`) are evidence
+  the normalized path is stored, never the logged stem. **A failing request outside the findings leaves a
+  `RoutePattern`, never a path** (amendment 3): an allow-list of what may stay, with every other segment
+  replaced. Never turn it into a list of what to remove, and never store the route of a request that
+  succeeded. A name or a letters-only code still reads like a word: say so wherever routes are described. A reader shows such counts as minimums, with what they leave out. Schema 4 added its tables. Its observations (`WEB-OBS-*`) are evidence
   only: no score, never a rule, and nothing from web evidence reaches the decision engine until an
   amendment to ADR 0009 says so.
+- **The SQL Server sensor (ADR 0009, amendment 3) never stores the reason text of an 18456.** SQL
+  Server writes the database the client asked for into it; only an exact English phrase becomes a
+  code. It reads logins from the network only, never one from the host itself, and records its own
+  coverage (`sql-logons`): a failure to read the Application log is SQL Server's gap and never stops
+  Windows logon collection, and no reader may let the Windows collector's coverage vouch for it. A
+  SQL Server login is never paired with a Windows record, and in the engine an account belongs to its
+  service while an address adds up across both.
+  **Reading the log whole proves nothing about an instance that writes nothing to it:** no reader calls an
+  empty list of SQL Server logins quiet unless `SqlAuditState.Vouches` (ADR 0013, amendment 2). WPShield
+  reads that setting and never changes it, and an instance's name never leaves the host.
 - **The gateway and the sensor run one rule catalog,** `RequestPathRuleCatalog`. A path rule is added
   there, once; both registration tests compare it with the rules the packages contain.
-- **Host facts (ADR 0013) are snapshots the collector takes; readers never trigger a live read.** Only
-  `wpshield host --live` reads the host directly, and it writes nothing. Schema 3 added the `host_*` tables.
+- **Host facts (ADR 0013) are snapshots the collector takes; their readers never trigger a live read.**
+  `wpshield host --live` reads them from the host directly. `wpshield proposals` and the desktop's Web block
+  list read the firewall rules and Remote Desktop sessions live, only when a person asks (the tab on opening
+  and on Refresh, never on the live tick). All of them write nothing. The desktop's two block confirmations
+  read the same two live, and so does the automatic refresh of the web list, every 15 minutes while it is on; they are the
+  only readers whose answer leads to a write (ADR 0015 and 0016). The web confirmation also reads, when it opens, the
+  scheduled task and the permissions of the program's folder, and writes neither. `wpshield notify run` reads the same task
+  and its program's folder live every 15 minutes, and opens the store read-only (ADR 0017); its only write is its own
+  memory in the notify folder. The MCP tools and the analyst never
+  read the host live: they answer from what the store holds. Schema 3 added the `host_*` tables.
   Every fact carries its status, and anything but `ok` names a reason and a remedy: unknown is never shown
   as none. Reads run in the background within a time budget; nothing they read reaches the decision engine.
 - **The inventory never stores a command line's arguments, a password, a description or a full name.**
@@ -212,12 +278,20 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
   matches is stored. A test searches the database files and the log output for a full name.
 - **An exposure verdict is "by the Windows Firewall rules", never "reachable"**, and it leans open when
   unsure. Other WFP filters decide too; the label says where the verdict comes from.
+- **Which IIS sites are being read is one answer, `WebSiteWatch`.** No reader counts `web_sites` rows by itself: a site removed
+  from IIS keeps its row, a site with no requests yet has no log, and without a current sensor the count is unknown, never
+  zero. A command offered for a refused folder carries site IDs only, never a stored name or path.
 - **The host's own names leave only behind `mcp.host_details`.** The MCP host tools (and so the analyst)
   return site, pool, account, service and task names, host names, paths, local addresses and RDP source
   addresses as `withheld` unless that setting is true, and under `untrusted` when it is. It is separate
   from `mcp.detailed_records` on purpose, frozen when the server starts, and never reused for evidence
   detail. The analyst's strict-schema budget is full (24 optional parameters, 20 tools): a new tool or
-  parameter must make room, and `McpAnalystToolsTests` says so.
+  optional parameter must make room, and `McpAnalystToolsTests` says so. A required parameter costs none:
+  `McpAnalystTools.AskedAlways` offers one with a value that stands for the MCP default.
+- **Every feature reaches the analyst in the same PR.** Extend an existing answer, because the tool budget
+  is full; add a guided question when the feature is something to ask about, and name in the provider
+  disclosure anything new that leaves. The analyst answers from the store and never writes a command the
+  operator runs. ADR 0014, amendment 9, is the worked example.
 
 ## Operator scripts
 

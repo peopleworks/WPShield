@@ -15,7 +15,7 @@ namespace WPShield.Analyst;
 internal static class ReportText
 {
     public const int MaxBytes = 64 * 1024;
-    private const int MaxLineChars = 4000;
+    internal const int MaxLineChars = 4000;
 
     public static (string Text, bool Truncated) Clean(string? text, int maxBytes = MaxBytes)
     {

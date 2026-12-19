@@ -508,7 +508,193 @@ regla sin perder el trabajo hecho.
 - **Aún no demostrado.** Las pruebas usan proveedores con respuestas preparadas y simuladas. Comprueban lo que envía
   WPShield, no que cada proveedor real lo acepte. Una respuesta parcial es probable, pero no está garantizada.
 
-## Cuándo revisar esta decisión- Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el
+## Enmienda 7 - el analista sabe qué bloqueó el operador (2026-12-08, aceptada por Pedro Hernández)
+
+El operador le preguntó al analista qué redes bloquear después. Sin sus propias reglas del firewall, el analista seguía
+nombrando redes que ya había bloqueado. `top_sources`, `web_top_sources`, `source_history` y `address_report` dicen ahora,
+para cada dirección y su red, qué hacen con ella las propias reglas del firewall del operador,
+con el mismo índice que lee el escritorio (ADR 0014, enmienda 6). No se añade ninguna herramienta ni ningún parámetro, así
+que el presupuesto del esquema estricto no cambia.
+
+- **Lo que sale:** para cada objetivo que las herramientas ya devuelven, su estado (`blocked`, `limited`, `partly`,
+  `not_blocked` o `unknown`), los puertos o perfiles que cubre una regla limitada, y un `firewall_reading` con la hora de
+  lectura y los conteos. Las listas de direcciones de las reglas nunca salen.
+- **El nombre de la regla** es texto del operador sobre este servidor, así que solo sale con `mcp.host_details`, como texto
+  no confiable, y si no se lee `withheld`.
+- **Lo desconocido nunca es «no bloqueado».** `not_blocked` solo se dice con una lectura completa de los últimos 45
+  minutos.
+- **Las instrucciones dicen lo que significa:** un objetivo marcado `blocked` nunca se vuelve a recomendar, `unknown`
+  nunca se lee como «nada lo bloquea», y una marca de una lectura que no es actual y completa se presenta como tal. El
+  párrafo queda fuera de las reglas numeradas, que no cambian.
+- **La divulgación lo dice:** la lista de lo que sale nombra el estado del firewall y, con `mcp.host_details`, los nombres
+  de las reglas. El operador confirma esa lista antes del primer envío de una conversación, como antes.
+
+## Enmienda 8 - el analista conoce la lista de bloqueo web (2026-12-10, solicitada por Pedro Hernández)
+
+El operador pidió que el analista se mantenga al día con todo lo que WPShield añade. La lista de bloqueo web del ADR 0014,
+enmienda 8, viaja en tres respuestas que el analista ya tiene (ADR 0014, enmienda 9). No se añade ninguna herramienta ni
+ningún parámetro, así que el presupuesto del esquema estricto no cambia.
+
+- **Lo que sale:**
+  - `web_summary`: los conteos de la lista;
+  - `web_top_sources`: el estado de cada dirección devuelta;
+  - `address_report`: la entrada de la dirección, con sus peticiones distintas, sus sitios y las reglas que puntuaron 100;
+  - el estado de la regla, de la instantánea `firewall_blocks`;
+  - los rechazos como códigos (`allow_list`, `special_address`, `private_range`), nunca como texto libre.
+
+  La lista de direcciones de la regla nunca sale, y su nombre es una constante de WPShield.
+- **Solo desde el almacén.** El analista no provoca ninguna lectura en vivo, así que la nota dice que la CLI y el
+  escritorio rechazan además las direcciones propias de este servidor y cualquier dirección con una sesión de Escritorio
+  remoto, y pueden listar menos. `in_rule` y la
+  ausencia de la regla son `unknown` salvo con una lectura actual y completa.
+- **Las instrucciones dicen lo que significa.** Un párrafo nuevo, fuera de las reglas numeradas, que no cambian, dice
+  que:
+  - cuando el operador deba revisar o aplicar la lista, el analista nombra `wpshield proposals --web` o la pestaña
+    **Bloqueo web** del escritorio;
+  - nunca escribe él mismo el comando del firewall;
+  - una dirección con `in_rule` en yes nunca se vuelve a recomendar para un bloqueo web.
+- **Una pregunta guiada,** **Lista de bloqueo web**, pregunta qué direcciones califican, cuántas no tiene aún la regla,
+  si está encendida y qué revisar antes de aplicarla.
+- **La divulgación lo dice:** la lista de lo que sale nombra ahora si una dirección está en la lista de bloqueo web.
+
+## Enmienda 9 - el analista nombra el bloqueo del escritorio (2026-12-12, con el ADR 0015)
+
+El operador ya puede bloquear desde el escritorio con un clic derecho y una confirmación (ADR 0015). El analista tiene que
+saber que existe, y nada más cambia para él.
+
+- **El analista sigue siendo de solo lectura.** No gana ninguna herramienta ni ningún parámetro. No puede bloquear, y la
+  confirmación queda fuera del modelo.
+- **Las instrucciones dicen qué recomendar.** Un párrafo nuevo, fuera de las reglas numeradas, que no cambian, dice que:
+  - cuando valga la pena un bloqueo, el analista nombra el menú o `wpshield proposals`, y nunca escribe el comando;
+  - bloquea todos los puertos, también los sitios web;
+  - un bloqueo o un desbloqueo aparece en `firewall` solo tras la siguiente lectura del recolector, hasta 15 minutos
+    después.
+- **La nota de `firewall`** dice lo mismo, para cualquier cliente del servidor MCP.
+- **Una pregunta guiada,** **Qué bloquear ahora**, pregunta qué orígenes siguen atacando sin que los bloqueen las reglas
+  del operador, en qué orden y cuáles revisar antes.
+- **No sale nada nuevo.** Los nombres de las reglas siguen necesitando `mcp.host_details`, y sus direcciones nunca salen.
+
+## Enmienda 10 - el analista responde por sitio (2026-12-12, a petición de Pedro Hernández)
+
+A la pregunta de qué sitio recibe los ataques más peligrosos, el analista solo podía decir que no lo sabía. Ninguna
+respuesta sumaba los hallazgos por sitio, los veinte más recientes pueden ser todos de un mismo escáner, y al analista no
+se le ofrecía el `site` de las herramientas web.
+
+- **Ninguna herramienta nueva.** `web_summary` gana tres partes:
+  - `attacked_sites`: los sitios ordenados por señales, con las reglas de cada uno, su puntuación y cuántas peticiones
+    respondió;
+  - `php_files_that_answered`: los archivos que hay detrás de `WEB-OBS-001`, por sitio;
+  - `counted_only`: lo que tiene un conteo y ninguna fila propia.
+- **`site` sin coste.** El proveedor limita los parámetros opcionales, 24 entre todas las herramientas, y su propia guía
+  dice que un parámetro con un valor por defecto razonable se haga obligatorio. Por eso el `site` de las herramientas web
+  es obligatorio para el analista, y 0 significa todos los sitios. Un cliente MCP lo sigue viendo como opcional.
+- **El volumen no es el peligro.** Un párrafo nuevo, fuera de las reglas numeradas, que no cambian, pide los dos órdenes:
+  los sitios con más señales y los que más merecen una revisión, que son los que respondieron. Una respuesta no prueba que
+  un sitio esté comprometido, y el analista dice qué comprobar.
+- **Una pregunta guiada,** **Sitios más atacados**, lo pregunta. En el escritorio, **Ataques por sitio** tiene **Analizar
+  este sitio con IA…**.
+- **No sale nada nuevo.** Los conteos, los ID de sitio, los ID de reglas y las direcciones ya salían. Los nombres de sitio
+  y las rutas siguen necesitando `mcp.detailed_records`; sin ellos el analista da el ID, y el escritorio muestra el nombre
+  al lado.
+
+## Enmienda 11 - el analista nombra el botón que aplica la lista web (2026-12-12, con el ADR 0015, enmienda 1)
+
+El escritorio ya puede aplicar la lista de bloqueo web tras una confirmación. Las instrucciones y la nota de
+`web_block_list` nombran ese botón, **Aplicar ahora…**, y el script para un servidor sin escritorio. El analista no gana
+ninguna herramienta ni parámetro, sigue sin escribir ningún comando y sin aplicar nada, y no sale nada nuevo.
+
+## Enmienda 12 - la revisión diaria (2026-12-12, solicitada por Pedro Hernández)
+
+**Por qué.** Un operador al que atacan todo el día pidió una página para leer cada mañana: qué es lo más crítico de todo el
+servidor. El resumen responde otra pregunta, quién atacó y qué cambió. Nunca dice que un archivo PHP suelto respondió, que
+apareció una tarea o que un puerto está abierto.
+
+**Qué.** Un papel nuevo, `daily`: **Revisión diaria** en el escritorio, la primera de las preguntas guiadas y encima de las
+tarjetas del centro de mando, y `wpshield analyst daily`. No pide datos y siempre mira 24 horas.
+
+- **La misma tabla cada día.** Ocho áreas fijas, cada una con un estado: crítico, atención, bien o sin datos. Se pueden
+  comparar dos días, y un área no puede desaparecer porque el modelo no tuvo nada que decir.
+- **El «bien» se gana.** Exige una lectura vigente y completa. Todo lo caducado, parcial o no leído es sin datos, como en
+  todos los lectores desde el ADR 0007. Un nombre retenido por los ajustes de privacidad no lo es: deciden los conteos y los
+  cambios.
+- **El volumen nunca es crítico por sí solo.** Si lo fuera, lo sería cada día, y el operador dejaría de leer. Deciden qué
+  obtuvo respuesta, qué entró y qué está abierto. Una debilidad que ya estaba conserva su estado, en una línea.
+- **Planea nueve lecturas y dos más como máximo**, por debajo del límite de 12 que viene por defecto, porque una ejecución que
+  usa justo su límite se marca como parcial (enmienda 6). Para hacer sitio, `host_inventory` acepta un cuarto valor, `all`:
+  los tres inventarios en conteos con sus cambios y sin lista. El analista no gana ninguna herramienta ni parámetro opcional.
+- **La sigue iniciando una persona.** El botón abre el analista con la pregunta elegida, y el operador pulsa Enviar. Una
+  ejecución programada sigue siendo una tarea que el operador crea a mano (sección 8). WPShield no la crea.
+- **El centro de mando muestra cuándo se hizo la última**, leído del almacén de informes. Una ejecución que falló o se canceló
+  no cuenta, una que quedó cortada cuenta como parcial, y un almacén que nadie pudo leer es *Desconocido*, nunca *Ninguna todavía*. La tarjeta sigue gris: una opinión
+  nunca es una luz verde.
+
+**Qué no hace.** Los estados son la opinión de un modelo, no un veredicto de WPShield: nada los vuelve a leer, colorea una
+tarjeta con ellos ni actúa por ellos. El formato se pide, no se impone. No sale nada nuevo del servidor: responden las mismas
+herramientas, con los mismos dos ajustes de privacidad. La ejecución puede gastar más tokens de entrada que un resumen,
+porque lee más.
+
+**Lo que no se construyó.** Enviar la revisión por correo o a un chat: pondría una descripción de los puntos débiles del
+servidor en un sitio que WPShield no protege. Eso necesita su propia decisión. El [ADR 0017](0017-un-aviso-escueto-por-correo.md)
+es esa decisión, y deja la revisión en el servidor: un correo lleva solo clases y conteos, nunca la revisión, una dirección
+ni una debilidad.
+
+## Enmienda 13 - el analista sabe si la lista web se aplica sola (2026-12-12, con el ADR 0016, etapa 1)
+
+`web_block_list` gana `automatic_refresh`, **on** u **off**: el interruptor del operador. El analista lee el almacén, y el
+almacén no puede ver si el escritorio está abierto. Por eso las instrucciones prohíben decir que la actualización está
+funcionando. Cuando está encendida y hay direcciones de la lista fuera de la regla, el analista dice que puede haberse
+detenido o estar esperando a una persona, y envía al operador al centro de mando. Nunca puede encenderla ni apagarla. Sin
+herramientas ni parámetros nuevos. Sale una palabra más.
+
+## Enmienda 14 - el analista nunca afirma más de lo que leyó (2026-12-15, de la evaluación de diciembre)
+
+La [evaluación de diciembre](../evaluacion-analista-ia.md) encontró tres sitios donde WPShield le decía al operador, o al
+modelo, más de lo que decía la evidencia. Los tres se corrigen juntos:
+
+- **Nombrada no es bloqueada.** `in_rule` dice si `WPShield web` nombra una dirección, también con la regla apagada, pero la
+  nota y las instrucciones leían `in_rule: yes` como "ya bloqueada". `web_block_list` gana `blocked_by_web_rule` por
+  dirección y `listed_blocked_by_web_rule` en el resumen: `yes` solo en una lectura al día, con esa única regla encendida y siendo
+  todavía un bloqueo de TCP 80 y 443, o con una regla encendida sobre todas las direcciones; `no` cuando estaba apagada;
+  `unknown` en otro caso, también con una lectura antigua. Las instrucciones nombran ahora ese campo,
+  y dicen que una regla apagada no bloquea nada.
+- **El aviso nombra lo que lleva un hallazgo web.** Con `mcp.detailed_records` en false, el aviso decía que no salían
+  registros sueltos. Los hallazgos web sí salen, uno por uno, con su hora, el número del sitio en IIS, la dirección, el
+  método, el estado, la puntuación y las reglas, si se leyeron en vivo o detrás de un proxy y si la dirección nunca cuenta
+  en contra, pero sin nombres de sitio, rutas ni agentes de usuario. El aviso, la
+  descripción del ajuste y las dos guías lo dicen ahora, y una prueba ata los campos nombrados a los que lleva una respuesta.
+- **Una respuesta cortada está incompleta.** Una respuesta anterior cuyo texto se cortó al guardarse llegaba completa a una
+  pregunta de seguimiento. Ahora lleva el mismo aviso que una ejecución que llegó a un límite.
+
+Sin herramientas ni parámetros nuevos. Salen dos palabras más: `blocked_by_web_rule` y `listed_blocked_by_web_rule`.
+
+## Enmienda 15 - una revisión diaria se comprueba con las lecturas que hizo (2026-12-15, de la evaluación de diciembre)
+
+La revisión diaria planea nueve lecturas, pero el modelo elige sus llamadas, y el bucle aceptaba cualquier último turno
+como una respuesta completa. La [evaluación de diciembre](../evaluacion-analista-ia.md) vio BIEN sin ninguna lectura,
+BIEN después de que una lectura fallara y una respuesta vacía, todas guardadas como completas.
+
+- **WPShield lo comprueba, con lo que guardó el almacén.** `DailyEvidence` compara las llamadas guardadas de una revisión
+  diaria con `AnalystPrompts.DailyPlan`. Una lectura cuenta cuando la herramienta planeada respondió al menos una vez sin
+  error, preguntada por el mismo periodo y el mismo sitio; un argumento omitido lee el valor por defecto de la propia
+  herramienta, que una prueba ata a su descripción, un límite puede ser de cualquier tamaño, y un `from` y un `to`
+  explícitos son otra lectura. Cada lectura nombra las filas de la tabla de las que responde.
+- **La respuesta se queda, bajo el aviso de WPShield.** Una revisión a la que le faltó una lectura conserva su texto y su
+  estado, para que un hallazgo grave siga visible junto a la limitación. Encima, en el escritorio, en la línea de
+  comandos y en una copia, WPShield dice qué lecturas no respondieron y qué áreas no se
+  comprobaron, diga lo que diga la tabla. Nunca con palabras del modelo: el aviso sale solo de las llamadas guardadas.
+- **No está completa.** El pie del turno, la lista de conversaciones y la lista de informes dicen que faltan lecturas,
+  **Última revisión diaria** del centro de mando dice parcial, `wpshield analyst daily` termina con 2, y un seguimiento
+  marca esa respuesta como incompleta.
+- **Una respuesta vacía es un fallo, en cualquier función.** Un último turno normal sin texto se guarda como fallido,
+  nunca como un análisis completo.
+
+**Lo que no puede ver.** Los resultados de las herramientas no se guardan, así que una lectura que respondió con un
+resultado antiguo o parcial cuenta como leída. Las instrucciones siguen pidiendo al modelo que diga SIN DATOS ahí. Sin
+tabla, sin migración, sin herramienta nueva y sin que salga nada más.
+
+## Cuándo revisar esta decisión
+
+- Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el
   operador encontró a mano, y el gasto con los presupuestos.
 - Cuando exista un ADR de acciones: decidir si alguna recomendación puede convertirse en una acción
   propuesta. Una que afloje la protección nunca puede (sección 2).

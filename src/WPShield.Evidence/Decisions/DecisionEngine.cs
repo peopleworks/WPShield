@@ -24,6 +24,11 @@ public sealed record DecisionEngineLimits
 /// runs in Monitor only: every decision is a record, and nothing anywhere is enforced.
 /// </summary>
 /// <remarks>
+/// A failed logon is one to Windows or to SQL Server (amendment 3). An address's failures add up across both: it is
+/// one sender whichever door it tries. Accounts do not: a SQL Server login and a Windows account of the same name are
+/// two accounts, so the rules that count names keep the realm with the name.
+/// </remarks>
+/// <remarks>
 /// <para>
 /// <b>Live evidence only.</b> It is fed paired records that arrived after the process started, never the
 /// catch-up read at start, and it never reads the <c>decisions</c> table. Everything it knows - counters,
@@ -198,6 +203,12 @@ public sealed class DecisionEngine
             if (failure.Account.Length > 0 && ExistingAccountReasons.Contains(failure.Reason)) Account(failure, addressText, at);
         }
 
+        /// <summary>
+        /// The account a record names, with its realm. The separator is a control character, which
+        /// <see cref="EvidenceText.Clean"/> never leaves in a stored name, so no name can pass for another realm's.
+        /// </summary>
+        private static string AccountKey(AuthFailure failure) => AttemptPairing.Realm(failure.Channel) + "\u0001" + failure.Account;
+
         private void Address(AuthFailure failure, IPAddress address, string key, DateTimeOffset at)
         {
             var state = engine.addresses.Touch(key, () => new AddressState());
@@ -210,7 +221,7 @@ public sealed class DecisionEngine
             while (state.Failures.Count > failures.Count) state.Failures.Dequeue();
 
             if (failure.Reason == "unknown-account" && failure.Account.Length > 0)
-                state.Names[StringComparer.OrdinalIgnoreCase.GetHashCode(failure.Account)] = at;
+                state.Names[StringComparer.OrdinalIgnoreCase.GetHashCode(AccountKey(failure))] = at;
             foreach (var old in state.Names.Where(n => n.Value <= at - names.Window).Select(n => n.Key).ToArray()) state.Names.Remove(old);
 
             // The guessing rule first: it is the faster one and lasts longer.
@@ -253,7 +264,8 @@ public sealed class DecisionEngine
         private void Account(AuthFailure failure, string member, DateTimeOffset at)
         {
             var rule = options.SharedAccount;
-            var set = engine.accounts.Touch(failure.Account, () => new MemberSet());
+            var key = AccountKey(failure);
+            var set = engine.accounts.Touch(key, () => new MemberSet());
             if (set.QuietUntil > at)
             {
                 set.LastSeen = at;
@@ -271,7 +283,7 @@ public sealed class DecisionEngine
                 set.Members.Clear();
                 set.QuietUntil = at + rule.Window;
             }
-            engine.accounts.Reweigh(failure.Account, set.Members.Count);
+            engine.accounts.Reweigh(key, set.Members.Count);
         }
 
         private void Decide(IPNetwork target, string key, string ruleId, RuleSettings rule, string channel, string trigger)

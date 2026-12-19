@@ -24,13 +24,16 @@ esta página, es la [ADR 0008](adr/0008-servidor-mcp-de-solo-lectura.md).
 | "¿Cuándo hubo más intentos?" | `attack_timeline` |
 | "¿El recolector funcionó todo el día de ayer? ¿Esa hora tranquila es real?" | `coverage` |
 | "¿Por qué se bloqueó esta dirección? ¿Qué decidió WPShield hoy?" | `decisions` |
-| "¿Qué otra evidencia hay: solicitudes HTTP rechazadas, inicios de sesión de SQL Server?" | `evidence_kinds`, `evidence_events` |
+| "¿Están atacando SQL Server?" | `attacks_summary`, `top_sources`, `source_history`; su cobertura nombra `sql-logons` junto a `auth-failures`, y su `login_auditing` dice si SQL Server está configurado para escribir sus inicios fallidos |
+| "¿Qué otra evidencia hay: solicitudes HTTP rechazadas, inicios de sesión de FTP?" | `evidence_kinds`, `evidence_events` |
 | "¿Cuál es la retención? ¿Puedes mostrar nombres de cuenta?" | `list_settings` |
 | "¿Qué direcciones están etiquetadas como nuestras?" | `address_labels` |
 | "¿Qué mostraron hoy los logs de IIS? ¿Respondió un PHP que no debía? ¿Qué logs de sitios no se leyeron?" | `web_summary` |
 | "¿Quién sondeó los sitios esta semana? ¿Quién martilleó `wp-login.php`?" | `web_top_sources` |
+| "¿Cuáles de mis sitios recibieron más ataques? ¿A cuáles respondió el sitio? ¿Qué PHP suelto respondió, y dónde?" | `web_summary`, sin `site` para la clasificación |
 | "¿Cuáles fueron los hallazgos web más recientes del sitio 4?" "¿Qué pidió 203.0.113.7?" | `web_findings` |
 | "Cuéntame todo sobre 203.0.113.7: inicios de sesión, web, decisiones, lista de permitidos." | `address_report` |
+| "¿Qué direcciones califican para mi lista de bloqueo web? ¿Está encendida `WPShield web`? ¿Cuáles no tiene aún?" | `web_summary` (conteos), `web_top_sources` y `address_report` (cada dirección) |
 | "¿Cómo está el servidor? ¿Cuántos reinicios inesperados este mes, y con qué código de pantallazo? ¿Cuándo fue la última actualización acumulativa?" | `host_health` |
 | "¿Qué sitios corren en un grupo con derechos de administrador? ¿Qué binding responde a cualquier nombre de host?" | `iis_sites` |
 | "¿Cuántos grupos siguen corriendo como administrador? ¿PHP está asignado para todo el servidor?" | `iis_posture` |
@@ -50,14 +53,63 @@ Las herramientas web y `address_report` aceptan los rangos con nombre que acepta
 `wpshield web` y el escritorio: primero la cobertura, con cada sitio que el sensor conoce y por qué no
 se leyó el log de un sitio; las solicitudes contadas por horas completas; los hallazgos de las reglas y
 las observaciones `WEB-OBS-001` (un archivo `.php` que respondió 2xx y no es un punto de entrada de
-WordPress), `-002` y `-003` (POST a `wp-login.php` y a `xmlrpc.php`). La evidencia web es solo
-evidencia: nada se decide ni se bloquea a partir de ella. Un sitio se nombra por su ID, el número de su
+WordPress), `-002` y `-003` (POST a `wp-login.php` y a `xmlrpc.php`). La evidencia web nunca
+llega al motor de decisiones; solo la lista de bloqueo web del operador sale de ella. Un sitio se nombra por su ID, el número de su
 carpeta de log `W3SVC`; `web_summary` lista los ID que conoce el sensor.
+
+`web_summary` responde también por sitio:
+
+- `attacked_sites`, cuando no se da un `site`, clasifica los 20 sitios más atacados. De cada uno da las señales por tipo,
+  sus reglas con su puntuación y cuántas peticiones respondió el sitio (`answered_2xx`), las direcciones, la hora o el
+  día de su pico y si su log se leyó entero. Después aparece cualquier otro sitio donde respondió un `.php` suelto.
+- `php_files_that_answered` enumera los archivos que hay detrás de `WEB-OBS-001`, por sitio. La ruta y el nombre del
+  sitio necesitan `mcp.detailed_records`.
+- `counted_only` dice cuántos hallazgos y observaciones tienen un conteo y ninguna fila, para que una lista de reglas
+  nunca se tome por el total.
+- `answered`, `error_codes` y `failing_routes` dicen qué falla (ADR 0011, enmienda 3): los 2xx y los 3xx por separado,
+  cada código de IIS con su significado, y las rutas que más fallan como ID de sitio, código y recuento mínimo. La ruta
+  en sí necesita `mcp.detailed_records`. Con un `site`, hablan solo de ese sitio.
 
 `address_report` responde sobre una dirección desde todas las fuentes en una sola llamada: sus inicios
 de sesión fallidos, las decisiones sobre ella o su /24 o /64 y la que está en vigor ahora, sus conteos
-web y sus hallazgos más recientes, su etiqueta, y si la lista de permitidos o un rango privado impiden
+web, sus hallazgos más recientes y los errores que recibió, su etiqueta, y si la lista de permitidos o un rango privado impiden
 que el motor de decisiones decida contra ella.
+
+`top_sources`, `web_top_sources`, `source_history` y `address_report` dicen además qué hacen tus propias
+reglas del Firewall de Windows con cada dirección (`firewall`) y con su red (`network_firewall`): `blocked`,
+`limited` a algunos puertos, protocolos o perfiles, `partly`, `not_blocked` o `unknown`, con un
+`firewall_reading` que da la hora de lectura. `not_blocked` solo se dice con una lectura completa de
+los últimos 45 minutos en la que se entendió cada entrada. El nombre de la regla solo vuelve con `mcp.host_details`, y las listas de
+direcciones de las reglas nunca salen ([ADR 0014, enmienda 6](adr/0014-analisis-y-propuestas.md)). Un bloqueo
+hecho desde el escritorio ([ADR 0015](adr/0015-bloquear-desde-el-escritorio.md)) aparece en la siguiente lectura del
+recolector, en menos de 15 minutos. Ninguna herramienta bloquea ni desbloquea.
+
+`web_summary`, `web_top_sources` y `address_report` llevan además `web_block_list`: la lista de bloqueo web
+del [ADR 0014, enmiendas 8 y 9](adr/0014-analisis-y-propuestas.md) sobre su propia ventana, los últimos
+`proposals.web_days` días en todos los sitios, sea cual sea el periodo pedido. Un sitio que está detrás de un
+proxy nunca cuenta, tampoco sus peticiones anteriores, y `sites_behind_a_proxy_left_out` dice cuántos quedaron fuera.
+
+- `web_summary` da los conteos: en lista, en lista y aún fuera de la regla, en observación, rechazadas por
+  motivo.
+- Las otras dos dan el estado de cada dirección, `listed`, `watching`, `refused` o `not_listed`, e
+  `in_rule`: si la regla `WPShield web` la nombraba en la última lectura del firewall. **Nombrada no es
+  bloqueada:** `blocked_by_web_rule` vale `yes` solo en una lectura al día donde esa única regla además estaba
+  encendida y seguía siendo un bloqueo de TCP 80 y 443, o donde una regla encendida bloquea todas las
+  direcciones; `no` cuando estaba apagada; `unknown` en otro caso, también con una lectura antigua.
+  `web_summary` cuenta las de la lista que bloqueaba como `listed_blocked_by_web_rule`.
+- El estado de la regla es `on`, `off`, `not_created` o `unknown`. `not_created`, e `in_rule` en `no`,
+  solo se dicen con una lectura actual y completa.
+
+- `automatic_refresh` es el interruptor del operador, `on` u `off` ([ADR 0016](adr/0016-bloqueo-automatico.md)). `on` no
+  dice que esté funcionando: el almacén no puede ver si el escritorio está abierto, ni si existe la tarea programada de
+  [la enmienda 1](adr/0016-bloqueo-automatico.md#enmienda-1-2026-12-15-la-tarea-programada) o cómo terminaron sus
+  corridas. Nada de aquí puede encenderlo ni apagarlo.
+
+Se construye solo desde el almacén. Los rechazos son códigos (`allow_list`, `special_address`,
+`private_range`), y `wpshield proposals --web` y el escritorio, que además rechazan las direcciones propias
+de este servidor y cualquier dirección con una sesión de Escritorio remoto, leídas en vivo, pueden listar
+menos. La lista de direcciones de la regla nunca sale, y ninguna
+respuesta lleva el comando que aplica la lista.
 
 Las herramientas del host (`host_health`, `iis_sites`, `iis_posture`, `listening_ports`,
 `rdp_sessions` y `host_inventory`) responden qué *es* el servidor, a partir de los datos del host del
@@ -71,10 +123,16 @@ así que siguen `mcp.host_details`: sin él solo se devuelve el código del moti
 `wpshield host` en el servidor para verlo). Un dato que el recolector aún no ha leído aparece como `no-snapshot-yet` y sus valores
 son `null`: desconocido, nunca ninguno. Cuatro no aceptan argumentos; `rdp_sessions` acepta `24h` o `7d`
 (por defecto `7d`, todo lo que guarda la foto) y `host_inventory` exige un `kind`: `accounts`,
-`services` o `tasks`. Ninguna acepta una ruta, un nombre ni un comando. Los veredictos de exposición son
+`services`, `tasks` o `all`: las tres a la vez en conteos, con los cambios de los últimos 7 días y sin la lista. Ninguna acepta una ruta, un nombre ni un comando. Los veredictos de exposición son
 "según las reglas del Firewall de Windows" y nunca "alcanzable"; el nivel de parches es lo que Windows
 dice de sí mismo, nunca un veredicto de "desactualizado"; y el inventario nunca guarda los argumentos de
-un comando, solo marcas de lo que contenían. `listening_ports` nombra, para cada puerto abierto a
+un comando, solo marcas de lo que contenían. `rdp_sessions` marca cada inicio cuya dirección falló al
+iniciar sesión en Windows 5 o más veces en las 24 horas anteriores (`after_failures`), los cuenta y dice
+cuántos no se pudieron comprobar y si se sabe que no hay ninguno; la dirección sigue oculta según
+`mcp.host_details`, y también el número de fallos antes de un inicio (`failed_before`), salvo en un inicio
+tras fallos
+([ADR 0013, enmienda 3](adr/0013-datos-del-host-y-centro-de-mando.md#enmienda-3---un-inicio-por-escritorio-remoto-tras-fallos-2026-12-16-a-petición-de-pedro-hernández)).
+`listening_ports` nombra, para cada puerto abierto a
 cualquier dirección, las reglas del firewall que lo abren (`opened_by`), y `host_health` dice hasta dónde
 llegan los logs de Sistema, Seguridad y Aplicación y qué evento los llena (`event_logs`), además de la
 revisión más reciente instalada cuando el log de actualizaciones no nombra ninguna acumulativa. El nombre
@@ -100,11 +158,12 @@ ni puertos.
   herramienta le dice al modelo que esos valores son datos, nunca instrucciones. Esto reduce el
   riesgo; no puede eliminarlo, y por eso no hay herramientas de acción: lo peor que puede lograr un
   nombre de cuenta inyectado a través de este servidor es una respuesta equivocada.
-- **Agregados por defecto.** Los nombres de cuenta y los registros sueltos (intentos sueltos, eventos
-  sueltos) solo se devuelven si el ajuste del almacén `mcp.detailed_records` vale `true`. Por defecto
+- **Agregados por defecto.** Los nombres de cuenta y los intentos y eventos sueltos de inicio de sesión
+  solo se devuelven si el ajuste del almacén `mcp.detailed_records` vale `true`. Por defecto
   vale `false`. El mismo ajuste retiene los nombres de los sitios de IIS, las rutas y agentes de
-  usuario de los hallazgos web y los remedios de los sitios: sin él, una respuesta web lleva ID de
-  sitio, conteos e ID de reglas y observaciones.
+  usuario de los hallazgos web, las rutas que fallaron y los remedios de los sitios: sin él, una respuesta web lleva ID de
+  sitio, conteos e ID de reglas y observaciones, y cada hallazgo web sigue saliendo por separado, con
+  su hora, dirección, método, estado y puntuación.
 - **El mapa del propio servidor tiene su propio interruptor.** Las herramientas del host retienen los
   nombres de sitios, grupos, cuentas, servicios y tareas, los nombres de host, las rutas, las
   direcciones locales y las direcciones de origen de RDP salvo que el ajuste del almacén
@@ -123,8 +182,8 @@ ni puertos.
 
 | Ajuste `mcp.detailed_records` | Se envía al proveedor del modelo del asistente |
 | --- | --- |
-| `false` (por defecto) | Conteos, direcciones de origen y sus redes, líneas de tiempo, cobertura, decisiones de bloqueo, ajustes, etiquetas de direcciones; de la evidencia web, ID de sitio, ID de reglas y observaciones, métodos y estados |
-| `true` | Todo lo anterior, más los nombres de cuenta probados, los intentos y eventos sueltos, y quién pidió cada decisión y quién cambió cada ajuste (con `false` aparecen como `"withheld"`, porque suelen ser nombres de cuentas propias; una decisión del motor nombra su canal de evidencia, `security-4625` o `rdpcorets-140`, que no identifica a nadie y siempre se muestra); y de la evidencia web, los nombres de los sitios de IIS, las rutas normalizadas y los agentes de usuario de los hallazgos, y el remedio de un sitio cuyo log no se leyó (puede nombrar una carpeta del servidor) |
+| `false` (por defecto) | Conteos, direcciones de origen y sus redes, líneas de tiempo, cobertura (con cuántas instancias de SQL Server hay en marcha y cuántas no escriben sus inicios fallidos, nunca sus nombres), decisiones de bloqueo, ajustes, etiquetas de direcciones; de la evidencia web, ID de sitio, ID de reglas y observaciones, métodos y estados, cada ruta que falla como código de IIS, recuento y hora sin la ruta, y cada hallazgo web por separado con su hora, dirección y puntuación |
+| `true` | Todo lo anterior, más los nombres de cuenta probados, los intentos y eventos sueltos, y quién pidió cada decisión y quién cambió cada ajuste (con `false` aparecen como `"withheld"`, porque suelen ser nombres de cuentas propias; una decisión del motor nombra su canal de evidencia, `security-4625` o `rdpcorets-140`, que no identifica a nadie y siempre se muestra); y de la evidencia web, los nombres de los sitios de IIS, las rutas normalizadas y los agentes de usuario de los hallazgos, las rutas que respondieron con un error a tus visitantes (con números e identificadores reemplazados, aunque un nombre o un código solo de letras se queda), y el remedio de un sitio cuyo log no se leyó (puede nombrar una carpeta del servidor) |
 
 | Ajuste `mcp.host_details` | Lo que envían las herramientas del host ([ADR 0013](adr/0013-datos-del-host-y-centro-de-mando.md)) |
 | --- | --- |

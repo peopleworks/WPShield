@@ -1,6 +1,6 @@
 # ADR 0011 — Evidencia HTTP desde los logs de IIS
 
-- **Estado:** Aceptada el 2026-11-25, con la enmienda 1 de abajo
+- **Estado:** Aceptada el 2026-11-25, con las enmiendas 1 a 3 de abajo
 - **Deciden:** Pedro Hernández (mantenedor)
 - **Afecta a:** el recolector de evidencia, `WPShield.Evidence`, las reglas de ruta de solicitud,
   `wpshield`, el escritorio y las herramientas MCP
@@ -36,7 +36,9 @@ gateway.
 pasa cada petición por las reglas de ruta. Guarda hallazgos y agregados acotados, nunca la petición.**
 Este ADR decide solo la evidencia. Las reglas del motor que conviertan esta evidencia en decisiones
 saldrán de una semana de datos, en una enmienda al ADR 0009. El bloqueo llegará por el mismo camino que
-las decisiones de inicio de sesión (el ADR 0006 y el ADR que conecte el motor con él).
+las decisiones de inicio de sesión (el ADR 0006 y el ADR que conecte el motor con él). *(Una sola cosa hecha con esta
+evidencia llega al firewall por otro camino: la lista de bloqueo web del operador, en una regla limitada a TCP 80 y 443
+([ADR 0016](0016-bloqueo-automatico.md), etapa 1). El motor sigue sin tomar nada de aquí.)*
 
 ### 1. Qué se lee y qué nunca se lee
 
@@ -99,7 +101,7 @@ soportado en esta fase, como un hueco de cobertura.
 - **Agregados por hora, sitio y dirección,** solo para las direcciones que produjeron un hallazgo o más
   de 50 errores de cliente en esa hora. Eso cubre los escáneres que no disparan ninguna regla, sin
   registrar a cada visitante de 66 sitios.
-- **Nada más.** Las peticiones normales solo dejan recuentos.
+- **Nada más.** Las peticiones normales solo dejan recuentos. La enmienda 3 lo cambia para las peticiones que fallaron.
 
 ### 5. Direcciones contra las que esta evidencia nunca cuenta
 
@@ -217,7 +219,8 @@ nada. La primera semana medirá cuánto tráfico legítimo atrapa.
   `collector_state`, una por sitio y archivo, en la misma transacción que lo leído hasta ellas.
 - **Límites añadidos.**
   - Como mucho 200 filas de hallazgo por dirección, sitio y hora; pasado eso se cuentan y no se
-    guardan.
+    guardan. Aun entonces, cada ID de regla u observación conserva hasta 50 filas, para que un escaneo
+    ruidoso no pueda ocultar la única petición que obtuvo respuesta.
   - Como mucho 200 000 direcciones contadas por hora en memoria; pasado eso el periodo queda como
     limitado.
   - Una puesta al día sin posición en un archivo busca dónde empieza la ventana de 15 minutos con una
@@ -234,7 +237,9 @@ nada. La primera semana medirá cuánto tráfico legítimo atrapa.
 - **Ningún registro web llega al motor de decisiones**, ni en vivo ni de la puesta al día, y una prueba
   lo comprueba. El indicador `live` de un hallazgo se conserva para la enmienda del ADR 0009 que algún
   día pueda usarlo.
-- **La pestaña Web del escritorio** lee mediante `WebEvidenceQueries`.
+- **La pestaña Web del escritorio** lee mediante `WebEvidenceQueries`. **Ataques por sitio** (2026-12-12) lee los totales
+  por hora de cada sitio y decide la cobertura de cada celda con los intervalos del log de ese sitio, así que un log que
+  nadie leyó nunca es un cero.
 - **Las herramientas MCP, como se construyeron (2026-11-25).** `web_summary`, `web_top_sources` y
   `web_findings` leen solo `WebEvidenceQueries` y aceptan los rangos que acepta `wpshield web`. Una
   cuarta herramienta, `address_report`, reúne en una sola respuesta los inicios de sesión fallidos de
@@ -264,3 +269,45 @@ nombre como último segmento: `wp-content/index.php`, `wp-content/plugins/index.
 - un path-info después del marcador (`wp-content/index.php/x.jpg`) se sigue observando.
 
 La semana de datos decide si los marcadores de los plugins merecen el mismo trato; no se excusan a ciegas.
+
+## Enmienda 3 - qué rutas fallan (2026-12-19)
+
+### Por qué no bastan los recuentos
+
+El almacén decía cuántas peticiones respondió un sitio con 5xx, y nada sobre dónde. Quien veía el número tenía que abrir
+a mano el log de IIS para saber qué página estaba rota, y si la aplicación no había arrancado o había fallado su código.
+Lo mismo pasaba con una dirección que enviaba cientos de 4xx: se guardaba, sin decir qué había pedido.
+
+### Qué se guarda ahora
+
+- **Cada respuesta por código.** Peticiones por sitio y hora según `sc-status` y `sc-substatus`. Así también se distingue
+  un 2xx de un 3xx. Un log sin el campo `sc-substatus` guarda que no lo tiene, que no es lo mismo que `.0`.
+- **Las rutas que más fallan.** Hasta 10 rutas respondidas con 5xx y 10 con 4xx, por sitio y hora, con el código, un
+  recuento y la última vez. Las dos mitades van aparte, para que un escaneo de páginas que no existen no desplace a una
+  página rota.
+- **Dónde falló una dirección guardada.** Hasta 10 rutas con error por dirección, sitio y hora, solo si la sección 4 ya
+  guarda esa dirección. Sus peticiones correctas no se registran.
+
+Es la primera vez que se guarda la ruta de la petición de un visitante normal. Por eso lo que puede guardarse es una lista
+corta, y no todo menos algunas formas:
+
+- Un segmento de la ruta se conserva solo si parece una palabra: letras, como máximo 20 en cada parte entre `-`, `_`, `.`
+  o un espacio, o, una vez por segmento, un nombre muy corto con versión, como `v2`. Un segmento de dígitos pasa a ser `{n}`. Todo lo demás (un
+  GUID, un correo, un token, `user42`) pasa a ser `{id}`, y una extensión corta se queda.
+- Como máximo 8 segmentos. La cadena de consulta sigue sin leerse nunca.
+- **Lo que no puede distinguir:** un nombre en una ruta, `/author/maria`, o un código solo de letras, `/invite/akubezoqi`, es
+  una palabra como otra cualquiera, y se queda.
+  Por eso las rutas duran lo mismo que los hallazgos (`retention.raw_days`, 14 días por defecto) y solo salen del servidor con `mcp.detailed_records`. Los
+  códigos y sus recuentos duran 90 días y no llevan ninguna ruta.
+
+### Cómo hay que leer los recuentos
+
+- El recuento de una ruta es **un mínimo.** El sensor cuenta en memoria hasta 500 rutas por sitio, hora y mitad, descarta
+  las menos vistas cuando se llena y guarda las 10 primeras. Lo que las rutas listadas no explican se da siempre como
+  número, así que la lista y el total cuadran.
+- Una hora registrada por una versión anterior no tiene códigos. Aparece como **sin desglosar**, nunca como cero.
+- **Un error que responde el propio HTTP.sys no está aquí.** Va al log HTTPERR, que WPShield aún no lee. Por eso «ninguna
+  ruta falla» nunca significa «no hubo fallos», y cada lector lo dice.
+
+El esquema 4 añade tres tablas. La migración es aditiva y de un solo sentido, como las anteriores. Nada de esto llega al
+motor de decisiones, a la lista de bloqueo web ni a una regla.

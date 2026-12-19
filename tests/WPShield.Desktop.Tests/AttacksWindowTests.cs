@@ -166,6 +166,45 @@ public sealed class AttacksWindowTests
             }
         });
 
+    /// <summary>
+    /// The live view reads the log itself, and no log holds what SQL Server never wrote: the banner says it, in every range.
+    /// One that writes its failures, or a setting nobody read, adds no banner of its own here.
+    /// </summary>
+    [Theory]
+    [InlineData(0, true, "SQL Server está configurado para no escribir los inicios fallidos en 1 de 1")]
+    [InlineData(1, false, "SQL Server is set not to write failed logins on 1 of 1")]
+    [InlineData(2, false, null)]
+    [InlineData(null, false, null)]
+    public Task ASilentSqlServerIsSaidInTheBanner(int? level, bool spanish, string? words) =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            var path = TempStore(store =>
+            {
+                if (level is { } value)
+                    new HostFactsWriter(store).Write(SqlLoginAudit.Read([new("SALES", value, true)], null, DateTimeOffset.UtcNow.AddMinutes(-5)));
+            });
+            var window = new AttacksWindow(spanish, end => Snapshot(end, "read", null), (_, _) => new NoWatch(), new EvidenceAttackStore(path, () => true));
+            try
+            {
+                window.Show();
+                await window.LoadAsync();
+                Assert.Equal(words is null ? Visibility.Collapsed : Visibility.Visible, window.Banner.Visibility);
+                if (words is null) return;
+                Assert.Contains(words, window.BannerText.Text, StringComparison.Ordinal);
+                Assert.Contains("SALES", window.BannerText.Text, StringComparison.Ordinal);
+                // The elevation button belongs to the logs, not to this.
+                Assert.Equal(Visibility.Collapsed, window.ElevateButton.Visibility);
+                window.RangeWeek.IsChecked = true;
+                await window.LoadStoredAsync();
+                Assert.Equal(Visibility.Visible, window.Banner.Visibility);
+            }
+            finally
+            {
+                window.Close();
+                Remove(path);
+            }
+        });
+
     [Fact]
     public Task TheWeekComesFromTheStoreWithLabelsAndTheShortRangesStayLive() =>
         DesktopDispatcher.RunAsync(async () =>

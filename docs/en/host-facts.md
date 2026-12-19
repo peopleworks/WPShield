@@ -27,6 +27,8 @@ stored snapshots only.
 | `iis_posture` | The audit's finding IDs, severities and counts, and "pools as an administrator: N of M" | The audit's own checks, read-only | At start and every 6 hours, and after every manual `wpshield audit` | Yes |
 | `listening_ports` | Protocol, port, binding, owning executable, exposure verdict, and for a port open to any address the rules that open it | The TCP and UDP listener tables and the firewall policy (COM, read-only) | 15 minutes | For process names and some rules |
 | `rdp_sessions` | Current sessions; RDP logons and reconnections of 7 days with their source address | `WTSEnumerateSessions`; LocalSessionManager 21 and 25 | 15 minutes | No |
+| `firewall_blocks` | Your own inbound rules (group `WPShield`, a name that starts with `WPShield`, or a name listed in `firewall.rule_names`): name, state, action, ports and remote addresses as written, with the entries WPShield cannot check counted. At most 5,000 rules and 20,000 entries; more is `partial` | The same firewall read as `listening_ports` (COM, read-only) | 15 minutes | For some rules |
+| `sql_login_audit` | Every SQL Server Database Engine instance: its name, whether it is set to write failed logins, successful ones, both or none, and whether it runs. At most 50 | The registry (`Instance Names\SQL` and each instance's `AuditLevel`) and the service control manager, read-only | 15 minutes | No |
 | `host_inventory` accounts | Name, enabled, Administrators and Remote Desktop Users membership, last logon, password age | `NetUserEnum`, `NetLocalGroupGetMembers` | At start and every 6 hours | Yes |
 | `host_inventory` services | Non-Microsoft Win32 services: state, start mode, run-as account, executable, signature, flags, and whether one is stuck in a start loop | The services registry key, the service control manager, and the System log's service-control records of 24 hours | At start and every 6 hours | Yes |
 | `host_inventory` tasks | Non-Microsoft scheduled tasks: path, state, principal, last and next run, executable, signature, flags | The Task Scheduler (COM, read-only) | At start and every 6 hours | Yes |
@@ -106,6 +108,29 @@ any address on any port overrides a port rule restricted by address - restrict e
 rule is needed, the line says why: the firewall is off for a profile in force, or the default inbound action
 is allow.
 
+## Does SQL Server write its failed logins?
+
+WPShield reads failed SQL Server logins from the Application log (event 18456). An instance writes them only while its
+**login auditing** records failed logins. Set to `None` or `Successful logins only`, it writes none, and an empty list looks
+exactly like an instance nobody attacks.
+
+`wpshield host sql` shows every instance:
+
+```text
+  STATE     LOGIN AUDITING               FAILED LOGINS  INSTANCE
+  running   failed logins only           written        MSSQLSERVER
+  running   successful logins only       NOT WRITTEN    REPORTS
+```
+
+**To correct it, by hand:** in SQL Server Management Studio, the server's **Properties > Security > Login auditing**, choose
+**Failed logins only** or **Both failed and successful logins**. SQL Server applies it [only after a restart](https://learn.microsoft.com/en-us/ssms/configure-login-auditing-sql-server-management-studio),
+which disconnects every application: choose a quiet moment. WPShield never changes it.
+
+- It is the setting **as configured**. Until SQL Server restarts, a change is not in force, although WPShield already shows it.
+- `unknown` is never shown as fine: a refused key, a missing value or a reading older than 45 minutes say so.
+- The **SQL Server logins** chip in **Protection** is green only when every running instance writes its failed logins, or
+  when none runs. **Attacks** shows a banner while one does not. [ADR 0013, amendment 2](adr/0013-host-facts-and-the-command-center.md)
+
 ## The inventory never stores secrets
 
 - **Arguments are never stored or shown.** A service's or task's arguments can carry a password or a
@@ -142,14 +167,27 @@ and spacing. It stores only whether any matched and how many:
 "attackers try a real account's full name: YES (2)". The full names are never stored, logged or shown. A
 match means the names leaked from this server, through its login screen or an intrusion.
 
+### Did a guessed password get in?
+
+`wpshield host sessions` marks each Remote Desktop logon whose address failed to log on to Windows **5 or more times in
+the 24 hours before it** (`AFTER 6 FAILURES`), and the command center's **Logon attacks** tile counts them over 7 days.
+Somebody may have guessed a password. Ask whether it was you; if it was not, change that account's password and look at
+what changed since (`wpshield host inventory accounts`, `services`, `tasks`). Blocking the address is not enough: it
+already got in. A logon whose day before was not recorded whole reads `failures before: not recorded`, and then "none"
+is never said. It is read from the stored evidence, never stored, and it matches the address, not the account
+([ADR 0013, amendment 3](adr/0013-host-facts-and-the-command-center.md#amendment-3---a-remote-desktop-logon-after-failures-2026-12-16-requested-by-pedro-hernández)).
+
 ## Commands
 
 ```text
 wpshield host                                  every fact with its age and status
 wpshield host health                           uptime, restarts with bugcheck codes, CPU, memory, volumes,
                                                patch level, how far back the logs reach
-wpshield host sites | posture | ports | sessions
+wpshield host sites | posture | ports | sessions | blocks
+wpshield host sql                              SQL Server instances, and whether each writes its failed logins
 wpshield host ports --all                      the rules behind every port open to any address
+wpshield host blocks --all                     every rule and every address in it, not only the first 50 and 20,
+                                               and up to 200 addresses seen again after a rule covered them
 wpshield host inventory accounts|services|tasks
 wpshield host inventory tasks --all            also the quiet Microsoft script-host tasks
 wpshield host ... --json                       one JSON document
@@ -162,9 +200,10 @@ says so in its last line. An incomplete run (not elevated, IIS unreadable) is no
 
 ## Store
 
-Schema 3 adds `host_snapshots` (bounded JSON, at most 256 KB per snapshot) and `host_health_hourly`.
+Schema 3 adds `host_snapshots` (bounded JSON, at most 256 KB per snapshot, or 2 MB for `firewall_blocks`) and `host_health_hourly`.
 Restarts and inventory changes are rows of `events`. Retention: the newest snapshot of every fact is always
 kept, posture snapshots for 400 days, other snapshots for 7 days, hourly health for 90 days.
+A `firewall_blocks` reading that changed nothing is kept once, and the older ones are also bounded together at 64 MB.
 
 The migration is additive and one-way: once a schema-3 build opens a store, older builds refuse it. Update
 the CLI and the desktop together, and start the WPShield service before opening the desktop.
@@ -178,3 +217,11 @@ server. What leaves is what an assistant asks `wpshield mcp` or the AI analyst f
 `mcp.host_details` (off by default): with it off they return counts, statuses, verdicts, port numbers,
 executable file names, restart times and bugcheck codes, and `withheld` for names, paths and addresses;
 with it on, the names come back as untrusted text. `wpshield mcp` reads the setting when it starts.
+`sql_login_audit` has no tool of its own: the coverage of SQL Server logins carries its state and its counts, and an
+instance's name never leaves.
+`firewall_blocks` has no tool of its own: your rules and their addresses stay on the server (ADR 0014, section 8).
+The analyst's address tools say only whether each address they return is blocked (ADR 0014, amendment 6).
+The desktop reads it locally to mark what you already blocked and to set it aside with **Pending only**
+([operator reference](operator-reference.md#what-you-already-blocked), ADR 0014, amendment 4). `wpshield host blocks`
+also lists the addresses a whole rule covers that the evidence saw again afterwards
+([do your blocks hold?](operator-reference.md#do-your-blocks-hold), ADR 0014, amendment 7).

@@ -19,7 +19,7 @@ public enum SettingProblemCode
 {
     Legacy, Boolean, WholeNumber, OutOfRange, Choice, ModelName, HttpsUrl, UrlLength, UrlCredentials, UrlSuffix, RelayBase,
     AddressList, AddressTable, SiteList, TooMany, InvalidAddress, CanonicalAddress, NetworkTooWide, SpecialAddress, LabelLength, SiteName,
-    LoopbackOrHttpsUrl
+    LoopbackOrHttpsUrl, RuleNameList, RuleName
 }
 
 public sealed record SettingProblem(SettingProblemCode Code, string English, int? Minimum = null, int? Maximum = null, string? Subject = null);
@@ -30,9 +30,13 @@ internal static class SettingDefinitions
         SettingEditor editor, Func<JsonNode, SettingProblem?> validate) =>
         new(key, description, value, effect, node => validate(node)?.English) { Editor = editor, StructuredValidator = validate };
 
-    internal static SettingDefinition Boolean(string key, string description, string es, SettingEffect effect) =>
-        Create(key, description, JsonValue.Create(false), effect, new(SettingEditorKind.Toggle, "true", es),
-            node => node is JsonValue v && v.TryGetValue<bool>(out _) ? null : new(SettingProblemCode.Boolean, "true or false"));
+    /// <param name="confirmation">Where it is turned on, when only that place may do it; the example then shows what any editor may store.</param>
+    internal static SettingDefinition Boolean(string key, string description, string es, SettingEffect effect, SettingConfirmation? confirmation = null) =>
+        Create(key, description, JsonValue.Create(false), effect, new(SettingEditorKind.Toggle, confirmation is null ? "true" : "false", es),
+            node => node is JsonValue v && v.TryGetValue<bool>(out _) ? null : new(SettingProblemCode.Boolean, "true or false")) with
+        {
+            Confirmation = confirmation
+        };
 
     internal static SettingDefinition Number(string key, string description, string es, int value, int min, int max,
         SettingUnit unit = SettingUnit.None, bool invariantEnglish = false) =>

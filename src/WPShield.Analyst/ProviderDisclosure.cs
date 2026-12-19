@@ -35,19 +35,19 @@ internal static class ProviderDisclosure
                 ? "  - las instrucciones del analista, su pregunta y cada resultado de herramienta que el modelo pida;"
                 : "  - the analyst's instructions, your question, and every tool result the model asks for;",
             spanish
-                ? "  - en esos resultados: conteos, direcciones de origen y sus redes, cobertura, decisiones de bloqueo, ajustes y sus etiquetas de direcciones, que nombran sus propias direcciones;"
-                : "  - in those results: counts, source addresses and their networks, coverage, block decisions, settings, and your address labels, which name your own addresses;",
+                ? "  - en esos resultados: conteos, direcciones de origen y sus redes, si sus propias reglas del firewall ya las bloquean y si están en la lista de bloqueo web, cobertura, qué inicios de sesión por Escritorio remoto llegaron tras muchos fallos desde su dirección y con cuántos fallos, cuántas instancias de SQL Server hay en marcha y cuántas no escriben sus inicios fallidos, decisiones de bloqueo, ajustes y sus etiquetas de direcciones, que nombran sus propias direcciones;"
+                : "  - in those results: counts, source addresses and their networks, whether your own firewall rules already block them and whether they are on the web block list, coverage, which Remote Desktop logons came after many failed logons from their address and after how many, how many SQL Server instances run and how many do not write their failed logins, block decisions, settings, and your address labels, which name your own addresses;",
             detailedRecords
                 ? spanish
-                    ? "  - los nombres de cuenta probados (entre ellos cuentas reales de este servidor), los intentos y eventos sueltos, quién pidió cada decisión y quién cambió cada ajuste, porque mcp.detailed_records es true."
-                    : "  - the account names tried (real accounts on this server among them), individual attempts and events, who requested each decision and who changed each setting, because mcp.detailed_records is true."
+                    ? "  - los nombres de cuenta probados (entre ellos cuentas reales de este servidor), los intentos y eventos sueltos, los nombres de los sitios y las rutas y agentes de usuario de los hallazgos web, las rutas que respondieron con un error a sus visitantes (con números e identificadores reemplazados, aunque un nombre o un código solo de letras se queda), quién pidió cada decisión y quién cambió cada ajuste, porque mcp.detailed_records es true."
+                    : "  - the account names tried, SQL Server logins included (real ones on this server among them), individual attempts and events, site names and the paths and user agents of web findings, the routes that answered your visitors with an error (numbers and identifiers replaced, though a name or a code made only of letters stays), who requested each decision and who changed each setting, because mcp.detailed_records is true."
                 : spanish
-                    ? "  - ni nombres de cuenta ni registros sueltos: mcp.detailed_records es false."
-                    : "  - no account names and no single records: mcp.detailed_records is false.",
+                    ? "  - ni nombres de cuenta ni intentos o eventos sueltos de inicio de sesión, porque mcp.detailed_records es false. Los hallazgos web sí salen uno por uno, con su hora, el número del sitio en IIS, la dirección, el método, el estado, la puntuación y las reglas, si se leyeron en vivo o detrás de un proxy, y si la dirección es de las que nunca cuentan en contra (su lista de permitidos entre ellas), pero sin nombres de sitio, rutas ni agentes de usuario. Las rutas que fallan salen como código de IIS, conteo, hora y número de sitio, sin la ruta."
+                    : "  - no account names and no single logon attempts or events, because mcp.detailed_records is false. Web findings still go one by one, with their time, IIS site number, address, method, status, score and rules, whether they were read live or behind a proxy, and whether the address is one never counted against (your allow-list among them), but without site names, paths or user agents. Failing routes go as an IIS code, a count, a time and a site number, without the route.",
             hostDetails
                 ? spanish
-                    ? "  - también los nombres, rutas y direcciones del host y los orígenes de RDP, porque mcp.host_details es true."
-                    : "  - also host names, paths and addresses and RDP sources, because mcp.host_details is true."
+                    ? "  - también los nombres, rutas y direcciones del host, los orígenes de RDP y los nombres de sus reglas del firewall, porque mcp.host_details es true."
+                    : "  - also host names, paths and addresses, RDP sources and the names of your firewall rules, because mcp.host_details is true."
                 : spanish
                     ? "  - los datos del host incluyen conteos, veredictos y puertos; se ocultan los nombres, rutas y direcciones de detalle (mcp.host_details es false)."
                     : "  - host facts include counts, verdicts and ports; the detailed names, paths and addresses are withheld (mcp.host_details is false)."

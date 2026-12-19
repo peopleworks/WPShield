@@ -282,8 +282,9 @@ herramientas web del ADR 0011. Por eso:
 
 - `host_health`, `iis_sites`, `iis_posture` y `listening_ports` **no tienen parámetros**;
 - `rdp_sessions` tiene un único rango opcional **con nombre** (`24h` o `7d`);
-- `host_inventory` tiene un enum **obligatorio**, `kind` (`accounts`, `services` o `tasks`). Es una
-  herramienta en lugar de tres, y un enum obligatorio no gasta nada del presupuesto de opcionales;
+- `host_inventory` tiene un enum **obligatorio**, `kind` (`accounts`, `services` o `tasks`; `all` desde el
+  [ADR 0010](0010-un-analista-de-ia-opcional.md), enmienda 12). Es una herramienta en lugar de tres, y un enum obligatorio no
+  gasta nada del presupuesto de opcionales;
 - ninguna acepta una ruta, un nombre, un comando ni una consulta;
 - no se ofrecen rangos explícitos `from`/`to`. Si alguna vez hace falta uno, la reducción del analista
   lo deja fuera, como hace hoy `ExplicitRangeTools`;
@@ -490,7 +491,7 @@ por el servicio y anota los resultados con fecha. [Permisos predeterminados de I
 | --- | --- | --- |
 | Accesos fallidos de Seguridad 4625 — **esperado** sin acceso antes de pertenecer a Lectores del registro de eventos | La pertenencia por SID `S-1-5-32-573` permite leer Seguridad. Reinicia WPShield para cargar el grupo en el token. | Verifica eventos y acceso al canal con `evidence collect` si la directiva restringe el servicio. |
 | RdpCoreTS 140 — **esperado** acceso si el canal operativo está habilitado y es legible | Lectores del registro de eventos puede ampliar el acceso según la ACL del canal. | Un canal operativo restringido puede requerir `evidence collect` elevado. |
-| Sensor W3C de IIS — **esperado** acceso según los archivos de configuración y la ACL de los logs de cada sitio | La lectura de los archivos indicados permite descubrir los ajustes. Una concesión separada en la carpeta W3C de un sitio permite seguir sus logs. | Los ajustes y las carpetas restringidos o redirigidos pueden requerir `evidence collect` elevado. |
+| Sensor W3C de IIS — **esperado** acceso según los archivos de configuración y la ACL de los logs de cada sitio | La lectura de los archivos indicados **y de la carpeta que los contiene** permite descubrir los ajustes: solo con los archivos, IIS no responde (medido el 2026-12-12 en Windows Server 2022 y 2025). Una concesión separada en la carpeta W3C de un sitio permite seguir sus logs. | Los ajustes y las carpetas restringidos o redirigidos pueden requerir `evidence collect` elevado. |
 | `host_health` — **esperado** acceso a tiempo de actividad, CPU, memoria, volúmenes y almacén. El alcance de los logs y los parches depende de los canales y WMI. | Lectores del registro de eventos añade el alcance de Seguridad. Leer la configuración de IIS puede identificar el volumen de sus logs. | Canales, parches por WMI y volúmenes restringidos pueden requerir `host health --live` o `evidence collect` elevado. |
 | Reinicios inesperados (eventos de Sistema) — **esperado** acceso si se puede leer el canal Sistema | Lectores del registro de eventos puede habilitar la lectura si la ACL del canal lo permite. | Un canal Sistema denegado puede requerir `host health --live` o `evidence collect` elevado. |
 | `iis_sites` — **esperado** acceso parcial o no disponible según los permisos de configuración y de las API de estado de IIS | Leer la configuración puede habilitar sitios, enlaces, grupos de aplicaciones y ajustes de logs. | Una instantánea completa con estados o identidades protegidas puede requerir `host sites --live` o `evidence collect` elevado. |
@@ -504,6 +505,119 @@ por el servicio y anota los resultados con fecha. [Permisos predeterminados de I
 El instalador imprime los [permisos de lectura opcionales por SID](../despliegue.md#permisos-de-lectura-opcionales-para-iis).
 El operador aplica las concesiones que elija. La evidencia web y las instantáneas del host quedan
 fuera del motor de decisiones.
+
+## Enmienda 2 - si SQL Server escribe sus inicios fallidos (2026-12-12, a petición de Pedro Hernández)
+
+Fusionarla la acepta. Cierra el primer límite conocido de la [ADR 0009, enmienda 3](0009-decidir-que-bloquear.md): una
+instancia configurada para no registrar los inicios fallidos no escribe ningún 18456, y WPShield la mostraba como una
+instancia que nadie ataca.
+
+**Un dato nuevo, `sql_login_audit`.** De cada instancia del motor de base de datos del servidor: su nombre, su auditoría de
+inicios de sesión (`none`, `successful`, `failed`, `both` o `unknown`) y si su servicio está en marcha. Se lee cada 15 minutos
+del registro de Windows, en sus vistas de 64 y 32 bits: `Instance Names\SQL` en `HKLM\SOFTWARE\Microsoft\Microsoft SQL Server`
+y después un solo valor, `AuditLevel`, de cada instancia. No se abre ninguna conexión a SQL Server ni se lee nada más de la
+instancia. Como máximo, 50 instancias. El esquema del almacén no cambia.
+
+**Qué significa el valor.** Son dos marcas: 1 registra los inicios correctos y 2 los fallidos, así que 0 es ninguno y 3 ambos
+([`AuditLevel` de SQL Server](https://learn.microsoft.com/en-us/dotnet/api/microsoft.sqlserver.management.smo.auditlevel)). En el PC donde se construyó, el valor 2 escribe el
+18456 y ningún 18453 ni 18454, ni siquiera tras un inicio correcto; los otros tres valores salen de esa página y no se
+midieron. **Un valor que falta, que no es un número o que está fuera de 0 a 3 es `unknown`,** nunca encendido ni apagado.
+
+**Un solo criterio para todos los lectores** (`SqlAuditState`), para que el escritorio, la CLI y el analista no puedan
+contradecirse:
+
+| Estado | Cuándo |
+| --- | --- |
+| `failures-not-written` | Al menos una instancia que no consta como detenida está configurada para no escribir los fallidos. Se mantiene aunque la lectura sea vieja o parcial, con su hora |
+| `failures-written` | Todas las instancias en marcha los escriben, según una lectura completa y reciente |
+| `no-instance` | No hay ninguna instancia en marcha, según una lectura completa y reciente |
+| `unknown` | Nunca leído, denegado, parcial o con más de tres veces su cadencia |
+
+Solo `failures-written` y `no-instance` permiten decir que una lista vacía de inicios de SQL Server es tranquilidad. Una
+instancia detenida no se juzga, porque nadie puede iniciar sesión en ella, ni tampoco un nombre que una desinstalación dejó
+sin servicio.
+
+**Junto a la cobertura, nunca dentro.** `sql-logons` dice que el registro de aplicación se leyó; esto dice que SQL Server
+escribe en él. Una instantánea habla del momento en que se tomó: ningún intervalo pasado se vuelve a marcar.
+
+**Dónde se ve.**
+
+- **Protección:** el chip **Inicios de sesión de SQL Server** solo está en verde con una respuesta buena y reciente. Antes lo
+  estaba siempre que se leía el registro, y su ayuda llamaba tranquilo a un registro vacío.
+- **Ataques:** un aviso nombra las instancias que no escriben nada, con el remedio, en todos los periodos.
+- **Centro de mando:** la tarjeta dice `SQL Server no escribe los fallidos` o `ajuste de SQL Server desconocido`.
+- **CLI:** `wpshield host sql` (y `--live`), un aviso bajo la línea de SQL Server de `wpshield attacks` y
+  `sqlServerLoginAuditing` en su JSON.
+- **El log del servicio** lo dice una vez cuando cambia el número de esas instancias, en conteos.
+- **El analista y MCP:** cada entrada `sql-logons` de la cobertura lleva `login_auditing`: el estado y los conteos. **El
+  nombre de una instancia nunca sale,** diga lo que diga `mcp.host_details`. `address_report` también nombra esa fuente, que
+  antes omitía. Una pregunta guiada, **Puntos ciegos**, pide todo esto. Ninguna herramienta nueva.
+
+**WPShield nunca lo cambia.** El remedio es un texto para una persona: Propiedades del servidor > Seguridad, y allí la
+auditoría de inicio de sesión (*Login auditing*), en SQL Server Management Studio. SQL Server no lo aplica [hasta que se reinicia](https://learn.microsoft.com/en-us/ssms/configure-login-auditing-sql-server-management-studio),
+y eso desconecta a todas las aplicaciones; el remedio lo dice.
+
+**Límites conocidos.**
+
+- Es el ajuste **configurado**. Entre el cambio y el reinicio, SQL Server sigue haciendo lo de antes y WPShield ya lee el valor
+  nuevo.
+- La lectura más reciente habla por todos los periodos. Una vez corregido el ajuste, un periodo de 30 días sale como
+  registrado en días en los que SQL Server no escribió nada: WPShield no los marca, así que recuerda la fecha en que lo
+  corregiste.
+- Una instancia arrancada con `-n` no escribe en el registro de aplicación, y un mensaje del servidor puede configurarse para
+  no registrarse. Ninguna de las dos cosas se lee.
+- Se **espera** que la cuenta del servicio pueda leer estas claves: en el PC donde se construyó, `BUILTIN\Users` puede.
+  Confírmalo con el estado registrado, como las filas de la enmienda 1. Una clave denegada es `unknown`, y
+  `wpshield host sql --live`, elevado, la lee.
+
+## Enmienda 3 - un inicio por Escritorio remoto tras fallos (2026-12-16, a petición de Pedro Hernández)
+
+Fusionarla la acepta. Todo inicio de sesión que WPShield registra es uno fallido, así que una contraseña adivinada se veía
+como el final de un ataque: los fallos se detenían. Esto responde la pregunta que importa después, "¿entró alguno?", con
+evidencia que WPShield ya guarda.
+
+**La regla.** Un inicio o una reconexión por Escritorio remoto (LocalSessionManager 21 o 25, de la foto `rdp_sessions`)
+cuya dirección falló al iniciar sesión en Windows **5 o más veces en las 24 horas anteriores** (4625 y 140, de
+`auth_failures`). Quien escribe mal una contraseña falla una o dos veces. Un día y no 15 minutos: un atacante que espacia
+sus intentos pasa por debajo de cualquier ventana corta, y una contraseña encontrada despacio se encuentra igual. Los
+inicios de SQL Server no cuentan: entrar en SQL Server no es entrar en Windows.
+
+**Se lee, nunca se guarda** (`LogonsAfterFailures`, en `WPShield.Evidence`). Se calcula cuando un lector pregunta, con la
+foto más reciente y los fallos guardados: sin tabla, sin migración, sin evento y sin nada nuevo en el recolector. Los
+inicios locales quedan fuera.
+
+**Desconocido nunca es limpio.** Un inicio es limpio solo si los inicios fallidos se registraron durante todo el día
+anterior, por todos los canales, y sus filas detalladas aún no se podaron. Una ejecución del recolector que no pudo leer
+el canal de Escritorio remoto cuenta como no registrada: con NLA, ese canal guarda la dirección. Si no, es desconocido, salvo que los fallos registrados ya alcancen el
+umbral, que es un mínimo y cuenta igual. "Ninguno" solo se dice con una foto actual y completa, que no esté en su límite
+de 1.000 inicios y cuyos inicios se pudieron comprobar todos.
+
+**Dónde se ve.**
+
+- **Centro de mando:** **Inicios por Escritorio remoto tras fallos · 7 días** en la tarjeta de ataques a inicios de
+  sesión. Rojo con el número, 0 solo cuando se puede decir "ninguno", y Desconocido en otro caso. Su ayuda nombra el más
+  reciente.
+- **CLI:** `wpshield host sessions` marca cada inicio (`AFTER 6 FAILURES`, o `failures before: not recorded`) y dice
+  cuántos hubo, con el remedio; `--json` lleva `afterFailures`.
+- **El analista y MCP:** `rdp_sessions` suma `after_failures` (la regla, cuántos, cuántos no se pudieron comprobar y si se
+  sabe que no hay ninguno) y, en cada inicio, `failed_before` y `after_failures`. La dirección sigue oculta según
+  `mcp.host_details`, y también `failed_before`, salvo en un inicio tras fallos: un conteo exacto junto a la hora de un
+  inicio podría señalar la dirección en `top_sources`. El aviso del proveedor nombra los conteos que salen. La revisión diaria lo llama crítico, y la
+  pregunta guiada **Salud y exposición del host** pregunta por él. Sin herramienta ni parámetro nuevos.
+
+**El remedio es de una persona.** "¿Fue usted? Si no, cambie la contraseña de esa cuenta y revise qué cambió desde
+entonces": cuentas, servicios y tareas nuevos. Nunca "bloquéela": la dirección ya entró, y bloquearla no lo deshace.
+
+**Solo evidencia.** Nunca llega al motor de decisiones, a las propuestas ni a la lista de bloqueo web, y una prueba falla
+si la nombra algún archivo que no sea uno de sus lectores.
+
+**Límites conocidos.**
+
+- Compara la dirección, no la cuenta: con NLA, el fallo que guarda la dirección (140) no trae el nombre de la cuenta. Así
+  que un fallo desde una dirección y un inicio desde otra no se emparejan, ni se distingue una dirección compartida.
+- Ve los 7 días de inicios que guarda la foto y los fallos que guarda `retention.raw_days` (14 días por defecto). Cuando
+  se podan los fallos de un inicio, un inicio en rojo pasa a desconocido.
+- Usa los eventos de LocalSessionManager, no un evento 4624 de tipo 10, que WPShield no guarda.
 
 ## Cuándo revisar esta decisión
 

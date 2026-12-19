@@ -142,6 +142,50 @@ public sealed class ReportRendererTests
         Assert.Contains("never blocks", text, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Without detail, web findings still leave one by one. The disclosure names every field a web finding carries then
+    /// (EvidenceToolsTests.WebFindingsGiveIdsAndCountsButWithholdPathsByDefault checks the answer has no other), and never
+    /// claims that only aggregates leave.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheDisclosureNamesWhatAWebFindingCarries(bool spanish)
+    {
+        var withheld = string.Join("\n", ProviderDisclosure.Lines("anthropic", null, detailedRecords: false, spanish));
+        var detailed = string.Join("\n", ProviderDisclosure.Lines("anthropic", null, detailedRecords: true, spanish));
+
+        string[] carried = spanish
+            ? ["uno por uno", "hora", "número del sitio", "dirección", "método", "estado", "puntuación", "reglas", "en vivo", "detrás de un proxy", "nunca cuentan en contra"]
+            : ["one by one", "time", "site number", "address", "method", "status", "score", "rules", "read live", "behind a proxy", "never counted against"];
+        foreach (var field in carried) Assert.Contains(field, withheld, StringComparison.Ordinal);
+        Assert.Contains(spanish ? "sin nombres de sitio, rutas ni agentes de usuario" : "without site names, paths or user agents", withheld, StringComparison.Ordinal);
+        Assert.Contains(spanish ? "las rutas y agentes de usuario de los hallazgos web" : "the paths and user agents of web findings", detailed, StringComparison.Ordinal);
+        Assert.DoesNotContain(spanish ? "ni registros sueltos" : "no single records", withheld, StringComparison.Ordinal);
+    }
+
+    /// <summary>ADR 0014, amendment 6: whether your own rules block an address leaves; the rules' names only with host details.</summary>
+    [Theory]
+    [InlineData(false, "whether your own firewall rules already block them", "the names of your firewall rules", false)]
+    [InlineData(true, "whether your own firewall rules already block them", "the names of your firewall rules", true)]
+    public void TheDisclosureSaysTheFirewallStateLeavesAndTheRuleNamesOnlyWithHostDetails(bool hostDetails, string state, string names, bool namesLeave)
+    {
+        var text = string.Join("\n", ProviderDisclosure.Lines("anthropic", null, false, spanish: false, hostDetails: hostDetails));
+
+        Assert.Contains(state, text, StringComparison.Ordinal);
+        Assert.Equal(namesLeave, text.Contains(names, StringComparison.Ordinal));
+        Assert.Contains("si sus propias reglas del firewall ya las bloquean",
+            string.Join("\n", ProviderDisclosure.Lines("anthropic", null, false, spanish: true, hostDetails: hostDetails)), StringComparison.Ordinal);
+        // ADR 0013, amendment 2: how many SQL Server instances run, and how many write no failed logins, leaves too.
+        Assert.Contains("how many SQL Server instances run", text, StringComparison.Ordinal);
+        Assert.Contains("cuántas instancias de SQL Server hay en marcha",
+            string.Join("\n", ProviderDisclosure.Lines("anthropic", null, false, spanish: true, hostDetails: hostDetails)), StringComparison.Ordinal);
+        // ADR 0014, amendment 9: where an address stands on the web block list leaves too, and the disclosure says so.
+        Assert.Contains("whether they are on the web block list", text, StringComparison.Ordinal);
+        Assert.Contains("si están en la lista de bloqueo web",
+            string.Join("\n", ProviderDisclosure.Lines("anthropic", null, false, spanish: true, hostDetails: hostDetails)), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void WithNoProviderTheDisclosureSaysNothingLeaves()
     {

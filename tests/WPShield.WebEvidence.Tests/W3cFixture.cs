@@ -22,9 +22,10 @@ internal static class W3c
         $"#Date: {at.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}\r\n{fields}\r\n";
 
     public static string Line(DateTimeOffset at, string method, string stem, string ip, int status, string query = "-",
-        string user = "-", string agent = "Mozilla/5.0+(synthetic)", string referer = "-", long received = 400) =>
+        string user = "-", string agent = "Mozilla/5.0+(synthetic)", string referer = "-", long received = 400,
+        int substatus = 0) =>
         $"{at.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)} 192.0.2.10 {method} {stem} {query} 443 {user} {ip} {agent} " +
-        $"{referer} {status} 0 0 1234 {received.ToString(CultureInfo.InvariantCulture)} 15\r\n";
+        $"{referer} {status} {substatus.ToString(CultureInfo.InvariantCulture)} 0 1234 {received.ToString(CultureInfo.InvariantCulture)} 15\r\n";
 
     public static byte[] Bytes(string text) => Encoding.UTF8.GetBytes(text);
 }

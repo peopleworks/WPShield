@@ -52,7 +52,22 @@ horas de inicios de sesión fallidos y luego sigue los nuevos en vivo:
 - **RdpCoreTS 140** (`Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational`). Con NLA,
   Windows suele escribir el 4625 sin la dirección del cliente; el registro propio de Escritorio remoto
   sí la trae. Un 4625 y un 140 del mismo intento, con menos de dos segundos de diferencia, se cuentan
-  una vez: se conserva el que tiene dirección y, si ambos la tienen, el 4625, porque indica la cuenta.
+  una vez: se conserva el que tiene dirección y, si ambos la tienen, el 4625, porque indica la cuenta, marcado como
+  Escritorio remoto.
+- **SQL Server 18456** (Registros de Windows → Aplicación), de cada instancia del motor de base de
+  datos del servidor: inicios de sesión fallidos de SQL Server que llegaron por la red. Nunca se
+  emparejan con un registro de Windows, y su **Tipo** dice `SQL`. Una línea bajo las tarjetas
+  avisa cuando no se pudo leer el registro de aplicación o no llega atrás todo el periodo
+  ([ADR 0009, enmienda 3](adr/0009-decidir-que-bloquear.md)).
+
+La columna **Tipo** dice qué se atacó:
+
+| Tipo | Qué significa |
+| --- | --- |
+| `RDP` | Escritorio remoto, confirmado: su propio registro (140) coincide con el intento, o Windows dio el tipo de inicio 10 |
+| `SQL` | Un inicio de sesión de SQL Server |
+| `RDP o SMB` | Tipo de inicio 3 sin un registro que los distinga. Escritorio remoto con NLA y SMB fallan ambos como tipo 3. Junto a un `RDP` confirmado se lee `red` |
+| `IIS básica`, `Local`, `Tipo N` | Tipos de inicio 8 y 2, y cualquier otro |
 
 Las tarjetas muestran los intentos fallidos, las direcciones de origen distintas, la proporción de
 intentos a nombres de cuenta que no existen (adivinan nombres; no es un usuario conocido
@@ -173,9 +188,14 @@ configurado pero a ciegas o su cobertura indica un problema, con una informació
 la causa y el remedio (para un registro de seguridad ilegible: añadir `NT SERVICE\WPShield` a Lectores
 del registro de eventos y reiniciar el servicio, o ejecutar `wpshield evidence collect` con elevación
 si no hay servicio); en gris si no se registra nada o no se pudo leer el almacén. **Inicios de sesión
-de SQL Server** y **Solicitudes a los sitios (gateway)** aparecen punteados y deshabilitados, marcados
-**planificado**: la [ADR 0007](adr/0007-almacen-local-de-evidencia.md) nombra ambos como fuentes
-futuras del almacén de evidencia, pero ninguno se registra aún en él, así que el motor no los ve.
+de SQL Server** se gana igual, con su propia cobertura (origen `sql-logons`) y nunca con la del
+recolector de Windows, y con
+[si SQL Server escribe sus inicios fallidos](datos-del-host.md#escribe-sql-server-sus-inicios-fallidos): en verde mientras se
+lee el registro y todas las instancias en marcha los escriben, o no hay ninguna; en ámbar con la causa y el remedio si no se
+puede leer el registro, si una instancia está configurada para no escribirlos o si ese ajuste no se conoce; y en gris si no se registra nada o el recolector en marcha es anterior
+al monitor. **Solicitudes a los sitios (gateway)** aparece punteado y deshabilitado, marcado
+**planificado**: la [ADR 0007](adr/0007-almacen-local-de-evidencia.md) lo nombra como fuente futura
+del almacén de evidencia, pero aún no se registra en él, así que el motor no lo ve.
 
 **Decisiones (Monitor).** Cuatro recuentos: decisiones **bloquearía** vigentes ahora, y registros
 **protegida**, **rechazada** e **informe** de las últimas 24 horas, contados con exactitud en el
@@ -287,6 +307,12 @@ indica `--range`, se usa el ajuste `attacks.default_range`. Cada respuesta dice 
   guardan para ese periodo.
 - **Coverage:** registrado en todo el rango, los huecos con el motivo que anotó el servicio, o nada.
   Un rango que nadie registró es `no data` (código de salida 2, `null` en JSON), nunca cero.
+- **SQL Server:** si los inicios de sesión de SQL Server se registraron en todo el rango, en parte o
+  en nada (`sqlServerCoverage` en JSON). Se cuentan junto con los de Windows, y un tiempo que su
+  sensor no registró no tiene ninguno, que no es lo mismo que nadie lo intentara. Un aviso debajo dice
+  cuándo una instancia está configurada para no escribir los fallidos, o cuándo no se sabe
+  (`sqlServerLoginAuditing` en JSON). Sus últimos intentos
+  dicen `SQL Server` donde un intento de Windows da su tipo de inicio.
 - **Range:** desde 24 horas, un rango empieza en una hora completa (30 días, en un día UTC
   completo), así que nunca es más corto que su nombre y los totales por hora cuadran exactamente.
 
@@ -298,6 +324,7 @@ Range            last 24 hours: 2026-11-23 23:00 to 2026-11-24 23:54 UTC
 Records          detailed: every attempt and the account it named
 Coverage         gaps - these times were not recorded and read as no data, never as zero:
                    2026-11-24 14:54 to 2026-11-24 16:34 UTC  (service-stopped: service not running)
+SQL Server       logins recorded for part of the range: the rest holds none, which is not the same as none tried
 
 Failed attempts       725  (8 without a source address)
 Source addresses      5
@@ -350,6 +377,10 @@ wpshield settings history
 | `proposals.max_commands` | `50` | próximo uso | Máximo de comandos o entradas de lista que imprime una ejecución |
 | `proposals.review_days` | `90` | próximo uso | Días hasta la fecha de revisión escrita en cada regla generada |
 | `proposals.return_days` | `2` | próximo uso | Días con intentos que convierten a un objetivo decidido en reincidente, propuesto esté activo o no |
+| `proposals.web_days` | `7` | próximo uso | Días de peticiones web que consulta la lista de bloqueo web; una dirección sin ninguna en ese plazo sale de la lista (ADR 0014, enmienda 8) |
+| `proposals.web_auto` | `false` | próximo uso | Si el escritorio abierto aplica solo la lista de bloqueo web cada 15 minutos (ADR 0016, etapa 1). Solo lo enciende la confirmación de **Aplicar ahora…**; `false` se acepta en cualquier sitio |
+| `proposals.web_min_requests` | `2` | próximo uso | Peticiones distintas que ningún visitante hace, por sitio y ruta, para entrar en la lista de bloqueo web; nunca menos de 2 |
+| `firewall.rule_names` | `[]` | próximo uso | Nombres de tus propias reglas de bloqueo del firewall, además del grupo `WPShield` y los nombres que empiezan por `WPShield`; cada uno coincide con una regla que se llama así o empieza así. Lo leen `wpshield proposals`, `firewall_blocks` (en un máximo de 15 minutos) y `wpshield host --live` |
 
 `list`, `get` y `history` abren el almacén en solo lectura y, si no pueden abrirlo, fallan en lugar
 de mostrar los valores por defecto. `set` y `reset` necesitan una consola elevada y un `--reason`.
@@ -384,7 +415,11 @@ modo Block. El modo Block necesita que el aplicador de la ADR 0006 pase su valid
 VM y otra decisión para conectarlo. Hasta entonces, `defense.mode` solo acepta `monitor`.
 
 **Qué ve.** Solo inicios de sesión fallidos en vivo, después de emparejar el 4625 y el 140 de un
-mismo intento, y solo los que llegaron después de arrancar el servicio. La lectura de puesta al día
+mismo intento, y solo los que llegaron después de arrancar el servicio. Los inicios de sesión
+fallidos de SQL Server que llegan por la red también son evidencia en vivo
+([enmienda 3](adr/0009-decidir-que-bloquear.md)): los fallos de una dirección se suman entre los dos
+servicios, una cuenta pertenece a su servicio, y una decisión que pidió SQL Server tiene
+`requested_by` `mssql-18456`. La lectura de puesta al día
 del arranque se guarda y nunca se entrega al motor. Eso incluye sus últimos segundos, que pasan por el
 búfer de emparejamiento junto con los registros en vivo; por eso se marcan por canal e identificador
 de registro y no con un corte de tiempo. El motor nunca lee la tabla `decisions`. Su estado vive en
@@ -520,7 +555,8 @@ cosas a cada petición registrada:
 | `WEB-OBS-002` | Un POST a `wp-login.php` | Recuento por dirección y hora |
 | `WEB-OBS-003` | Un POST a `xmlrpc.php` | Recuento por dirección y hora |
 
-**Solo evidencia.** Una observación no tiene puntuación y nunca es una regla. Nada de los logs web
+**Solo evidencia.** Una observación no tiene puntuación y nunca es una regla. La lista de bloqueo web del operador sale de
+las reglas que puntúan 100, nunca de una observación. Nada de los logs web
 llega al motor de decisiones; las reglas web del motor saldrán de una semana de esta evidencia, en una
 enmienda del ADR 0009.
 
@@ -533,6 +569,10 @@ como se registró; el agente de usuario, limpio y acotado a 256 caracteres.
 - cada petición se cuenta por sitio y hora: peticiones, 4xx, 5xx y bytes recibidos;
 - una dirección se guarda por hora solo si una regla o una observación la marcó, o si envió más de 50
   errores de cliente;
+- cada respuesta se cuenta por estado y subestado de IIS, y por sitio y hora se guardan las rutas que más
+  fallaron, con los números e identificadores reemplazados: `/orders/{n}/lines`
+  ([ADR 0011, enmienda 3](adr/0011-evidencia-http-desde-los-logs-de-iis.md)). Las rutas duran lo mismo que los
+  hallazgos;
 - los hallazgos se conservan como los intentos de inicio de sesión detallados (`retention.raw_days`), y
   los recuentos por hora como los demás agregados.
 
@@ -555,7 +595,7 @@ The IIS log of site 7 is not read (access-denied). Grant the NT SERVICE\WPShield
 | `logging-disabled`, `log-format-not-w3c` | Se cambia a mano en el Administrador de IIS, Registro. |
 | `no-http-binding` | Un sitio solo FTP: se ignora, y nunca cuenta como no leído. |
 | `central-logging-mode` | IIS escribe un único archivo para todos los sitios, que esta versión no lee. |
-| `iis-configuration-unreadable` | Ejecute con elevación; la configuración de IIS se lee y nunca se escribe. |
+| `iis-configuration-unreadable` | El servicio no puede leer la configuración de IIS o su carpeta, o IIS no respondió en 30 segundos. Aplique los [permisos de lectura](despliegue.md#permisos-de-lectura-opcionales-para-iis). En primer plano, ejecute con elevación. Se lee y nunca se escribe. |
 
 Cada pocos minutos el recolector registra los recuentos, nunca una ruta, una dirección ni un
 agente:
@@ -582,7 +622,10 @@ wpshield web --source 203.0.113.7    # una dirección
 wpshield web --json                  # rutas y agentes envueltos como no confiables
 ```
 
-La respuesta empieza por qué sitios se leyeron, cuáles no, y por qué. Después vienen los totales de las
+La respuesta empieza por qué sitios se leyeron, cuáles no, y por qué. Si una carpeta de log rechaza al
+servicio, imprime las líneas que dan lectura solo en esa carpeta; WPShield nunca las ejecuta. Si no se
+puede leer la configuración de IIS o el sensor no está registrando, dice que el número se desconoce.
+Un sitio nombrado en `http.unwatched_sites` sigue en la lista y no pide nada. Después vienen los totales de las
 horas completas que se solapan con el rango, las reglas y observaciones con sus recuentos, las
 direcciones guardadas y los hallazgos más recientes. Las rutas se marcan como texto no confiable y se
 limpian para la consola. La salida 2 significa que el sensor no registró nada en el rango: sin datos,
@@ -849,6 +892,11 @@ el puerto de origen, el resultado esperado es `unknown`. Esa prueba verifica el 
 incompleta y deja pendiente la comprobación de una coincidencia positiva.
 
 ### Evidencia de inicios de sesión de SQL Server
+
+Esta es una lectura bajo demanda de una instancia, y sigue sin nombres. El servicio WPShield también
+registra de forma continua los inicios de sesión fallidos de SQL Server, de todas las instancias, en
+el almacén de evidencia, con los nombres de login (vea [Ataques](#ataques) y la
+[ADR 0009, enmienda 3](adr/0009-decidir-que-bloquear.md)).
 
 La consulta lee el último minuto de **Registros de Windows → Aplicación** para una instancia local
 del motor de SQL Server. La consulta independiente solo requiere permiso de lectura del registro

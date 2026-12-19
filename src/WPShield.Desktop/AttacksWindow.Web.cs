@@ -32,11 +32,11 @@ public partial class AttacksWindow
 
     private string? SelectedAddress => showingWeb ? webSelected : selected;
 
-    private enum AttacksTab { Logons, Web, Networks }
+    private enum AttacksTab { Logons, Web, Networks, WebBlock }
 
     internal sealed record WebSiteChoice(long? Id, string Name);
     internal sealed record WebCard(string Title, string Value, string? Note = null, bool Alert = false);
-    internal sealed record WebRow(WebSource Source, string Label, double Share)
+    internal sealed record WebRow(WebSource Source, string Label, double Share, string Firewall = "", bool Blocked = false)
     {
         public long Observations => Source.Observations + Source.LoginPosts + Source.XmlrpcPosts;
 
@@ -59,6 +59,7 @@ public partial class AttacksWindow
         WebLegendObservations.Text = WebObservationIds.PhpOutsideEntryPoints;
         WebLegendGap.Text = L("no data", "sin datos");
         WebDetailRulesLabel.Text = L("Rules and observations", "Reglas y observaciones");
+        WebDetailRoutesLabel.Text = L("Where it got errors · at least · untrusted text", "Dónde recibió errores · como mínimo · texto no confiable");
         WebDetailFindingsLabel.Text = L("Latest findings · paths are untrusted text", "Últimos hallazgos · rutas como texto no confiable");
 
         (string Title, string Short, string? Property, int Width, GridColumnKind Kind)[] columns =
@@ -74,6 +75,7 @@ public partial class AttacksWindow
             (L("Network", "Red"), L("Network", "Red"), "Source.Network", 130, GridColumnKind.Address),
             (L("Neighbors", "Vecinas"), L("Neigh.", "Vec."), "Source.Neighbors", 66, GridColumnKind.Number),
             (L("Share of recorded requests", "Proporción de peticiones registradas"), "%", nameof(WebRow.Share), 65, GridColumnKind.Percent),
+            (L("Your firewall rules", "Tus reglas del firewall"), "Firewall", nameof(WebRow.Firewall), 190, GridColumnKind.Text),
             (L("Decision", "Decisión"), L("Decision", "Decisión"), null, 80, GridColumnKind.Text),
             (L("Last (UTC)", "Último (UTC)"), L("Last", "Último"), "Source.Last", 138, GridColumnKind.Time)
         ];
@@ -112,8 +114,12 @@ public partial class AttacksWindow
             new SortDescription("Source.Requests", ListSortDirection.Descending),
             new SortDescription("Source.Findings", ListSortDirection.Descending),
             new SortDescription(nameof(WebRow.AddressSortKey), ListSortDirection.Ascending));
+        FirewallMarks.MuteBlockedRows(WebRows);
         GridTable.Attach(WebRows, "web", spanish);
         AttachAnalystAction<WebRow>(WebRows, row => row.Source.Address);
+        AttachBlockActions<WebRow>(WebRows, Request, RequestNetwork);
+        InitializeWebSites();
+        InitializeWebRoutes();
         BindWebSites([]);
         RenderWebUnread(L("Reading the evidence store…", "Leyendo el almacén de evidencia…"));
         evidenceLive.Tick += (_, _) =>
@@ -132,6 +138,7 @@ public partial class AttacksWindow
         if (!IsLoaded || e.Source != Views) return;
         var tab = Views.SelectedItem == WebTab ? AttacksTab.Web
             : Views.SelectedItem == NetworksTab ? AttacksTab.Networks
+            : Views.SelectedItem == WebBlockTab ? AttacksTab.WebBlock
             : AttacksTab.Logons;
         if (tab == activeTab) return;
 
@@ -143,6 +150,8 @@ public partial class AttacksWindow
         WebDetailContent.Visibility = showingWeb ? Visibility.Visible : Visibility.Collapsed;
         NetworkDetailContent.Visibility = showingNetworks ? Visibility.Visible : Visibility.Collapsed;
         SetViewHeading();
+        // The web block list has its own window (proposals.web_days) and is read on open and on Refresh, never live.
+        RangeChips.Visibility = Live.Visibility = showingWebBlock ? Visibility.Collapsed : Visibility.Visible;
 
         RefreshButton.IsEnabled = !showingAttacks || !reading;
         restoringRange = true;
@@ -161,6 +170,7 @@ public partial class AttacksWindow
         if (!showingAttacks) StopLive();
         if (showingWeb) _ = LoadWebAsync();
         else if (showingNetworks) _ = LoadNetworksAsync();
+        else if (showingWebBlock) _ = LoadWebBlockAsync();
         else
         {
             Render();
@@ -170,23 +180,27 @@ public partial class AttacksWindow
 
     private void SetViewHeading()
     {
-        Heading.Text = showingWeb ? "Web" : showingNetworks ? L("Networks", "Redes") : L("Attacks", "Ataques");
+        Heading.Text = showingWeb ? "Web" : showingNetworks ? L("Networks", "Redes")
+            : showingWebBlock ? L("Web block list", "Bloqueo web") : L("Attacks", "Ataques");
         Title = "WPShield | " + Heading.Text;
         (SourceLabel.Text, Subtitle.Text) = activeTab switch
         {
             AttacksTab.Web => (L("IIS logs  /  HTTP and HTTPS", "Logs de IIS  /  HTTP y HTTPS"),
                 L("Requests and findings from the IIS logs.", "Peticiones y hallazgos de los logs de IIS.")),
+            AttacksTab.WebBlock => (L("Evidence store and Windows Firewall  /  read on open", "Almacén de evidencia y Firewall de Windows  /  leído al abrir"),
+                L("Addresses that sent requests no visitor sends, for your own firewall rule on TCP 80 and 443.",
+                    "Direcciones que enviaron peticiones que ningún visitante envía, para tu propia regla del firewall en TCP 80 y 443.")),
             AttacksTab.Networks => (L("Evidence store  /  Windows", "Almacén de evidencia  /  Windows"),
                 L("Failed logons and web attack signals by source network.", "Inicios de sesión fallidos y señales de ataque web por red de origen.")),
             _ => (L("Security  /  Windows", "Seguridad  /  Windows"),
-                L("Failed Windows logons: Remote Desktop, SMB and network logons (Security 4625, RdpCoreTS 140).",
-                    "Inicios de sesión fallidos de Windows: Escritorio remoto, SMB e inicios de red (Seguridad 4625, RdpCoreTS 140)."))
+                L("Failed logons: Remote Desktop, SMB and network logons (Security 4625, RdpCoreTS 140) and SQL Server logins (Application 18456).",
+                    "Inicios de sesión fallidos: Escritorio remoto, SMB e inicios de red (Seguridad 4625, RdpCoreTS 140) y SQL Server (Aplicación 18456)."))
         };
     }
 
     private void UpdateEvidenceLive()
     {
-        if (!showingAttacks && Live.IsChecked == true) evidenceLive.Start();
+        if ((showingWeb || showingNetworks) && Live.IsChecked == true) evidenceLive.Start();
         else evidenceLive.Stop();
     }
 
@@ -224,13 +238,13 @@ public partial class AttacksWindow
                 return;
             }
 
-            var wanted = (Range: webRange, Site: webSiteId);
+            var wanted = WebSelection;
             var access = ReadSettingsAsync();
             try
             {
-                var data = await ReadInBackground(() => webStore.Read(wanted.Range, wanted.Site));
+                var data = await ReadInBackground(() => webStore.Read(wanted.Range, wanted.Site, wanted.Mode == WebMode.Sites, wanted.Mode == WebMode.Routes));
                 await access;
-                if (closed || !showingWeb || wanted != (webRange, webSiteId)) continue;
+                if (closed || !showingWeb || wanted != WebSelection) continue;
                 if (wanted.Site is not null && !data.Sites.Any(site => site.SiteId == wanted.Site))
                 {
                     webSiteId = null;
@@ -242,13 +256,13 @@ public partial class AttacksWindow
             }
             catch (EvidenceAccessException error)
             {
-                if (closed || !showingWeb || wanted != (webRange, webSiteId)) continue;
+                if (closed || !showingWeb || wanted != WebSelection) continue;
                 RenderWebUnread(StoreMessage(error.Problem));
                 WebElevate.Visibility = error.Problem == EvidenceProblem.NotElevated ? Visibility.Visible : Visibility.Collapsed;
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
-                if (closed || !showingWeb || wanted != (webRange, webSiteId)) continue;
+                if (closed || !showingWeb || wanted != WebSelection) continue;
                 RenderWebUnread(StoreMessage(EvidenceProblem.Unreadable));
             }
         }
@@ -280,11 +294,7 @@ public partial class AttacksWindow
         bindingWeb = false;
     }
 
-    private static string WebSiteName(WebSiteCoverage site)
-    {
-        var name = DisplayText.Clean(site.Name, 100);
-        return name.Length > 0 ? name : site.SiteId.ToString(CultureInfo.InvariantCulture);
-    }
+    private static string WebSiteName(WebSiteCoverage site) => WebSiteText.Name(site);
 
     private IEnumerable<WebCard> WebMetrics(StoredWebEvidence? data)
     {
@@ -297,7 +307,7 @@ public partial class AttacksWindow
         yield return new(L("Observations", "Observaciones"), Number(observations));
         yield return new(L("Addresses kept", "Direcciones guardadas"), Number(summary?.Sources));
         yield return new(L("Sites read", "Sitios leídos"), sites is { Length: > 0 }
-            ? $"{sites.Count(s => s.Status == "collected"):N0} / {sites.Length:N0}" : "—",
+            ? !data!.Watch.Known ? L("Unknown", "Desconocido") : data.SiteId is null ? $"{data.Watch.Read:N0} / {data.Watch.Total:N0}" : $"{sites.Count(s => s.Status == "collected"):N0} / {sites.Length:N0}" : "—",
             L("Latest reported log status for the selected sites.", "Último estado de lectura registrado para los sitios seleccionados."));
         yield return new(WebObservationIds.PhpOutsideEntryPoints, Number(php),
             L("2xx response from PHP outside WordPress entry points. Possible web shell activity.",
@@ -309,15 +319,24 @@ public partial class AttacksWindow
     private void RenderWeb(StoredWebEvidence data)
     {
         webSnapshot = data;
+        TakeBlocks(data.Blocks);
         BindWebSites(data.Sites);
         WebElevate.Visibility = Visibility.Collapsed;
         WebCoverage.Text = CoverageText(data);
         WebCards.ItemsSource = WebMetrics(data).ToArray();
         RenderWebChart();
+        RenderWebSites(data.SiteMap);
+        RenderWebRoutes(data);
 
         var requests = data.Summary.Requests;
-        var rows = data.Sources.Select(source => new WebRow(source, AttackBoard.LabelFor(data.Labels, source.Address),
-            requests > 0 ? (double)source.Requests / requests : 0)).ToArray();
+        var marked = data.Sources.Select(source =>
+        {
+            var mark = blocks.For(source.Address);
+            return new WebRow(source, AttackBoard.LabelFor(data.Labels, source.Address), requests > 0 ? (double)source.Requests / requests : 0,
+                FirewallMarks.Text(mark, spanish), FirewallMarks.Hides(blocks, mark));
+        }).ToArray();
+        var hidden = Hiding ? marked.Count(row => row.Blocked) : 0;
+        var rows = Hiding ? marked.Where(row => !row.Blocked).ToArray() : marked;
         var current = rows.FirstOrDefault(row => row.Source.Address == webSelected);
         bindingWeb = true;
         GridRefresh.Replace(WebRows, rows, static item => (item as WebRow)?.Source.Address);
@@ -337,12 +356,15 @@ public partial class AttacksWindow
         var summary = data.Summary;
         WebFooter.Text = EvidenceOnly + "  ·  " +
             L($"{rows.Length:N0} of {summary.Sources:N0} addresses shown. Whole-hour totals from {Minute(summary.HoursFrom)} to {Minute(summary.HoursTo)} UTC.",
-                $"{rows.Length:N0} de {summary.Sources:N0} direcciones visibles. Totales por horas completas de {Minute(summary.HoursFrom)} a {Minute(summary.HoursTo)} UTC.");
+                $"{rows.Length:N0} de {summary.Sources:N0} direcciones visibles. Totales por horas completas de {Minute(summary.HoursFrom)} a {Minute(summary.HoursTo)} UTC.") +
+            "  ·  " + BlocksFooter(hidden);
         if (!data.HasData) WebFooter.Text = EvidenceOnly;
+        else if (data.SiteMap is { } map) WebFooter.Text = SitesFooter(map);
+        else if (data.Routes is { } routes) WebFooter.Text = RoutesFooter(data, routes);
     }
 
-    private string EvidenceOnly => L("Evidence only: nothing is decided or blocked from web evidence.",
-        "Solo evidencia: la evidencia web no genera decisiones ni bloqueos.");
+    private string EvidenceOnly => L("Evidence only: no decision is made from web evidence. Only the Web block list tab uses it, for your own firewall rule.",
+        "Solo evidencia: ninguna decisión sale de la evidencia web. Solo la pestaña Bloqueo web la usa, para tu propia regla del firewall.");
 
     private void RenderWebUnread(string message)
     {
@@ -353,6 +375,9 @@ public partial class AttacksWindow
         WebCoverage.Text = WebEmpty.Text = message;
         WebEmpty.Visibility = Visibility.Visible;
         GridRefresh.Replace(WebRows, null);
+        RenderWebSites(null);
+        RenderWebRoutes(null);
+        WebSitesEmpty.Text = WebRoutesEmpty.Text = message;
         WebPlot.Children.Clear();
         WebChartTitle.Text = WebChartStart.Text = WebChartEnd.Text = "";
         WebFooter.Text = EvidenceOnly;
@@ -366,9 +391,16 @@ public partial class AttacksWindow
                 "Sin datos en este periodo. Compruebe el servicio WPShield y sus permisos de lectura en IIS."));
         if (data.Sites.Count == 0)
             lines.Add(L("The sensor has recorded no site inventory.", "El sensor aún no ha registrado un inventario de sitios."));
-        foreach (var site in data.Sites.Where(site => (data.SiteId is null || data.SiteId == site.SiteId) && site.Status != "collected"))
+        foreach (var (site, reading, onPurpose) in data.Watch.Sites.Where(s => (data.SiteId is null || data.SiteId == s.Site.SiteId) &&
+            s.Reading != WebSiteReading.Read).OrderByDescending(s => s.NeedsYou))
         {
-            var status = site.Status == "ignored" ? L("ignored", "omitido") : L("not read", "sin lectura");
+            var status = reading switch
+            {
+                WebSiteReading.NoHttp => L("ignored", "omitido"),
+                WebSiteReading.NoRequestsYet => L("no requests yet", "sin peticiones aún"),
+                WebSiteReading.Removed => L("removed from IIS", "quitado de IIS"),
+                _ => onPurpose ? L("not read on purpose", "sin lectura a propósito") : L("not read", "sin lectura")
+            };
             var remedy = DisplayText.Clean(site.Remedy, 500);
             lines.Add($"{WebSiteName(site)} · {status} · {WebReason(site.Reason)}" +
                 (remedy.Length == 0 ? "" : $" · {L("Remedy", "Remedio")} · {remedy}"));
@@ -391,25 +423,7 @@ public partial class AttacksWindow
             lines.Add(L($"{coverage.Omitted:N0} more gaps in this range.", $"{coverage.Omitted:N0} huecos más en este periodo."));
     }
 
-    private string WebReason(string? reason) => reason switch
-    {
-        null => L("no interval recorded", "sin intervalo registrado"),
-        "access-denied" => L("access denied", "acceso denegado"),
-        "central-logging-mode" => L("IIS uses central logging", "IIS usa registro centralizado"),
-        "iis-configuration-unreadable" => L("IIS configuration could not be read", "no se pudo leer la configuración de IIS"),
-        "no-http-binding" => L("no HTTP or HTTPS binding", "sin binding HTTP ni HTTPS"),
-        "logging-disabled" => L("logging disabled", "registro deshabilitado"),
-        "log-format-not-w3c" => L("the log format is not W3C", "el formato del log no es W3C"),
-        "no-log-directory" => L("no log directory configured", "sin carpeta de logs configurada"),
-        "no-log-folder" => L("log folder is missing", "falta la carpeta de logs"),
-        "no-log-file" => L("log file is missing", "falta el archivo de log"),
-        "no-fields-directive" => L("missing W3C field list", "falta la lista de campos W3C"),
-        "not-read-yet" => L("the log has not been read yet", "el log aún no se ha leído"),
-        "not-in-configuration" => L("site is absent from the current IIS configuration", "el sitio no figura en la configuración actual de IIS"),
-        "catch-up-bound" => L("catch-up limit reached", "se alcanzó el límite de lectura histórica"),
-        "file-restarted" => L("the log file was restarted", "se reinició el archivo de log"),
-        _ => DisplayText.Clean(reason, 100)
-    };
+    private string WebReason(string? reason) => WebSiteText.Reason(reason, spanish);
 
     private static string Minute(DateTimeOffset time) => time.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
 
@@ -472,7 +486,8 @@ public partial class AttacksWindow
                webSnapshot is { } snapshot && webSelected is { } address)
         {
             webDetailReload = false;
-            WebDetailRules.ItemsSource = WebDetailFindings.ItemsSource = null;
+            WebDetailRules.ItemsSource = WebDetailFindings.ItemsSource = WebDetailRoutes.ItemsSource = null;
+            WebDetailRoutesBox.Visibility = Visibility.Collapsed;
             WebDetailStatus.Text = L("Reading the address history…", "Leyendo el historial de la dirección…");
             try
             {
@@ -494,6 +509,10 @@ public partial class AttacksWindow
             $"{DisplayText.Clean(count.Id, 32)} · {count.Requests:N0} · " +
             (count.Observation ? L("observation", "observación") : L("rule", "regla"))).ToArray();
         var sites = snapshot.Sites.ToDictionary(site => site.SiteId);
+        WebDetailRoutes.ItemsSource = data.Routes.Select(route =>
+            $"{route.Requests:N0} × {route.Code} · {DisplayText.Clean(route.Path, DisplayedPathLength)}" +
+            (snapshot.SiteId is null && sites.TryGetValue(route.SiteId, out var at) ? " · " + WebSiteName(at) : "")).ToArray();
+        WebDetailRoutesBox.Visibility = Only(data.Routes.Count > 0);
         WebDetailFindings.ItemsSource = data.Findings.Take(EvidenceWebStore.DetailLimit).Select(finding =>
         {
             var site = sites.TryGetValue(finding.SiteId, out var known) ? WebSiteName(known) : finding.SiteId.ToString(CultureInfo.InvariantCulture);

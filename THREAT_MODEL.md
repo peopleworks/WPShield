@@ -389,6 +389,11 @@ anomaly kinds, never the raw attacker-supplied name. Error responses carry only 
 request ID. [SECURITY.md](SECURITY.md) treats a secret appearing in a log as a vulnerability rather
 than a rough edge.
 
+The IIS log sensor keeps the routes that failed most, ordinary visitors' included, without their address. An
+allow-list decides which parts of a path may stay, and numbers and identifiers are replaced before anything is stored
+([ADR 0011, amendment 3](docs/en/adr/0011-http-evidence-from-iis-logs.md)). A name or a code made only of letters reads
+like a word and stays, so routes are kept for 14 days by default and leave the server only with `mcp.detailed_records`.
+
 **Validation and residual risk.** Automated redaction tests cover sensitive headers, query strings,
 upload content and normalized request paths. JSON Lines rotation and retention are implemented;
 restricted directory permissions are part of installation. Tests do not prove the absence of every
@@ -428,6 +433,36 @@ a change. Health endpoints answer only from loopback unless explicitly opened, a
 `/_wpshield/health/` namespace is reserved locally so an unknown probe returns 404 rather than being
 forwarded. A backend failure produces **HTTP 502 `backend_unavailable`** carrying nothing but an error
 code and a request ID.
+
+**The desktop can write one kind of firewall rule.** An elevated operator can block an address from its tables
+([ADR 0015](docs/en/adr/0015-blocking-from-the-desktop.md)). A wrong rule could lock the operator out, so it refuses the
+allow-list and any address with an open Remote Desktop session, checks again on confirmation, reads the rule back and
+removes one that is not exactly what was asked. The service, the CLI, the MCP server and the analyst cannot reach that
+code. It gives an attacker nothing new: a process that is already elevated can write firewall rules without WPShield.
+
+**One rule can refresh itself, and attackers write the logs it comes from.** Once the operator turns it on, the desktop
+puts the web block list into `WPShield web` every 15 minutes with nobody watching
+([ADR 0016](docs/en/adr/0016-automatic-blocking.md), stage 1). The only thing it takes from the evidence is a canonical
+address, the rule covers TCP 80 and 443 only, and 200 new addresses at once is the most it adds. What remains: an attacker
+who shares an address with real visitors, behind a carrier's NAT or a proxy missing from `http.proxied_sites`, can get
+that address blocked from the sites for about a week.
+
+**A scheduled task can run that refresh as SYSTEM** (ADR 0016, amendment 1), and a task that runs a program as SYSTEM
+gives SYSTEM to anybody who can replace that program. WPShield never creates the task: the confirmation shows the line
+that does only when nobody but administrators can change the program, its folder and every folder above it, and every
+run checks again and writes nothing when that fails. What remains: a program somebody already replaced does not run that
+check, and a task left behind after the program is removed names a path that stays an administrator's to create again
+for as long as the folders above keep the permissions the check saw. The operator removes the task first.
+
+**A mail leaves for a place WPShield does not protect** ([ADR 0017](docs/en/adr/0017-a-bare-signal-by-mail.md)). Whoever
+reads the mailbox learns what the mail says, so it says kinds and counts only: never an address, an account, a site, a
+weakness or a link, and a test seeds them in the store and searches the mail for them. The mailbox's password stays on the
+server, encrypted for the machine in a folder only SYSTEM and Administrators can open. Machine encryption is no secret from
+the machine, so every run checks those permissions first and reads nothing when they fail, and setup never takes over a
+folder that is a link or that somebody else made. The mail goes out over TLS with a checked certificate, and WPShield reads
+no mail, so nothing that arrives is an order. Attackers cause the events, so at most 4 mails an hour and 24 a day. What
+remains: anybody who becomes an administrator can read the password, so the mailbox should only be able to send; and a
+server that is off sends nothing, so it is the day's counts not arriving that makes silence noticeable.
 
 **Unmitigated.** Availability is the honest gap. If the gateway stops, traffic through it stops. ADR
 0001 chose the IIS-with-ARR path over WPShield owning ports 80 and 443 **specifically** because bypass

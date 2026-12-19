@@ -24,7 +24,7 @@ internal sealed class WPShieldMcpTools(EvidenceTools tools)
     private const string Site = "Only this IIS site, by its ID: the number of its W3SVC log folder. web_summary lists the IDs the sensor knows.";
 
     [McpServerTool(Name = "attacks_summary", Title = "Failed logons: summary", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Totals of failed Windows logons recorded on this server (Remote Desktop, SMB and other network logons): attempts, source addresses, attempts on nonexistent accounts, and from when the range was fully recorded." + Safety)]
+    [Description("Totals of failed logons recorded on this server - Windows logons (Remote Desktop, SMB and other network logons) and SQL Server logins from the network: attempts, source addresses, attempts on nonexistent accounts, and from when the range was fully recorded. Each source has its own coverage." + Safety)]
     public CallToolResult AttacksSummary(
         [Description(Range)] string? range = null,
         [Description(From)] string? from = null,
@@ -32,7 +32,7 @@ internal sealed class WPShieldMcpTools(EvidenceTools tools)
         Result("attacks_summary", () => tools.AttacksSummary(range, from, to));
 
     [McpServerTool(Name = "top_sources", Title = "Failed logons: top source addresses", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("The source addresses with the most failed logons in a range, with first and last attempt, attempts on nonexistent accounts, distinct accounts tried, their /24 or /64 network and how many other sources share it, and the operator's label if one matches." + Safety)]
+    [Description("The source addresses with the most failed logons in a range, with first and last attempt, attempts on nonexistent accounts, distinct accounts tried, their /24 or /64 network and how many other sources share it, the operator's label if one matches, and whether the operator's own firewall rules already block it." + Safety)]
     public CallToolResult TopSources(
         [Description(Range)] string? range = null,
         [Description(Limit)] int limit = EvidenceTools.DefaultLimit,
@@ -41,7 +41,7 @@ internal sealed class WPShieldMcpTools(EvidenceTools tools)
         Result("top_sources", () => tools.TopSources(range, limit, from, to));
 
     [McpServerTool(Name = "source_history", Title = "Failed logons: one address", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("The history of one source address: when the store first saw it, on how many days, and a timeline of its failed logons. Account names and single attempts are included only if the operator enabled mcp.detailed_records; the answer says which." + Safety)]
+    [Description("The history of one source address: when the store first saw it, on how many days, and a timeline of its failed logons. Account names and single attempts are included only if the operator enabled mcp.detailed_records; the answer says which. Says whether the operator's own firewall rules already block it." + Safety)]
     public CallToolResult SourceHistory(
         [Description("One IPv4 or IPv6 address, such as 203.0.113.7.")] string address,
         [Description("One of 1h, 6h, 24h, 7d, 30d, 90d (default 7d). Leave it out when giving from and to.")] string? range = null,
@@ -77,7 +77,7 @@ internal sealed class WPShieldMcpTools(EvidenceTools tools)
         Result("decisions", () => tools.Decisions(range, limit, target, from, to));
 
     [McpServerTool(Name = "evidence_kinds", Title = "Other evidence: kinds", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("The kinds of evidence other than failed Windows logons stored in a range (for example HTTP requests the gateway refused, SQL Server or FTP logons), with a count for each." + Safety)]
+    [Description("The kinds of evidence other than failed logons stored in a range (for example HTTP requests the gateway refused, or FTP logons), with a count for each. Failed Windows logons and SQL Server logins have their own tools." + Safety)]
     public CallToolResult EvidenceKinds(
         [Description(Range)] string? range = null,
         [Description(From)] string? from = null,
@@ -104,14 +104,14 @@ internal sealed class WPShieldMcpTools(EvidenceTools tools)
     public CallToolResult AddressLabels() => Result("address_labels", tools.AddressLabels);
 
     [McpServerTool(Name = "web_summary", Title = "Web requests: summary", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("What the IIS logs of this server's sites showed in a range (ADR 0011). First which sites' logs were read, which were not and why; then requests, client and server errors, findings of the request-path rules the gateway runs, and observations: WEB-OBS-001 a .php file that answered 2xx and is not a WordPress entry point (how a webshell answers), WEB-OBS-002 and -003 POSTs to wp-login.php and xmlrpc.php. Counts per rule and observation. Evidence only: nothing is decided or blocked from it. Site names only if the operator enabled mcp.detailed_records." + Safety)]
+    [Description("What the IIS logs of this server's sites showed in a range (ADR 0011). First which sites' logs were read, which were not and why; then requests, client and server errors, their IIS codes (500.30) with what each means and the routes that fail most, findings of the request-path rules the gateway runs, and observations: WEB-OBS-001 a .php file that answered 2xx and is not a WordPress entry point (how a webshell answers), WEB-OBS-002 and -003 POSTs to wp-login.php and xmlrpc.php. Counts per rule and observation. Without site, also which sites were attacked most, how, by how many addresses, how many of those requests the site answered and when each peaked. The stray .php files that answered, by site. Evidence only: no decision is made from it, and only the operator's own web block list is built from it. Also the web block list (ADR 0014, amendment 8) in counts: addresses listed for the operator's own 'WPShield web' rule (TCP 80 and 443), how many it does not hold yet, and whether the rule is on. Site names only if the operator enabled mcp.detailed_records." + Safety)]
     public CallToolResult WebSummary(
         [Description(WebRange)] string? range = null,
         [Description(Site)] int? site = null) =>
         Result("web_summary", () => tools.WebSummary(range, site));
 
     [McpServerTool(Name = "web_top_sources", Title = "Web requests: top source addresses", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("The addresses the IIS log evidence kept in a range, most flagged first: requests, client errors, rule findings, observations, POSTs to wp-login.php and xmlrpc.php, how many sites each reached, first and last request, their /24 or /64 network and how many other kept addresses share it, and the operator's label. An address is kept only when it was flagged or sent more than 50 client errors to one site in an hour." + Safety)]
+    [Description("The addresses the IIS log evidence kept in a range, most flagged first: requests, client errors, rule findings, observations, POSTs to wp-login.php and xmlrpc.php, how many sites each reached, first and last request, their /24 or /64 network and how many other kept addresses share it, the operator's label, whether the operator's own firewall rules already block it, and where it stands on the web block list. An address is kept only when it was flagged or sent more than 50 client errors to one site in an hour." + Safety)]
     public CallToolResult WebTopSources(
         [Description(WebRange)] string? range = null,
         [Description(Site)] int? site = null,
@@ -128,7 +128,7 @@ internal sealed class WPShieldMcpTools(EvidenceTools tools)
         Result("web_findings", () => tools.WebFindings(range, site, address, limit));
 
     [McpServerTool(Name = "address_report", Title = "One address, every source", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Everything the evidence store holds about one address in a range, in one answer: its failed logons, the decisions about it or its /24 or /64 and the one in force now, its web requests, findings and observations, the operator's label, and whether the allow-list or a private range keeps the decision engine from deciding against it. Account names, site names and paths only if the operator enabled mcp.detailed_records." + Safety)]
+    [Description("Everything the evidence store holds about one address in a range, in one answer: its failed logons, the decisions about it or its /24 or /64 and the one in force now, its web requests, findings and observations, the operator's label, whether the operator's own firewall rules already block it or its network, where it stands on the web block list, and whether the allow-list or a private range keeps the decision engine from deciding against it. Account names, site names and paths only if the operator enabled mcp.detailed_records." + Safety)]
     public CallToolResult AddressReport(
         [Description("One IPv4 or IPv6 address, such as 203.0.113.7.")] string address,
         [Description("One of 1h, 6h, 24h, 7d, 30d (default 7d).")] string? range = null) =>
@@ -157,15 +157,15 @@ internal sealed class WPShieldMcpTools(EvidenceTools tools)
     public CallToolResult ListeningPorts() => Result("listening_ports", tools.ListeningPorts);
 
     [McpServerTool(Name = "rdp_sessions", Title = "Host: Remote Desktop sessions and logons", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("The current sessions of this server and its Remote Desktop logons and reconnections in a range, with counts of users and source addresses. Source addresses come from the LocalSessionManager log, never from what a client reports about itself." + HostSnapshot + HostNames + Safety)]
+    [Description("The current sessions of this server and its Remote Desktop logons and reconnections in a range, with counts of users and source addresses, and which logons came from an address that failed to log on many times the day before (after_failures). Source addresses come from the LocalSessionManager log, never from what a client reports about itself." + HostSnapshot + HostNames + Safety)]
     public CallToolResult RdpSessions(
         [Description("24h or 7d (default 7d). The snapshot holds the last 7 days of logons.")] string? range = null) =>
         Result("rdp_sessions", () => tools.RdpSessions(range));
 
     [McpServerTool(Name = "host_inventory", Title = "Host: accounts, services or tasks", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("One inventory of this server. accounts: local accounts, whether enabled, administrator or Remote Desktop user, last logon and password age, and whether attackers try a local account's full name (a yes or no and a count; the names are never stored). services and tasks: those that are not Microsoft's, with the kind of account they run as, the executable's file name, whether it is signed, and flags for what their arguments contained (the arguments are never stored). Each with the changes of the last 7 days." + HostSnapshot + HostNames + Safety)]
+    [Description("One inventory of this server. accounts: local accounts, whether enabled, administrator or Remote Desktop user, last logon and password age, and whether attackers try a local account's full name (a yes or no and a count; the names are never stored). services and tasks: those that are not Microsoft's, with the kind of account they run as, the executable's file name, whether it is signed, and flags for what their arguments contained (the arguments are never stored). Each with the changes of the last 7 days. all: the three at once in counts, with what changed and no list." + HostSnapshot + HostNames + Safety)]
     public CallToolResult HostInventory(
-        [Description("accounts, services or tasks.")] string kind) =>
+        [Description("accounts, services, tasks or all.")] string kind) =>
         Result("host_inventory", () => tools.HostInventory(kind));
 
     /// <summary>

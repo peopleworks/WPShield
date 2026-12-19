@@ -36,6 +36,25 @@ public sealed class McpAnalystToolsTests : IDisposable
 
     private IReadOnlyList<IAnalystTool> Tools() => McpAnalystTools.Create(Evidence());
 
+    /// <summary>
+    /// The daily review's check reads a left-out argument as the tool's own default (ADR 0010, amendment 15). This ties those
+    /// defaults to what each planned tool tells the model, so a changed default fails here instead of flagging every review.
+    /// </summary>
+    [Fact]
+    public void TheDailyChecksDefaultsAreTheToolsOwn()
+    {
+        var tools = Tools().ToDictionary(tool => tool.Name, StringComparer.Ordinal);
+        foreach (var reading in AnalystPrompts.DailyPlan)
+        {
+            var properties = tools[reading.Tool].InputSchema["properties"]!.AsObject();
+            if (properties["range"]?["description"]?.GetValue<string>() is { } range)
+                Assert.Contains($"default {DailyEvidence.Default(reading.Tool, "range")!.GetValue<string>()}", range, StringComparison.Ordinal);
+            if (properties["site"]?["description"]?.GetValue<string>() is { } site)
+                Assert.Contains("0 for every site", site, StringComparison.Ordinal);
+        }
+        Assert.Equal(0, DailyEvidence.Default("web_summary", "site")!.GetValue<int>());
+    }
+
     [Fact]
     public void EveryToolTheAnalystGetsIsDeclaredReadOnlyAndNonDestructive()
     {
@@ -165,8 +184,36 @@ public sealed class McpAnalystToolsTests : IDisposable
                 Assert.Null(analyst[tool].InputSchema["properties"]![name]);
             }
         Assert.NotNull(analyst["top_sources"].InputSchema["properties"]!["limit"]);
-        Assert.Equal(["range"], analyst["web_findings"].InputSchema["properties"]!.AsObject().Select(p => p.Key));
+        Assert.Equal(["range", "site"], analyst["web_findings"].InputSchema["properties"]!.AsObject().Select(p => p.Key));
         Assert.Equal(["address"], analyst["address_report"].InputSchema["required"]!.AsArray().Select(r => (string)r!));
+    }
+
+    /// <summary>
+    /// A required parameter costs none of the 24 optional ones, so the analyst can ask the web tools about one site.
+    /// 0 is every site, and so is leaving it out, which a provider without strict schemas allows.
+    /// </summary>
+    [Theory]
+    [InlineData("web_summary")]
+    [InlineData("web_top_sources")]
+    [InlineData("web_findings")]
+    public void TheWebToolsTakeOneSiteAndZeroMeansEverySite(string name)
+    {
+        store.Write(s => new WebEvidenceWriter(s).RecordSites([new(4, "blog.example", "collected", null, null, false, Now)], Now));
+        var tool = Tools().Single(t => t.Name == name);
+        string Ask(JsonObject arguments)
+        {
+            var answer = tool.Invoke(arguments, CancellationToken.None);
+            Assert.False(answer.IsError, answer.Json);
+            return answer.Json;
+        }
+
+        Assert.Equal(["site"], tool.InputSchema["required"]!.AsArray().Select(r => (string)r!));
+        Assert.Equal("One IIS site ID, as the answers give it, or 0 for every site.", (string)tool.InputSchema["properties"]!["site"]!["description"]!);
+        var every = Ask(new JsonObject { ["site"] = 0, ["range"] = "24h" });
+        Assert.Equal(every, Ask(new JsonObject { ["range"] = "24h" }));
+        Assert.Null(JsonNode.Parse(every)!["result"]!["site_id"]);
+        Assert.Equal(4, (int)JsonNode.Parse(Ask(new JsonObject { ["site"] = 4, ["range"] = "24h" }))!["result"]!["site_id"]!);
+        Assert.True(tool.Invoke(new JsonObject { ["site"] = 99 }, CancellationToken.None).IsError);
     }
 
     [Fact]
@@ -223,6 +270,25 @@ public sealed class McpAnalystToolsTests : IDisposable
             Assert.DoesNotContain(json, character => character is '\n' or '\r' or '\v' or '\f' or '\u0085' or '\u2028' or '\u2029');
             Assert.Equal(text, (string)JsonNode.Parse(json)![text]!["untrusted"]![text]!);
         }
+    }
+
+    /// <summary>ADR 0014, amendment 6: the analyst's own path carries the firewall marks and the reading they come from.</summary>
+    [Fact]
+    public void TheAnalystSeesWhatTheOperatorsRulesAlreadyBlock()
+    {
+        Seed(detailed: false);
+        store.Write(s => new HostFactsWriter(s).Write(FirewallBlocks.Read(new FirewallPolicy(1, 0, 0,
+            [new FirewallRule(true, true, false, 256, null, "203.0.113.0/24", 7, null, "WPShield_RDP_BLOCK")]), null, Now.AddMinutes(-5))));
+
+        var answer = Tools().Single(t => t.Name == "top_sources").Invoke(new JsonObject { ["range"] = "24h" }, CancellationToken.None);
+
+        Assert.False(answer.IsError, answer.Json);
+        var json = JsonNode.Parse(answer.Json)!;
+        Assert.Equal("read", (string)json["firewall_reading"]!["state"]!);
+        var source = json["result"]!["sources"]!.AsArray().Single(s => (string)s!["address"]! == "203.0.113.7")!;
+        Assert.Equal("blocked", (string)source["firewall"]!["state"]!);
+        Assert.Equal("withheld", (string)source["firewall"]!["rule"]!);
+        Assert.DoesNotContain("WPShield_RDP_BLOCK", answer.Json, StringComparison.Ordinal);
     }
 
     [Fact]

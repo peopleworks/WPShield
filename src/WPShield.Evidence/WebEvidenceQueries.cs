@@ -127,9 +127,9 @@ public sealed partial class WebEvidenceQueries
     }
 
     /// <summary>
-    /// Requests per rule and per observation in a range. Rules and <c>WEB-OBS-001</c> come from the stored
-    /// findings (exact); <c>WEB-OBS-002</c> and <c>-003</c>, which are counted rather than stored, from the
-    /// hourly counts (whole hours).
+    /// Requests per rule and per observation in a range. Rules come from the stored findings: exact, except that
+    /// the sensor stops storing rows for an address that floods one site in an hour, so a rule's count is then a minimum.
+    /// Observations come from the hourly counts, which are complete and cover whole hours, as in <see cref="Summary"/>.
     /// </summary>
     public IReadOnlyList<WebRuleCount> RuleCounts(DateTimeOffset from, DateTimeOffset to, long? siteId = null, string? address = null)
     {
@@ -148,13 +148,16 @@ public sealed partial class WebEvidenceQueries
         var (fh, th) = Hours(from, to);
         var table = address is null ? "web_hourly_sites" : "web_hourly_sources";
         using (var command = store.Command($"""
-            SELECT COALESCE(SUM(login_posts), 0), COALESCE(SUM(xmlrpc_posts), 0) FROM {table} WHERE hour >= $f AND hour < $t{filter};
+            SELECT COALESCE(SUM(login_posts), 0), COALESCE(SUM(xmlrpc_posts), 0), COALESCE(SUM(observations), 0) FROM {table} WHERE hour >= $f AND hour < $t{filter};
             """, null, ("$f", fh), ("$t", th), ("$site", siteId), ("$address", address)))
         using (var reader = command.ExecuteReader())
         {
             reader.Read();
             if (reader.GetInt64(0) > 0) counts[WebObservationIds.LoginPost] = reader.GetInt64(0);
             if (reader.GetInt64(1) > 0) counts[WebObservationIds.XmlrpcPost] = reader.GetInt64(1);
+            // The rows prove at least their own number: an address the sensor had no room to count has rows and no counts.
+            var answered = Math.Max(reader.GetInt64(2), counts.GetValueOrDefault(WebObservationIds.PhpOutsideEntryPoints));
+            if (answered > 0) counts[WebObservationIds.PhpOutsideEntryPoints] = answered;
         }
 
         return counts.Select(pair => new WebRuleCount(pair.Key, pair.Value, pair.Key.StartsWith(ObservationPrefix, StringComparison.Ordinal)))
@@ -192,6 +195,46 @@ public sealed partial class WebEvidenceQueries
 
     /// <summary>Every site the sensor knows, by site ID, with the state of its log.</summary>
     public IReadOnlyList<WebSiteCoverage> Sites() => Sites(null);
+
+    /// <summary>
+    /// The sensor's newest interval that says whether it runs. Asked for directly: <see cref="Coverage(DateTimeOffset, DateTimeOffset)"/>
+    /// returns a bounded list from its oldest end, and a flood of marks such as <c>address-bound</c> would push this one out of it.
+    /// </summary>
+    internal EvidenceCoverage? SensorState()
+    {
+        using var command = store.Command("""
+            SELECT from_ts, to_ts, status, reason FROM coverage WHERE source = $s AND status IN ('collected', 'unavailable')
+            ORDER BY to_ts DESC, from_ts DESC, id DESC LIMIT 1;
+            """, null, ("$s", WebEvidenceWriter.SensorSource));
+        using var reader = command.ExecuteReader();
+        return reader.Read()
+            ? new(WebEvidenceWriter.SensorSource, EvidenceStore.FromMs(reader.GetInt64(0)), EvidenceStore.FromMs(reader.GetInt64(1)),
+                reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3))
+            : null;
+    }
+
+    /// <summary>Whether this site's log was ever read, as far back as the store keeps coverage.</summary>
+    internal bool WasRead(long siteId)
+    {
+        using var command = store.Command("SELECT 1 FROM coverage WHERE source = $s AND status = 'collected' LIMIT 1;", null,
+            ("$s", WebEvidenceWriter.SiteSource(siteId)));
+        return command.ExecuteScalar() is not null;
+    }
+
+    /// <summary>
+    /// The sites behind a proxy now: marked so by the sensor, or named in <c>http.proxied_sites</c> as IIS compares names.
+    /// </summary>
+    /// <remarks>
+    /// A request keeps the mark it was written with, and the sensor reads the setting again only within 15 minutes. A site
+    /// added to it late would still count its earlier requests toward the web block list, and its proxy's address could be
+    /// listed: every visitor coming through it would lose every site. The list and the confirmation that turns its refresh
+    /// on both ask this, so they cannot disagree (ADR 0014, amendment 10).
+    /// </remarks>
+    public IReadOnlyList<long> ProxiedNow()
+    {
+        var names = WebSettings.Read(new EvidenceSettings(store));
+        return [.. Sites().Where(site => site.Proxied || names.Contains(site.Name)).Select(site => site.SiteId)];
+    }
 
     private IReadOnlyList<WebSiteCoverage> Sites(SqliteTransaction? transaction)
     {

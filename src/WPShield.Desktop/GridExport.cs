@@ -183,6 +183,7 @@ internal static class GridExport
         string text => text,
         TextBlock { ToolTip: string full } when full.Length > 0 => full,
         TextBlock block => block.Text,
+        HeatAxis axis => axis.Title,
         HeaderedContentControl control => HeaderText(control.Header),
         ContentControl control => HeaderText(control.Content),
         _ => Convert.ToString(header, CultureInfo.CurrentCulture) ?? ""

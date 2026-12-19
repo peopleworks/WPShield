@@ -62,7 +62,11 @@ internal sealed record AnalystReport(
 
 /// <summary>The first retained question and start time, and the status of the latest retained turn.</summary>
 internal sealed record AnalystConversationSummary(long Id, string? FirstQuestion, DateTimeOffset Started, int TurnCount,
-    string LatestStatus, bool EarlierTurnsRemoved);
+    string LatestStatus, bool EarlierTurnsRemoved)
+{
+    /// <summary>The latest turn is a daily review that never got some of its readings (ADR 0010, amendment 15).</summary>
+    public bool MissingReadings { get; init; }
+}
 
 /// <param name="Runs">Runs started this UTC day, on any provider, whatever their outcome.</param>
 /// <param name="InputTokens">Input tokens spent this UTC day on providers the operator pays.</param>
@@ -380,7 +384,7 @@ internal sealed class AnalystReportStore : IDisposable
     {
         var sql = LegacySchema
             ? """
-                SELECT id, question, started_ts, 1, status, 1 FROM reports
+                SELECT id, question, started_ts, 1, status, 1, id, role FROM reports
                 ORDER BY started_ts DESC, id DESC LIMIT $n;
                 """
             : """
@@ -389,6 +393,7 @@ internal sealed class AnalystReportStore : IDisposable
                         FIRST_VALUE(status) OVER latest AS latest_status,
                         FIRST_VALUE(started_ts) OVER latest AS latest_started,
                         FIRST_VALUE(reports.id) OVER latest AS latest_id,
+                        FIRST_VALUE(role) OVER latest AS latest_role,
                         COUNT(*) OVER conversation AS total,
                         last_turn,
                         ROW_NUMBER() OVER (PARTITION BY conversation_id ORDER BY turn) AS first
@@ -396,7 +401,7 @@ internal sealed class AnalystReportStore : IDisposable
                     WINDOW conversation AS (PARTITION BY conversation_id),
                         latest AS (PARTITION BY conversation_id ORDER BY turn DESC)
                 )
-                SELECT conversation_id, question, started_ts, total, latest_status, last_turn FROM ranked
+                SELECT conversation_id, question, started_ts, total, latest_status, last_turn, latest_id, latest_role FROM ranked
                 WHERE first = 1 ORDER BY latest_started DESC, latest_id DESC LIMIT $n;
                 """;
         using var command = Command(sql, null, ("$n", Math.Clamp(last, 1, MaxReports)));
@@ -405,8 +410,13 @@ internal sealed class AnalystReportStore : IDisposable
         while (reader.Read())
         {
             var count = reader.GetInt32(3);
+            var status = reader.GetString(4);
             list.Add(new(reader.GetInt64(0), reader.IsDBNull(1) ? null : reader.GetString(1), FromMs(reader.GetInt64(2)),
-                count, reader.GetString(4), reader.GetInt64(5) > count));
+                count, status, reader.GetInt64(5) > count)
+            {
+                MissingReadings = status is ReportStatus.Completed or ReportStatus.Partial or ReportStatus.Truncated &&
+                    MissesReadings(reader.GetInt64(6), reader.GetString(7), null)
+            });
         }
         return list;
     }
@@ -420,9 +430,9 @@ internal sealed class AnalystReportStore : IDisposable
     public AnalystConversationContext History(long conversationId, DateTimeOffset now)
     {
         var sql = LegacySchema
-            ? "SELECT question, text, 1, 1, status FROM reports WHERE id = $id AND started_ts >= $cutoff LIMIT $n;"
+            ? "SELECT question, text, 1, 1, status, COALESCE(text_truncated, 0), id, role FROM reports WHERE id = $id AND started_ts >= $cutoff LIMIT $n;"
             : """
-                SELECT question, text, COUNT(*) OVER (), last_turn, status
+                SELECT question, text, COUNT(*) OVER (), last_turn, status, COALESCE(text_truncated, 0), reports.id, role
                 FROM reports JOIN conversations ON conversations.id = reports.conversation_id
                 WHERE conversation_id = $id AND started_ts >= $cutoff ORDER BY turn DESC LIMIT $n;
                 """;
@@ -436,7 +446,10 @@ internal sealed class AnalystReportStore : IDisposable
         do
         {
             turns.Add(new(reader.IsDBNull(0) ? null : reader.GetString(0), reader.GetString(1),
-                reader.GetString(4) is ReportStatus.Partial or ReportStatus.Truncated));
+                // A text cut when it was stored, or a daily review that never got some of its readings, is as incomplete
+                // as a run that reached a limit.
+                reader.GetString(4) is ReportStatus.Partial or ReportStatus.Truncated || reader.GetInt64(5) != 0 ||
+                MissesReadings(reader.GetInt64(6), reader.GetString(7), null)));
         } while (reader.Read());
         turns.Reverse();
         return new(conversationId, turns.AsReadOnly(), earlierTurnsRemoved);
@@ -460,6 +473,21 @@ internal sealed class AnalystReportStore : IDisposable
     {
         using var command = Command("SELECT started_ts FROM reports ORDER BY started_ts DESC, id DESC LIMIT 1;", null);
         return command.ExecuteScalar() is long timestamp ? FromMs(timestamp) : null;
+    }
+
+    /// <summary>The newest report of a role that holds an answer, even a partial or a cut one: a run that failed or was cancelled reviewed nothing.</summary>
+    public (DateTimeOffset Started, bool Complete)? LatestAnswered(AnalystRole role)
+    {
+        using var command = Command("""
+            SELECT started_ts, status, id FROM reports WHERE role = $role AND status IN ($completed, $partial, $truncated)
+            ORDER BY started_ts DESC, id DESC LIMIT 1;
+            """, null, ("$role", AnalystPrompts.RoleName(role)), ("$completed", ReportStatus.Completed), ("$partial", ReportStatus.Partial),
+            ("$truncated", ReportStatus.Truncated));
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+        // A daily review that never got some of its readings is not complete, whatever the run's status says.
+        return (FromMs(reader.GetInt64(0)), reader.GetString(1) == ReportStatus.Completed &&
+            !MissesReadings(reader.GetInt64(2), AnalystPrompts.RoleName(role), null));
     }
 
     public (long Id, IReadOnlyList<OllamaContextReading> Readings)? LatestOllamaContext(string model)
@@ -489,13 +517,23 @@ internal sealed class AnalystReportStore : IDisposable
 
     public AnalystReport? Get(long id) => Get(id, null);
 
-    private AnalystReport? Get(long id, SqliteTransaction? transaction)
+    private List<AnalystReportToolCall> ToolCalls(long id, SqliteTransaction? transaction)
     {
         var calls = new List<AnalystReportToolCall>();
-        using (var command = Command("SELECT seq, name, arguments, is_error FROM tool_calls WHERE report_id = $id ORDER BY seq;", transaction, ("$id", id)))
-        using (var reader = command.ExecuteReader())
-            while (reader.Read())
-                calls.Add(new(reader.GetInt32(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3) != 0));
+        using var command = Command("SELECT seq, name, arguments, is_error FROM tool_calls WHERE report_id = $id ORDER BY seq;", transaction, ("$id", id));
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            calls.Add(new(reader.GetInt32(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3) != 0));
+        return calls;
+    }
+
+    /// <summary>Whether a daily review never got some of its planned readings (ADR 0010, amendment 15). False for every other role.</summary>
+    private bool MissesReadings(long id, string role, SqliteTransaction? transaction) =>
+        role == AnalystPrompts.RoleName(AnalystRole.Daily) && DailyEvidence.Gaps(role, ToolCalls(id, transaction)).Count > 0;
+
+    private AnalystReport? Get(long id, SqliteTransaction? transaction)
+    {
+        var calls = ToolCalls(id, transaction);
         const string fields = """
             SELECT id, started_ts, finished_ts, provider, operator_pays, model, answered_by, role, subject, question, language, status,
                 stop_reason, bound, refusal_category, refusal_explanation, fell_back, input_tokens, output_tokens, error, text, text_truncated,

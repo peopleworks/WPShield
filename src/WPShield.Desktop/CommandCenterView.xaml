@@ -69,6 +69,8 @@
     <DockPanel DockPanel.Dock="Top" Margin="0,0,8,10">
       <Button x:Name="RefreshButton" DockPanel.Dock="Right" Click="OnRefresh" VerticalAlignment="Center"
               Background="#145856" Foreground="White" BorderThickness="0" Padding="15,8" FontWeight="SemiBold"/>
+      <Button x:Name="DailyButton" DockPanel.Dock="Right" Click="OnDaily" VerticalAlignment="Center" Margin="0,0,8,0"
+              Background="White" Foreground="#145856" BorderBrush="#145856" BorderThickness="1" Padding="15,7" FontWeight="SemiBold"/>
       <StackPanel>
         <TextBlock x:Name="Heading" FontSize="30" FontWeight="SemiBold"/>
         <TextBlock x:Name="ReadingTime" Foreground="#486475" FontSize="12"/>
@@ -77,6 +79,25 @@
     <Border x:Name="ProblemBox" DockPanel.Dock="Top" Background="#FFF4DF" BorderBrush="#E9C27A" BorderThickness="1"
             CornerRadius="7" Padding="10,8" Margin="0,0,8,8" Visibility="Collapsed">
       <TextBlock x:Name="Problem" TextWrapping="Wrap" Foreground="#5E3F0B"/>
+    </Border>
+    <Border x:Name="AutomaticBox" DockPanel.Dock="Top" Background="#FFF1F1" BorderBrush="#B33A3A" BorderThickness="1"
+            CornerRadius="7" Padding="10,8" Margin="0,0,8,8" Visibility="Collapsed">
+      <DockPanel>
+        <Button x:Name="AutomaticOpen" DockPanel.Dock="Right" Click="OnAutomaticOpen" Padding="12,5" Margin="10,0,0,0" VerticalAlignment="Center"/>
+        <TextBlock x:Name="AutomaticAlert" TextWrapping="Wrap" Foreground="#7A1F23" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+      </DockPanel>
+    </Border>
+    <Border x:Name="SitesBox" DockPanel.Dock="Top" Background="#FFF4DF" BorderBrush="#E9C27A" BorderThickness="1"
+            CornerRadius="7" Padding="10,8" Margin="0,0,8,8" Visibility="Collapsed">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="SitesCopy" Click="OnSitesCopy" Padding="12,5" Margin="10,0,0,0"/>
+          <Button x:Name="SitesOpen" Click="OnSitesOpen" Padding="12,5" Margin="10,0,0,0"/>
+        </StackPanel>
+        <ScrollViewer MaxHeight="132" VerticalScrollBarVisibility="Auto">
+          <TextBlock x:Name="SitesNotice" TextWrapping="Wrap" Foreground="#5E3F0B" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+        </ScrollViewer>
+      </DockPanel>
     </Border>
     <ScrollViewer x:Name="DashboardScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" SizeChanged="OnDashboardSize">
       <ItemsControl x:Name="Tiles" Tag="280">

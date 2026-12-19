@@ -19,16 +19,35 @@ store. [Desktop guide](docs/en/operator-reference.md#desktop-command-center) · 
 
 ## Attacks on the host
 
-The desktop’s **Attacks** view shows failed RDP, SMB and other network logons from the last 24 hours and updates live. The **7 d** and **30 d** views use the evidence store. Address labels help identify known sources in the desktop and in `wpshield attacks`. [Attacks guide](docs/en/network-sensor-design.md#attacks)
+The desktop’s **Attacks** view shows failed RDP, SMB and other network logons, and failed SQL Server logins, from the last 24 hours and updates live. The **7 d** and **30 d** views use the evidence store. Address labels help identify known sources in the desktop and in `wpshield attacks`. [Attacks guide](docs/en/network-sensor-design.md#attacks)
 
-![The Attacks view groups failed logons by source and network, with labels and would-block decisions beside the matching addresses.](docs/assets/screenshots/attacks-en.png)
+A **Firewall** column in Attacks, Web, Networks and Protection says which rows your own Windows Firewall rules already block, and **Pending only** sets them aside, so the Networks 80/20 shows what to block next. `wpshield host blocks` reads your rules back and lists the covered addresses that were seen again afterwards. [What you already blocked](docs/en/operator-reference.md#what-you-already-blocked)
+
+**Right-click an attacker to block it.** After a confirmation, WPShield creates one block rule for that address or its /24 or /64, in your Windows Firewall group `WPShield`, and reads it back. It refuses your allow-list, this host and any address with an open Remote Desktop session, and **Remove my block…** undoes it. The service, the CLI and the analyst cannot change the firewall, and nothing blocks by itself unless you turn on the web list below. [Block from the desktop](docs/en/operator-reference.md#block-from-the-desktop)
+
+![The Attacks view groups failed logons by source and network, with labels and would-block decisions beside the matching addresses, and mutes the rows your own firewall rules already block.](docs/assets/screenshots/attacks-en.png)
 
 ## Requests to the sites
 
 The desktop’s **Web** tab shows which IIS logs were read, groups findings by address and highlights
 `WEB-OBS-001`, a PHP response outside WordPress entry points. [Web tab guide](docs/en/operator-reference.md#desktop-web-tab)
 
+**Attacks by site** shows which of your sites are attacked most, and when. A log nobody read is hatched, never a zero.
+[Attacks by site](docs/en/operator-reference.md#attacks-by-site)
+
+![One row per IIS site with its attack signals by kind and one shaded cell per hour: one site took most of them in one night, and a site whose log was not read is hatched instead of empty.](docs/assets/screenshots/web-sites-en.png)
+
+**Failing routes** shows which pages answer with an error, and what the IIS code means.
+[Failing routes](docs/en/operator-reference.md#failing-routes)
+
 ![The Web tab shows an unreadable IIS site above the timeline and highlights a recorded PHP observation in red.](docs/assets/screenshots/web-en.png)
+
+The **Web block list** tab proposes the addresses that keep sending requests no visitor sends, such as `/.env` or a
+script under `uploads`, for one firewall rule of yours, `WPShield web`. It blocks TCP 80 and 443 only. **Apply
+now…** shows who enters and who leaves the rule, and changes it when you confirm. There you can also let the open desktop
+keep the rule up to date by itself, every 15 minutes. It is off until you do, and with a doubt it changes nothing and the
+command center says why. `wpshield proposals --web` prints the same list and a script.
+[Web block list](docs/en/operator-reference.md#desktop-web-block-list)
 
 In the lab, the gateway sits in front of IIS and runs in **Monitor** by default. It records findings for executable uploads, `web.config` and suspicious request paths. [Gateway reference](docs/en/gateway-reference.md)
 
@@ -57,9 +76,13 @@ Use the read-only `wpshield mcp` server with Claude Desktop or Claude Code to as
   <img src="docs/assets/ask-evidence-light.svg" alt="An assistant asks about a synthetic address and receives its recorded history and coverage from the read-only evidence store.">
 </picture>
 
-Or ask from the desktop. The optional **AI analyst**, off by default, answers in a fixed shape: a short answer, a table of findings, manual checks and the coverage gaps. It flags any line that would loosen protection, and it never acts. Anthropic is the recommended provider; OpenAI and a local Ollama model also work. [Analyst guide](docs/en/analyst.md)
+Or ask from the desktop. The optional **AI analyst**, off by default, answers in a fixed shape: a short answer, a table of findings, manual checks and the coverage gaps. It flags any line that would loosen protection, knows which addresses your own firewall rules already block, and never acts. Anthropic is the recommended provider; OpenAI and a local Ollama model also work. [Analyst guide](docs/en/analyst.md)
 
 ![The AI analyst answers which address attacked the most with a short-answer card, a table of failed logons with addresses left and counts right, and two lines flagged in amber as possibly loosening protection.](docs/assets/screenshots/analyst-en.png)
+
+## Hear about it away from the server
+
+`wpshield notify` mails you a bare signal through your own mail server: a Remote Desktop logon after many failures, WPShield stopping, IIS sites nobody is reading, the web list's task needing you, and the day's counts. Kinds and counts only, never an address, an account or a site, and never a link. You create its scheduled task yourself. [Set it up and what leaves the host](docs/en/mail-signal.md) · [Configurarlo y qué sale del servidor](docs/es/aviso-por-correo.md)
 
 ## Quick start
 
@@ -93,6 +116,7 @@ the gateway in the traffic path.
    ```powershell
    .\wpshield.exe attacks --range 24h
    .\wpshield.exe host
+   .\wpshield.exe host blocks
    .\wpshield.exe web --range 24h
    ```
 
@@ -117,7 +141,7 @@ the gateway in the traffic path.
 | Decisions in Monitor | Records `would-block` decisions; no enforcement ([ADR 0009](docs/en/adr/0009-deciding-what-to-block.md)). |
 | MCP server | Read-only queries over the local evidence store ([ADR 0008](docs/en/adr/0008-read-only-mcp-server.md)). |
 | Optional AI analyst | Off by default; reads evidence and offers advice, never acts ([ADR 0010](docs/en/adr/0010-an-optional-ai-analyst.md)). |
-| Proposals | `wpshield proposals` lists what to block yourself, with each command and its undo; WPShield never runs them. The read-back of your rules and the desktop view are being built ([ADR 0014](docs/en/adr/0014-analysis-and-proposals.md)). |
+| Proposals and your blocks | `wpshield proposals` lists what to block yourself, with each command and its undo, and the desktop blocks one with a right-click, or applies the web block list, after a confirmation ([ADR 0015](docs/en/adr/0015-blocking-from-the-desktop.md)). It can keep that list up to date by itself ([ADR 0016](docs/en/adr/0016-automatic-blocking.md)). Your own block rules are read back, marked in every view and the analyst, and checked against what was seen after them ([ADR 0014](docs/en/adr/0014-analysis-and-proposals.md)). |
 | Validation | Windows build and tests; portable projects also tested on Linux ([CI](.github/workflows/build.yml)). |
 
 See the [roadmap](ROADMAP.md) for milestones, validation and production activation criteria.

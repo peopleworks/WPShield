@@ -20,7 +20,45 @@ jobs:
           dotnet-version: '10.0.x'
       - run: dotnet restore WPShield.slnx
       - run: dotnet build WPShield.slnx --configuration Release --no-restore
+      # The runner is disposable and elevated, so this is the one place where the desktop's block action is proved
+      # against a real Windows Firewall: a documentation address is blocked, read back and unblocked (ADR 0015).
+      # Anywhere else the variable is not set and that test is skipped.
       - run: dotnet test WPShield.slnx --configuration Release --no-build
+        env:
+          WPSHIELD_FIREWALL_WRITE_TEST: '1'
+      # The scheduled refresh as Windows runs it (ADR 0016, amendment 1): a task made with the line the desktop shows runs the
+      # program as SYSTEM, over an evidence store put at its default path. A step of its own, so that no other test sees it.
+      - run: dotnet test tests/WPShield.Desktop.Tests --configuration Release --no-build --filter "FullyQualifiedName~ScheduledTaskSystemTests"
+        env:
+          WPSHIELD_SCHEDULED_TASK_TEST: '1'
+      # The mail signal as Windows runs it (ADR 0017): settings an administrator saved, decrypted by the task as SYSTEM, which
+      # reaches a loopback mail server that offers no TLS and stops there, before the password. Nothing is mailed.
+      - run: dotnet test tests/WPShield.Cli.Tests --configuration Release --no-build --filter "FullyQualifiedName~NotifySystemTests"
+        env:
+          WPSHIELD_SCHEDULED_TASK_TEST: '1'
+
+  # The installer registers a service, changes its account and hardens directories, and only Windows can say whether that
+  # worked: the one failure that mattered on a real server was sc.exe refusing an account the unit tests accept. So the
+  # package is built as an operator gets it and installed for real, on a runner nobody keeps.
+  install-end-to-end:
+    name: Install as a service (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build the package
+        run: dotnet run --project src/WPShield.Cli --configuration Release -- publish --skip-archive --output "$env:RUNNER_TEMP\package"
+        shell: pwsh
+      - name: Install it, four ways
+        run: ./.github/scripts/install-end-to-end.ps1 -Build (Get-ChildItem "$env:RUNNER_TEMP\package" -Directory | Select-Object -First 1 -ExpandProperty FullName)
+        shell: pwsh
 
   # WPShield.Abstractions and WPShield.Core are required to stay free of ASP.NET Core,
   # YARP, IIS and Windows dependencies. That claim is only credible if it is verified,

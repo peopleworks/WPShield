@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
 
 namespace WPShield.Evidence;
 
@@ -54,7 +55,14 @@ public sealed record WebLogPosition(long SiteId, string File, long Offset, DateT
 
 /// <summary>Everything one read of one or more site logs produced. Written in one transaction.</summary>
 public sealed record WebBatch(IReadOnlyList<WebFinding> Findings, IReadOnlyList<WebSiteCounts> Sites,
-    IReadOnlyList<WebSourceCounts> Sources, IReadOnlyList<WebLogPosition> Positions);
+    IReadOnlyList<WebSourceCounts> Sources, IReadOnlyList<WebLogPosition> Positions)
+{
+    /// <summary>Answers by status and substatus, every one of them: they add up to the sites' requests.</summary>
+    public IReadOnlyList<WebStatusCounts> Statuses { get; init; } = [];
+
+    /// <summary>The failing routes kept, each set replacing the stored one.</summary>
+    public IReadOnlyList<WebRouteSet> Routes { get; init; } = [];
+}
 
 /// <summary>
 /// A site as the sensor last saw it in the IIS configuration, and whether its log is being read.
@@ -81,6 +89,12 @@ public sealed class WebEvidenceWriter
     /// <summary>Client errors from one address to one site in one hour that keep its counts without a finding.</summary>
     public const int ClientErrorThreshold = 50;
 
+    /// <summary>Failing routes kept per site and hour, for 5xx and for 4xx each, and per address, site and hour.</summary>
+    public const int RoutesKept = 10;
+
+    /// <summary>What a status row holds when the site's log has no <c>sc-substatus</c> field.</summary>
+    internal const int NoSubStatus = -1;
+
     private const string PositionPrefix = "iis-w3svc";
     private readonly EvidenceStore store;
 
@@ -102,7 +116,8 @@ public sealed class WebEvidenceWriter
     public void Write(WebBatch batch)
     {
         ArgumentNullException.ThrowIfNull(batch);
-        if (batch.Findings.Count + batch.Sites.Count + batch.Sources.Count + batch.Positions.Count == 0) return;
+        if (batch.Findings.Count + batch.Sites.Count + batch.Sources.Count + batch.Positions.Count + batch.Statuses.Count +
+            batch.Routes.Count == 0) return;
         using var transaction = store.Connection.BeginTransaction();
         using (var insert = store.Command("""
             INSERT INTO web_findings(ts, site_id, address, method, path, status, rules, score, user_agent, live, proxied, protection)
@@ -187,6 +202,9 @@ public sealed class WebEvidenceWriter
             }
         }
 
+        WriteStatuses(batch.Statuses, transaction);
+        foreach (var set in batch.Routes) WriteRoutes(set, transaction);
+
         using (var positions = store.Command("""
             INSERT INTO collector_state(channel, last_record_id, last_ts) VALUES ($channel, $offset, $ts)
             ON CONFLICT(channel) DO UPDATE SET last_record_id = excluded.last_record_id, last_ts = excluded.last_ts;
@@ -203,6 +221,60 @@ public sealed class WebEvidenceWriter
 
         transaction.Commit();
     }
+
+    private void WriteStatuses(IReadOnlyList<WebStatusCounts> statuses, SqliteTransaction transaction)
+    {
+        if (statuses.Count == 0) return;
+        using var insert = store.Command("""
+            INSERT INTO web_hourly_statuses(hour, site_id, status, substatus, requests) VALUES ($hour, $site, $status, $sub, $requests)
+            ON CONFLICT(hour, site_id, status, substatus) DO UPDATE SET requests = requests + excluded.requests;
+            """, transaction, ("$hour", 0L), ("$site", 0L), ("$status", 0), ("$sub", 0), ("$requests", 0L));
+        foreach (var counts in statuses)
+        {
+            insert.Parameters["$hour"].Value = Hour(counts.Hour);
+            insert.Parameters["$site"].Value = counts.SiteId;
+            insert.Parameters["$status"].Value = counts.Status;
+            insert.Parameters["$sub"].Value = counts.SubStatus ?? NoSubStatus;
+            insert.Parameters["$requests"].Value = counts.Requests;
+            insert.ExecuteNonQuery();
+        }
+    }
+
+    private void WriteRoutes(WebRouteSet set, SqliteTransaction transaction)
+    {
+        var (table, filter) = RouteTable(set.Address, set.ServerErrors);
+        var address = set.Address is null ? null : EvidenceText.Clean(set.Address, 64);
+        (string, object?)[] key = [("$hour", Hour(set.Hour)), ("$site", set.SiteId), ("$address", address)];
+        store.Execute($"DELETE FROM {table} WHERE {filter};", transaction, key);
+        foreach (var route in set.Routes.Take(RoutesKept))
+            store.Execute(set.Address is null
+                ? "INSERT INTO web_hourly_routes(hour, site_id, status, substatus, path, requests, last_ts) VALUES ($hour, $site, $status, $sub, $path, $requests, $last);"
+                : "INSERT INTO web_hourly_source_routes(hour, site_id, address, status, substatus, path, requests, last_ts) VALUES ($hour, $site, $address, $status, $sub, $path, $requests, $last);",
+                transaction, [.. key, ("$status", route.Status), ("$sub", route.SubStatus ?? NoSubStatus),
+                    ("$path", EvidenceText.Clean(route.Path, MaxPathLength)), ("$requests", route.Requests), ("$last", EvidenceStore.ToMs(route.Last))]);
+    }
+
+    /// <summary>
+    /// The routes already stored for a key, so a sensor that starts again within an hour goes on from them instead of
+    /// replacing them with fewer.
+    /// </summary>
+    public IReadOnlyList<WebRouteCounts> StoredRoutes(long siteId, DateTimeOffset hour, string? address, bool serverErrors)
+    {
+        var (table, filter) = RouteTable(address, serverErrors);
+        using var command = store.Command($"SELECT path, status, substatus, requests, last_ts FROM {table} WHERE {filter} LIMIT $n;", null,
+            ("$hour", Hour(hour)), ("$site", siteId), ("$address", address), ("$n", RoutesKept));
+        using var reader = command.ExecuteReader();
+        var routes = new List<WebRouteCounts>();
+        while (reader.Read())
+            routes.Add(new(reader.GetString(0), reader.GetInt32(1), SubStatus(reader.GetInt32(2)), reader.GetInt64(3), EvidenceStore.FromMs(reader.GetInt64(4))));
+        return routes;
+    }
+
+    internal static int? SubStatus(int stored) => stored == NoSubStatus ? null : stored;
+
+    private static (string Table, string Filter) RouteTable(string? address, bool serverErrors) => address is null
+        ? ("web_hourly_routes", "hour = $hour AND site_id = $site AND status " + (serverErrors ? ">= 500" : "< 500"))
+        : ("web_hourly_source_routes", "hour = $hour AND site_id = $site AND address = $address");
 
     /// <summary>Where the last read of one site's log file stopped, if this file was read before.</summary>
     public WebLogPosition? Position(long siteId, string file)
@@ -267,6 +339,7 @@ public sealed class WebEvidenceWriter
 public static class WebSettings
 {
     public const string ProxiedSites = "http.proxied_sites";
+    public const string UnwatchedSites = "http.unwatched_sites";
     public const int MaxProxiedSites = 500;
 
     internal static IEnumerable<SettingDefinition> Definitions() =>
@@ -277,13 +350,19 @@ public static class WebSettings
             new JsonArray(), SettingEffect.NextUse, new(SettingEditorKind.SiteList, """["shop.example"]""",
                 "Nombres de sitios IIS detrás de un proxy. Las peticiones se registran como provenientes del proxy y no se atribuyen a una dirección. Se relee en un máximo de 15 minutos."),
             ValidateSites),
+        SettingDefinitions.Create(UnwatchedSites,
+            "IIS sites whose log you leave unread on purpose, by name. They stop asking for attention in the desktop and in the " +
+            "mail, and stay listed as not read. It never stops the sensor: a site it can read is read.",
+            new JsonArray(), SettingEffect.NextUse, new(SettingEditorKind.SiteList, """["old.example"]""",
+                "Nombres de sitios IIS cuyo log deja sin leer a propósito. Dejan de pedir atención en el escritorio y en el correo, y siguen en la lista como no leídos. No detiene el sensor: si puede leer un sitio, lo lee."),
+            ValidateSites),
     ];
 
     /// <summary>The site names in a stored value, compared without regard to case as IIS does.</summary>
-    public static IReadOnlySet<string> Read(EvidenceSettings settings)
+    public static IReadOnlySet<string> Read(EvidenceSettings settings, string key = ProxiedSites)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var value = settings.Get(ProxiedSites);
+        var value = settings.Get(key);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (ValidateSites(value) is not null) return names;
         foreach (var entry in value.AsArray())

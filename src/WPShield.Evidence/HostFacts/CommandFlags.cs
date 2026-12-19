@@ -51,7 +51,7 @@ public static partial class CommandFlags
     /// The executable of a command line: inside quotes when quoted; otherwise up to the first <c>.exe</c> that
     /// ends a word, and failing that the first space, which is how the service control manager reads it.
     /// </summary>
-    internal static (string? Executable, string Arguments) Split(string line)
+    public static (string? Executable, string Arguments) Split(string line)
     {
         var trimmed = line.Trim();
         if (trimmed.Length == 0) return (null, "");

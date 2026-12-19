@@ -263,8 +263,9 @@ across all tools and 16 union-typed ones, and the web tools of ADR 0011 still ha
 
 - `host_health`, `iis_sites`, `iis_posture` and `listening_ports` take **no parameters**;
 - `rdp_sessions` takes one optional **named** range (`24h` or `7d`);
-- `host_inventory` takes one **required** enum, `kind` (`accounts`, `services` or `tasks`). It is one
-  tool instead of three, and a required enum costs nothing against the optional budget;
+- `host_inventory` takes one **required** enum, `kind` (`accounts`, `services` or `tasks`; `all` since
+  [ADR 0010](0010-an-optional-ai-analyst.md), amendment 12). It is one tool instead of three, and a required enum costs
+  nothing against the optional budget;
 - none takes a path, a name, a command or a query;
 - explicit `from`/`to` ranges are not offered. If one is ever needed, the analyst's reduction keeps
   it off, as `ExplicitRangeTools` does today;
@@ -458,7 +459,7 @@ the target host and record the results in a dated note. [IIS default permissions
 | --- | --- | --- |
 | Security 4625 failed logons — **expected** unavailable before Event Log Readers | Membership by SID `S-1-5-32-573` permits Security reads. Restart WPShield to pick up the new group token. | Verify events and channel access with `evidence collect` if policy restricts the service. |
 | RdpCoreTS 140 — **expected** readable when its operational channel is enabled and accessible | Event Log Readers can extend access subject to that channel's ACL. | A restricted operational channel can require elevated `evidence collect`. |
-| IIS W3C sensor — **expected** configuration and log access depend on the IIS configuration files and each site's log ACL | Read the named local configuration files to discover logging settings. A separate read grant to a site's W3C folder lets the service tail that site's logs. | Restricted or redirected configuration and log folders can require elevated `evidence collect`. |
+| IIS W3C sensor — **expected** configuration and log access depend on the IIS configuration files and each site's log ACL | Read the named local configuration files **and the folder that holds them** to discover logging settings: with the files alone IIS does not answer (measured 2026-12-12 on Windows Server 2022 and 2025). A separate read grant to a site's W3C folder lets the service tail that site's logs. | Restricted or redirected configuration and log folders can require elevated `evidence collect`. |
 | `host_health` — **expected** basic uptime, CPU, memory, volume and store readings. Event log horizons and patch details depend on channel or WMI access. | Event Log Readers adds the Security log horizon. IIS configuration read access can identify the IIS log volume. | Restricted event channels, WMI patch details and protected volumes may need elevated `host health --live` or `evidence collect`. |
 | Unexpected restarts (System events) — **expected** when the System channel is accessible | Event Log Readers can unlock a restricted System channel where its ACL permits. | A denied System channel can require elevated `host health --live` or `evidence collect`. |
 | `iis_sites` — **expected** unavailable or partial according to the IIS configuration and site-state APIs | Configuration file reads can unlock the site list, bindings, pools and log settings. | A full site snapshot, including protected status or identity information, can require elevated `host sites --live` or `evidence collect`. |
@@ -472,6 +473,114 @@ the target host and record the results in a dated note. [IIS default permissions
 The installer prints the optional [read grants by SID](../deployment.md#optional-iis-read-grants).
 An operator applies the grants they choose. Web evidence and host snapshots stay outside the
 decision engine.
+
+## Amendment 2 - whether SQL Server writes its failed logins (2026-12-12, requested by Pedro Hernández)
+
+Merging it accepts it. It closes the first known limit of [ADR 0009, amendment 3](0009-deciding-what-to-block.md): an
+instance set not to record failed logins writes no 18456, and WPShield showed it like an instance nobody attacks.
+
+**A new fact, `sql_login_audit`.** For every Database Engine instance on the host: its name, its login auditing (`none`,
+`successful`, `failed`, `both` or `unknown`) and whether its service runs. Read every 15 minutes from the registry, in its
+64-bit and 32-bit views: `Instance Names\SQL` under `HKLM\SOFTWARE\Microsoft\Microsoft SQL Server`, then one value,
+`AuditLevel`, of each instance. No connection is made to SQL Server and nothing else of an instance is read. At most 50
+instances. The store's schema does not change.
+
+**What the value means.** It is a set of two flags: 1 records successful logins and 2 failed ones, so 0 is neither and 3 is
+both ([SQL Server's `AuditLevel`](https://learn.microsoft.com/en-us/dotnet/api/microsoft.sqlserver.management.smo.auditlevel)). On the PC where this was built the value 2 writes 18456 and
+no 18453 or 18454, even after a successful login; the other three values come from that page and were not measured. **A
+missing value, one that is not a number or one outside 0 to 3 is `unknown`,** never on and never off.
+
+**One judgement for every reader** (`SqlAuditState`), so the desktop, the CLI and the analyst cannot disagree:
+
+| State | When |
+| --- | --- |
+| `failures-not-written` | At least one instance not known to be stopped is set not to write failed logins. Kept when the reading is old or partial, with its time |
+| `failures-written` | Every running instance writes them, by a complete and current reading |
+| `no-instance` | No instance runs here, by a complete and current reading |
+| `unknown` | Never read, refused, partial, or older than three times its cadence |
+
+Only `failures-written` and `no-instance` let a reader say that an empty list of SQL Server logins is a quiet one. A stopped
+instance is not judged, because nobody can log in to it, and neither is a name an uninstall left without a service.
+
+**Beside coverage, never inside it.** `sql-logons` says that the Application log was read; this says that SQL Server writes
+to it. A snapshot speaks for the moment it was taken: no past interval is marked again.
+
+**Where it shows.**
+
+- **Protection:** the **SQL Server logins** chip is green only with a current good answer. It was green whenever the log was
+  read, and its tooltip called an empty log quiet.
+- **Attacks:** a banner names the instances that write nothing, with the remedy, in every range.
+- **Command center:** the tile says `SQL Server writes no failures` or `SQL Server setting not known`.
+- **CLI:** `wpshield host sql` (and `--live`), a warning under the SQL Server line of `wpshield attacks`, and
+  `sqlServerLoginAuditing` in its JSON.
+- **The service's log** says it once when the number of such instances changes, in counts.
+- **The analyst and MCP:** every `sql-logons` coverage entry carries `login_auditing`: the state and the counts. **An
+  instance's name never leaves,** whatever `mcp.host_details` says. `address_report` names that source too, which it left
+  out. A guided question, **Blind spots**, asks for all of it. No new tool.
+
+**WPShield never changes it.** The remedy is text for a person: the server's Properties > Security > Login auditing, in SQL
+Server Management Studio. SQL Server applies it only [after a restart](https://learn.microsoft.com/en-us/ssms/configure-login-auditing-sql-server-management-studio),
+which disconnects every application, and the remedy says so.
+
+**Known limits.**
+
+- It is the setting **as configured**. Between a change and the restart, SQL Server still does what it did before, and
+  WPShield already reads the new value.
+- The newest reading speaks for every range. Once the setting is corrected, a 30-day range reads as recorded over days when
+  SQL Server wrote nothing: WPShield does not mark them, so remember the date you corrected it.
+- An instance started with `-n` does not write to the Application log, and a server message can be set not to be logged.
+  Neither is read.
+- The service account is **expected** to read these keys: on the PC where this was built, `BUILTIN\Users` can. Confirm it
+  from the recorded status, like the rows of amendment 1. A refused key is `unknown`, and `wpshield host sql --live`,
+  elevated, reads it.
+
+## Amendment 3 - a Remote Desktop logon after failures (2026-12-16, requested by Pedro Hernández)
+
+Merging it accepts it. Every logon WPShield records is a failed one, so a password that was guessed looked like the end of
+an attack: the failures stopped. This answers the question that matters next, "did one of them get in?", from evidence
+WPShield already keeps.
+
+**The rule.** A Remote Desktop logon or reconnection (LocalSessionManager 21 or 25, from the `rdp_sessions` snapshot) whose
+address failed to log on to Windows **5 or more times in the 24 hours before it** (4625 and 140, from `auth_failures`). A
+person who mistypes a password fails once or twice. A day, not 15 minutes: an attacker who paces the attempts stays under
+any short window, and a password found slowly is found all the same. SQL Server logins are not counted: a login to SQL
+Server is not a logon to Windows.
+
+**Read, never stored** (`LogonsAfterFailures`, in `WPShield.Evidence`). It is computed when a reader asks, from the newest
+snapshot and the stored failures: no table, no migration, no event, and nothing new in the collector. Local logons are left
+out.
+
+**Unknown is never clean.** A logon is clean only when failed logons were recorded for the whole day before it, by every
+channel, and their detailed rows were not pruned yet. A run of the collector that could not read Remote Desktop's channel
+counts as not recorded: under NLA that channel holds the address. Otherwise it is unknown, unless the failures that were recorded already reach the
+threshold, which is a lower bound and still counts. "None" is said only for a current, complete snapshot that is not at its
+1,000-logon limit and whose every logon could be checked.
+
+**Where it shows.**
+
+- **Command center:** **Remote Desktop logons after failures · 7 days** in the Logon attacks tile. Red with a count, 0 only
+  when "none" may be said, and Unknown otherwise. Its tooltip names the newest one.
+- **CLI:** `wpshield host sessions` marks each logon (`AFTER 6 FAILURES`, or `failures before: not recorded`) and says how
+  many there were, with the remedy; `--json` carries `afterFailures`.
+- **The analyst and MCP:** `rdp_sessions` gains `after_failures` (the rule, how many, how many could not be checked, and
+  whether none is known) and, on each logon, `failed_before` and `after_failures`. The address stays withheld under
+  `mcp.host_details`, and so does `failed_before`, unless the logon is one after failures: an exact count beside a logon
+  time could single out the address in `top_sources`. The provider disclosure names the counts that leave. The daily review calls such a logon
+  critical, and the guided question **Host health and exposure** asks about it. No new tool or parameter.
+
+**The remedy is a person's.** "Was it you? If not, change that account's password and look at what changed since": new
+accounts, services and tasks. Never "block it": the address already got in, and blocking it does not undo that.
+
+**Evidence only.** It never reaches the decision engine, the proposals or the web block list, and a test fails if any file
+but its readers names it.
+
+**Known limits.**
+
+- It matches the address, not the account: with NLA the failure that keeps the address (140) has no account name. So a
+  failure from one address and a logon from another are not paired, and neither is a shared address told apart.
+- It sees the 7 days of logons the snapshot holds and the failures `retention.raw_days` keeps (14 days by default). Once
+  a logon's failures are pruned, a red logon turns unknown.
+- It uses LocalSessionManager's events, not a type 10 event 4624, which WPShield does not store.
 
 ## Revisiting this decision
 

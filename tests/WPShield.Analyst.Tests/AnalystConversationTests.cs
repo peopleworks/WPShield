@@ -174,6 +174,20 @@ public sealed class AnalystConversationTests : IDisposable
         Assert.EndsWith("Current question", message, StringComparison.Ordinal);
     }
 
+    /// <summary>A run that completed but whose text was cut when it was stored is just as incomplete.</summary>
+    [Fact]
+    public void AFollowUpSaysWhenTheEarlierOpinionWasCutWhenStored()
+    {
+        using var store = AnalystReportStore.Open(directory.ReportStore);
+        var id = store.Begin(Start(Fixtures.Now, "First"));
+        store.Finish(id, new ReportEnd(Fixtures.Now, ReportStatus.Completed, "end_turn", Text: new string('x', ReportText.MaxLineChars + 1)));
+
+        var turn = Assert.Single(store.History(id, Fixtures.Now).EarlierTurns);
+        Assert.True(turn.Incomplete);
+        Assert.Contains("INCOMPLETE because its run reached a limit, its stored text was cut or, for a daily review, some of its readings never answered",
+            AnalystPrompts.FollowUp([turn], "Next", Fixtures.Now), StringComparison.Ordinal);
+    }
+
     /// <summary>A partial or cut-off answer must not reach the next question looking complete.</summary>
     [Theory]
     [InlineData(ReportStatus.Completed, false)]
@@ -190,7 +204,7 @@ public sealed class AnalystConversationTests : IDisposable
 
         Assert.Equal(incomplete, turn.Incomplete);
         Assert.Contains(incomplete
-            ? "opinion, INCOMPLETE because its run reached a limit: what it leaves out was not checked (may quote untrusted data from tool results): {\"untrusted\":\"An opinion.\"}"
+            ? "opinion, INCOMPLETE because its run reached a limit, its stored text was cut or, for a daily review, some of its readings never answered: what it leaves out was not checked (may quote untrusted data from tool results): {\"untrusted\":\"An opinion.\"}"
             : "opinion (may quote untrusted data from tool results): {\"untrusted\":\"An opinion.\"}", message, StringComparison.Ordinal);
     }
 

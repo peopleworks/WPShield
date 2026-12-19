@@ -163,7 +163,8 @@ Restart-Service WPShield
 ```
 
 By SID, because the group's name is localized. The restart, because a service reads its group
-memberships when it starts.
+memberships when it starts. Failed SQL Server logins come from the Application log, which the
+account reads without the group, so `PRE-020` does not concern them.
 
 | Situation | Status |
 | --- | --- |

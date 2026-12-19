@@ -7,7 +7,7 @@ namespace WPShield.Cli.Tests;
 
 public sealed class RealWfpTests
 {
-    [ElevatedWindowsFact]
+    [DisposableWindowsFact]
     public void DynamicWfpSessionEnumeratesAndDeletesBothAddressFamilies()
     {
         using var output = new StringWriter();
@@ -23,13 +23,19 @@ public sealed class RealWfpTests
         Assert.False(session.Contains(id, range));
     }
 
-    private sealed class ElevatedWindowsFactAttribute : FactAttribute
+    private sealed class DisposableWindowsFactAttribute : FactAttribute
     {
-        public ElevatedWindowsFactAttribute()
+        public DisposableWindowsFactAttribute()
         {
             if (!OperatingSystem.IsWindows())
             {
                 Skip = "Windows Filtering Platform requires Windows.";
+                return;
+            }
+
+            if (Environment.GetEnvironmentVariable("WPSHIELD_FIREWALL_WRITE_TEST") != "1")
+            {
+                Skip = "Writes real WFP filters: only on a disposable computer (WPSHIELD_FIREWALL_WRITE_TEST=1).";
                 return;
             }
 

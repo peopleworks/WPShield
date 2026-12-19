@@ -47,7 +47,20 @@ failed logons and then follows new ones live:
 - **RdpCoreTS 140** (`Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational`). With NLA,
   Windows often writes 4625 without the client address; Remote Desktop's own record carries it. A
   4625 and a 140 for the same attempt, within two seconds, are counted once: the one with the
-  address is kept, and when both have it the 4625 is kept because it names the account.
+  address is kept, and when both have it the 4625 is kept because it names the account, marked as Remote Desktop.
+- **SQL Server 18456** (Windows Logs → Application), from every Database Engine instance on the host:
+  failed SQL Server logins that came from the network. They are never paired with a Windows record,
+  and their **Type** says `SQL`. A line under the cards says when the Application log could not
+  be read or does not reach back over the whole window ([ADR 0009, amendment 3](adr/0009-deciding-what-to-block.md)).
+
+The **Type** column says what was attacked:
+
+| Type | What it means |
+| --- | --- |
+| `RDP` | Remote Desktop, confirmed: its own record (140) matches the attempt, or Windows gave logon type 10 |
+| `SQL` | A SQL Server login |
+| `RDP or SMB` | Logon type 3 with no record that tells them apart. Remote Desktop with NLA and SMB both fail as type 3. Beside a confirmed `RDP` it reads `network` |
+| `IIS basic`, `Local`, `Type N` | Logon types 8 and 2, and any other |
 
 The cards show failed attempts, distinct source addresses, the share of attempts on account names
 that do not exist (guessing, rather than a known user mistyping) and the last hour. The timeline
@@ -161,10 +174,14 @@ network)** is green when it recorded within the allowance; amber when it is conf
 its coverage reports a problem, with a tooltip that names the cause and the remedy (for an unreadable
 Security log: add `NT SERVICE\WPShield` to Event Log Readers and restart the service, or run
 `wpshield evidence collect` elevated when there is no service); grey when nothing is recording or the
-store could not be read. **SQL Server logins** and **Requests to the sites (gateway)** are drawn
-dotted and disabled, marked **planned**: [ADR 0007](adr/0007-local-evidence-store.md) names both as
-later sources of the evidence store, but neither is recorded into it yet, so the engine does not see
-them.
+store could not be read. **SQL Server logins** is earned the same way from its own coverage (source
+`sql-logons`), never from the Windows collector's, and from
+[whether SQL Server writes its failed logins](host-facts.md#does-sql-server-write-its-failed-logins): green while the log is
+read and every running instance writes them, or none runs; amber with the cause and the remedy when the log cannot be read,
+when an instance is set not to write them or when that setting is not known; and grey when nothing records or the collector running is
+older than the desktop. **Requests to the sites (gateway)** is drawn dotted and disabled, marked
+**planned**: [ADR 0007](adr/0007-local-evidence-store.md) names it as a later source of the evidence
+store, but it is not recorded into it yet, so the engine does not see it.
 
 **Decisions (Monitor).** Four counts: **would block** decisions in force now, and **protected**,
 **refused** and **report** records of the last 24 hours, counted exactly in the store. **In force**,
@@ -269,6 +286,12 @@ tried, its attempts per hour or per day, and its latest attempts. `--range` defa
   types and single attempts are no longer kept for that period.
 - **Coverage:** recorded for the whole range, the gaps with the reason the service wrote down, or
   none. A range nobody recorded is `no data` (exit code 2, `null` in JSON), never zero.
+- **SQL Server:** whether SQL Server logins were recorded for the whole range, part of it or none of
+  it (`sqlServerCoverage` in JSON). They are counted with Windows logons, and a time their sensor did
+  not record holds none of them, which is not the same as nobody trying. A warning under it says when an
+  instance is set not to write failed logins, or when that is not known (`sqlServerLoginAuditing` in JSON).
+  Their latest attempts say
+  `SQL Server` where a Windows attempt gives its logon type.
 - **Range:** from 24 hours up a range starts on a whole hour (30 days on a whole UTC day), so it is
   never shorter than its name and the hourly totals add up exactly.
 
@@ -278,6 +301,7 @@ Range            last 24 hours: 2026-11-23 23:00 to 2026-11-24 23:54 UTC
 Records          detailed: every attempt and the account it named
 Coverage         gaps - these times were not recorded and read as no data, never as zero:
                    2026-11-24 14:54 to 2026-11-24 16:34 UTC  (service-stopped: service not running)
+SQL Server       logins recorded for part of the range: the rest holds none, which is not the same as none tried
 
 Failed attempts       725  (8 without a source address)
 Source addresses      5
@@ -329,6 +353,10 @@ wpshield settings history
 | `proposals.max_commands` | `50` | next use | Most commands or list entries one run prints |
 | `proposals.review_days` | `90` | next use | Days to the review date written into every generated rule |
 | `proposals.return_days` | `2` | next use | Days with attempts that make a decided target a returner, proposed whether active or not |
+| `proposals.web_days` | `7` | next use | Days of web requests the web block list looks at; an address with none in them leaves the list (ADR 0014, amendment 8) |
+| `proposals.web_auto` | `false` | next use | Whether the open desktop applies the web block list by itself every 15 minutes (ADR 0016, stage 1). Only the confirmation of **Apply now…** turns it on; `false` is accepted anywhere |
+| `proposals.web_min_requests` | `2` | next use | Distinct requests no visitor makes, by site and path, that put an address on the web block list; never fewer than 2 |
+| `firewall.rule_names` | `[]` | next use | Names of your own firewall block rules besides group `WPShield` and names starting with `WPShield`; each matches a rule named so or starting so. Read by `wpshield proposals`, `firewall_blocks` (within 15 minutes) and `wpshield host --live` |
 
 `list`, `get` and `history` open the store read-only and fail, rather than print the defaults, when
 it cannot be opened. `set` and `reset` need an elevated prompt and a `--reason`. They refuse a key
@@ -361,7 +389,10 @@ decision is a record of what Block mode would have done. Block mode needs the en
 pass its VM validation, and a separate decision to connect it. `defense.mode` accepts only `monitor` until then.
 
 **What it sees.** Only live failed logons, after a 4625 and a 140 of the same attempt have been
-paired, and only records that arrived after the service started. The catch-up read at start is stored
+paired, and only records that arrived after the service started. Failed SQL Server logins from the
+network are live evidence too ([amendment 3](adr/0009-deciding-what-to-block.md)): an address's
+failures add up across both services, an account belongs to its service, and a decision SQL Server
+asked for has `requested_by` `mssql-18456`. The catch-up read at start is stored
 and never handed to the engine. That includes its last seconds, which go through the pairing buffer
 with the live records, so they are marked by channel and record ID rather than by a time cut. The
 engine never reads the `decisions` table. Its state lives in memory and ends with the process: a
@@ -487,8 +518,8 @@ W3C log as it is written, besides the Security log, and runs two things on every
 | `WEB-OBS-002` | A POST to `wp-login.php` | Counted per address and hour |
 | `WEB-OBS-003` | A POST to `xmlrpc.php` | Counted per address and hour |
 
-**Evidence only.** An observation has no score and is never a rule. Nothing from the web logs reaches
-the decision engine; web rules for it come from a week of this evidence, in an amendment to ADR 0009.
+**Evidence only.** An observation has no score and is never a rule. The operator's web block list is built from the rules
+that score 100, never from an observation. Nothing from the web logs reaches the decision engine; web rules for it come from a week of this evidence, in an amendment to ADR 0009.
 
 **What is never read:** the URI query, the referer and the user name. Their columns are skipped by
 position before any string exists for them. The path is stored normalized, never as logged; the user
@@ -499,6 +530,9 @@ agent cleaned and bounded at 256 characters.
 - every request is counted per site and hour: requests, 4xx, 5xx and bytes received;
 - an address is kept per hour only when a rule or an observation flagged it, or it sent more than 50
   client errors;
+- every answer is counted by IIS status and substatus, and the routes that failed most are kept per site
+  and hour, with numbers and identifiers replaced: `/orders/{n}/lines`
+  ([ADR 0011, amendment 3](adr/0011-http-evidence-from-iis-logs.md)). Routes last as long as findings;
 - findings are kept like detailed failed logons (`retention.raw_days`), and the hourly counts like the
   other aggregates.
 
@@ -521,7 +555,7 @@ The IIS log of site 7 is not read (access-denied). Grant the NT SERVICE\WPShield
 | `logging-disabled`, `log-format-not-w3c` | Set in IIS Manager, Logging, by hand. |
 | `no-http-binding` | An FTP-only site: ignored, never counted as unread. |
 | `central-logging-mode` | IIS writes one file for every site, which this version does not read. |
-| `iis-configuration-unreadable` | Run elevated; the IIS configuration is read, never written. |
+| `iis-configuration-unreadable` | The service may not read the IIS configuration, or its folder, or IIS did not answer in 30 seconds. Apply the [read grants](deployment.md#optional-iis-read-grants). In the foreground, run elevated. It is read, never written. |
 
 Every few minutes the collector logs counts. The summary carries no paths, addresses or user agents.
 
@@ -547,7 +581,10 @@ wpshield web --source 203.0.113.7    # one address
 wpshield web --json                  # paths and agents wrapped as untrusted
 ```
 
-The answer starts with which sites were read and which were not, and why. Then come the totals over
+The answer starts with which sites were read and which were not, and why. For a log folder that refuses the service it prints
+the lines that grant the read access to that folder only; WPShield never runs them. When the IIS configuration cannot be read
+or the sensor is not recording, it says that the number is unknown. A site named in `http.unwatched_sites` stays listed and
+asks for nothing. Then come the totals over
 the whole hours that overlap the range, the rules and observations with their counts, the addresses
 kept, and the newest findings. Paths are labelled untrusted text and cleaned for the console. Exit 2
 means the sensor recorded nothing for the range: no data, never zero.
@@ -796,6 +833,10 @@ completed and whether capture drops occurred. If Windows omits the source port, 
 result is `unknown`. That run exercises missing evidence and leaves a positive match unverified.
 
 ### SQL Server login evidence
+
+This is an on-demand reader of one instance, and it stays name-free. The WPShield service also
+records failed SQL Server logins continuously, from every instance, into the evidence store, login
+names included (see [Attacks](#attacks) and [ADR 0009, amendment 3](adr/0009-deciding-what-to-block.md)).
 
 Read one minute of existing **Windows Logs → Application** events for one local Database Engine
 instance. The standalone command needs permission to read Application and runs independently of

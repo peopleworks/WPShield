@@ -3,6 +3,7 @@ using System.Net;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using WPShield.Analyst;
 using WPShield.Evidence;
 using WPShield.Evidence.Decisions;
 using Xunit;
@@ -138,6 +139,37 @@ public sealed class CommandCenterTests
             Assert.Equal("Restricted", restricted.Value);
         });
 
+    /// <summary>
+    /// The attempts add SQL Server logins to Windows logons, so the tile says whether SQL Server's were recorded for the
+    /// hour: a host whose SQL Server logins went unread must never read as one where nobody tried them.
+    /// </summary>
+    [Theory]
+    [InlineData("full", "Last hour · Windows and SQL Server", false)]
+    [InlineData("none", "Last hour · Windows logons only", false)]
+    [InlineData("partial", "Last hour · SQL Server coverage incomplete", false)]
+    [InlineData("full", "Última hora · Windows y SQL Server", true)]
+    [InlineData("full", "Last hour · SQL Server writes no failures", false, 0)]
+    [InlineData("partial", "Última hora · SQL Server no escribe los fallidos", true, 1)]
+    [InlineData("full", "Last hour · SQL Server setting not known", false, null)]
+    public Task TheAttacksTileSaysWhetherSqlServerLoginsWereRecordedForTheHour(string sql, string status, bool spanish, int? level = 2) =>
+        Verify(store =>
+        {
+            var writer = new EvidenceWriter(store);
+            writer.BeginCoverage(EvidenceWriter.RawSource, Now.AddDays(-7), Now);
+            if (sql == "full") writer.BeginCoverage(EvidenceWriter.SqlServerSource, Now.AddDays(-7), Now);
+            if (sql == "partial") writer.BeginCoverage(EvidenceWriter.SqlServerSource, Now.AddMinutes(-20), Now);
+            writer.Append([new AuthFailure(Now.AddMinutes(-2), AttemptPairing.SecurityChannel, IPAddress.Parse("203.0.113.7"),
+                null, "fixture-account", "bad-password", 3, 1)]);
+            if (level is { } value) new HostFactsWriter(store).Write(SqlLoginAudit.Read([new("MSSQLSERVER", value, true)], null, Now));
+        }, (view, _) =>
+        {
+            var attacks = Tile(view, CommandSection.Attacks);
+            Assert.Equal(spanish ? "Ataques a inicios de sesión" : "Logon attacks", attacks.Title);
+            Assert.Equal(status, attacks.Status);
+            Assert.Equal(sql == "partial" || level != 2 ? CommandTone.Grey : CommandTone.Neutral, attacks.Tone);
+            Assert.Equal("1", Metric(attacks, spanish ? "Intentos fallidos" : "Failed attempts").Value);
+        }, spanish);
+
     [Fact]
     public Task AttacksShowsRecordedCountsNetworksAndTheFullNameIndicator() =>
         Verify(store =>
@@ -157,6 +189,34 @@ public sealed class CommandCenterTests
             Assert.Equal("1", Metric(attacks, "Would block · Monitor").Value);
             Assert.Equal("203.0.113.0/24", Metric(attacks, "Most active network").Value);
             Assert.Equal("YES (2)", Metric(attacks, "Real account full names tried").Value);
+        });
+
+    /// <summary>ADR 0013, amendment 3: red with a logon after failures, a count of none only when every logon was checked.</summary>
+    [Theory]
+    [InlineData(6, 0, "1", "Red")]
+    [InlineData(2, 0, "0", "Neutral")]
+    [InlineData(2, 3, "Unknown", "Grey")]
+    public Task AttacksShowRemoteDesktopLogonsAfterFailures(int failures, int unrecordedHours, string value, string toneName) =>
+        Verify(store =>
+        {
+            var writer = new EvidenceWriter(store);
+            // Recording starts the given hours after the day before the logon began.
+            writer.BeginCoverage(EvidenceWriter.RawSource, Now.AddHours(-25 + unrecordedHours), Now);
+            writer.Append([.. Enumerable.Range(1, failures).Select(i => new AuthFailure(Now.AddHours(-1).AddMinutes(-10.0 * i),
+                AttemptPairing.SecurityChannel, IPAddress.Parse("203.0.113.7"), null, "fixture-account", "bad-password", 10, i))]);
+            new HostFactsWriter(store).Write(HostFactReading.Of(HostFacts.Sessions, null, Now.AddMinutes(-5), new HostSessions([],
+                [new HostRdpLogon(Now.AddHours(-1), @"HOST\operator", "203.0.113.7", "logon")])));
+        }, (view, _) =>
+        {
+            var metric = Metric(Tile(view, CommandSection.Attacks), "Remote Desktop logons after failures · 7 days");
+            var tone = Enum.Parse<CommandTone>(toneName);
+            Assert.Equal(value, metric.Value);
+            Assert.Equal(tone, metric.Tone);
+            Assert.StartsWith("A logon from an address that failed 5 or more times in the 24 hours before.", metric.Tooltip, StringComparison.Ordinal);
+            if (tone == CommandTone.Red)
+                Assert.Contains("from 203.0.113.7, after 6 failures. Was it you?", metric.Tooltip, StringComparison.Ordinal);
+            if (tone == CommandTone.Grey)
+                Assert.Contains("1 logon(s) could not be checked", metric.Tooltip, StringComparison.Ordinal);
         });
 
     [Fact]
@@ -203,6 +263,101 @@ public sealed class CommandCenterTests
             Assert.Contains("open analyst for usage and reports", tile.Status, StringComparison.Ordinal);
         });
 
+    /// <summary>
+    /// Nobody is at the server when the refresh runs, so this page is where it says that it needs a person: on the tile and in
+    /// a line over everything else, with a button that opens the list.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "Automatic block", "Off", "On · not checked yet", "Needs you", "no rule 'WPShield web' now")]
+    [InlineData(true, "Bloqueo automático", "Apagado", "Encendido · sin comprobar", "Te necesita", "no hay ninguna regla 'WPShield web'")]
+    public Task TheAutomaticBlockSaysHereThatItNeedsAPerson(bool spanish, string label, string off, string waiting, string needsYou, string why) =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            var directory = Directory.CreateTempSubdirectory("wpshield-command-center-test-");
+            var path = Path.Combine(directory.FullName, EvidenceStore.FileName);
+            using (EvidenceStore.OpenForWriting(path)) { }
+            WebRefreshReading? last = null;
+            var view = new CommandCenterView(spanish, new CommandCenterStore(path, () => true).Read, () => Now) { WebRefresh = () => last };
+            var opened = 0;
+            view.OpenWebBlock = () => opened++;
+            var owner = new Window { Width = 1180, Height = 850, Content = view };
+            try
+            {
+                owner.Show();
+                await view.LoadAsync();
+                Assert.Equal(off, Metric(Tile(view, CommandSection.Web), label).Value);
+                Assert.Equal(Visibility.Collapsed, view.AutomaticBox.Visibility);
+
+                new WebAutomaticSwitch(path, () => true, () => "test").Turn(true);
+                await view.LoadAsync();
+                Assert.Equal(waiting, Metric(Tile(view, CommandSection.Web), label).Value);
+                Assert.Equal(Visibility.Collapsed, view.AutomaticBox.Visibility);
+
+                last = new(Now, Now, true, new WebRuleOutcome(BlockStatus.Skipped, WebRulePlan.Stopped(WebRuleProblem.NoRule), Kept: true));
+                await view.LoadAsync();
+                var metric = Metric(Tile(view, CommandSection.Web), label);
+                Assert.Equal((needsYou, CommandTone.Red), (metric.Value, metric.Tone));
+                Assert.Equal(Visibility.Visible, view.AutomaticBox.Visibility);
+                Assert.Contains(why, view.AutomaticAlert.Text, StringComparison.Ordinal);
+                view.AutomaticOpen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(1, opened);
+
+                // Turned off, the old problem is not a problem any more.
+                new WebAutomaticSwitch(path, () => true, () => "test").Turn(false);
+                await view.LoadAsync();
+                Assert.Equal(off, Metric(Tile(view, CommandSection.Web), label).Value);
+                Assert.Equal(Visibility.Collapsed, view.AutomaticBox.Visibility);
+            }
+            finally
+            {
+                owner.Close();
+                await view.PendingReads;
+                DesktopDispatcher.DeleteFixture(directory);
+            }
+        });
+
+    /// <summary>The operator sees whether today's review was made; reports that cannot be read are unknown, never "none yet".</summary>
+    [Theory]
+    [InlineData("none", "None yet")]
+    [InlineData("complete", "2026-11-26 08:00 UTC")]
+    [InlineData("partial", "2026-11-26 08:00 UTC · partial")]
+    [InlineData("unread", "2026-11-26 08:00 UTC · partial")]
+    [InlineData("damaged", "Unknown")]
+    public Task TheAnalystTileSaysWhenTheLastDailyReviewWas(string reports, string expected) =>
+        Verify(store =>
+        {
+            var settings = new EvidenceSettings(store);
+            settings.Set(AnalystSettings.Enabled, "true", "test", "synthetic configuration");
+            settings.Set(AnalystSettings.Provider, "\"anthropic\"", "test", "synthetic configuration");
+        }, (view, _) => Assert.Equal(expected, Metric(Tile(view, CommandSection.Analyst), "Last daily review").Value),
+        beside: evidence =>
+        {
+            var path = AnalystReportStore.PathBeside(evidence);
+            if (reports == "damaged") File.WriteAllText(path, "not a database, only text that is long enough to be read as a header");
+            if (reports is not ("complete" or "partial" or "unread")) return;
+            using var written = AnalystReportStore.Open(path);
+            var at = new DateTimeOffset(2026, 11, 26, 8, 0, 0, TimeSpan.Zero);
+            var id = written.Begin(new(at, "anthropic", true, "synthetic", AnalystRole.Daily, "24h", null, "en"));
+            // A completed review that never made its readings is not complete (ADR 0010, amendment 15).
+            if (reports != "unread")
+                foreach (var (reading, index) in AnalystPrompts.DailyPlan.Select((reading, index) => (reading, index)))
+                    written.AddToolCall(id, index + 1, reading.Tool, reading.Arguments, isError: false);
+            written.Finish(id, new(at, reports == "partial" ? ReportStatus.Partial : ReportStatus.Completed, Text: "synthetic"));
+        });
+
+    [Theory]
+    [InlineData(false, "Daily review")]
+    [InlineData(true, "Revisión diaria")]
+    public Task TheDailyReviewIsOneClickAwayAndOnlyOpensTheAnalyst(bool spanish, string text) =>
+        Verify(_ => { }, (view, _) =>
+        {
+            var opened = 0;
+            view.OpenDaily = () => opened++;
+            Assert.Equal(text, view.DailyButton.Content);
+            view.DailyButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Assert.Equal(1, opened);
+        }, spanish);
+
     private static HostHealth Health() => new(Now.AddDays(-2), 172_800, 42, 1000, 420, [new("X:", 1000, 600, true)], 200,
         new HostPatchLevel("20348", 1234, "21H2", "10.0.20348.1234", true, "Cumulative Update (synthetic)", Now.AddDays(-7), 0));
 
@@ -240,12 +395,68 @@ public sealed class CommandCenterTests
         }
     }
 
-    private static Task Verify(Action<EvidenceStore> seed, Action<CommandCenterView, Window> verify, bool spanish = false) =>
+    /// <summary>
+    /// A site added later is unread until somebody grants its folder, and nobody opens the Web page to look at it: this page says
+    /// it by itself, and stops when it is granted or left so on purpose.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "1 of 2 IIS sites is not being read.", "access denied", "Copied")]
+    [InlineData(true, "1 de 2 sitios de IIS sin leer.", "acceso denegado", "Copiado")]
+    public Task AnUnreadSiteIsSaidHereWithoutChoosingIt(bool spanish, string headline, string reason, string copied) =>
+        Verify(store =>
+        {
+            SeedWeb(store, 0, true);
+            new WebEvidenceWriter(store).RecordSites([new(4, "blog.example", "collected", null, null, false, Now),
+                new(7, "shop.example", "unavailable", "access-denied", "a remedy", false, Now),
+                new(9, "ftp.example", "ignored", "no-http-binding", null, false, Now)], Now);
+        }, (view, _) =>
+        {
+            Assert.Equal(Visibility.Visible, view.SitesBox.Visibility);
+            Assert.StartsWith(headline, view.SitesNotice.Text, StringComparison.Ordinal);
+            Assert.Contains("shop.example · " + reason, view.SitesNotice.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("blog.example", view.SitesNotice.Text, StringComparison.Ordinal);
+            Assert.Equal("1 / 2", Metric(Tile(view, CommandSection.Web), spanish ? "Sitios leídos" : "Sites read").Value);
+
+            string? text = null;
+            var opened = 0;
+            view.CopyText = value => text = value;
+            view.OpenWeb = () => opened++;
+            view.SitesCopy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            view.SitesOpen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Contains("$_.id -in 7 }", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("shop.example", text, StringComparison.Ordinal);
+            Assert.Equal((copied, 1), ((string)view.SitesCopy.Content, opened));
+        }, spanish);
+
+    [Theory]
+    [InlineData("collected", null, """["shop.example"]""", null)]
+    [InlineData("collected", null, "[]", "1 of 2 IIS sites")]
+    [InlineData("unavailable", "iis-configuration-unreadable", "[]", "Nobody can tell which IIS sites are being read")]
+    public Task TheSitesNoticeFollowsTheSettingAndSaysWhenNobodyKnows(string sensor, string? why, string onPurpose, string? notice) =>
+        Verify(store =>
+        {
+            SeedWeb(store, 0, true);
+            new WebEvidenceWriter(store).RecordSites([new(4, "blog.example", "collected", null, null, false, Now),
+                new(7, "shop.example", "unavailable", "logging-disabled", null, false, Now)], Now);
+            if (sensor != "collected")
+                new EvidenceWriter(store).BeginCoverage(WebEvidenceWriter.SensorSource, Now, Now, sensor, why);
+            new EvidenceSettings(store).Set(WebSettings.UnwatchedSites, onPurpose, "test", "a test", Now);
+        }, (view, _) =>
+        {
+            Assert.Equal(notice is null ? Visibility.Collapsed : Visibility.Visible, view.SitesBox.Visibility);
+            Assert.StartsWith(notice ?? "", view.SitesNotice.Text, StringComparison.Ordinal);
+            // Only a refused folder has a command to copy.
+            Assert.Equal(Visibility.Collapsed, view.SitesCopy.Visibility);
+        });
+
+    private static Task Verify(Action<EvidenceStore> seed, Action<CommandCenterView, Window> verify, bool spanish = false,
+        Action<string>? beside = null) =>
         DesktopDispatcher.RunAsync(async () =>
         {
             var directory = Directory.CreateTempSubdirectory("wpshield-command-center-test-");
             var path = Path.Combine(directory.FullName, EvidenceStore.FileName);
             using (var store = EvidenceStore.OpenForWriting(path)) seed(store);
+            beside?.Invoke(path);
             var view = new CommandCenterView(spanish, new CommandCenterStore(path, () => true).Read, () => Now);
             var owner = new Window { Width = 1180, Height = 850, Content = view };
             try

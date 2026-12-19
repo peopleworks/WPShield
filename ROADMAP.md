@@ -1,6 +1,6 @@
 # Roadmap
 
-WPShield remains a research-stage defensive gateway. M1 and M2 are loopback-only, and no milestone may modify production IIS bindings, public ports, DNS, certificates, firewall rules, or Windows services automatically.
+WPShield remains a research-stage defensive gateway. M1 and M2 are loopback-only, and no milestone may modify production IIS bindings, public ports, DNS, certificates, firewall rules, or Windows services automatically. There is one exception, off until the operator turns it on: the desktop can refresh one rule, `WPShield web`, on TCP 80 and 443 only ([ADR 0016](docs/en/adr/0016-automatic-blocking.md), stage 1), also from a scheduled task the operator creates by hand (amendment 1).
 
 ## M0 — Foundation
 
@@ -208,8 +208,13 @@ not read as more than they claim:
   session. Monitor is the default. Block requires an allow-list, RDP safety checks and a native
   self-test. [ADR 0006](docs/en/adr/0006-network-layer-blocking.md)
 - [ ] Complete the six [Windows Server VM checks](docs/en/network-filter-vm-validation.md) in
-  [PR #86](https://github.com/peopleworks/WPShield/pull/86), including connection refusal and
+  [draft PR #86](https://github.com/peopleworks/WPShield/pull/86), including connection refusal and
   recovery after process termination.
+- [x] Automatic refresh of the web block list, including the scheduled task (stage 1 of
+  [ADR 0016](docs/en/adr/0016-automatic-blocking.md)).
+- [ ] Automatic blocking of logons (ADR 0016, stage 2, proposed): a separate WPShieldGuard service,
+  after acceptance of the stage and its VM validation and operator safety prerequisites.
+  The decision engine remains in Monitor; the standalone WFP enforcer is a lab preview.
 
 ## M2.8 — Security event log monitoring
 
@@ -298,6 +303,11 @@ The standalone enforcer accepts operator entries. [Security monitor design](docs
       and show the matching record IDs. Missing or ambiguous evidence leaves the outcome unknown.
 - [x] Read existing SQL Server login outcomes for a single local instance from the Windows
       Application log. Preserve its record IDs and keep TCP flow attribution unknown.
+- [x] Record failed SQL Server logins from the network, from every instance, into the evidence store
+      with a coverage of their own, and let the decision engine count them in Monitor.
+      [ADR 0009, amendment 3](docs/en/adr/0009-deciding-what-to-block.md)
+- [x] Warn when a SQL Server instance is set not to write its failed logins, which looks like one nobody
+      attacks. Read-only, in every surface and for the analyst. [ADR 0013, amendment 2](docs/en/adr/0013-host-facts-and-the-command-center.md)
 - [x] Inspect site-scoped W3C records for IIS login evidence, including unknown attribution and
       corroborated Windows logon failures. [Offline reader](docs/en/iis-login-evidence.md)
 - [ ] Corroborate service activity and authentication outcomes with Windows Security and richer SQL Server audit
@@ -327,6 +337,11 @@ The standalone enforcer accepts operator entries. [Security monitor design](docs
   as an administrator, pools sharing a built-in identity, PHP mapped for every site, site folders
   anyone can write, and a catch-all site over the others. See [Audit](docs/en/audit.md). Its checks
   are tested against constructed snapshots; the IIS reader has not yet run against a real IIS host.
+- [x] **Block an attacker from the desktop.** A right-click creates one inbound block rule for an address, a /24 or a /64, after a confirmation, reads it back and undoes it on request. Neither the service nor the analyst can reach that code. [ADR 0015](docs/en/adr/0015-blocking-from-the-desktop.md)
+- [x] **The web block list keeps itself up to date.** Once the operator turns it on, the open desktop applies it every 15 minutes, with the checks of the button, and writes nothing when in doubt. [ADR 0016](docs/en/adr/0016-automatic-blocking.md), stage 1. Not tried on a server yet.
+- [x] **The same without the desktop open, from a scheduled task.** The operator creates it by hand, as SYSTEM, from the line the confirmation shows only when nobody but administrators can change the program; each run ends with a code Task Scheduler keeps. [ADR 0016](docs/en/adr/0016-automatic-blocking.md), amendment 1. Not tried on a server yet.
+- [x] **A bare signal by mail when WPShield needs you.** Kinds and counts through the operator's own mail server, never an address, an account or a site, from a scheduled task the operator creates. Mail goes out over TLS only and nothing is read. [ADR 0017](docs/en/adr/0017-a-bare-signal-by-mail.md)
+- [ ] Automatic blocking of logons, with blocks that end with the process. Proposed, and waiting for the trials of ADR 0016, stage 2.
 - [ ] Extend the posture audit beyond IIS: module and system binary signatures, WMI subscriptions,
   cleared event logs, firewall rules open to any address, Defender history, and a web shell's
   signature in the IIS logs. Read-only, like the rest. Listening ports with their owner PIDs and

@@ -227,7 +227,7 @@ New catalog entries, audited, all `NextUse`:
 - **WPShield writes the rules itself.** Rejected. AGENTS.md and ADR 0005 keep the firewall manual. An
   elevated tool that writes firewall rules is a lever an attacker wants, and one wrong rule locks out
   the operator. A later ADR may revisit this, with a confirmation outside the model (ADR 0008,
-  section 2).
+  section 2). **[ADR 0015](0015-blocking-from-the-desktop.md) does**, for one rule at a time from the desktop.
 - **Thresholds counted directly over failed logons.** Rejected: a second vocabulary beside the
   engine's, tuned separately, disagreeing at the edges.
 - **A country allow-list for Remote Desktop.** Deferred.
@@ -318,6 +318,255 @@ Windows started. It changes proposals in two ways:
 
 The operator's own address still belongs on the allow-list, which is checked first.
 
+## Amendment 3 - the read-back as a fact (2026-12-08, accepted by Pedro Hernández)
+
+The operator asked to see, wherever an address appears, that a network he blocked is blocked. He blocks in the Windows
+Firewall and keeps his blocks in two rules named `WPShield_RDP_BLOCK` and `WPShield_WEB_BLOCK`, which section 5 already
+counts as his. The first step is the fact that section 5 decided and the as-built section left for later.
+
+**Built now.**
+
+- **`firewall_blocks`**, read every 15 minutes from the same read-only firewall read as `listening_ports`, as its own
+  job. It keeps the operator's inbound rules, each with its name, group, state, action, protocol, ports and profiles, its
+  remote addresses as written, and the review date when the description carries one in the generated form.
+- **Unknown is never "not blocked".** An entry WPShield cannot check, such as `LocalSubnet`, is kept and counted. An
+  unreadable firewall stores no rules, only a reason. Past 200 rules, 8,000 entries or 160,000 characters of entries, the
+  snapshot is `partial` and the affected rules are marked truncated: what they leave out is unknown. *(Raised to 5,000 rules
+  and 20,000 entries by ADR 0015, amendment 2.)*
+- **`wpshield host blocks`** lists the rules, with `--all` for every entry and `--live` for a read that writes nothing. A
+  rule limited to some ports says so: an address it covers can still reach the other ports.
+- **Still not through MCP (section 8):** the analyst has no tool for it, and the rules and their addresses stay on the
+  server.
+
+**Departures from section 5.**
+
+- **Inbound rules only.** The firewall read behind `listening_ports` reads inbound rules, so an outbound rule of the
+  operator's is not listed, rather than listed as what it is.
+- **No first-seen date yet.** It comes with the impact view (section 6), which needs it. Until then, a snapshot is the
+  earliest evidence of a rule, and snapshots other than the newest are kept 7 days. A rule created before the impact view
+  ships is dated by the first snapshot that view sees, not by when it was made.
+- **`wpshield proposals` still reads the firewall live** to mark `blocked`, with the same test for which rules are the
+  operator's.
+
+**Next, in their own changes.**
+
+1. **Rule names the operator chooses**, besides the group and prefix `WPShield`, which always count. It is a setting
+   that proposals and this fact both use, so the CLI and the desktop cannot disagree.
+2. **Marks wherever an address appears:** Attacks, Web, Networks and Protection. A mark names the rule and when the rules
+   were read. A missing, stale, unreadable or truncated reading is shown as such, never as "not blocked".
+3. **The impact view** of section 6.
+
+## Amendment 4 - the marks, and what is left to do (2026-12-08, accepted by Pedro Hernández)
+
+The second step of amendment 3. The operator works his blocks with the 80/20 of the Networks tab: block the few networks
+that make most of the attempts, then look again. Once they are blocked, they stay at the top of the list and hide what
+comes next.
+
+**Built now.**
+
+- **One index, `OperatorBlockIndex`,** built from the newest `firewall_blocks` snapshot. Every view asks it, so no two
+  views can disagree. It answers whether a rule of the operator's covers an address or a network **whole** or **partly**,
+  names the rule, and says when the rule is limited to some ports. A rule on every port wins over one limited to ports,
+  and a whole cover over a partial one.
+- **A "Firewall" column** in Attacks, Web, Networks, a network's addresses and Protection: *Blocked by you*,
+  *Blocked on TCP 3389* or *Partly blocked*, with the rule's name, which is shown as untrusted text. A row blocked whole on
+  every port is muted.
+- **"Pending only"**, one choice for the Attacks, Web and Networks tabs, sets aside the rows blocked whole on every port
+  and says how many it set aside. In Networks it ranks what is left again. In Logons and Web, its share and cumulative
+  share become shares of the networks still listed. The list is the channel's ranked top and the channel's total
+  includes attempts with no address, so these are shares of the list, never of the channel, and the note under the
+  table says so. The 80% line then marks the networks worth blocking next.
+- **Every footer states the reading:** how many rules block, how many entries, how many WPShield could not check, and when
+  they were read.
+
+**Unknown is still never "not blocked".** Rows are set aside only on a complete, current reading. A reading older than
+three collector cycles (45 minutes), a `partial` one, an unreadable firewall or no snapshot at all leaves "Pending only"
+off, and its tooltip says why. An old or partial reading still marks what it knew, and a window left open judges its
+reading again at every render. A network that is only partly covered, or covered only on some ports, on one protocol or
+on some firewall profiles, is marked and never set aside: part of it may still reach the host. The snapshot does not say
+which profile is active, so a rule on some profiles is never taken as covering.
+
+**Unchanged.** It is evidence. Nothing here reaches the decision engine, its protected list or `AddressProtection`, and
+nothing changes the firewall. The desktop reads the store read-only, as before. The analyst still has no tool for it.
+
+## Amendment 5 - rule names the operator chooses (2026-12-08, accepted by Pedro Hernández)
+
+The first item that amendment 3 left for its own change. Group `WPShield` and a name that starts with `WPShield` still
+always count. An operator whose older rules have other names lists them in **`firewall.rule_names`**: up to 20 entries of
+1 to 64 printable characters, each matching a rule whose name is it or starts with it, without regard to case.
+
+- **One setting, every reader.** `wpshield proposals` marks `blocked` with it, the collector's `firewall_blocks` read
+  takes it from the store's settings at every read (on the loop thread, which alone touches SQLite), and
+  `wpshield host --live` reads it from the store when it can, and goes without it when it cannot. The CLI and the desktop
+  cannot disagree about whose a rule is.
+- **A name says whose a rule is, never what it does.** A rule that matches is still read for what it is: an allow rule is
+  never a block, a disabled rule never counts, and its addresses are checked like any other's.
+- It is a catalog setting with the usual audit: `NextUse`, validated, recorded in `settings_history`, edited in the
+  desktop's **Settings** window as a list.
+
+## Amendment 6 - the analyst knows what the operator blocked (2026-12-08, accepted by Pedro Hernández)
+
+Amendment 3 kept `firewall_blocks` out of MCP (section 8). This amendment lets one answer through, and no more: for each
+address an analyst tool already returns, whether the operator's own rules block it. It reads `OperatorBlockIndex`, as
+the desktop does (amendment 4).
+
+- `top_sources`, `web_top_sources`, `source_history` and `address_report` carry a `firewall` state for the address and a
+  `network_firewall` state for its /24 or /64: `blocked`, `limited` (with the ports, protocol or profiles), `partly`, `not_blocked` or `unknown`.
+  Each answer carries a `firewall_reading` with its state, read time and counts.
+- **The rules and their address lists still stay on the server.** No tool lists the rules, and the answer about one
+  target never includes the other entries of the rule that covers it.
+- The rule's name leaves only with `mcp.host_details`, as untrusted text (ADR 0013, section 5).
+- `not_blocked` is said only on a complete, current reading in which every entry was understood; otherwise the state is
+  `unknown`.
+
+ADR 0010, amendment 7, records the analyst's side: what the disclosure now says.
+
+## Amendment 7 - do your blocks hold? (2026-12-08, requested by Pedro Hernández)
+
+The operator blocked networks by hand and asked whether the rules work. The store can answer part of that, and only
+that part: an address a rule closes today that the evidence saw again after the rule covered it.
+
+- **Covered since** comes from the kept `firewall_blocks` readings: the oldest reading of an unbroken run of complete
+  readings, no more than three cadences apart, in which a rule closed the address on every protocol, port and profile.
+  A gap, a partial or truncated reading, or the rule leaving and coming back ends the run. A run that reaches the
+  oldest kept reading says **at least since**.
+- An attempt counts only between the cover time and the newest reading. Hourly rows that straddle the cover time
+  count once, so every count is a lower bound. The read is bounded and takes the newest hours first; when it is cut,
+  an empty answer says it proves nothing.
+- **Judged:** rules on every protocol, port and profile only. `auth_failures.port` is the remote port, so the store
+  cannot say whether an attempt reached a port a limited rule closes; those rules are listed as not judged.
+- Web rows with a protection reason (proxied site, own address, allow-list, private range) are left out: the firewall
+  did not see the logged address.
+- The wording is **seen again**, never "failed", and the output names the usual reasons: the firewall off for the active
+  profile, the rule changed between readings, a gateway or proxy that hands the address on. **Quiet is never offered as
+  proof**, and a gap in the evidence for the span is said.
+- **Where:** `wpshield host blocks` and its `--json`, from the store only. No MCP tool, no analyst answer, no desktop
+  view yet, no new table and no migration. Nothing reaches the decision engine, and WPShield still never changes the
+  firewall.
+
+## Amendment 8 - the web block list, one rule with a switch (2026-12-10, accepted by Pedro Hernández)
+
+The operator asked to block web attackers now, with a switch he can turn on and off easily. Automatic blocking waits
+for the enforcer of ADR 0006 and its trials, and those trials exist because the enforcer adds WPShield's own WFP
+filters. A Windows Firewall rule is what the operator already makes by hand on the same host, so the web list uses one.
+He chose the manual form: WPShield still never runs a command. Since [ADR 0015, amendment 1](0015-blocking-from-the-desktop.md),
+the desktop can also apply the list after a confirmation.
+
+**Who goes on the list.** An address that sent, within `proposals.web_days` (7), at least `proposals.web_min_requests`
+(2, never fewer) distinct requests, counted by site and normalized path, that a rule scoring 100 on its own matched.
+These are the rules that refuse a request alone in the gateway's Block mode, the ones narrow enough that the score
+cannot be wrong (AGENTS.md): a `.env` or `.git` request, IIS configuration, credential stores, backup copies, PHPUnit's
+runner, a script under `uploads` or in an asset folder. The qualifying score is read from each stored rule hit, so a
+rule added to the catalog at 100 counts without a second list.
+
+- **Never counted:** the rules that observe at 30, the `WEB-OBS-*` observations (ADR 0011, amendment 1 - an
+  observation decides nothing, which also keeps `wp-login.php` and `xmlrpc.php` brute force out of this list until it
+  is measured), findings of a site in `http.proxied_sites`, and findings of a protected address.
+- **Distinct requests, not requests.** A crawler that follows one stale link twice sends one distinct request; a
+  scanner that asks every site for `/.env` sends one per site. One address blocked on web ports is blocked for every
+  site on the host, so one request is never enough.
+- **Refused** as in section 3: the allow-list, the host's own addresses, private ranges, an address holding a Remote
+  Desktop session, and everything when the session table cannot be read. On web ports the session check guards no
+  lockout; it stays because a refusal that depends on which rule is asked for is one more thing to get wrong.
+- **Addresses only, never a network.** On web ports a /24 blocks visitors; the roll-up of section 2 does not apply.
+- **Not a decision.** Built from history, like every proposal; nothing reaches the decision engine (ADR 0011). *(Since
+  [ADR 0016](0016-automatic-blocking.md), stage 1, the operator can let the open desktop apply the list by itself. It is
+  still not a decision of the engine.)*
+
+**One rule.** `WPShield web`, group `WPShield`, inbound, block, TCP 80 and 443 only, every profile, at most 1,000
+addresses, most distinct requests first. The firewall documents no limit; tools that keep block lists in rules split
+them at a thousand. The `firewall_blocks` read-back keeps 8,000 entries and 160,000 characters across all rules; a full
+web rule takes 1,000 entries and, when every address is IPv6, about 75,000 characters, because Windows writes each one
+back as a range. Limited to web ports, it can never cut Remote Desktop, SMB or SQL Server, and section 3's lockout concern does not arise.
+
+**The commands, PowerShell only.** `wpshield proposals --web --commands powershell` prints:
+
+- **Apply:** one line that creates the rule, switched on, the first time, and after that refills its addresses and
+  restores its TCP 80 and 443 shape, never touching whether it is on. **A block lasts about `proposals.web_days`:** a
+  blocked address sends no more requests, so it leaves the list that long after it was blocked, at the next apply; if it
+  comes back, two distinct requests list it again. The line is long, so the output says to save it to a file and run the
+  file; a test parses a 1,000-address line with Windows PowerShell 5.1 and looks up every parameter it names. `netsh` cannot ask whether a rule exists, nor refill one without deleting it, which
+  would lose the switch.
+- **The switch:** `Disable-NetFirewallRule -DisplayName 'WPShield web'` and `Enable-NetFirewallRule`, and the removal,
+  printed as comments so that pasting the whole output never flips it.
+- **Never an empty list.** A block rule with no remote address blocks every address; on web ports that takes every site
+  down. With nothing listed, no apply line is printed, and the code refuses an empty list or anything but single
+  canonical addresses.
+
+**Read back.** `wpshield proposals --web` says whether the rule exists, whether it is on, how many addresses it holds,
+whether its shape was changed, and which listed addresses it already holds. An enabled rule with no remote address, `*`
+or `Any` blocks every address; that is said first, with the command that switches it off, and it is never read as
+holding the list. The rule's name makes it the operator's
+(section 5), so the desktop marks show it as limited to TCP 80 and 443, and amendment 7 lists it as not judged. **It is
+never the block of an address that tries logons:** a logon proposal covered only by `WPShield web` stays proposed,
+because Remote Desktop is still open to it.
+
+**What it does not do.** It cuts the scanners that come back. It cannot stop the first visit of a new address: the IIS
+log arrives up to a minute late, and the list is only as fresh as the last time it was applied: by the operator, or every
+15 minutes once that is turned on (ADR 0016). It does not see a shell
+driven by requests that look ordinary (ADR 0011, amendment 1). Stopping one request as it arrives is the gateway's job.
+
+**Where:** `wpshield proposals --web`, with `--json` and `--commands powershell`. No MCP tool, as section 8 decided; no
+desktop view yet; no new table and no migration.
+
+## Amendment 9 - the web block list in the desktop and the analyst (2026-12-10, requested by Pedro Hernández)
+
+The operator asked for the web view in the desktop, and for the analyst to keep up with everything WPShield gains.
+This amendment replaces amendment 8's "no desktop view yet" and lets the list into three analyst answers. No new MCP
+tool is added, so section 8 still holds; no table and no migration either.
+
+**The desktop.** The Attacks window gains a **Web block list** tab. Like the CLI it runs `WebBlockQueries` through
+`ProposalsCommand.ReadWeb`, so the two cannot disagree.
+
+- **A new live reader, on demand.** It is the desktop's first live read of the Windows Firewall and of the host's Remote
+  Desktop sessions, the same reads `wpshield proposals --web` makes. It happens when the tab opens and on **Refresh**,
+  never on the **Live** tick. A test fails if the Web tab ever reads the firewall. It writes nothing to the store or the
+  firewall. Tests and screenshots pass a synthetic firewall and protection; only the real window wires the live ones.
+- **Same states, same refusals.** The rule state, the every-address warning in red, and unknown when the rules cannot be
+  read. The table has the CLI's states and refusal reasons, the latter in the operator's language.
+- **Save script…** saves the script the CLI prints, word for word except for the header lines that say how it was saved, ASCII and with a byte
+  order mark. It reads the list again at the moment of saving, so an address that opened a session since the tab was
+  read is refused before anything is written. When nothing is listed it is disabled: one function,
+  `WebBlockSet.Commands()`, decides for the CLI and the desktop.
+- **Apply now…** came later and is the only button here that changes the firewall, after a confirmation
+  ([ADR 0015, amendment 1](0015-blocking-from-the-desktop.md)). Its code is outside this tab's file.
+- **Copy: switch off / on** puts the switch on the clipboard. Nothing runs: the tab's code joins the proposal sources in
+  the scan that forbids starting a process, and the file is written by `ScriptFile`, which does nothing else.
+
+**The analyst.** The strict-schema budget is full, so the list rides on answers the analyst already has:
+
+- `web_summary` carries the list in counts: listed, listed and not yet in the rule, watching, refused by reason.
+- `web_top_sources` carries each address's state and whether the rule holds it.
+- `address_report` carries the whole entry for one address.
+
+**From the store only.** The analyst never triggers a live read, so:
+
+- **Refusals** come from what the store knows (the allow-list, special addresses, private ranges), as codes. The
+  collector already marks the host's own addresses it knew when it wrote the request, and those never count.
+- **The rule** comes from the `firewall_blocks` snapshot. "Not created" is said only on a current, complete reading;
+  `in_rule: no` only when the rule's entries were all kept and understood; anything else is unknown.
+- **The note says it:** the CLI and the desktop also refuse this host's own addresses and any address that holds a
+  Remote Desktop session, read live, and may list fewer.
+- **What never leaves:** the rule's address list. No command either: the analyst names `wpshield proposals --web` and
+  never writes the firewall command. The disclosure and ADR 0010, amendment 8, say what leaves. A guided question,
+  **Web block list**, asks the analyst for it.
+
+## Amendment 10 - a site behind a proxy now never counts (2026-12-15, from the December assessment)
+
+The log of a site behind a CDN or a proxy shows the proxy's address, which is why `http.proxied_sites` exists. The
+sensor marks each request with what the setting said when it wrote it, and the list read only that mark. A site added
+late kept its earlier requests for the list's whole window, `proposals.web_days`, and an attacker who had sent them
+through the proxy could get the proxy listed: every visitor coming through it would lose every site, and with the
+automatic refresh of ADR 0016 nobody would be looking.
+
+- **The list asks what is true now.** `WebEvidenceQueries.ProxiedNow` answers with every site the sensor marks as
+  proxied and every site named in `http.proxied_sites`, read when the list is built, by name as IIS compares it.
+  `WebBlockQueries` leaves those sites out, and the confirmation that turns the automatic refresh on shows them as never
+  counting, so the two cannot disagree. A site taken out of the setting keeps its marked requests out, the safe
+  direction. An address listed only through such a site leaves the rule the next time the list is applied.
+- **It says so.** The tab, `wpshield proposals --web` and `web_block_list` (`sites_behind_a_proxy_left_out`) say how
+  many sites were left out. No table, no migration and no new setting: the stored rows keep their mark.
+
 ## Revisiting this decision
 
 - After the first month of proposals on the real host: compare what was proposed with what the
@@ -325,6 +574,6 @@ The operator's own address still belongs on the allow-list, which is checked fir
 - When reading the firewall drop log is built, which is the honest "after".
 - When the enforcer of ADR 0006 passes its validation.
 - When the Networks tab shows networks that attack through both the logons and the web. On acceptance,
-  the operator asked for both in one view. A network seen in both is a stronger signal than either alone,
-  but proposals are built over logon decisions only (section 2). Weighing the web side needs an amendment,
-  and it still never reaches the engine (ADR 0011).
+  the operator asked for both in one view. A network seen in both is a stronger signal than either alone.
+  Amendment 8 gives the web its own list and its own rule; weighing the two together still needs an
+  amendment, and the web still never reaches the engine (ADR 0011).

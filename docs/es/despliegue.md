@@ -84,6 +84,8 @@ Después, elevado:
 wpshield install --path C:\staging\wpshield --config C:\staging\appsettings.Local.json
 ```
 
+`--path .` y una ruta que termina en `\` son válidas. El paquete debe estar en una carpeta propia, fuera de la instalación.
+
 Lo que hace:
 
 - **Se niega a correr si `--install-path` o `--log-path` está dentro de un directorio que IIS sirve**, antes
@@ -104,6 +106,17 @@ Lo que hace:
   y las entradas heredadas se descartan en vez de copiarse, porque copiarlas conserva exactamente el
   acceso amplio que esto quita.
 - Configura el servicio para reiniciarse tras una caída: 5s, 15s, 60s.
+
+**Sobre un servicio que ya existe**, además:
+
+- **Le cambia la cuenta, sea como sea el servicio.** Un servicio con permiso para interactuar con el escritorio solo puede
+  correr como LocalSystem, y Windows rechaza la cuenta nueva con el error 87. La instalación quita ese permiso en el
+  mismo paso.
+- **Hace que arranque con Windows,** si estaba deshabilitado o en manual, y dice cómo estaba.
+- **Conserva su configuración.** Si `--config` trae un `appsettings.Local.json` distinto, el que había queda al lado como
+  `appsettings.Local.json.<hora UTC>.bak`.
+
+`wpshield status` muestra la cuenta, cuándo arranca el servicio y dónde está instalado.
 
 Los principales se conceden por SID conocido, no por nombre. `BUILTIN\Administrators` es
 `BUILTIN\Administradores` en un Windows en español, y un script que concede por nombre allí no concede
@@ -139,8 +152,8 @@ el mismo directorio, y ejercita la edición contra una copia real del archivo pu
 
 ### El recolector de evidencia y Event Log Readers
 
-El servicio registra continuamente los **inicios de sesión fallidos de Windows**, la **evidencia W3C
-de IIS** y los **datos del host**
+El servicio registra continuamente los **inicios de sesión fallidos de Windows** y **de SQL
+Server**, la **evidencia W3C de IIS** y los **datos del host**
 en el almacén local de evidencia de la [ADR 0007](adr/0007-almacen-local-de-evidencia.md),
 `C:\ProgramData\WPShield\evidence\wpshield-evidence.db`. Corre dentro del proceso del gateway,
 porque hay un solo servicio de WPShield. Al arrancar se pone al día desde los registros de Windows a
@@ -152,6 +165,16 @@ iguales.
 
 El historial guardado nunca restaura un bloqueo. El motor de decisiones de accesos en vivo permanece
 en Monitor. Los lectores de IIS y de datos del host solo registran evidencia.
+
+Los inicios fallidos de SQL Server (evento 18456, de cada instancia del motor de base de datos del
+host) salen del **registro de aplicación**, que la cuenta del servicio lee sin pertenecer a ningún
+grupo, y solo los que llegan por la red: uno desde el propio host no se lee. Tienen su propia
+cobertura (`sql-logons`), así que un registro de aplicación ilegible es un hueco solo de SQL Server,
+que se reintenta cada minuto y nunca detiene la recolección de inicios de Windows. Una instancia solo
+escribe el 18456 mientras su auditoría de inicios de sesión registra los fallidos, que es lo
+predeterminado en SQL Server; WPShield nunca cambia ese ajuste, y `wpshield host sql` dice si
+[cada instancia los escribe](datos-del-host.md#escribe-sql-server-sus-inicios-fallidos).
+[ADR 0009, enmienda 3](adr/0009-decidir-que-bloquear.md)
 
 Para leer el evento 4625 de Seguridad, añade la cuenta del servicio a **Lectores del registro de
 eventos** desde PowerShell elevado. El SID funciona en cualquier idioma de Windows. **No ejecutes el
@@ -181,6 +204,10 @@ de un atacante. Cuando no puede usar ese registro, toda conexión cuenta como se
 wevtutil sl Microsoft-Windows-TerminalServices-LocalSessionManager/Operational /ms:16777216
 ```
 
+La [actualización automática de la lista de bloqueo web](referencia-operador.md#mantener-al-día-la-lista-de-bloqueo-web) lee
+el mismo registro. Solo necesita que llegue tantos días atrás como la lista (`proposals.web_days`, 7), así que un registro más
+grande la ayuda en una semana, sin reiniciar.
+
 El recolector nunca crea su directorio: uno creado por él heredaría los permisos de
 `C:\ProgramData`, que dejan leer a todo usuario local. Si el directorio falta, registra una
 advertencia que nombra `wpshield install` y se queda inactivo hasta que el servicio se reinicie. Un
@@ -192,21 +219,36 @@ ubicación de la base de datos. [Configuración del operador](configuracion-oper
 
 #### Permisos de lectura opcionales para IIS
 
-`wpshield install` imprime estas concesiones. Un administrador las aplica solo a los recursos
-elegidos para el servicio. En una configuración local de IIS, la lectura de los archivos indicados
-puede habilitar el descubrimiento de sitios, sus ajustes de logs y parte del inventario. Revisa
-primero el contenido y los permisos de los archivos. Una configuración compartida o redirigida puede
-requerir acceso a otros archivos. El permiso de lectura y acceso por sitio permite leer los logs W3C
-existentes y los que se creen para ese sitio. Sustituye la carpeta de ejemplo por la carpeta
-`W3SVC<id>` del sitio. Los comandos usan el SID del servicio.
+Sin ellos el servicio no puede saber qué sitios existen ni leer sus logs W3C, y `wpshield web` queda vacío.
+`wpshield install` imprime este bloque y nunca lo ejecuta. Da al servicio acceso de lectura, por SID, a la configuración
+de IIS y a la carpeta de logs de cada sitio. Revíselo y péguelo completo en un PowerShell elevado. Funciona en Windows
+PowerShell 5.1 y en PowerShell 7.
 
 ```powershell
-$wpshieldServiceSid = ([System.Security.Principal.NTAccount]'NT SERVICE\WPShield').Translate([System.Security.Principal.SecurityIdentifier]).Value
-icacls "$env:windir\System32\inetsrv\config\applicationHost.config" /grant ("*{0}:R" -f $wpshieldServiceSid)
-icacls "$env:windir\System32\inetsrv\config\redirection.config" /grant ("*{0}:R" -f $wpshieldServiceSid)
-$wpshieldSiteLogFolder = 'C:\IISLogs\W3SVC123'
-icacls $wpshieldSiteLogFolder /grant ("*{0}:(OI)(CI)RX" -f $wpshieldServiceSid)
+$wpSid = ([System.Security.Principal.NTAccount]'NT SERVICE\WPShield').Translate([System.Security.Principal.SecurityIdentifier]).Value
+$wpConfig = "$env:windir\System32\inetsrv\config"
+icacls $wpConfig /grant "*${wpSid}:(RX)"
+icacls "$wpConfig\applicationHost.config" /grant "*${wpSid}:(R)"
+icacls "$wpConfig\redirection.config" /grant "*${wpSid}:(R)"
+$wpSites = ([xml](Get-Content "$wpConfig\applicationHost.config" -Raw)).configuration.'system.applicationHost'.sites
+$wpDefault = if ($wpSites.siteDefaults.logFile.directory) { $wpSites.siteDefaults.logFile.directory } else { '%SystemDrive%\inetpub\logs\LogFiles' }
+$wpFolders = foreach ($site in $wpSites.site) { $root = if ($site.logFile.directory) { $site.logFile.directory } else { $wpDefault }; Join-Path ([Environment]::ExpandEnvironmentVariables($root)) "W3SVC$($site.id)" }
+$wpFolders | Where-Object { Test-Path $_ } | ForEach-Object { icacls $_ /grant "*${wpSid}:(OI)(CI)RX" }
 ```
+
+Después, `Restart-Service WPShield`, para ver el resultado enseguida y no dentro de 15 minutos.
+
+- **El primer `icacls`, sobre la carpeta, hace falta.** IIS vigila su carpeta de configuración mientras lee los archivos
+  que contiene. Solo con los dos archivos no rechaza al servicio: nunca le responde. Medido en Windows Server 2022 y 2025.
+- **`applicationHost.config` describe todos los sitios del servidor.** Microsoft lo reserva a los administradores. Una
+  contraseña que contenga está cifrada, pero los nombres, las rutas y los enlaces no.
+- **Para menos sitios,** omita las últimas cuatro líneas y conceda `(OI)(CI)RX` en cada carpeta `W3SVC<id>` que elija.
+- **Un sitio agregado después** también necesita el permiso en su carpeta. El centro de mando lo avisa por sí solo, con las
+  líneas de ese sitio para copiar; `wpshield web` imprime las mismas líneas. También sirve ejecutar el bloque entero otra vez.
+- **Un sitio que deja sin leer a propósito:** añada su nombre a `http.unwatched_sites` en **Ajustes**. Deja de pedir
+  atención y sigue en la lista como no leído.
+- **Una configuración compartida** está en otra carpeta, y el servicio también necesita leerla.
+
 
 El servicio registra los logs sin cobertura y los datos que no pudo leer con su motivo. Comprueba
 el efecto de cada concesión en los estados registrados. Los datos que requieren más acceso, como una

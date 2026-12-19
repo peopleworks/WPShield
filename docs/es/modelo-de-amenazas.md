@@ -415,6 +415,12 @@ provisto por el atacante. Las respuestas de error llevan solo un código de erro
 solicitud. [SECURITY.md](../../SECURITY.md) trata la aparición de un secreto en un registro como una
 vulnerabilidad, no como una aspereza.
 
+El sensor de los logs de IIS guarda las rutas que más fallaron, también las de visitantes normales, sin su dirección.
+Una lista de lo permitido decide qué partes de una ruta pueden quedarse, y los números e identificadores se reemplazan
+antes de guardar nada ([ADR 0011, enmienda 3](adr/0011-evidencia-http-desde-los-logs-de-iis.md)). Un nombre o un código
+solo de letras parece una palabra y se queda; por eso las rutas se guardan 14 días por defecto y solo salen del servidor
+con `mcp.detailed_records`.
+
 **Validación y riesgo residual.** Las pruebas automatizadas cubren encabezados sensibles, cadenas
 de consulta, contenido de cargas y rutas normalizadas. La rotación y retención JSON Lines están
 implementadas; los permisos restringidos de directorio forman parte de la instalación. Las pruebas
@@ -456,6 +462,39 @@ desde loopback salvo que se abran explícitamente, y todo el espacio de nombres 
 está reservado localmente, de modo que un sondeo desconocido recibe 404 en lugar de ser reenviado. Un
 fallo del backend produce **HTTP 502 `backend_unavailable`** con nada más que un código de error y un
 identificador de solicitud.
+
+**El escritorio puede escribir un solo tipo de regla de firewall.** Un operador con elevación puede bloquear una dirección
+desde sus tablas ([ADR 0015](adr/0015-bloquear-desde-el-escritorio.md)). Una regla equivocada podría dejarlo fuera, así
+que rechaza la lista de permitidos y toda dirección con una sesión de Escritorio remoto abierta, lo comprueba otra vez al
+confirmar, vuelve a leer la regla y quita la que no sea exactamente la pedida. El servicio, la CLI, el servidor MCP y el
+analista no pueden llegar a ese código. A un atacante no le da nada nuevo: un proceso que ya está elevado puede escribir
+reglas de firewall sin WPShield.
+
+**Una regla puede actualizarse sola, y los logs de los que sale los escriben los atacantes.** Cuando el operador lo enciende,
+el escritorio pone la lista de bloqueo web en `WPShield web` cada 15 minutos sin que nadie mire
+([ADR 0016](adr/0016-bloqueo-automatico.md), etapa 1). Lo único que toma de la evidencia es una dirección canónica, la regla
+cubre solo TCP 80 y 443, y lo máximo que añade de una vez son 200 direcciones nuevas. Lo que queda: un atacante que comparte
+dirección con visitantes reales, detrás del NAT de un operador de Internet o de un proxy que falta en `http.proxied_sites`,
+puede hacer que los sitios bloqueen esa dirección durante una semana, más o menos.
+
+**Una tarea programada puede hacer esa actualización como SYSTEM** (ADR 0016, enmienda 1), y una tarea que ejecuta un
+programa como SYSTEM le da SYSTEM a cualquiera que pueda reemplazar ese programa. WPShield nunca crea la tarea: la
+confirmación muestra la línea que la crea solo cuando nadie más que los administradores puede cambiar el programa, su
+carpeta y cada carpeta por encima, y cada ejecución lo comprueba de nuevo y no escribe nada cuando falla. Lo que queda: un
+programa que alguien ya reemplazó no hace esa comprobación, y una tarea que queda después de quitar el programa nombra una
+ruta que solo un administrador puede volver a crear mientras las carpetas de arriba conserven los permisos que vio la
+comprobación. El operador quita primero la tarea.
+
+**Un correo sale hacia un lugar que WPShield no protege** ([ADR 0017](adr/0017-un-aviso-escueto-por-correo.md)). Quien lee
+el buzón se entera de lo que dice el correo, así que dice solo clases y conteos: nunca una dirección, una cuenta, un sitio,
+una debilidad ni un enlace, y una prueba los siembra en el almacén y los busca en el correo. La contraseña del buzón se
+queda en el servidor, cifrada para la máquina en una carpeta que solo SYSTEM y Administradores pueden abrir. El cifrado de
+máquina no es un secreto para la máquina, así que cada ejecución comprueba primero esos permisos y no lee nada cuando
+fallan, y la configuración nunca se apropia de una carpeta que es un enlace o que otra persona creó. El correo sale por TLS
+con el certificado comprobado, y WPShield no lee correo, así que nada de lo que llega es una orden. Los atacantes causan
+los eventos, así que como mucho 4 correos por hora y 24 al día. Lo que queda: cualquiera que llegue a ser administrador
+puede leer la contraseña, así que el buzón solo debería poder enviar; y un servidor apagado no envía nada, así que lo que
+hace notar el silencio es que no lleguen los conteos del día.
 
 **Sin mitigar.** La disponibilidad es la brecha honesta. Si el gateway se detiene, el tráfico que pasa
 por él se detiene. El ADR 0001 eligió la ruta de IIS con ARR en lugar de que WPShield sea dueño de

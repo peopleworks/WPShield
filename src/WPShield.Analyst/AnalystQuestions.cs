@@ -39,6 +39,7 @@ internal sealed record AnalystQuestionTemplate(string Id, string TitleEn, string
         return new(Role, Role switch
         {
             AnalystRole.Digest => input.Range,
+            AnalystRole.Daily => AnalystQuestions.DailyRange,
             AnalystRole.Investigate => target,
             _ => null
         }, question);
@@ -49,8 +50,16 @@ internal static class AnalystQuestions
 {
     public static IReadOnlyList<string> Ranges { get; } = Array.AsReadOnly<string>(["1h", "6h", "24h", "7d", "30d"]);
 
+    /// <summary>The daily review always looks at one day.</summary>
+    public const string DailyRange = "24h";
+
+    /// <summary>The template the desktop's command center opens.</summary>
+    public const string DailyId = "daily";
+
     public static IReadOnlyList<AnalystQuestionTemplate> Catalog { get; } = Array.AsReadOnly<AnalystQuestionTemplate>(
     [
+        new(DailyId, "Daily review", "Revisión diaria", AnalystRole.Daily, QuestionParameter.None,
+            "Write the daily review for the last 24 hours.", "Escribe la revisión diaria de las últimas 24 horas."),
         new("digest", "Digest", "Resumen", AnalystRole.Digest, QuestionParameter.Range,
             "Write the digest for the last {range}.", "Escribe el resumen de las últimas {range}."),
         new("who-concentrates", "Concentration by source", "Concentración por origen", AnalystRole.Ask, QuestionParameter.Range,
@@ -58,12 +67,27 @@ internal static class AnalystQuestions
             "En las últimas {range}, ¿qué redes y direcciones concentran la mayoría de los inicios de sesión fallidos y las señales de ataque web? Ordénalas, indica cuáles aparecen en ambos grupos, qué huecos de cobertura dejan incompleto el análisis y qué podría hacer el operador a mano."),
         new("investigate-target", "Investigate a source", "Investigar un origen", AnalystRole.Investigate, QuestionParameter.Target,
             "Investigate {target}.", "Investiga {target}."),
+        new("attacked-sites", "Most attacked sites", "Sitios más atacados", AnalystRole.Ask, QuestionParameter.Range,
+            "Over the last {range}, which of my IIS sites were attacked most, and which had the most dangerous attacks? For the first ones, say what was tried, from how many addresses, whether the site answered any of it, and what I should check first. Say which sites' logs were not read.",
+            "En las últimas {range}, ¿qué sitios de IIS recibieron más ataques y cuáles recibieron los más peligrosos? De los primeros, indica qué intentaron, desde cuántas direcciones, si el sitio respondió a algo y qué debo revisar primero. Indica de qué sitios no se leyeron los logs."),
         new("site-attacks", "Attacks on an IIS site", "Ataques a un sitio de IIS", AnalystRole.Ask, QuestionParameter.Range | QuestionParameter.SiteId,
             "For IIS site {siteId}, over the last {range}: what did attackers probe, did anything answer with a 2xx status, and what should the site's maintainer check?",
             "Para el sitio de IIS {siteId}, en las últimas {range}: ¿qué sondearon los atacantes, qué obtuvo una respuesta 2xx y qué debería revisar el responsable del sitio?"),
+        new("failing-routes", "What is failing", "Qué está fallando", AnalystRole.Ask, QuestionParameter.Range,
+            "Over the last {range}, which IIS sites and routes answered with server errors (5xx), with which IIS code, and what does each code point to? Then, which client errors (4xx) look like a broken page of mine rather than somebody probing? Say what to check first, and what these logs cannot show.",
+            "En las últimas {range}, ¿qué sitios y rutas de IIS respondieron con errores del servidor (5xx), con qué código de IIS y a qué apunta cada código? Después, ¿qué errores de cliente (4xx) parecen una página mía rota y no alguien sondeando? Di qué revisar primero y qué no pueden mostrar estos registros."),
+        new("what-to-block", "What to block next", "Qué bloquear ahora", AnalystRole.Ask, QuestionParameter.Range,
+            "Over the last {range}, which networks and addresses still attack by Remote Desktop, SQL Server or the web and are not blocked by my own firewall rules? Order them by what blocking each one would remove, say when the whole /24 or /64 is worth it, and say which ones I should check before blocking.",
+            "En las últimas {range}, ¿qué redes y direcciones siguen atacando por Escritorio remoto, SQL Server o la web y aún no bloquean mis propias reglas del firewall? Ordénalas por lo que quitaría bloquear cada una, di cuándo conviene la /24 o /64 completa y cuáles debería revisar antes de bloquear."),
+        new("web-block", "Web block list", "Lista de bloqueo web", AnalystRole.Ask, QuestionParameter.None,
+            "Using the web block list: which addresses qualify for my 'WPShield web' firewall rule, how many are not in it yet, is the rule on, does WPShield keep it up to date by itself, and is anything listed or refused that I should look at?",
+            "Con la lista de bloqueo web: ¿qué direcciones califican para mi regla 'WPShield web' del firewall, cuántas aún no están en ella, está encendida la regla, WPShield la mantiene al día solo y hay algo en la lista o rechazado que deba revisar?"),
         new("host-health", "Host health and exposure", "Salud y exposición del host", AnalystRole.Ask, QuestionParameter.None,
-            "Using the host facts: is this server healthy, what do the Windows Firewall rules leave open to any address, and what changed in its accounts, services and tasks? Order by risk.",
-            "Con los datos del host: ¿está sano el servidor, qué dejan abierto a cualquier dirección las reglas del Firewall de Windows y qué cambió en sus cuentas, servicios y tareas? Ordena los hallazgos por riesgo."),
+            "Using the host facts: is this server healthy, did anybody log on over Remote Desktop after many failures from their address, what do the Windows Firewall rules leave open to any address, and what changed in its accounts, services and tasks? Order by risk.",
+            "Con los datos del host: ¿está sano el servidor, entró alguien por Escritorio remoto tras muchos fallos desde su dirección, qué dejan abierto a cualquier dirección las reglas del Firewall de Windows y qué cambió en sus cuentas, servicios y tareas? Ordena los hallazgos por riesgo."),
+        new("blind-spots", "Blind spots", "Puntos ciegos", AnalystRole.Ask, QuestionParameter.Range,
+            "Over the last {range}, what could WPShield not see? For Windows logons, SQL Server logins and the IIS logs, say what was recorded, where nothing was, and whether SQL Server is set to write its failed logins. Then say what I should correct by hand, the one that hides most first.",
+            "En las últimas {range}, ¿qué no pudo ver WPShield? De los inicios de sesión de Windows, los de SQL Server y los registros de IIS, di qué se registró, dónde no hay nada y si SQL Server está configurado para escribir sus inicios fallidos. Después di qué debo corregir a mano, primero lo que más oculta."),
         new("decisions-review", "Review Monitor decisions", "Revisar decisiones en Monitor", AnalystRole.Ask, QuestionParameter.Range,
             "Over the last {range}, compare the would-block and protected decisions with the attacks recorded. Which targets come back after their decisions expire, and which protected ones deserve a look?",
             "En las últimas {range}, compara las decisiones would-block y protected con los ataques registrados. ¿Qué orígenes vuelven cuando caducan sus decisiones y cuáles de los protegidos merecen revisión?"),

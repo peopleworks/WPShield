@@ -506,6 +506,119 @@ public sealed class AnalystRunnerTests : IDisposable
         }
     }
 
+    /// <summary>ADR 0010, amendment 7: what the operator already blocked is never recommended again, and unknown is never "not blocked".</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThePromptSaysABlockedTargetIsNeverRecommendedAgain(bool spanish)
+    {
+        foreach (var role in Enum.GetValues<AnalystRole>())
+        {
+            var prompt = AnalystPrompts.System(role, spanish, AnalystSettings.DefaultMaxToolCalls);
+            Assert.Contains("never recommend blocking it again", prompt, StringComparison.Ordinal);
+            Assert.Contains("unknown means the rules could not be read, never that nothing blocks it", prompt, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>ADR 0015: the analyst can name the desktop's block action, knows its marks lag, and never writes the command.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThePromptNamesTheDesktopsBlockAndNeverWritesItsCommand(bool spanish)
+    {
+        foreach (var role in Enum.GetValues<AnalystRole>())
+        {
+            var prompt = AnalystPrompts.System(role, spanish, AnalystSettings.DefaultMaxToolCalls);
+            Assert.Contains("choose Block in the firewall", prompt, StringComparison.Ordinal);
+            Assert.Contains("never write a firewall command yourself", prompt, StringComparison.Ordinal);
+            Assert.Contains("up to 15 minutes later", prompt, StringComparison.Ordinal);
+            Assert.Contains("None of your tools blocks, unblocks, allows or changes anything", prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain("NetFirewallRule", prompt, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// ADR 0014, amendment 8: the analyst knows the web block list, points at the command that prints it, and never writes
+    /// the firewall command or re-blocks what the web rule already holds.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThePromptKnowsTheWebBlockListAndNeverWritesItsCommand(bool spanish)
+    {
+        foreach (var role in Enum.GetValues<AnalystRole>())
+        {
+            var prompt = AnalystPrompts.System(role, spanish, AnalystSettings.DefaultMaxToolCalls);
+            Assert.Contains("web_block_list", prompt, StringComparison.Ordinal);
+            Assert.Contains("`wpshield proposals --web`", prompt, StringComparison.Ordinal);
+            Assert.Contains("never write that firewall command yourself", prompt, StringComparison.Ordinal);
+            Assert.Contains("blocked_by_web_rule is yes is already blocked on TCP 80 and 443", prompt, StringComparison.Ordinal);
+            Assert.Contains("with the rule off it blocks nothing", prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain("in_rule is yes is already blocked", prompt, StringComparison.Ordinal);
+            // ADR 0016, stage 1: the switch is not the refresh working, and the analyst never turns it on.
+            Assert.Contains(FormattableString.Invariant($"by itself every {WPShield.Evidence.Proposals.WebBlockRule.RefreshEvery.TotalMinutes} minutes"), prompt, StringComparison.Ordinal);
+            Assert.Contains("never say that it is working", prompt, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// ADR 0017: the analyst knows the mail signal exists, cannot see it, never says the operator was told by mail, and never
+    /// suggests putting what it found in a mail.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThePromptKnowsTheMailSignalAndThatItCannotSeeIt(bool spanish)
+    {
+        foreach (var role in Enum.GetValues<AnalystRole>())
+        {
+            var prompt = AnalystPrompts.System(role, spanish, AnalystSettings.DefaultMaxToolCalls);
+            Assert.Contains("a bare signal (ADR 0017)", prompt, StringComparison.Ordinal);
+            Assert.Contains("never say that the operator was or will be told by mail", prompt, StringComparison.Ordinal);
+            Assert.Contains("Never suggest putting addresses, account names or findings in a mail", prompt, StringComparison.Ordinal);
+            Assert.Contains("`wpshield notify`", prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain("notify setup", prompt, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThePromptKnowsThatAnUnreadSiteIsNotAQuietOne(bool spanish)
+    {
+        foreach (var role in Enum.GetValues<AnalystRole>())
+        {
+            var prompt = AnalystPrompts.System(role, spanish, AnalystSettings.DefaultMaxToolCalls);
+            Assert.Contains("not_read above zero means attacks on those sites are not recorded", prompt, StringComparison.Ordinal);
+            Assert.Contains("When not_read_is_known is false", prompt, StringComparison.Ordinal);
+            Assert.Contains("http.unwatched_sites", prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain("icacls", prompt, StringComparison.Ordinal);
+        }
+        var (lines, loosening) = ReportRenderer.Mark("Add old.example to http.unwatched_sites.", spanish);
+        Assert.Equal(1, loosening);
+        Assert.NotEqual("Add", lines[0][..3]);
+    }
+
+    /// <summary>
+    /// ADR 0013, amendment 2: a SQL Server that writes no failed logins must never be reported as a quiet one, and the
+    /// analyst says what correcting it costs.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThePromptNeverCallsASilentSqlServerQuiet(bool spanish)
+    {
+        foreach (var role in Enum.GetValues<AnalystRole>())
+        {
+            var prompt = AnalystPrompts.System(role, spanish, AnalystSettings.DefaultMaxToolCalls);
+            Assert.Contains("login_auditing", prompt, StringComparison.Ordinal);
+            Assert.Contains("failures-not-written", prompt, StringComparison.Ordinal);
+            Assert.Contains("never call SQL Server quiet", prompt, StringComparison.Ordinal);
+            Assert.Contains("`wpshield host sql`", prompt, StringComparison.Ordinal);
+            Assert.Contains("only when it restarts, which disconnects every application", prompt, StringComparison.Ordinal);
+        }
+    }
+
     /// <summary>A fixed clock whose timer fires only when <see cref="Elapse"/> is called.</summary>
     private sealed class ManualTimeout : TimeProvider
     {

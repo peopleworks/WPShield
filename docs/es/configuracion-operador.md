@@ -441,9 +441,10 @@ donde un operador lo va a encontrar.
 
 ## Almacén de evidencia
 
-La sección `Evidence` controla el recolector que registra los inicios de sesión fallidos de Windows, la evidencia W3C de IIS y los datos del host en
+La sección `Evidence` controla el recolector que registra los inicios de sesión fallidos de Windows y de SQL Server, la evidencia W3C de IIS y los datos del host en
 el almacén local de evidencia ([ADR 0007](adr/0007-almacen-local-de-evidencia.md); qué registra y cómo
 informa de los huecos está en [despliegue](despliegue.md#el-recolector-de-evidencia-y-event-log-readers)).
+Los inicios de SQL Server no tienen un interruptor propio: se leen siempre que corre el recolector.
 
 ```json
 "Evidence": {

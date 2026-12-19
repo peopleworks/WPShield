@@ -481,7 +481,182 @@ never looks complete. This amendment keeps that rule without throwing the work a
 - **Not proven yet.** The tests use scripted and simulated providers. They check what WPShield sends, not that each real
   provider accepts it. A partial answer is likely, not guaranteed.
 
-## Revisiting this decision- After phase 1 has run for two weeks on the incident host: compare the digests with what the
+## Amendment 7 - the analyst knows what the operator blocked (2026-12-08, accepted by Pedro Hernández)
+
+The operator asked the analyst which networks to block next. Without his own firewall rules it kept naming networks he
+had already blocked. `top_sources`, `web_top_sources`, `source_history` and `address_report` now say, for each address
+and its network, what the operator's own firewall rules do about it, from the same index the
+desktop reads (ADR 0014, amendment 6). No tool and no parameter is added, so the strict-schema budget is unchanged.
+
+- **What leaves:** for each target the tools already return, its state (`blocked`, `limited`, `partly`, `not_blocked` or
+  `unknown`), the ports or profiles a limited rule covers, and a `firewall_reading` with the read time and counts. The
+  rules' own address lists never leave.
+- **The rule's name** is the operator's text about this host, so it leaves only with `mcp.host_details`, as untrusted
+  text, and reads `withheld` otherwise.
+- **Unknown is never "not blocked".** `not_blocked` is said only on a complete reading from the last 45 minutes.
+- **The instructions say what it means:** a target marked `blocked` is never recommended again, `unknown` is never read
+  as "nothing blocks it", and a mark from a reading that is not current and complete is reported as such. The paragraph
+  sits outside the numbered rules, which stay as they were.
+- **The disclosure says so:** the list of what leaves names the firewall state, and, with `mcp.host_details`, the rules'
+  names. The operator confirms that list before a conversation's first send, as before.
+
+## Amendment 8 - the analyst knows the web block list (2026-12-10, requested by Pedro Hernández)
+
+The operator asked that the analyst be kept up to date with everything WPShield adds. The web block list of ADR 0014,
+amendment 8, rides on three answers the analyst already has (ADR 0014, amendment 9). No tool and no parameter is
+added, so the strict-schema budget is unchanged.
+
+- **What leaves:**
+  - `web_summary`: the list's counts;
+  - `web_top_sources`: each returned address's state;
+  - `address_report`: the address's entry, with its distinct requests, sites and the rules that scored 100;
+  - the rule's state, from the `firewall_blocks` snapshot;
+  - refusals as codes (`allow_list`, `special_address`, `private_range`), never as free text.
+
+  The rule's address list never leaves, and its name is WPShield's own constant.
+- **From the store only.** The analyst triggers no live read, so the note says the CLI and the desktop also refuse this
+  host's own addresses and any address holding a Remote Desktop session, and may list fewer. `in_rule` and the rule's absence are `unknown` unless the
+  reading is current and complete.
+- **The instructions say what it means.** A new paragraph outside the numbered rules, which stay as they were, says
+  that:
+  - when the operator should look at or apply the list, the analyst names `wpshield proposals --web` or the desktop's
+    **Web block list**;
+  - it never writes the firewall command itself;
+  - an address whose `in_rule` is yes is never recommended for a web block again.
+- **A guided question,** **Web block list**, asks which addresses qualify, how many the rule does not hold yet, whether
+  it is on, and what to look at before applying it.
+- **The disclosure says so:** the list of what leaves now names whether an address is on the web block list.
+
+## Amendment 9 - the analyst names the desktop's block (2026-12-12, with ADR 0015)
+
+The operator can now block from the desktop with a right-click and a confirmation (ADR 0015). The analyst has to know it
+exists, and nothing else about it changes.
+
+- **The analyst still only reads.** It gains no tool and no parameter. It cannot block, and the confirmation is outside
+  the model.
+- **The instructions say what to recommend.** A new paragraph outside the numbered rules, which stay as they were, says
+  that:
+  - when a block is worth making, the analyst names the menu or `wpshield proposals`, and never writes the command;
+  - it blocks every port, the web sites included;
+  - a block or an unblock shows under `firewall` only after the collector's next reading, up to 15 minutes later.
+- **The `firewall` note** says the same, for any client of the MCP server.
+- **A guided question,** **What to block next**, asks which sources still attack and are not blocked by the operator's
+  rules, in what order, and which to check first.
+- **Nothing new leaves.** The rules' names still need `mcp.host_details`, and their addresses never leave.
+
+## Amendment 10 - the analyst answers by site (2026-12-12, requested by Pedro Hernández)
+
+Asked which site took the most dangerous attacks, the analyst could only say that it could not know. No answer added
+findings up by site, the newest twenty can all come from one scanner, and the analyst was not offered the web tools'
+`site`.
+
+- **No new tool.** `web_summary` gains three parts:
+  - `attacked_sites`: sites ranked by signals, with each site's rules, their score and how many requests it answered;
+  - `php_files_that_answered`: the files behind `WEB-OBS-001`, by site;
+  - `counted_only`: what has a count and no row of its own.
+- **`site` at no cost.** The provider limits optional parameters, 24 across the tools, and its own guide says to make a
+  parameter required when it has a reasonable default. The web tools' `site` is therefore required for the analyst, and 0
+  means every site. An MCP client still sees it as optional.
+- **Volume is not danger.** A new paragraph outside the numbered rules, which stay as they were, asks for both orders:
+  the sites with most signals, and those most worth a look, which are the ones that answered. An answer is not proof of a
+  compromise, and the analyst says what to check.
+- **A guided question,** **Most attacked sites**, asks for it. In the desktop, **Attacks by site** has **Analyze this
+  site with AI…**.
+- **Nothing new leaves.** Counts, site IDs, rule IDs and addresses already did. Site names and paths still need
+  `mcp.detailed_records`; without them the analyst gives the ID, and the desktop shows the name beside it.
+
+## Amendment 11 - the analyst names the button that applies the web list (2026-12-12, with ADR 0015, amendment 1)
+
+The desktop can now apply the web block list after a confirmation. The instructions and the `web_block_list` note name that
+button, **Apply now…**, and the script for a host without the desktop. The analyst gains no tool and no parameter, still
+writes no command and applies nothing, and nothing new leaves.
+
+## Amendment 12 - the daily review (2026-12-12, requested by Pedro Hernández)
+
+**Why.** An operator who is attacked all day asked for one page to read every morning: what is most critical on the whole
+server. The digest answers another question, who attacked and what changed. It never says that a stray PHP file answered,
+that a task appeared, or that a port is open.
+
+**What.** A new role, `daily`: **Daily review** in the desktop, first among the guided questions and above the command
+center's tiles, and `wpshield analyst daily`. It takes no input and always looks at 24 hours.
+
+- **The same table every day.** Eight fixed areas, each with one state: critical, attention, fine or unknown. Two days can
+  be compared, and an area cannot disappear because the model had nothing to say.
+- **Fine has to be earned.** It needs a current and complete reading. Anything stale, partial or not read is unknown, as in
+  every reader since ADR 0007. A name withheld by the disclosure settings is not: the counts and the changes decide.
+- **Volume is never critical by itself.** If it were, every day would be, and the operator would stop reading. What got an
+  answer, what got in and what is open decide the state. A weakness that was already there keeps its state in one line.
+- **It plans nine readings and at most two more**, under the default limit of 12, because a run that uses exactly its limit
+  is marked partial (amendment 6). To make room, `host_inventory` takes a fourth value, `all`: the three inventories in
+  counts with their changes, and no list. The analyst gains no tool and no optional parameter.
+- **A person still starts it.** The button opens the analyst with the question chosen, and the operator presses Send. A
+  scheduled run is still a task the operator creates by hand (section 8). WPShield does not create it.
+- **The command center shows when the last one was made**, from the report store. A run that failed or was cancelled does not
+  count, one that was cut short counts as partial, and a report store nobody could read is *Unknown*, never *None yet*. The tile stays grey: an opinion is never a
+  green light.
+
+**What it does not do.** The states are a model's opinion, not a verdict of WPShield: nothing reads them back, colours a tile
+with them or acts on them. The format is asked for and not enforced. Nothing new leaves the host: the same tools answer, with
+the same two disclosure settings. The run can cost more input tokens than a digest, because it reads more of them.
+
+**Not built.** Sending the review by email or to a chat: it would put a description of the server's weak points in a place
+WPShield does not protect. That needs its own decision. [ADR 0017](0017-a-bare-signal-by-mail.md) is that decision, and it
+keeps the review on the server: a mail carries kinds and counts only, never the review, an address or a weakness.
+
+## Amendment 13 - the analyst knows whether the web list applies itself (2026-12-12, with ADR 0016, stage 1)
+
+`web_block_list` gains `automatic_refresh`, **on** or **off**: the operator's own switch. The analyst reads the store, and
+the store cannot see whether the desktop is open. So the instructions forbid saying that the refresh is working. When it is
+on and listed addresses stay out of the rule, the analyst says it may have stopped or be waiting for a person, and sends the
+operator to the command center. It can never turn the refresh on or off. No new tool and no new parameter. One word more
+leaves.
+
+## Amendment 14 - the analyst never claims more than it read (2026-12-15, from the December assessment)
+
+The [December assessment](../ai-analyst-assessment.md) found three places where WPShield told the operator, or the model,
+more than the evidence said. All three are corrected together:
+
+- **Named is not blocked.** `in_rule` says whether `WPShield web` names an address, also when the rule is off, yet the note
+  and the instructions read `in_rule: yes` as "already blocked". `web_block_list` gains `blocked_by_web_rule` per address and
+  `listed_blocked_by_web_rule` in the summary: `yes` only on a current reading, with that one rule on and still a TCP 80 and
+  443 block, or with an enabled rule on every address; `no` when it was off; `unknown` otherwise, an old reading included. The instructions now name that field, and say that a rule that is off blocks nothing.
+- **The disclosure names what a web finding carries.** With `mcp.detailed_records` false, the disclosure said that no single
+  records leave. Web findings do, one by one, with their time, IIS site number, address, method, status, score and rules,
+  whether they were read live or behind a proxy and whether the address is never counted against, but without site names,
+  paths or user agents. The disclosure, the setting's description and both guides now say so, and a
+  test ties the fields named to the fields an answer has.
+- **A cut answer is incomplete.** An earlier answer whose text was cut when stored reached a follow-up as complete. It now
+  carries the same warning as a run that reached a limit.
+
+No new tool and no new parameter. Two words more leave: `blocked_by_web_rule` and `listed_blocked_by_web_rule`.
+
+## Amendment 15 - a daily review is checked against the readings it made (2026-12-15, from the December assessment)
+
+The daily review plans nine readings, but the model chooses its calls, and the loop accepted any last turn as a completed
+answer. The [December assessment](../ai-analyst-assessment.md) saw FINE with no reading at all, FINE after a reading
+failed, and an empty answer, all stored as completed.
+
+- **WPShield checks, from what the store recorded.** `DailyEvidence` compares a daily review's stored calls with
+  `AnalystPrompts.DailyPlan`. A reading counts when the planned tool answered at least once without an error, asked about
+  the same range and site; a left-out argument reads the tool's own default, which a test ties to the tool's description,
+  a limit may be any size, and an explicit `from` and `to` is another reading. Each reading names the rows of the table
+  it answers for.
+- **The answer stays, under WPShield's notice.** A review that missed a reading keeps its text and its status, so a serious
+  finding stays visible beside the limitation. Above it, in the desktop, the command line and a copy, WPShield says which readings did not answer and which areas were not checked, whatever the table says. Never the
+  model's words: the notice is built only from the stored calls.
+- **It is not complete.** The turn's footer, the conversation list and the report list say that readings are missing,
+  the command center's **Last daily review** says partial, `wpshield analyst daily` exits with 2, and a follow-up marks
+  that answer incomplete.
+- **An empty answer is a failure, for every role.** A normal last turn with no text is stored as failed, never as a
+  completed analysis.
+
+**What it cannot see.** Tool results are not stored, so a reading that answered with a stale or partial result counts as
+read. The instructions still ask the model to say UNKNOWN there. No table, no migration, no new tool and nothing more
+leaves.
+
+## Revisiting this decision
+
+- After phase 1 has run for two weeks on the incident host: compare the digests with what the
   operator found by hand, and the spend with the budgets.
 - When an action ADR exists: decide whether any recommendation may become a proposed action. A
   loosening one never may (section 2).

@@ -28,6 +28,8 @@ siguiente fase solo leerán fotos guardadas.
 | `iis_posture` | Los ID, severidades y recuentos del audit, y "grupos como administrador: N de M" | Las propias comprobaciones del audit, de solo lectura | Al arrancar, cada 6 horas y tras cada `wpshield audit` manual | Sí |
 | `listening_ports` | Protocolo, puerto, enlace, ejecutable dueño, veredicto de exposición y, para un puerto abierto a cualquiera, las reglas que lo abren | Las tablas de escucha TCP y UDP y la política del firewall (COM, solo lectura) | 15 minutos | Para nombres de procesos y algunas reglas |
 | `rdp_sessions` | Sesiones actuales; inicios y reconexiones RDP de 7 días con su dirección de origen | `WTSEnumerateSessions`; LocalSessionManager 21 y 25 | 15 minutos | No |
+| `firewall_blocks` | Tus propias reglas de entrada (grupo `WPShield`, un nombre que empieza por `WPShield` o un nombre de `firewall.rule_names`): nombre, estado, acción, puertos y direcciones remotas tal como están escritas, contando las entradas que WPShield no puede comprobar. Como máximo 5.000 reglas y 20.000 entradas; si hay más, `partial` | La misma lectura del firewall que `listening_ports` (COM, solo lectura) | 15 minutos | Para algunas reglas |
+| `sql_login_audit` | Cada instancia del motor de SQL Server: su nombre, si está configurada para escribir los inicios fallidos, los correctos, ambos o ninguno, y si está en marcha. Como máximo 50 | El registro de Windows (`Instance Names\SQL` y el `AuditLevel` de cada instancia) y el administrador de servicios, solo lectura | 15 minutos | No |
 | `host_inventory` cuentas | Nombre, habilitada, pertenencia a Administradores y a Usuarios de escritorio remoto, último inicio, edad de la contraseña | `NetUserEnum`, `NetLocalGroupGetMembers` | Al arrancar y cada 6 horas | Sí |
 | `host_inventory` servicios | Servicios Win32 que no son de Microsoft: estado, inicio, cuenta, ejecutable, firma, marcas, y si alguno está atascado en un bucle de arranque | La clave de servicios del registro, el administrador de servicios y los registros de control de servicios del log de Sistema de 24 horas | Al arrancar y cada 6 horas | Sí |
 | `host_inventory` tareas | Tareas programadas que no son de Microsoft: ruta, estado, principal, última y próxima ejecución, ejecutable, firma, marcas | El Programador de tareas (COM, solo lectura) | Al arrancar y cada 6 horas | Sí |
@@ -113,6 +115,31 @@ así que una regla de programa que admite cualquier dirección en cualquier puer
 restringida por dirección: restringe todas las reglas de la lista. Cuando no hace falta ninguna regla, la
 línea dice por qué: el firewall está apagado en un perfil activo, o la acción de entrada por defecto permite.
 
+## ¿Escribe SQL Server sus inicios fallidos?
+
+WPShield lee los inicios fallidos de SQL Server en el registro de aplicación (evento 18456). Una instancia solo los escribe
+mientras su **auditoría de inicio de sesión** (*Login auditing*) registra los fallidos. Si no registra nada, o solo los
+correctos, no escribe ninguno, y una lista vacía se ve igual que una instancia que nadie ataca.
+
+`wpshield host sql` muestra cada instancia. La salida está en inglés, como el resto de la CLI:
+
+```text
+  STATE     LOGIN AUDITING               FAILED LOGINS  INSTANCE
+  running   failed logins only           written        MSSQLSERVER
+  running   successful logins only       NOT WRITTEN    REPORTS
+```
+
+**Para corregirlo, a mano:** en SQL Server Management Studio, **Propiedades del servidor > Seguridad**, y en la
+auditoría de inicio de sesión elige la opción que registra los fallidos (*Failed logins only*) o la que registra fallidos y
+correctos (*Both failed and successful logins*). SQL Server no lo aplica [hasta que se reinicia](https://learn.microsoft.com/en-us/ssms/configure-login-auditing-sql-server-management-studio), y eso desconecta a todas
+las aplicaciones: elige un momento tranquilo. WPShield nunca lo cambia.
+
+- Es el ajuste **configurado**. Hasta que SQL Server se reinicie, un cambio no está en vigor, aunque WPShield ya lo muestre.
+- `unknown` nunca se muestra como correcto: una clave denegada, un valor que falta o una lectura de más de 45 minutos lo dicen.
+- El chip **Inicios de sesión de SQL Server** de **Protección** solo está en verde si todas las instancias en marcha escriben
+  sus inicios fallidos, o si no hay ninguna. **Ataques** muestra un aviso mientras alguna no los escriba.
+  [ADR 0013, enmienda 2](adr/0013-datos-del-host-y-centro-de-mando.md)
+
 ## El inventario nunca guarda secretos
 
 - **Los argumentos nunca se guardan ni se muestran.** Pueden llevar una contraseña o un token, y un comando
@@ -153,14 +180,27 @@ mayúsculas, acentos ni espacios. Solo guarda si alguno coincidió y cuántos:
 ni se muestran. Una coincidencia significa que los nombres salieron de este servidor, por su pantalla de
 inicio de sesión o por una intrusión.
 
+### ¿Entró alguien con una contraseña adivinada?
+
+`wpshield host sessions` marca cada inicio por Escritorio remoto cuya dirección falló al iniciar sesión en Windows **5 o
+más veces en las 24 horas anteriores** (`AFTER 6 FAILURES`), y la tarjeta **Ataques a inicios de sesión** del centro de
+mando los cuenta en 7 días. Alguien pudo adivinar una contraseña. Pregúntese si fue usted; si no, cambie la contraseña de
+esa cuenta y revise qué cambió desde entonces (`wpshield host inventory accounts`, `services`, `tasks`). Bloquear la
+dirección no basta: ya entró. Un inicio cuyo día anterior no se registró completo dice `failures before: not recorded`, y
+entonces nunca se dice "ninguno". Se lee de la evidencia guardada, nunca se guarda, y compara la dirección, no la cuenta
+([ADR 0013, enmienda 3](adr/0013-datos-del-host-y-centro-de-mando.md#enmienda-3---un-inicio-por-escritorio-remoto-tras-fallos-2026-12-16-a-petición-de-pedro-hernández)).
+
 ## Comandos
 
 ```text
 wpshield host                                  cada dato con su antigüedad y estado
 wpshield host health                           tiempo encendido, reinicios con su código, CPU, memoria, volúmenes,
                                                nivel de parches, hasta dónde llegan los logs
-wpshield host sites | posture | ports | sessions
+wpshield host sites | posture | ports | sessions | blocks
+wpshield host sql                              instancias de SQL Server, y si cada una escribe sus inicios fallidos
 wpshield host ports --all                      las reglas detrás de todo puerto abierto a cualquiera
+wpshield host blocks --all                     todas tus reglas y sus direcciones, no solo las 50 y 20 primeras,
+                                               y hasta 200 direcciones vistas otra vez tras cubrirlas una regla
 wpshield host inventory accounts|services|tasks
 wpshield host inventory tasks --all            también las tareas tranquilas de Microsoft
 wpshield host ... --json                       un documento JSON
@@ -173,9 +213,11 @@ en su última línea. Una corrida incompleta (sin elevación, IIS ilegible) no s
 
 ## Almacén
 
-El esquema 3 añade `host_snapshots` (JSON acotado, máximo 256 KB por foto) y `host_health_hourly`. Los
+El esquema 3 añade `host_snapshots` (JSON acotado, máximo 256 KB por foto, o 2 MB para `firewall_blocks`) y `host_health_hourly`. Los
 reinicios y los cambios de inventario son filas de `events`. Retención: siempre se conserva la foto más
 reciente de cada dato; las de postura, 400 días; las demás, 7 días; la salud por hora, 90 días.
+Una lectura de `firewall_blocks` que no cambió nada se guarda una sola vez, y las anteriores tienen además un límite conjunto
+de 64 MB.
 
 La migración es aditiva y de un solo sentido: en cuanto una versión con esquema 3 abre el almacén, las
 versiones anteriores lo rechazan. Actualiza la CLI y el escritorio juntos, y ejecuta
@@ -191,3 +233,11 @@ servidor. Lo que sale es lo que un asistente le pide a `wpshield mcp` o al anali
 puerto, nombres de archivo de ejecutables, horas de reinicio y códigos de pantallazo, y `withheld` en lugar
 de nombres, rutas y direcciones; encendido, los nombres vuelven como texto no confiable. `wpshield mcp` lee
 el ajuste al arrancar.
+`sql_login_audit` no tiene herramienta propia: la cobertura de los inicios de SQL Server lleva su estado y sus conteos, y el
+nombre de una instancia nunca sale.
+`firewall_blocks` no tiene herramienta propia: tus reglas y sus direcciones no salen del servidor (ADR 0014, sección 8).
+Las herramientas de direcciones del analista solo dicen si cada dirección que devuelven está bloqueada (ADR 0014, enmienda 6).
+El escritorio lo lee en local para marcar lo que ya bloqueaste y apartarlo con **Solo lo pendiente**
+([referencia del operador](referencia-operador.md#lo-que-ya-bloqueaste), ADR 0014, enmienda 4). `wpshield host blocks`
+lista además las direcciones que una regla completa cubre y que la evidencia volvió a ver después
+([¿funcionan tus bloqueos?](referencia-operador.md#funcionan-tus-bloqueos), ADR 0014, enmienda 7).

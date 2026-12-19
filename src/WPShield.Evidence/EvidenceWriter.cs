@@ -30,6 +30,13 @@ public sealed record PruneResult(long RawRowsDeleted, long AggregateRowsDeleted,
 public sealed class EvidenceWriter
 {
     public const string RawSource = "auth-failures";
+
+    /// <summary>
+    /// The coverage of failed SQL Server logins (ADR 0009, amendment 3). Their rows are <c>auth_failures</c> on
+    /// <see cref="AttemptPairing.SqlServerChannel"/>, but whether they were read is a fact of its own: the
+    /// Application log can be unreadable while the Security log is read, and the other way round.
+    /// </summary>
+    public const string SqlServerSource = "sql-logons";
     private const string RawPrunedBeforeKey = "raw_pruned_before";
     private readonly EvidenceStore store;
 
@@ -106,6 +113,13 @@ public sealed class EvidenceWriter
         return reader.Read() ? (reader.GetInt64(0), EvidenceStore.FromMs(reader.GetInt64(1))) : null;
     }
 
+    /// <summary>How far the collected coverage of <paramref name="source"/> reaches; <see langword="null"/> if it never did.</summary>
+    public DateTimeOffset? CollectedUntil(string source)
+    {
+        var until = store.Scalar<long?>("SELECT MAX(to_ts) FROM coverage WHERE source = $s AND status = 'collected';", null, ("$s", source));
+        return until is null ? null : EvidenceStore.FromMs(until.Value);
+    }
+
     /// <summary>
     /// Starts an interval the collector vouches for. Extend it as time passes; anything outside every
     /// collected interval is drawn as "no data".
@@ -174,6 +188,16 @@ public sealed class EvidenceWriter
             webBounded = true;
         }
         WebEvidenceWriter.PrunePositions(store, webCutoff);
+        // The routes are detail too. Their counts by status code outlive them, as long as the events do.
+        Delete("DELETE FROM web_hourly_statuses WHERE hour < $c;", EvidenceStore.ToMs(now - limits.EventRetention) / 3_600_000);
+        var routesFrom = webCutoff / 3_600_000;
+        long routes = 0, siteRoutes = 0;
+        foreach (var table in RouteTables)
+        {
+            CountRoutes(table, Delete($"DELETE FROM {table} WHERE hour < $c;", webCutoff / 3_600_000));
+            var routeCount = store.Scalar<long>($"SELECT COUNT(*) FROM {table};");
+            if (routeCount > limits.MaxRouteRows) DropOldestRoutes(table, routeCount - limits.MaxRouteRows);
+        }
         var aggregateCutoff = EvidenceStore.ToMs(now - limits.AggregateRetention);
         aggregates += Delete("DELETE FROM hourly_sources WHERE hour < $c;", aggregateCutoff / 3_600_000);
         aggregates += Delete("DELETE FROM web_hourly_sites WHERE hour < $c;", aggregateCutoff / 3_600_000);
@@ -187,7 +211,9 @@ public sealed class EvidenceWriter
         {
             var remaining = store.Scalar<long>("SELECT COUNT(*) FROM auth_failures;");
             var webRemaining = store.Scalar<long>("SELECT COUNT(*) FROM web_findings;");
-            if (remaining == 0 && webRemaining == 0) break;
+            var routesRemaining = RouteTables.Select(table => (Table: table, Rows: store.Scalar<long>($"SELECT COUNT(*) FROM {table};"))).ToArray();
+            if (remaining == 0 && webRemaining == 0 && routesRemaining.All(t => t.Rows == 0)) break;
+            foreach (var (table, rows) in routesRemaining.Where(t => t.Rows > 0)) DropOldestRoutes(table, Math.Max(1, rows / 10));
             if (remaining > 0)
             {
                 var boundary = store.Scalar<long>("SELECT ts FROM auth_failures ORDER BY ts LIMIT 1 OFFSET $n;", null,
@@ -212,12 +238,35 @@ public sealed class EvidenceWriter
                 ("$k", WebEvidenceQueries.WebPrunedBeforeKey),
                 ("$v", Math.Max(boundary, webCutoff).ToString(System.Globalization.CultureInfo.InvariantCulture)));
         }
+        if (siteRoutes > 0)
+            store.Execute("INSERT INTO meta(key, value) VALUES ($k, $v) ON CONFLICT(key) DO UPDATE SET value = excluded.value;", null,
+                ("$k", WebEvidenceQueries.RoutesPrunedBeforeKey),
+                // Never earlier than it said before: the age alone would move it back to hours a bound on rows had already cut.
+                ("$v", Math.Max(routesFrom * 3_600_000, EvidenceStore.ToMs(WebEvidenceQueries.RoutesPrunedBefore(store) ?? DateTimeOffset.UnixEpoch)).ToString(System.Globalization.CultureInfo.InvariantCulture)));
         var previous = RawPrunedBefore();
         if (raw > 0 || previous is null || EvidenceStore.ToMs(previous.Value) < rawCutoff)
             store.Execute("INSERT INTO meta(key, value) VALUES ($k, $v) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
                 null, ("$k", RawPrunedBeforeKey), ("$v", rawCutoff.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-        return new(raw, aggregates, decisions, events, EvidenceStore.FromMs(rawCutoff)) { WebRowsDeleted = web, HostRowsDeleted = host };
+        return new(raw, aggregates, decisions, events, EvidenceStore.FromMs(rawCutoff)) { WebRowsDeleted = web + routes, HostRowsDeleted = host };
+
+        // Whole hours, so an hour is never left with part of its routes, and the reader is told from which hour they are kept.
+        void DropOldestRoutes(string table, long rows)
+        {
+            var hour = store.Scalar<long>($"SELECT hour FROM {table} ORDER BY hour LIMIT 1 OFFSET $n;", null, ("$n", rows - 1)) + 1;
+            CountRoutes(table, Delete($"DELETE FROM {table} WHERE hour < $c;", hour));
+            if (table == SiteRouteTable) routesFrom = Math.Max(routesFrom, hour);
+        }
+
+        // Only a site's own routes say from when routes are kept: the addresses' table is larger and fills up on its own.
+        void CountRoutes(string table, long rows)
+        {
+            routes += rows;
+            if (table == SiteRouteTable) siteRoutes += rows;
+        }
     }
+
+    private const string SiteRouteTable = "web_hourly_routes";
+    private static readonly string[] RouteTables = [SiteRouteTable, "web_hourly_source_routes"];
 
     internal DateTimeOffset? RawPrunedBefore() => EvidenceQueries.RawPrunedBefore(store);
 

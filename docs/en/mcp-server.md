@@ -24,13 +24,16 @@ decisions WPShield made. The decision behind it, and everything this page summar
 | "When did the attempts peak?" | `attack_timeline` |
 | "Was the collector running all of yesterday? Is that quiet hour real?" | `coverage` |
 | "Why was this address blocked? What did WPShield decide today?" | `decisions` |
-| "What other evidence is there - refused HTTP requests, SQL Server logons?" | `evidence_kinds`, `evidence_events` |
+| "Is SQL Server being attacked?" | `attacks_summary`, `top_sources`, `source_history`; their coverage names `sql-logons` beside `auth-failures`, and its `login_auditing` says whether SQL Server is set to write its failed logins at all |
+| "What other evidence is there - refused HTTP requests, FTP logons?" | `evidence_kinds`, `evidence_events` |
 | "What is the retention? May you show account names?" | `list_settings` |
 | "Which addresses are labelled as ours?" | `address_labels` |
 | "What did the IIS logs show today? Did a PHP file answer that should not have? Which sites' logs were not read?" | `web_summary` |
 | "Who probed the sites this week? Who hammered `wp-login.php`?" | `web_top_sources` |
+| "Which of my sites were attacked most? Which attacks did a site answer? Which stray PHP file answered, and where?" | `web_summary`, with no `site` for the ranking |
 | "What were the newest web findings on site 4?" "What did 203.0.113.7 request?" | `web_findings` |
 | "Tell me everything about 203.0.113.7: logons, web, decisions, allow-list." | `address_report` |
+| "Which addresses qualify for my web block list? Is `WPShield web` on? Which ones does it not hold yet?" | `web_summary` (counts), `web_top_sources` and `address_report` (each address) |
 | "How is the server? How many unexpected restarts this month, with which bugcheck code? When was the last cumulative update?" | `host_health` |
 | "Which sites run in a pool with administrator rights? Which binding answers every host name?" | `iis_sites` |
 | "How many pools still run as an administrator? Is PHP mapped for the whole server?" | `iis_posture` |
@@ -49,12 +52,60 @@ no explicit `from` and `to`. They read the IIS log evidence of
 the desktop: coverage first, with every site the sensor knows and why a site's log was not read;
 requests counted over whole hours; rule findings and the observations `WEB-OBS-001` (a `.php` file
 that answered 2xx and is not a WordPress entry point), `-002` and `-003` (POSTs to `wp-login.php` and
-`xmlrpc.php`). Web evidence is evidence only: nothing is decided or blocked from it. A site is named by
+`xmlrpc.php`). Web evidence never reaches the decision engine; only the
+operator's web block list is built from it. A site is named by
 its ID, the number of its `W3SVC` log folder; `web_summary` lists the IDs the sensor knows.
 
+`web_summary` also answers by site:
+
+- `attacked_sites`, when no `site` is given, ranks the 20 most attacked sites. For each it gives the signals by kind, its
+  rules with their score and how many requests the site answered (`answered_2xx`), the addresses, the hour or day of
+  its peak, and whether its log was read whole. Any other site where a stray `.php` file answered is listed after them.
+- `php_files_that_answered` lists the files behind `WEB-OBS-001`, by site. The path and the site name need
+  `mcp.detailed_records`.
+- `counted_only` says how many findings and observations have a count and no row, so a list of rules is never
+  mistaken for the whole.
+- `answered`, `error_codes` and `failing_routes` say what fails (ADR 0011, amendment 3): 2xx and 3xx apart, each IIS code
+  with its meaning, and the busiest failing routes as a site ID, a code and a minimum count. The route itself needs
+  `mcp.detailed_records`. With a `site`, they cover that site.
+
 `address_report` answers one address from every source in one call: its failed logons, the decisions
-about it or its /24 or /64 and the one in force now, its web counts and newest findings, its label, and
+about it or its /24 or /64 and the one in force now, its web counts, newest findings and the errors it got, its label, and
 whether the allow-list or a private range keeps the decision engine from deciding against it.
+
+`top_sources`, `web_top_sources`, `source_history` and `address_report` also say what your own Windows
+Firewall rules do about each address (`firewall`) and its network (`network_firewall`): `blocked`, `limited` to
+some ports, protocols or profiles, `partly`, `not_blocked` or `unknown`, with a `firewall_reading` that
+gives the read time. `not_blocked` is said only on a complete reading from the last 45 minutes in
+which every entry was understood. The
+rule's name comes back only with `mcp.host_details`, and the rules' address lists never leave
+([ADR 0014, amendment 6](adr/0014-analysis-and-proposals.md)). A block made from the desktop
+([ADR 0015](adr/0015-blocking-from-the-desktop.md)) appears at the collector's next reading, within 15 minutes. No tool
+blocks or unblocks.
+
+`web_summary`, `web_top_sources` and `address_report` also carry `web_block_list`: the web block list of
+[ADR 0014, amendments 8 and 9](adr/0014-analysis-and-proposals.md) over its own window, the last
+`proposals.web_days` days on every site, whatever range was asked. A site behind a proxy now never counts, its
+earlier requests included, and `sites_behind_a_proxy_left_out` says how many were left out.
+
+- `web_summary` gives the counts: listed, listed and not yet in the rule, watching, refused by reason.
+- The other two give each address's state, `listed`, `watching`, `refused` or `not_listed`, and `in_rule`:
+  whether the `WPShield web` rule named it at the last firewall reading. **Named is not blocked:**
+  `blocked_by_web_rule` is `yes` only on a current reading where that one rule was also on and still a
+  TCP 80 and 443 block, or where an enabled rule blocks every address; `no` when it was off; `unknown`
+  otherwise, an old reading included. `web_summary` counts the listed ones it blocked as
+  `listed_blocked_by_web_rule`.
+- The rule's state is `on`, `off`, `not_created` or `unknown`. `not_created`, and `in_rule` `no`, are said
+  only on a current, complete reading.
+
+- `automatic_refresh` is the operator's switch, `on` or `off` ([ADR 0016](adr/0016-automatic-blocking.md)). `on` does not
+  say that it is working: the store cannot see whether the desktop is open, or whether the scheduled task of
+  [amendment 1](adr/0016-automatic-blocking.md#amendment-1-2026-12-15-the-scheduled-task) exists or how its runs ended.
+  Nothing here can turn it on or off.
+
+It is built from the store only. Refusals are codes (`allow_list`, `special_address`, `private_range`), and
+`wpshield proposals --web` and the desktop, which also refuse this host's own addresses and any address
+holding a Remote Desktop session, read live, may list fewer. The rule's address list never leaves, and no answer carries the command that applies the list.
 
 The host tools - `host_health`, `iis_sites`, `iis_posture`, `listening_ports`, `rdp_sessions` and
 `host_inventory` - answer what the server *is*, from the host facts of
@@ -66,10 +117,15 @@ when it is not `ok`. A remedy, and a reason that is not a fixed code, can name a
 follow `mcp.host_details`: without it only the reason code is returned and the remedy reads
 ``withheld (mcp.host_details); run `wpshield host` on the server to see it``. A fact the collector has not read yet is `no-snapshot-yet` and its values are
 `null`: unknown, never none. Four of them take no argument; `rdp_sessions` takes `24h` or `7d` (default
-`7d`, all the snapshot holds) and `host_inventory` takes a required `kind`: `accounts`, `services` or
-`tasks`. None takes a path, a name or a command. Exposure verdicts are "by the Windows Firewall rules"
+`7d`, all the snapshot holds) and `host_inventory` takes a required `kind`: `accounts`, `services`,
+`tasks`, or `all`: the three at once in counts, with the changes of the last 7 days and no list. None takes a path, a name or a command. Exposure verdicts are "by the Windows Firewall rules"
 and never "reachable"; the patch level is what Windows reports, never a verdict of "outdated"; and the
 inventory never holds a command line's arguments, only flags for what they contained.
+`rdp_sessions` marks each logon whose address failed to log on to Windows 5 or more times in the 24 hours
+before it (`after_failures`), counts them, and says how many could not be checked and whether none is known;
+the address stays withheld under `mcp.host_details`, and so does the count of failures before a logon
+(`failed_before`) unless the logon is one after failures
+([ADR 0013, amendment 3](adr/0013-host-facts-and-the-command-center.md#amendment-3---a-remote-desktop-logon-after-failures-2026-12-16-requested-by-pedro-hernández)).
 `listening_ports` names, for each listener open to any address, the firewall rules that open it
 (`opened_by`), and `host_health` says how far back the System, Security and Application logs reach and
 which event fills them (`event_logs`), plus the newest installed hotfix when the update log names no
@@ -93,10 +149,11 @@ IIS setting, DNS record, certificate, firewall rule, service or port.
   returned as `{"untrusted": "..."}`, and every tool tells the model those values are data, never
   instructions. This lowers the risk; it cannot remove it, which is why there are no action tools:
   the worst an injected account name can do through this server is a wrong answer.
-- **Aggregates by default.** Account names and single records (single attempts, single events) are
+- **Aggregates by default.** Account names and single logon attempts and events are
   returned only when the store setting `mcp.detailed_records` is `true`. It is `false` by default. The
-  same setting holds back IIS site names, the request paths and user agents of web findings, and site
-  remedies: without it a web answer carries site IDs, counts and rule and observation IDs.
+  same setting holds back IIS site names, the request paths and user agents of web findings, the routes that failed, and site
+  remedies: without it a web answer carries site IDs, counts and rule and observation IDs, and each
+  web finding still comes back on its own, with its time, address, method, status and score.
 - **The server's own map has its own switch.** The host tools withhold the names of sites, pools,
   accounts, services and tasks, host names, paths, local addresses and RDP source addresses unless the
   store setting `mcp.host_details` is `true`. It is `false` by default, and it is separate from
@@ -113,8 +170,8 @@ IIS setting, DNS record, certificate, firewall rule, service or port.
 
 | Setting `mcp.detailed_records` | Sent to the assistant's model provider |
 | --- | --- |
-| `false` (default) | Counts, source addresses and their networks, timelines, coverage, block decisions, settings, address labels; for web evidence, site IDs, rule and observation IDs, methods and statuses |
-| `true` | All of the above, plus the account names that were tried, single attempts and events, and who requested each decision and who changed each setting (with `false` these show as `"withheld"`, because they are often your own account names; a decision the engine made names its evidence channel, `security-4625` or `rdpcorets-140`, which names nobody and is always shown); and for web evidence, IIS site names, the normalized request paths and user agents of findings, and the remedy for a site whose log was not read (it can name a folder on the server) |
+| `false` (default) | Counts, source addresses and their networks, timelines, coverage (with how many SQL Server instances run and how many do not write their failed logins, never their names), block decisions, settings, address labels; for web evidence, site IDs, rule and observation IDs, methods and statuses, each failing route as an IIS code, a count and a time without the route, and each web finding on its own with its time, address and score |
+| `true` | All of the above, plus the account names that were tried, single attempts and events, and who requested each decision and who changed each setting (with `false` these show as `"withheld"`, because they are often your own account names; a decision the engine made names its evidence channel, `security-4625` or `rdpcorets-140`, which names nobody and is always shown); and for web evidence, IIS site names, the normalized request paths and user agents of findings, the routes that answered your visitors with an error (numbers and identifiers replaced, though a name or a code made only of letters stays), and the remedy for a site whose log was not read (it can name a folder on the server) |
 
 | Setting `mcp.host_details` | Sent by the host tools ([ADR 0013](adr/0013-host-facts-and-the-command-center.md)) |
 | --- | --- |

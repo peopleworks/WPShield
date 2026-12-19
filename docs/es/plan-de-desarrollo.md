@@ -756,6 +756,10 @@ El resto de esta sección sigue siendo planificación; prevalece el [roadmap pub
       Windows e indicar los números de registro. Si falta evidencia o es ambigua, mostrar `unknown`.
 - [x] Leer los resultados de inicio de sesión de una instancia SQL Server local desde Aplicación
       y conservar los números de registro. La atribución al flujo TCP queda como desconocida.
+- [x] Registrar en el almacén de evidencia los inicios fallidos de SQL Server que llegan por la red, de todas las
+      instancias, con cobertura propia, y que el motor los cuente en Monitor. [ADR 0009, enmienda 3](adr/0009-decidir-que-bloquear.md)
+- [x] Avisar cuando una instancia de SQL Server está configurada para no escribir sus inicios fallidos, que se ve igual
+      que una que nadie ataca. Solo lectura. [ADR 0013, enmienda 2](adr/0013-datos-del-host-y-centro-de-mando.md)
 - [x] Inspeccionar registros W3C de un sitio IIS para identificar rechazos corroborados y secuencias
       de negociación, con atribución desconocida cuando falta evidencia. [Lector](evidencia-accesos-iis.md)
 - [ ] Corroborar actividad y autenticación con el registro Seguridad y fuentes adicionales de auditoría de SQL Server.

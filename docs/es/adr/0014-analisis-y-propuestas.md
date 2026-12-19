@@ -238,7 +238,8 @@ Entradas nuevas del catálogo, auditadas, todas `NextUse`:
 - **Que WPShield escriba las reglas.** Rechazada. AGENTS.md y el ADR 0005 mantienen el firewall manual.
   Una herramienta elevada que escribe reglas de firewall es una palanca que un atacante quiere, y una
   regla equivocada deja fuera al operador. Un ADR posterior puede revisarlo, con una confirmación fuera
-  del modelo (ADR 0008, sección 2).
+  del modelo (ADR 0008, sección 2). **El [ADR 0015](0015-bloquear-desde-el-escritorio.md) lo hace**, de una regla en una
+  y desde el escritorio.
 - **Umbrales contados directamente sobre los inicios de sesión fallidos.** Rechazada: sería un segundo
   vocabulario junto al del motor, ajustado por separado y en desacuerdo en los bordes.
 - **Una lista de países permitidos para el Escritorio remoto.** Aplazada.
@@ -331,6 +332,280 @@ reconexión registrados desde que arrancó Windows. Esto cambia las propuestas d
 
 La dirección del operador debe seguir en la lista de permitidos, que se comprueba primero.
 
+## Enmienda 3 - la relectura como dato (2026-12-08, aceptada por Pedro Hernández)
+
+El operador pidió ver, dondequiera que aparezca una dirección, que una red que bloqueó está bloqueada. Bloquea en el
+Firewall de Windows y concentra sus bloqueos en dos reglas, `WPShield_RDP_BLOCK` y `WPShield_WEB_BLOCK`, que la sección 5
+ya cuenta como suyas. El primer paso es el dato que decidió la sección 5 y que la sección «Tal como se construyó» dejó
+para después.
+
+**Lo que se construye ahora.**
+
+- **`firewall_blocks`**, leído cada 15 minutos desde la misma lectura de solo consulta del firewall que `listening_ports`,
+  como un trabajo propio. Guarda las reglas de entrada del operador, cada una con su nombre, grupo, estado, acción,
+  protocolo, puertos y perfiles, sus direcciones remotas tal como están escritas y la fecha de revisión cuando la
+  descripción la trae en la forma generada.
+- **Lo desconocido nunca es «no bloqueado».** Una entrada que WPShield no puede comprobar, como `LocalSubnet`, se guarda y
+  se cuenta. Un firewall ilegible no guarda reglas, solo un motivo. Por encima de 200 reglas, 8.000 entradas o 160.000
+  caracteres de entradas, la foto queda `partial` y las reglas afectadas se marcan como truncadas: lo que dejan fuera es
+  desconocido. *(Subido a 5.000 reglas y 20.000 entradas por la enmienda 2 del ADR 0015.)*
+- **`wpshield host blocks`** lista las reglas, con `--all` para todas las entradas y `--live` para una lectura que no
+  escribe nada. Una regla limitada a algunos puertos lo dice: una dirección que cubre aún puede llegar a los demás.
+- **Sigue sin pasar por MCP (sección 8):** el analista no tiene herramienta para esto, y las reglas y sus direcciones no
+  salen del servidor.
+
+**Diferencias con la sección 5.**
+
+- **Solo reglas de entrada.** La lectura del firewall de `listening_ports` lee las reglas de entrada, así que una regla de
+  salida del operador no aparece, en lugar de aparecer como lo que es.
+- **Todavía sin fecha de primera vez.** Llega con la vista de impacto (sección 6), que la necesita. Hasta entonces, una
+  foto es la evidencia más antigua de una regla, y las fotos que no son la más reciente se guardan 7 días. Una regla
+  creada antes de que exista la vista de impacto queda fechada por la primera foto que vea esa vista, no por cuándo se
+  creó.
+- **`wpshield proposals` sigue leyendo el firewall en vivo** para marcar `blocked`, con la misma prueba de qué reglas son
+  del operador.
+
+**Lo siguiente, cada uno en su propio cambio.**
+
+1. **Nombres de regla que elige el operador**, además del grupo y el prefijo `WPShield`, que siempre cuentan. Es un ajuste
+   que usan las propuestas y este dato, para que la CLI y el escritorio no puedan discrepar.
+2. **Marcas dondequiera que aparezca una dirección:** Ataques, Web, Redes y Protección. Una marca nombra la regla y cuándo
+   se leyeron las reglas. Una lectura que falta, caducada, ilegible o truncada se muestra como tal, nunca como «no
+   bloqueada».
+3. **La vista de impacto** de la sección 6.
+
+## Enmienda 4 - las marcas, y lo que queda por hacer (2026-12-08, aceptada por Pedro Hernández)
+
+El segundo paso de la enmienda 3. El operador trabaja sus bloqueos con el 80/20 de la pestaña Redes: bloquea las pocas
+redes que concentran la mayoría de los intentos y vuelve a mirar. Una vez bloqueadas, siguen arriba en la lista y tapan
+lo que viene después.
+
+**Lo que se construye ahora.**
+
+- **Un índice, `OperatorBlockIndex`,** construido con la foto más reciente de `firewall_blocks`. Todas las vistas le
+  preguntan a él, así que dos vistas no pueden discrepar. Responde si una regla del operador cubre una dirección o una red
+  **entera** o **en parte**, nombra la regla y dice cuándo la regla se limita a algunos puertos. Una regla en todos los
+  puertos gana a una limitada a puertos, y una cobertura entera a una parcial.
+- **Una columna «Firewall»** en Ataques, Web, Redes, las direcciones de una red y Protección: *Bloqueada por ti*,
+  *Bloqueada en TCP 3389* o *Bloqueada en parte*, con el nombre de la regla, que se muestra como texto no confiable. Una
+  fila bloqueada entera en todos los puertos se ve atenuada.
+- **«Solo lo pendiente»**, una sola elección para las pestañas Ataques, Web y Redes, aparta las filas bloqueadas enteras en
+  todos los puertos y dice cuántas apartó. En Redes vuelve a numerar lo que queda. En Accesos y Web, su proporción y su
+  proporción acumulada pasan a ser proporciones de las redes que siguen en la lista. La lista es lo más alto del canal y
+  el total del canal incluye intentos sin dirección, así que son proporciones de la lista, nunca del canal, y la nota bajo
+  la tabla lo dice. La línea del 80 % marca entonces las redes que conviene bloquear después.
+- **Cada pie de vista dice la lectura:** cuántas reglas bloquean, cuántas entradas, cuántas no pudo comprobar WPShield y
+  cuándo se leyeron.
+
+**Lo desconocido sigue sin ser «no bloqueado».** Solo se apartan filas con una lectura completa y actual. Una lectura de
+más de tres ciclos del recolector (45 minutos), una `partial`, un firewall ilegible o la falta de foto dejan «Solo lo
+pendiente» apagado, y su descripción emergente dice por qué. Una lectura antigua o parcial sigue marcando lo que sabía, y
+una ventana abierta vuelve a juzgar su lectura en cada repintado. Una red cubierta solo en parte, o solo en algunos
+puertos, en un protocolo o en algunos perfiles del firewall, se marca y nunca se aparta: una parte de ella aún puede llegar
+al host. La foto no dice qué perfil está activo, así que una regla en algunos perfiles nunca se toma como cobertura.
+
+**Sin cambios.** Es evidencia. Nada de esto llega al motor de decisiones, a su lista de protegidas ni a
+`AddressProtection`, y nada cambia el firewall. El escritorio lee el almacén en solo lectura, como antes. El analista
+sigue sin herramienta para esto.
+
+## Enmienda 5 - nombres de regla que elige el operador (2026-12-08, aceptada por Pedro Hernández)
+
+El primer punto que la enmienda 3 dejó para un cambio propio. El grupo `WPShield` y un nombre que empieza por `WPShield`
+siguen contando siempre. Un operador cuyas reglas antiguas tienen otros nombres los pone en **`firewall.rule_names`**:
+hasta 20 entradas de 1 a 64 caracteres imprimibles, cada una coincide con una regla que se llama así o cuyo nombre empieza
+así, sin distinguir mayúsculas.
+
+- **Un ajuste, todos los lectores.** `wpshield proposals` marca `blocked` con él, la lectura de `firewall_blocks` del
+  recolector lo toma de los ajustes del almacén en cada lectura (en el hilo del bucle, el único que toca SQLite), y
+  `wpshield host --live` lo lee del almacén cuando puede y sigue sin él cuando no. La CLI y el escritorio no pueden
+  discrepar sobre de quién es una regla.
+- **Un nombre dice de quién es una regla, nunca qué hace.** Una regla que coincide se sigue leyendo por lo que es: una regla
+  que permite nunca es un bloqueo, una regla desactivada nunca cuenta y sus direcciones se comprueban como las de cualquier
+  otra.
+- Es un ajuste del catálogo con la auditoría de siempre: `NextUse`, validado, anotado en `settings_history` y editable como
+  lista en la ventana **Configuración** del escritorio.
+
+## Enmienda 6 - el analista sabe qué bloqueó el operador (2026-12-08, aceptada por Pedro Hernández)
+
+La enmienda 3 dejó `firewall_blocks` fuera de MCP (sección 8). Esta enmienda deja pasar una respuesta, y nada más: para
+cada dirección que ya devuelve una herramienta del analista, si las propias reglas del operador la bloquean. Lee
+`OperatorBlockIndex`, como el escritorio (enmienda 4).
+
+- `top_sources`, `web_top_sources`, `source_history` y `address_report` llevan un estado `firewall` para la dirección y
+  un estado `network_firewall` para su /24 o /64: `blocked`, `limited` (con los puertos, el protocolo o los perfiles), `partly`, `not_blocked` o `unknown`.
+  Cada respuesta lleva un `firewall_reading` con su estado, hora de lectura y conteos.
+- **Las reglas y sus listas de direcciones siguen sin salir del servidor.** Ninguna herramienta lista las reglas, y la
+  respuesta sobre un objetivo nunca incluye las demás entradas de la regla que lo cubre.
+- El nombre de la regla solo sale con `mcp.host_details`, como texto no confiable (ADR 0013, sección 5).
+- `not_blocked` solo se dice con una lectura completa y actual en la que se entendió cada entrada; si no, el estado es
+  `unknown`.
+
+La enmienda 7 del ADR 0010 recoge el lado del analista: lo que dice ahora la divulgación.
+
+## Enmienda 7 - ¿funcionan tus bloqueos? (2026-12-08, solicitada por Pedro Hernández)
+
+El operador bloqueó redes a mano y preguntó si las reglas funcionan. El almacén puede responder parte de eso, y solo esa
+parte: una dirección que una regla cierra hoy y que la evidencia volvió a ver después de que la regla la cubriera.
+
+- **Cubierta desde** sale de las lecturas guardadas de `firewall_blocks`: la lectura más antigua de una serie sin cortes
+  de lecturas completas, separadas por no más de tres ciclos, en la que una regla cerraba la dirección en todo
+  protocolo, puerto y perfil. Un hueco, una lectura parcial o truncada, o que la regla desaparezca y vuelva, cortan la
+  serie. Una serie que llega a la lectura más antigua guardada dice **al menos desde**.
+- Un intento cuenta solo entre la hora de cobertura y la lectura más reciente. Las filas por hora que cruzan la hora de
+  cobertura cuentan una vez, así que cada conteo es un mínimo. La lectura tiene un límite y toma primero las horas más
+  recientes; cuando se corta, una respuesta vacía dice que no prueba nada.
+- **Se juzgan:** solo reglas en todo protocolo, puerto y perfil. `auth_failures.port` es el puerto remoto, así que el
+  almacén no puede decir si un intento llegó a un puerto que cierra una regla limitada; esas reglas aparecen como no
+  juzgadas.
+- Quedan fuera las filas web con un motivo de protección (sitio detrás de un proxy, dirección propia, lista de
+  permitidos, rango privado): el firewall no vio la dirección registrada.
+- La redacción es **vista otra vez**, nunca «falló», y la salida nombra los motivos habituales: el firewall apagado en el
+  perfil activo, la regla cambiada entre lecturas, una pasarela o un proxy que entrega la dirección. **El silencio nunca
+  se ofrece como prueba**, y se avisa de un hueco en la evidencia del intervalo.
+- **Dónde:** `wpshield host blocks` y su `--json`, solo desde el almacén. Ninguna herramienta MCP, ninguna respuesta del
+  analista, aún ninguna vista del escritorio, ninguna tabla nueva y ninguna migración. Nada llega al motor de
+  decisiones, y WPShield sigue sin cambiar nunca el firewall.
+
+## Enmienda 8 - la lista de bloqueo web, una regla con interruptor (2026-12-10, aceptada por Pedro Hernández)
+
+El operador pidió bloquear ya a los atacantes web, con un interruptor fácil de encender y apagar. El bloqueo automático
+espera al aplicador de la ADR 0006 y a sus ensayos, y esos ensayos existen porque el aplicador añade filtros WFP propios
+de WPShield. Una regla del Firewall de Windows es lo que el operador ya hace a mano en el mismo servidor, así que la
+lista web usa una. Él eligió la forma manual: WPShield sigue sin ejecutar nunca un comando. Desde
+el [ADR 0015, enmienda 1](0015-bloquear-desde-el-escritorio.md), el escritorio también puede aplicar la lista tras una confirmación.
+
+**Quién entra en la lista.** Una dirección que envió, dentro de `proposals.web_days` (7), al menos
+`proposals.web_min_requests` (2, nunca menos) peticiones distintas, contadas por sitio y ruta normalizada, en las que
+coincidió una regla que puntúa 100 por sí sola. Son las reglas que rechazan una petición sin ayuda en el modo Block del
+gateway, las lo bastante estrechas para que la puntuación no pueda equivocarse (AGENTS.md): una petición de `.env` o
+`.git`, la configuración de IIS, almacenes de credenciales, copias de respaldo, el ejecutor de PHPUnit, un script dentro
+de `uploads` o de una carpeta de recursos. La puntuación se lee de cada coincidencia guardada, así que una regla que
+entre al catálogo con 100 cuenta sin una segunda lista.
+
+- **Nunca cuentan:** las reglas que observan con 30, las observaciones `WEB-OBS-*` (ADR 0011, enmienda 1: una
+  observación no decide nada, lo que también deja fuera de esta lista la fuerza bruta contra `wp-login.php` y
+  `xmlrpc.php` hasta medirla), los hallazgos de un sitio en `http.proxied_sites` y los de una dirección protegida.
+- **Peticiones distintas, no peticiones.** Un rastreador que sigue dos veces un enlace viejo envía una petición
+  distinta; un escáner que pide `/.env` a cada sitio envía una por sitio. Una dirección bloqueada en los puertos web
+  queda bloqueada para todos los sitios del servidor, así que una sola petición nunca basta.
+- **Rechazadas** como en la sección 3: la lista de permitidos, las direcciones del propio servidor, los rangos privados,
+  una dirección con una sesión de Escritorio remoto, y todo cuando no se puede leer la tabla de sesiones. En los puertos
+  web la comprobación de sesiones no evita ningún bloqueo propio; se queda porque un rechazo que dependa de qué regla se
+  pide es una cosa más que puede salir mal.
+- **Solo direcciones, nunca una red.** En los puertos web una /24 bloquea visitantes; la agrupación de la sección 2 no
+  se aplica.
+- **No es una decisión.** Se construye desde el historial, como toda propuesta; nada llega al motor de decisiones
+  (ADR 0011). *(Desde el
+  [ADR 0016](0016-bloqueo-automatico.md), etapa 1, el operador puede dejar que el escritorio abierto aplique la lista solo.
+  Sigue sin ser una decisión del motor.)*
+
+**Una regla.** `WPShield web`, grupo `WPShield`, de entrada, bloqueo, solo TCP 80 y 443, todos los perfiles, como mucho
+1.000 direcciones, primero las de más peticiones distintas. El firewall no documenta un límite; las herramientas que
+guardan listas de bloqueo en reglas las parten en mil. La lectura de `firewall_blocks` guarda 8.000 entradas y 160.000
+caracteres entre todas las reglas; una regla web llena ocupa 1.000 entradas y, si todas
+son IPv6, unos 75.000 caracteres, porque Windows devuelve cada una como un rango. Limitada a los puertos web, nunca puede cortar el Escritorio remoto, SMB ni SQL Server, y la
+preocupación de bloqueo propio de la sección 3 no aparece.
+
+**Los comandos, solo PowerShell.** `wpshield proposals --web --commands powershell` imprime:
+
+- **Aplicar:** una línea que crea la regla, encendida, la primera vez, y después rellena sus direcciones y le devuelve
+  la forma TCP 80 y 443, sin tocar nunca si está encendida. **Un bloqueo dura unos `proposals.web_days`:** una dirección
+  bloqueada ya no envía peticiones, así que sale de la lista ese tiempo después de bloquearse, en la siguiente
+  aplicación; si vuelve, dos peticiones distintas la ponen otra vez. La línea es larga, así que la salida dice que se
+  guarde en un archivo y se ejecute el archivo; una prueba analiza una línea de 1.000 direcciones con Windows
+  PowerShell 5.1 y busca cada parámetro que nombra. `netsh` no puede preguntar si una regla existe ni rellenarla sin borrarla, y
+  borrarla perdería el interruptor.
+- **El interruptor:** `Disable-NetFirewallRule -DisplayName 'WPShield web'` y `Enable-NetFirewallRule`, y la
+  eliminación, impresos como comentarios para que pegar toda la salida nunca lo mueva.
+- **Nunca una lista vacía.** Una regla de bloqueo sin dirección remota bloquea todas las direcciones; en los puertos web
+  eso tumba todos los sitios. Sin nada en la lista no se imprime la línea de aplicar, y el código rechaza una lista vacía
+  o cualquier cosa que no sea una dirección única canónica.
+
+**Lectura de vuelta.** `wpshield proposals --web` dice si la regla existe, si está encendida, cuántas direcciones tiene,
+si se cambió su forma y qué direcciones de la lista ya contiene. Una regla encendida sin dirección remota, con `*` o con
+`Any` bloquea todas las direcciones; eso se dice primero, con el comando que la apaga, y nunca se lee como que contiene
+la lista. Su nombre la hace del operador (sección 5), así que las
+marcas del escritorio la muestran limitada a TCP 80 y 443, y la enmienda 7 la lista como no juzgada. **Nunca es el
+bloqueo de una dirección que intenta inicios de sesión:** una propuesta de inicios de sesión cubierta solo por
+`WPShield web` sigue propuesta, porque el Escritorio remoto sigue abierto para ella.
+
+**Lo que no hace.** Corta los escáneres que vuelven. No puede parar la primera visita de una dirección nueva: el log de
+IIS llega con hasta un minuto de retraso, y la lista es tan reciente como la última vez que se aplicó: la
+aplica el operador o, si lo enciende, WPShield cada 15 minutos (ADR 0016). No ve
+una webshell manejada con peticiones que parecen normales (ADR 0011, enmienda 1). Parar una petición al llegar es
+trabajo del gateway.
+
+**Dónde:** `wpshield proposals --web`, con `--json` y `--commands powershell`. Ninguna herramienta MCP, como decidió la
+sección 8; aún ninguna vista del escritorio; ninguna tabla nueva y ninguna migración.
+
+## Enmienda 9 - la lista de bloqueo web en el escritorio y en el analista (2026-12-10, solicitada por Pedro Hernández)
+
+El operador pidió la vista web en el escritorio, y que el analista se mantenga al día con todo lo que WPShield añade.
+Esta enmienda reemplaza el "aún ninguna vista del escritorio" de la enmienda 8 y deja pasar la lista a tres respuestas
+del analista. No se añade ninguna herramienta MCP, así que la sección 8 sigue en pie; tampoco hay tabla nueva ni
+migración.
+
+**El escritorio.** La ventana de Ataques gana una pestaña **Bloqueo web**. Como la CLI, ejecuta `WebBlockQueries` a
+través de `ProposalsCommand.ReadWeb`, así que las dos no pueden discrepar.
+
+- **Un lector en vivo nuevo, bajo demanda.** Es la primera lectura en vivo que hace el escritorio del Firewall de
+  Windows y de las sesiones de Escritorio remoto del servidor, las mismas que hace `wpshield proposals --web`. Ocurre al
+  abrir la pestaña y al pulsar **Actualizar**, nunca con el ciclo de **En vivo**. Una prueba falla si la pestaña Web lee
+  alguna vez el firewall. No escribe nada en el almacén ni en el firewall. Las pruebas y las capturas pasan un firewall
+  y una protección sintéticos; solo la ventana real conecta los de verdad.
+- **Mismos estados, mismos rechazos.** El estado de la regla, el aviso en rojo cuando bloquea todas las direcciones, y
+  desconocido cuando no se pueden leer las reglas. La tabla tiene los estados y los motivos de rechazo de la CLI, los
+  motivos en el idioma del operador.
+- **Guardar script…** guarda el script que imprime la CLI, palabra por palabra salvo las líneas de cabecera que dicen cómo se guardó, en ASCII y con
+  marca de orden de bytes. Vuelve a leer la lista al guardar, así que una dirección que abrió una sesión desde que se
+  leyó la pestaña queda rechazada antes de escribir nada. Cuando la lista está vacía está desactivado: una sola
+  función, `WebBlockSet.Commands()`, decide por la CLI y por el escritorio.
+- **Aplicar ahora…** llegó después y es el único botón de aquí que cambia el firewall, tras una confirmación
+  ([ADR 0015, enmienda 1](0015-bloquear-desde-el-escritorio.md)). Su código está fuera del archivo de esta pestaña.
+- **Copiar: apagar / encender** pone el interruptor en el portapapeles. Nada se ejecuta: el código de la pestaña entra
+  con las fuentes de propuestas en el escaneo que prohíbe iniciar un proceso, y el archivo lo escribe `ScriptFile`, que
+  no hace otra cosa.
+
+**El analista.** El presupuesto de esquemas estrictos está lleno, así que la lista viaja en respuestas que el analista ya
+tiene:
+
+- `web_summary` lleva la lista en conteos: en lista, en lista y aún fuera de la regla, en observación, rechazadas por
+  motivo.
+- `web_top_sources` lleva el estado de cada dirección y si la regla la tiene.
+- `address_report` lleva la entrada completa de una dirección.
+
+**Solo desde el almacén.** El analista nunca provoca una lectura en vivo, así que:
+
+- **Los rechazos** salen de lo que sabe el almacén (la lista de permitidas, las direcciones especiales, los rangos
+  privados), como códigos. El recolector ya marca las direcciones propias del servidor que conocía al escribir la
+  petición, y esas nunca cuentan.
+- **La regla** sale de la instantánea `firewall_blocks`. "No creada" solo se dice con una lectura actual y completa;
+  `in_rule: no`, solo cuando todas las entradas de la regla se guardaron y se entendieron; todo lo demás es
+  desconocido.
+- **La nota lo dice:** la CLI y el escritorio rechazan además las direcciones propias de este servidor y cualquier
+  dirección con una sesión de Escritorio remoto, leídas en vivo, y pueden listar menos.
+- **Lo que nunca sale:** la lista de direcciones de la regla. Tampoco ningún comando: el analista nombra
+  `wpshield proposals --web` y nunca escribe el comando del firewall. La divulgación y el ADR 0010, enmienda 8, dicen
+  qué sale. Una pregunta guiada, **Lista de bloqueo web**, se la pide al analista.
+
+## Enmienda 10 - un sitio detrás de un proxy ahora nunca cuenta (2026-12-15, de la evaluación de diciembre)
+
+El log de un sitio detrás de una CDN o de un proxy muestra la dirección del proxy, y por eso existe
+`http.proxied_sites`. El sensor marca cada petición con lo que decía el ajuste al escribirla, y la lista leía solo esa
+marca. Un sitio añadido tarde conservaba sus peticiones anteriores durante toda la ventana de la lista,
+`proposals.web_days`, y un atacante que las hubiera enviado a través del proxy podía hacer que el proxy entrara en la
+lista: cada visitante que pasara por él perdería todos los sitios, y con la actualización automática del ADR 0016 nadie
+estaría mirando.
+
+- **La lista pregunta lo que es cierto ahora.** `WebEvidenceQueries.ProxiedNow` responde con todo sitio que el sensor
+  marca como detrás de un proxy y todo sitio nombrado en `http.proxied_sites`, leído al construir la lista, por nombre
+  como lo compara IIS. `WebBlockQueries` deja fuera esos sitios, y la confirmación que enciende la actualización
+  automática los muestra como que nunca cuentan, así que las dos no pueden discrepar. Un sitio que sale del ajuste
+  mantiene fuera sus peticiones marcadas, la dirección segura. Una dirección que entró en la lista solo por ese sitio
+  sale de la regla la próxima vez que se aplique la lista.
+- **Lo dice.** La pestaña, `wpshield proposals --web` y `web_block_list` (`sites_behind_a_proxy_left_out`) dicen
+  cuántos sitios quedaron fuera. Sin tabla, sin migración y sin ajuste nuevo: las filas guardadas conservan su marca.
+
 ## Revisar esta decisión
 
 - Tras el primer mes de propuestas en el servidor real: comparar lo propuesto con lo que el operador
@@ -339,5 +614,5 @@ La dirección del operador debe seguir en la lista de permitidos, que se comprue
 - Cuando el aplicador del ADR 0006 pase su validación.
 - Cuando la pestaña Redes muestre las redes que atacan tanto por inicios de sesión como por la web. Al
   aceptarlo, el operador pidió ver ambas cosas en una sola vista. Una red vista en las dos es una señal más
-  fuerte que cada una por separado, pero las propuestas se construyen solo sobre decisiones de inicios de
-  sesión (sección 2). Darle peso al lado web requiere una enmienda, y aun así nunca llega al motor (ADR 0011).
+  fuerte que cada una por separado. La enmienda 8 le da a la web su propia lista y su propia regla; pesar las
+  dos juntas sigue requiriendo una enmienda, y la web sigue sin llegar nunca al motor (ADR 0011).

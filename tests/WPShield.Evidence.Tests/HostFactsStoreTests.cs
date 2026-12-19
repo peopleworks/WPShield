@@ -28,7 +28,7 @@ public sealed class HostFactsStoreTests : IDisposable
     /// The schema-2 store exactly as the build before ADR 0013 wrote it (main at d5555b5, <c>EvidenceStore.Migrate</c>).
     /// Frozen here on purpose: a store on a real host holds a Monitor week written by that code.
     /// </summary>
-    private const string SchemaTwo = """
+    internal const string SchemaTwo = """
         PRAGMA auto_vacuum = INCREMENTAL;
         PRAGMA journal_mode = WAL;
         CREATE TABLE auth_failures(id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, channel TEXT NOT NULL, record_id INTEGER NOT NULL,
@@ -105,7 +105,7 @@ public sealed class HostFactsStoreTests : IDisposable
 
         using (var store = EvidenceStore.OpenForWriting(DbPath))
         {
-            Assert.Equal(3, store.Scalar<long>("PRAGMA user_version;"));
+            Assert.Equal(EvidenceStore.SchemaVersion, store.Scalar<long>("PRAGMA user_version;"));
             foreach (var table in new[] { "auth_failures", "hourly_sources", "decisions", "coverage", "collector_state", "settings", "web_findings", "web_hourly_sites", "web_sites" })
                 Assert.Equal(1, store.Scalar<long>($"SELECT COUNT(*) FROM {table};"));
             Assert.Equal(0, store.Scalar<long>("SELECT COUNT(*) FROM host_snapshots;"));

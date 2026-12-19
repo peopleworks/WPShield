@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using WPShield.Cli.Analyst;
+using WPShield.Cli.Host;
 using WPShield.Evidence;
 using WPShield.Evidence.Decisions;
 
@@ -18,7 +19,7 @@ internal static class Screenshots
     private const int Height = 900;
     private const int Dpi = 96;
     private static readonly string[] Languages = ["en", "es"];
-    private static readonly string[] Views = ["command-center", "attacks", "web", "protection", "settings", "audit-references", "analyst"];
+    private static readonly string[] Views = ["command-center", "attacks", "block", "web", "web-sites", "web-routes", "web-block", "web-apply", "web-automatic", "web-task", "protection", "settings", "audit-references", "analyst"];
     private static readonly TimeProvider Clock = new DemoClock();
 
     internal static readonly IReadOnlyList<string> Filenames =
@@ -34,6 +35,7 @@ internal static class Screenshots
             string Output(string view) => workspace.FilePath($"{view}-{language}.png");
 
             var settings = new DemoSettings(store);
+            var automatic = new WebAutomaticSwitch(store, () => true, () => @"WPSHIELD-LAB\operator");
             var center = new CommandCenterView(spanish, new CommandCenterStore(store, () => true).Read, Clock.GetUtcNow);
             await Capture(new ListenerWindow(spanish, center), Output("command-center"), async () =>
             {
@@ -42,13 +44,22 @@ internal static class Screenshots
             });
 
             AttacksWindow Attacks() => new(spanish, DemoData.RecentLogons, (_, _) => new NoWatch(),
-                new EvidenceAttackStore(store, () => true), settings, new EvidenceWebStore(store, () => true, Clock.GetUtcNow), Clock);
+                new EvidenceAttackStore(store, () => true), settings, new EvidenceWebStore(store, () => true, Clock.GetUtcNow,
+                    () => (DemoData.FirewallRules, null), DemoData.Protection), Clock, blocker: DemoFirewall.Blocker(Clock), automatic: automatic);
             var attacks = Attacks();
             await Capture(attacks, Output("attacks"), async () =>
             {
                 await attacks.LoadAsync();
                 RequireContent(attacks.Rows.HasItems, "Attacks");
             });
+            // What the right-click opens: one address ready, one refused because its network is blocked already.
+            var confirmation = new BlockWindow(spanish, DemoFirewall.Blocker(Clock),
+                [.. new[] { "203.0.113.22", "198.51.100.41" }.Select(address => new BlockRequest(address, Logons: 412, First: DemoData.Now.AddDays(-6), Last: DemoData.Now.AddMinutes(-9)))], removing: false);
+            await Capture(confirmation, Output("block"), async () =>
+            {
+                await confirmation.LoadAsync();
+                RequireContent(confirmation.Confirm.IsEnabled, "Block");
+            }, 640, 420);
             var web = Attacks();
             await Capture(web, Output("web"), async () =>
             {
@@ -57,6 +68,66 @@ internal static class Screenshots
                 await web.LoadWebAsync();
                 RequireContent(web.WebRows.HasItems, "Web");
             });
+            var sites = Attacks();
+            await Capture(sites, Output("web-sites"), async () =>
+            {
+                await sites.LoadAsync();
+                sites.OpenWebView();
+                sites.WebSitesMode.IsChecked = true;
+                await sites.LoadWebAsync();
+                RequireContent(sites.SiteRows.HasItems, "Attacks by site");
+            });
+            var failing = Attacks();
+            await Capture(failing, Output("web-routes"), async () =>
+            {
+                await failing.LoadAsync();
+                failing.OpenWebView();
+                failing.WebRoutesMode.IsChecked = true;
+                await failing.LoadWebAsync();
+                RequireContent(failing.RouteRows.HasItems, "Failing routes");
+            });
+            var block = Attacks();
+            await Capture(block, Output("web-block"), async () =>
+            {
+                await block.LoadAsync();
+                block.OpenWebBlockView();
+                await block.LoadWebBlockAsync();
+                RequireContent(block.WebBlockRows.HasItems, "Web block list");
+            });
+            // What Apply now opens: addresses that enter, and one blocked long enough ago to leave.
+            WebRuleWindow Apply() => new(spanish, DemoFirewall.Blocker(Clock), new EvidenceWebStore(store, () => true, Clock.GetUtcNow,
+                () => (DemoData.FirewallRules, null), DemoData.Protection).ReadBlockList, automatic);
+            var apply = Apply();
+            await Capture(apply, Output("web-apply"), async () =>
+            {
+                await apply.LoadAsync();
+                RequireContent(apply.Confirm.IsEnabled && apply.Changes.Items.Count == 3, "Apply the web block list");
+            }, 640, 640);
+            // The same window with the automatic refresh ticked: the sites and what to check come first. Nothing is stored.
+            var refresh = Apply();
+            await Capture(refresh, Output("web-automatic"), async () =>
+            {
+                await refresh.LoadAsync();
+                refresh.AutomaticChoice.IsChecked = true;
+                RequireContent(refresh.Confirm.IsEnabled && refresh.Changes.Items.Count > 3 && !automatic.IsOn(), "Turn the automatic refresh on");
+            }, 640, 760);
+            // Once it is on: the line that creates the scheduled task, over a program only administrators can change (ADR 0016,
+            // amendment 1). The switch lives in a store of its own, so no other view sees it on; the task is read from nowhere.
+            var onPath = workspace.FilePath($"web-task-{language}.db");
+            using (EvidenceStore.OpenForWriting(onPath))
+            {
+            }
+            var on = new WebAutomaticSwitch(onPath, () => true, () => @"WPSHIELD-LAB\operator");
+            on.Turn(true);
+            const string Program = @"C:\Program Files\WPShield Desktop\WPShield.Desktop.exe";
+            var task = new WebRuleWindow(spanish, DemoFirewall.Blocker(Clock), new EvidenceWebStore(store, () => true, Clock.GetUtcNow,
+                () => (DemoData.FirewallRules, null), DemoData.Protection).ReadBlockList, on,
+                () => new(Program, new(WebRefreshTaskText.SafeFolder), new(TaskFound.Missing)));
+            await Capture(task, Output("web-task"), async () =>
+            {
+                await task.LoadAsync();
+                RequireContent(task.TaskCommandRow.Visibility == Visibility.Visible && task.TaskCommand.Text == WebRefreshTask.Create(Program), "Scheduled task");
+            }, 640, 760);
 
             var protection = new ProtectionWindow(spanish, new EvidenceProtectionStore(store, () => true),
                 () => new ServiceReading(ServiceState.Running), () => { }, () => { }, Clock);
@@ -95,7 +166,7 @@ internal static class Screenshots
         }
     }
 
-    private static async Task Capture(Window window, string path, Func<Task> load)
+    private static async Task Capture(Window window, string path, Func<Task> load, int width = Width, int height = Height)
     {
         // Render the root visual only. A transparent, non-activating window gives WPF its normal
         // Loaded events and templates without capturing any pixels or chrome from the desktop.
@@ -105,17 +176,20 @@ internal static class Screenshots
         {
             Child = content,
             Background = window.Background,
-            Width = Width,
-            Height = Height,
+            Width = width,
+            Height = height,
             Language = XmlLanguage.GetLanguage(CultureInfo.CurrentUICulture.Name)
         };
         TextOptions.SetTextRenderingMode(surface, TextRenderingMode.Grayscale);
         // A canvas keeps the surface at design size on smaller monitors without detaching WPF templates.
-        var host = new Canvas();
+        // It is not hit-testable: the window is shown, if transparently, so wherever the pointer happens to
+        // rest would otherwise draw a hover border or a highlighted row into the capture.
+        var host = new Canvas { IsHitTestVisible = false };
         host.Children.Add(surface);
         window.Content = host;
-        window.Width = Width;
-        window.Height = Height;
+        window.SizeToContent = SizeToContent.Manual;
+        window.Width = width;
+        window.Height = height;
         window.WindowStyle = WindowStyle.None;
         window.ResizeMode = ResizeMode.NoResize;
         window.ShowActivated = false;
@@ -126,7 +200,7 @@ internal static class Screenshots
             window.Show();
             await load();
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            var bitmap = new RenderTargetBitmap(Width, Height, Dpi, Dpi, PixelFormats.Pbgra32);
+            var bitmap = new RenderTargetBitmap(width, height, Dpi, Dpi, PixelFormats.Pbgra32);
             bitmap.Render(surface);
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(new FormatConvertedBitmap(bitmap, PixelFormats.Bgr24, null, 0)));

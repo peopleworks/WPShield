@@ -129,6 +129,32 @@ public sealed class RemoteDesktopLogonLogTests
         Assert.Null(Read(Oldest(Started)).Problem);
     }
 
+    /// <summary>
+    /// Too short for "since Windows started" can still answer "since last week" (ADR 0016): from where it begins, it is whole.
+    /// </summary>
+    [Fact]
+    public void ALogThatIsTooShortStillAnswersForTheTimeItHolds()
+    {
+        var begins = Started.AddDays(30);
+        var later = TimeSpan.FromDays(31).TotalMinutes;
+        var logons = Read(Source(Record(21, 3, later, "198.51.100.8"), Record(21, 1, later, "LOCAL"), Record(24, 2, later)) with { Oldest = () => begins });
+
+        Assert.Null(logons.LoggedOn);
+        Assert.Equal("log-too-short", logons.Problem);
+        Assert.Equal([IPAddress.Parse("198.51.100.8")], logons.LoggedOnSince(begins));
+        Assert.Equal([IPAddress.Parse("198.51.100.8")], logons.LoggedOnSince(begins.AddDays(1)));
+        Assert.Null(logons.LoggedOnSince(begins.AddSeconds(-1)));
+
+        // Somebody arrived and Windows did not say from where: it could be any address, so there is no answer.
+        var unplaced = Read(Source(Record(25, 3, later, "not-an-address")) with { Oldest = () => begins });
+        Assert.Null(unplaced.LoggedOnSince(begins));
+        Assert.Null(Read(Source(Record(21, 2, 10, "203.0.113.7")) with { Oldest = () => null }).LoggedOnSince(begins));
+
+        // A whole log answers for any time.
+        Assert.Equal([Operator], Read(Source(Record(21, 2, 10, "203.0.113.7"))).LoggedOnSince(Started.AddYears(-1)));
+        Assert.Null(RemoteDesktopLogons.Unusable("log-disabled").LoggedOnSince(begins));
+    }
+
     /// <summary>A record can roll off while the log is read, so where it starts is asked afterwards.</summary>
     [Fact]
     public void WhereTheLogStartsIsAskedAfterItsRecordsAreRead()

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using WPShield.Analyst;
 using WPShield.Cli;
 
 namespace WPShield.Desktop;
@@ -37,6 +38,10 @@ public partial class ListenerWindow : Window
         HomeButton.Content = L("Command center", "Centro de mando");
         ListenersButton.Content = L("Local ports", "Puertos locales");
         Home.OpenTile = OpenCommandTile;
+        Home.OpenDaily = () => AnalystWindow.Open(this, spanish, guide: AnalystQuestions.DailyId);
+        Home.OpenWeb = () => ShowAttacks(web: true);
+        Home.OpenWebBlock = () => ShowAttacks(web: true, webBlock: true);
+        Home.WebRefresh = static () => (Application.Current as App)?.Refresher?.Last;
         Title = "WPShield | " + HomeButton.Content;
         Heading.Text = L("Local ports", "Puertos locales");
         SourceLabel.Text = L("Network monitor  /  Windows", "Monitor de red  /  Windows");
@@ -60,6 +65,8 @@ public partial class ListenerWindow : Window
             L("Family", "Familia"), L("Port name", "Nombre de puerto"), L("Process · PID", "Proceso · PID")];
         for (int i = 0; i < headers.Length; i++) Rows.Columns[i].Header = headers[i];
         GridTable.Attach(Rows, "listeners", spanish, Search);
+        AnalystMenu.AttachGuide(Rows, L("Analyze exposure with AI…", "Analizar la exposición con IA…"),
+            () => AnalystWindow.Open(this, spanish, guide: "host-health"));
         timer.Tick += OnRefresh;
         initialized = true;
     }
@@ -103,10 +110,11 @@ public partial class ListenerWindow : Window
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         // "Reopen as administrator" in the attacks, settings and protection views relaunches with
-        // --attacks, --web, --settings or --protection to land there again.
+        // --attacks, --web, --web-block, --settings or --protection to land there again.
         var args = Environment.GetCommandLineArgs();
         if (args.Contains("--protection")) OpenProtection(this, e);
-        if (args.Contains("--web")) ShowAttacks(web: true);
+        if (args.Contains("--web-block")) ShowAttacks(web: true, webBlock: true);
+        else if (args.Contains("--web")) ShowAttacks(web: true);
         else if (args.Contains("--attacks")) OpenAttacks(this, e);
         if (args.Contains("--settings")) OpenSettings(this, e);
     }
@@ -163,7 +171,7 @@ public partial class ListenerWindow : Window
 
     private void OpenAnalyst(object sender, RoutedEventArgs e) => AnalystWindow.Open(this, spanish);
 
-    private void ShowAttacks(bool web)
+    private void ShowAttacks(bool web, bool webBlock = false)
     {
         if (attacksWindow is null)
         {
@@ -176,7 +184,8 @@ public partial class ListenerWindow : Window
             if (attacksWindow.WindowState == WindowState.Minimized) attacksWindow.WindowState = WindowState.Normal;
             attacksWindow.Activate();
         }
-        if (web) attacksWindow.OpenWebView();
+        if (webBlock) attacksWindow.OpenWebBlockView();
+        else if (web) attacksWindow.OpenWebView();
         else attacksWindow.OpenAttacksView();
     }
 

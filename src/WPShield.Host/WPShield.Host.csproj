@@ -6,5 +6,7 @@
     <InternalsVisibleTo Include="wpshield" />
     <InternalsVisibleTo Include="WPShield.Cli.Tests" />
     <InternalsVisibleTo Include="WPShield.Desktop" />
+    <InternalsVisibleTo Include="WPShield.Desktop.Tests" />
+    <InternalsVisibleTo Include="WPShield.Desktop.Demo" />
   </ItemGroup>
 </Project>

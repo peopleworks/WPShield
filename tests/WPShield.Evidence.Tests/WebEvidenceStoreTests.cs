@@ -150,11 +150,28 @@ public sealed class WebEvidenceStoreTests : IDisposable
 
         var counts = queries.RuleCounts(Now.AddHours(-2), Now).ToDictionary(c => c.Id);
         Assert.Equal(2, counts["WP-PATH-001"].Requests);
+        Assert.Equal(2, counts["WEB-OBS-001"].Requests);
         Assert.Equal(3, counts["WEB-OBS-002"].Requests);
         Assert.Equal(4, counts["WEB-OBS-003"].Requests);
 
         Assert.Equal(1234, writer.Position(4, "U_EX261125.LOG")!.Offset);
         Assert.Null(writer.Position(4, "u_ex261126.log"));
+    }
+
+    /// <summary>The summary and the list by ID answer the same question, so they give the same number.</summary>
+    [Fact]
+    public void ObservationsAddUpToTheSummaryWhenMostOfTheirRowsWereNotKept()
+    {
+        using var store = EvidenceStore.OpenForWriting(DbPath);
+        var hour = new DateTimeOffset(2026, 11, 25, 11, 0, 0, TimeSpan.Zero);
+        new WebEvidenceWriter(store).Write(new WebBatch([Finding(-30)],
+            [new WebSiteCounts(4, hour, 300, 0, 0, 260, 24, 0, 0, 5000)],
+            [Source("203.0.113.7") with { Observations = 24 }], []));
+        var queries = new WebEvidenceQueries(store);
+
+        Assert.Equal(24, queries.Summary(Now.AddHours(-2), Now).Observations);
+        Assert.Equal(24, queries.RuleCounts(Now.AddHours(-2), Now).Single(c => c.Id == "WEB-OBS-001").Requests);
+        Assert.Equal(24, queries.RuleCounts(Now.AddHours(-2), Now, 4, "203.0.113.7").Single(c => c.Id == "WEB-OBS-001").Requests);
     }
 
     [Fact]

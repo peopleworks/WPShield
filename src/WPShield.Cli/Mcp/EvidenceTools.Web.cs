@@ -29,7 +29,7 @@ internal sealed partial class EvidenceTools
     private static readonly string[] WebRangeNames = ["1h", "6h", "24h", "7d", "30d"];
 
     private const string WebEvidenceOnly =
-        "Web evidence is evidence only (ADR 0011): nothing is decided or blocked from it.";
+        "Web evidence never reaches the decision engine (ADR 0011). The one thing built from it that can block is the operator's web block list, web_block_list.";
 
     private const string WebHours =
         "Requests are counted per site and whole hour, so request totals cover counted_hours, which can start before the range and end after it. Findings are stored per request and counted exactly.";
@@ -38,13 +38,31 @@ internal sealed partial class EvidenceTools
         "observations counts WEB-OBS-001: a .php file that answered 2xx and is not a WordPress entry point, which is how a webshell answers. wp_login_posts is WEB-OBS-002 and xmlrpc_posts WEB-OBS-003. Observations are evidence only and carry no score.";
 
     private const string SiteDetailWithheld =
-        "Site names, request paths, user agents and remedies are withheld: the operator has not enabled mcp.detailed_records. Site IDs, counts and rule and observation IDs are complete.";
+        "Site names, request paths, failing routes, user agents and remedies are withheld: the operator has not enabled mcp.detailed_records. Site IDs, counts and rule and observation IDs are complete.";
+
+    /// <summary>The most sites one answer ranks: the first <see cref="DefaultLimit"/>, and any other with an observation.</summary>
+    private const int MaxSitesListed = 30;
+    private const int RulesPerSite = 6;
+    private const int RoutesPerAnswer = 10;
+    private const int CodesPerAnswer = 15;
+
+    private const string AttackedSitesNote =
+        "attacked_sites counts signals: findings plus POSTs to wp-login.php and xmlrpc.php, protected addresses included and also counted apart. observations are not signals; a site that has only observations is listed after the attacked ones, because a stray .php file answered there. A site whose coverage is partial has a minimum, and a site whose log was not read is missing here, not quiet: coverage.sites says which. behind_proxy means every address in its log is the proxy's, so the attackers of that site are not known. Volume is not danger: in rules, score is the rule's own and answered_2xx is how many of its requests the site answered.";
+
+    private const string AnsweredFilesNote =
+        "php_files_that_answered lists each stray .php file that answered 2xx (WEB-OBS-001), the latest first, one entry per site and path. It is how a webshell answers and also how some plugins do, so it says which file to look at, never that the site is compromised.";
+
+    private const string FailingRoutesNote =
+        "answered splits the requests by status. not_broken_down were counted by an earlier version without status codes: they are in no other number there, and are unknown, never zero. error_codes is every 4xx and 5xx as IIS logs it, status.substatus; meaning is Microsoft's, and null means none is known. failing_routes are the routes answered 5xx and 4xx most: at_least is a minimum, because each hour keeps only its busiest, and other_server_errors and other_client_errors are the rest. In a route {n} stands for a number and {id} for any other identifier. An error that HTTP.sys answers itself, such as some 503s, is not in the IIS log, so no failing route never proves that a site did not fail.";
+
+    private const string UnstoredNote =
+        "counted_only: findings and observations that were counted with no row of their own, because one address flooded a site within an hour or the rows were pruned. Counts per rule are then minimums, and the IIS log of that hour is where the paths are.";
 
     private const string NoSiteKnown =
         "The IIS log sensor has not run against this store: it knows no site. That is no data, not zero requests.";
 
     private const string KeptAddresses =
-        "An address is kept per hour only when a rule or an observation flagged it, or it sent more than 50 client errors to one site; an ordinary visitor leaves only counts, so an address missing here may still have sent requests.";
+        "An address is kept per hour only when a rule or an observation flagged it, or it sent more than 50 client errors to one site; an ordinary visitor leaves counts and, for a request that failed, its route without the address, so an address missing here may still have sent requests.";
 
     public ToolAnswer WebSummary(string? range = null, int? site = null) => Guard("web_summary", () =>
     {
@@ -55,7 +73,7 @@ internal sealed partial class EvidenceTools
             var web = new WebEvidenceQueries(store);
             var sites = web.Sites();
             var siteId = KnownSite(sites, site);
-            body["coverage"] = WebCoverage(web, sites, period, siteId);
+            body["coverage"] = WebCoverage(web, WebSiteWatch.From(store, Now), sites, period, siteId);
             var summary = web.Summary(period.From, period.To, siteId);
             var rules = web.RuleCounts(period.From, period.To, siteId);
             body["detail"] = DetailStatement(summary.FindingsFrom is null);
@@ -75,10 +93,36 @@ internal sealed partial class EvidenceTools
                 ["addresses_never_counted_against"] = summary.ProtectedSources,
                 ["findings_pruned_before"] = summary.FindingsFrom is { } pruned ? Iso(pruned) : null,
                 ["rules_and_observations"] = RulesNode(rules),
-                ["truncated"] = rules.Count > MaxLimit
+                ["truncated"] = rules.Count > MaxLimit,
+                ["web_block_list"] = WebBlockSummary(ReadWebBlock(store, Blocks(store)))
             };
             WebNotes(notes, sites);
+            if (siteId is null)
+            {
+                body["result"]!["attacked_sites"] = AttackedSites(web, period);
+                notes.Add(AttackedSitesNote);
+            }
+            var files = web.AnsweredFiles(period.From, period.To, siteId, DefaultLimit + 1);
+            if (files.Count > 0)
+            {
+                body["result"]!["php_files_that_answered"] = new JsonObject
+                {
+                    ["files"] = new JsonArray(files.Take(DefaultLimit).Select(f => (JsonNode)AnsweredFileNode(f, sites)).ToArray()),
+                    ["truncated"] = files.Count > DefaultLimit,
+                    ["paths_withheld"] = !access.DetailedRecords
+                };
+                notes.Add(AnsweredFilesNote);
+            }
+            var unstored = web.Unstored(period.From, period.To, siteId);
+            if (unstored is not { Findings: 0, Observations: 0 })
+            {
+                body["result"]!["counted_only"] = new JsonObject { ["findings"] = unstored.Findings, ["observations"] = unstored.Observations };
+                notes.Add(UnstoredNote);
+            }
+            AddFailing(body["result"]!, web, period, siteId);
+            notes.Add(FailingRoutesNote);
             notes.Add(WebObservations);
+            notes.Add(WebBlockNote);
             if (summary.FindingsFrom is not null)
                 notes.Add("Findings before findings_pruned_before were pruned from the store; the hourly counts remain.");
         });
@@ -95,10 +139,13 @@ internal sealed partial class EvidenceTools
                 var web = new WebEvidenceQueries(store);
                 var sites = web.Sites();
                 var siteId = KnownSite(sites, site);
-                body["coverage"] = WebCoverage(web, sites, period, siteId);
+                body["coverage"] = WebCoverage(web, WebSiteWatch.From(store, Now), sites, period, siteId);
                 var summary = web.Summary(period.From, period.To, siteId);
                 var sources = web.TopSources(period.From, period.To, siteId, limit + 1);
                 var labels = Labels(store);
+                var blocks = Blocks(store);
+                AddFirewallReading(body, notes, blocks);
+                var webBlock = ReadWebBlock(store, blocks);
                 body["result"] = new JsonObject
                 {
                     ["site_id"] = siteId,
@@ -119,12 +166,17 @@ internal sealed partial class EvidenceTools
                         ["first"] = Iso(s.First),
                         ["last"] = Iso(s.Last),
                         ["network"] = Address(s.Network),
-                        ["other_sources_in_network"] = s.Neighbors
+                        ["other_sources_in_network"] = s.Neighbors,
+                        ["firewall"] = FirewallMark(blocks, s.Address),
+                        ["network_firewall"] = FirewallMark(blocks, s.Network),
+                        ["web_block_list"] = WebBlockMark(webBlock, s.Address, whole: false)
                     }).ToArray()),
-                    ["truncated"] = sources.Count > limit
+                    ["truncated"] = sources.Count > limit,
+                    ["web_block_list"] = WebBlockWindow(webBlock)
                 };
                 WebNotes(notes, sites);
                 notes.Add(KeptAddresses);
+                notes.Add(WebBlockNote);
                 notes.Add("Addresses the evidence never counts against (this host, the allow-list, private ranges, proxied sites) are not listed; addresses_never_counted_against counts them.");
             });
         });
@@ -141,7 +193,7 @@ internal sealed partial class EvidenceTools
                 var web = new WebEvidenceQueries(store);
                 var sites = web.Sites();
                 var siteId = KnownSite(sites, site);
-                body["coverage"] = WebCoverage(web, sites, period, siteId);
+                body["coverage"] = WebCoverage(web, WebSiteWatch.From(store, Now), sites, period, siteId);
                 var found = web.Findings(period.From, period.To, siteId, canonical, limit + 1);
                 var pruned = web.Summary(period.From, period.To, siteId).FindingsFrom;
                 body["detail"] = DetailStatement(pruned is null);
@@ -170,8 +222,8 @@ internal sealed partial class EvidenceTools
             var queries = new EvidenceQueries(store);
             var web = new WebEvidenceQueries(store);
             var allowed = access.DetailedRecords;
-            body["coverage"] = CoverageStatement(queries.Coverage(period.From, period.To), period,
-                [EvidenceWriter.RawSource, WebEvidenceWriter.SensorSource]);
+            body["coverage"] = WithSqlAuditing(store, CoverageStatement(queries.Coverage(period.From, period.To), period,
+                [EvidenceWriter.RawSource, EvidenceWriter.SqlServerSource, WebEvidenceWriter.SensorSource]));
 
             var history = queries.SourceHistory(canonical, period.From, period.To, recent: 0);
             var attempts = history.Timeline.Sum(b => b.Attempts);
@@ -209,7 +261,9 @@ internal sealed partial class EvidenceTools
                 ["never_counted_against"] = ProtectionNode(kept?.Protection),
                 ["rules_and_observations"] = RulesNode(web.RuleCounts(period.From, period.To, null, canonical)),
                 ["recent_findings"] = new JsonArray(findings.Take(DefaultLimit).Select(f => (JsonNode)FindingNode(f, sites)).ToArray()),
-                ["truncated"] = findings.Count > DefaultLimit
+                ["truncated"] = findings.Count > DefaultLimit,
+                // Only of an address the evidence keeps, and only its errors: where it got an answer is in its findings or nowhere.
+                ["failing_routes"] = new JsonArray(web.AddressRoutes(period.From, period.To, canonical, limit: RoutesPerAnswer).Select(r => (JsonNode)RouteNode(r)).ToArray())
             };
 
             var decisions = queries.DecisionsAbout(canonical, period.From, period.To, DefaultLimit + 1);
@@ -219,12 +273,19 @@ internal sealed partial class EvidenceTools
             var single = AddressRanges.Single(IPAddress.Parse(canonical));
             var allowEntry = options.Allow.Where(n => AddressRanges.Overlaps(n, single)).Select(n => (IPNetwork?)n).FirstOrDefault();
             var privateRange = AddressRanges.PrivateRangeOf(single);
+            var blocks = Blocks(store);
+            AddFirewallReading(body, notes, blocks);
+            var webBlock = ReadWebBlock(store, blocks);
+            var webBlockNode = WebBlockWindow(webBlock);
+            webBlockNode["this_address"] = WebBlockMark(webBlock, canonical, whole: true);
 
             body["result"] = new JsonObject
             {
                 ["address"] = canonical,
                 ["network"] = EvidenceQueries.Network(canonical),
                 ["label"] = Labels(store).Find(canonical),
+                ["firewall"] = FirewallMark(blocks, canonical),
+                ["network_firewall"] = FirewallMark(blocks, EvidenceQueries.Network(canonical)),
                 ["seen_in_range"] = new JsonObject
                 {
                     ["failed_logons"] = attempts > 0,
@@ -243,7 +304,8 @@ internal sealed partial class EvidenceTools
                 ["decisions"] = new JsonArray(decisions.Take(DefaultLimit).Select(d => (JsonNode)DecisionNode(d)).ToArray()),
                 ["decisions_truncated"] = decisions.Count > DefaultLimit,
                 ["failed_logons"] = logons,
-                ["web"] = webNode
+                ["web"] = webNode,
+                ["web_block_list"] = webBlockNode
             };
             body["detail"] = DetailStatement(history.Detailed);
 
@@ -251,6 +313,7 @@ internal sealed partial class EvidenceTools
             notes.Add("decisions is an audit trail about the address and its /24 or /64, not the current state. decision_in_force is what the engine holds now, and is null whenever decisions_in_force_known is false because the collector is not recording.");
             notes.Add("engine_protection is what the decision engine reads from the store (ADR 0009, section 4). Whether the address is one of this host's own is decided by the collector, and web evidence records it under never_counted_against.");
             notes.Add(WebEvidenceOnly);
+            notes.Add(WebBlockNote);
             if (!allowed) notes.Add(WithheldBySetting);
             if (!allowed) notes.Add(SiteDetailWithheld);
             if (!history.Detailed) notes.Add(PrunedFromStore);
@@ -291,31 +354,48 @@ internal sealed partial class EvidenceTools
     }
 
     /// <summary>Coverage first: the sensor's intervals (or one site's) and every site the sensor knows, with its state.</summary>
-    private JsonObject WebCoverage(WebEvidenceQueries web, IReadOnlyList<WebSiteCoverage> sites, TimeRange period, long? siteId)
+    private JsonObject WebCoverage(WebEvidenceQueries web, WebSiteWatch watch, IReadOnlyList<WebSiteCoverage> sites, TimeRange period, long? siteId)
     {
         var source = siteId is { } id ? WebEvidenceWriter.SiteSource(id) : WebEvidenceWriter.SensorSource;
         var coverage = CoverageStatement(web.Coverage(period.From, period.To), period, [source]);
-        var read = sites.Count(s => s.Status == "collected");
-        var ignored = sites.Count(s => s.Status == "ignored");
         IReadOnlyList<WebSiteCoverage> listed = siteId is null ? sites : [.. sites.Where(s => s.SiteId == siteId)];
         coverage["sites"] = new JsonObject
         {
             ["known"] = sites.Count,
-            ["read"] = read,
-            ["not_read"] = sites.Count - read - ignored,
-            ["ignored_no_http_binding"] = ignored,
-            ["sites"] = new JsonArray(listed.Take(MaxLimit).Select(s => (JsonNode)SiteNode(s)).ToArray()),
+            // Unknown is never none: without a current reading there is no count of sites not read.
+            ["not_read_is_known"] = watch.Known,
+            ["why_unknown"] = watch.Unknown is null ? null : Code(watch.Unknown),
+            ["read"] = watch.Known ? watch.Read : null,
+            ["not_read"] = watch.Known ? watch.NeedYou.Count : null,
+            ["not_read_on_purpose"] = watch.OnPurpose,
+            ["no_requests_yet"] = watch.Count(WebSiteReading.NoRequestsYet),
+            ["ignored_no_http_binding"] = watch.Count(WebSiteReading.NoHttp),
+            ["no_longer_in_iis"] = watch.Count(WebSiteReading.Removed),
+            ["sites"] = new JsonArray(listed.Take(MaxLimit).Select(s => (JsonNode)SiteNode(s, SiteState(watch, s.SiteId))).ToArray()),
             ["truncated"] = listed.Count > MaxLimit
         };
         return coverage;
     }
 
-    private JsonObject SiteNode(WebSiteCoverage site)
+    /// <summary>One site's state in the words every web answer uses.</summary>
+    private static string SiteState(WebSiteWatch watch, long siteId) => watch.Sites.FirstOrDefault(s => s.Site.SiteId == siteId) switch
+    {
+        null => "not-known-to-the-web-sensor",
+        { Reading: WebSiteReading.Read } => "read",
+        { Reading: WebSiteReading.NotRead, OnPurpose: true } => "not-read-on-purpose",
+        { Reading: WebSiteReading.NotRead } => "not-read",
+        { Reading: WebSiteReading.NoRequestsYet } => "no-requests-yet",
+        { Reading: WebSiteReading.Starting } => "not-tried-yet",
+        { Reading: WebSiteReading.NoHttp } => "ignored",
+        _ => "no-longer-in-iis"
+    };
+
+    private JsonObject SiteNode(WebSiteCoverage site, string state)
     {
         var node = new JsonObject
         {
             ["site_id"] = site.SiteId,
-            ["state"] = site.Status == "collected" ? "read" : site.Status == "ignored" ? "ignored" : "not-read",
+            ["state"] = state,
             ["status"] = Code(site.Status),
             ["reason"] = site.Reason is null ? null : Code(site.Reason),
             ["proxied"] = site.Proxied
@@ -324,6 +404,126 @@ internal sealed partial class EvidenceTools
         {
             node["name"] = Untrusted(site.Name, WebEvidenceWriter.MaxSiteNameLength);
             node["remedy"] = site.Remedy is null ? null : Untrusted(site.Remedy, 300);
+        }
+        return node;
+    }
+
+    /// <summary>
+    /// The sites that took attack signals, the most attacked first, then those where only a stray PHP file answered: the same query, and so the same numbers, as the
+    /// desktop's "Attacks by site". The hour or day of the peak stands for the map, which would be a long answer.
+    /// </summary>
+    private JsonObject AttackedSites(WebEvidenceQueries web, TimeRange period)
+    {
+        var map = web.SiteMap(period.From, period.To, daily: period.To - period.From > TimeSpan.FromHours(25));
+        var listed = map.Sites.Where(s => s.Signals > 0 || s.Observations > 0).ToArray();
+        // A site where a stray PHP file answered is never cut off by twenty noisier ones.
+        var shown = listed.Where((s, i) => i < DefaultLimit || s.Observations > 0).Take(MaxSitesListed).ToArray();
+        // The observation has its own complete count, so its stored rows are not listed as a second, smaller one.
+        var rules = web.SiteRules(period.From, period.To).Where(rule => rule.Id != WebObservationIds.PhpOutsideEntryPoints)
+            .ToLookup(rule => rule.SiteId);
+        return new JsonObject
+        {
+            ["signals"] = map.Signals,
+            ["sites_with_signals"] = listed.Count(s => s.Signals > 0),
+            ["sites"] = new JsonArray(shown.Select(s =>
+            {
+                var node = new JsonObject
+                {
+                    ["site_id"] = s.SiteId,
+                    ["signals"] = s.Signals,
+                    ["share_of_signals"] = s.Signals == 0 ? 0 : Math.Round((double)s.Signals / map.Signals, 3),
+                    ["findings"] = s.Findings,
+                    ["wp_login_posts"] = s.LoginPosts,
+                    ["xmlrpc_posts"] = s.XmlrpcPosts,
+                    ["observations"] = s.Observations,
+                    ["rules"] = new JsonArray(rules[s.SiteId].Take(RulesPerSite).Select(r => (JsonNode)new JsonObject
+                    {
+                        ["id"] = Code(r.Id),
+                        ["score"] = r.Score,
+                        ["requests"] = r.Requests,
+                        ["answered_2xx"] = r.Answered
+                    }).ToArray()),
+                    ["attacking_addresses"] = s.Addresses,
+                    ["signals_from_protected_addresses"] = s.ProtectedSignals,
+                    ["behind_proxy"] = s.Proxied,
+                    ["coverage"] = s.Coverage == WebCellCoverage.Full ? "complete" : s.Coverage == WebCellCoverage.Partial ? "partial" : "not-recorded",
+                    ["peak"] = s.Peak is not { } peak ? null : new JsonObject
+                    {
+                        ["from"] = Iso(map.Periods[peak].Start),
+                        ["to"] = Iso(map.Periods[peak].End),
+                        ["signals"] = s.Cells[peak].Signals
+                    }
+                };
+                if (access.DetailedRecords && s.Name is { } name) node["name"] = Untrusted(name, WebEvidenceWriter.MaxSiteNameLength);
+                return (JsonNode)node;
+            }).ToArray()),
+            ["truncated"] = listed.Length > shown.Length || map.Truncated
+        };
+    }
+
+    private void AddFailing(JsonNode result, WebEvidenceQueries web, TimeRange period, long? siteId)
+    {
+        var statuses = web.Statuses(period.From, period.To, siteId);
+        var failing = web.FailingRoutes(period.From, period.To, siteId, RoutesPerAnswer);
+        result["answered"] = new JsonObject
+        {
+            ["success_2xx"] = statuses.Success,
+            ["redirects_3xx"] = statuses.Redirects,
+            ["informational_1xx"] = statuses.Informational,
+            ["not_broken_down"] = statuses.NotBrokenDown
+        };
+        result["error_codes"] = new JsonObject
+        {
+            ["codes"] = new JsonArray(statuses.Errors.Take(CodesPerAnswer).Select(e => (JsonNode)new JsonObject
+            {
+                ["code"] = e.Code,
+                ["requests"] = e.Requests,
+                ["meaning"] = IisStatus.Meaning(e.Status, e.SubStatus)
+            }).ToArray()),
+            ["truncated"] = statuses.Errors.Count > CodesPerAnswer
+        };
+        result["failing_routes"] = new JsonObject
+        {
+            ["server_errors"] = new JsonArray(failing.ServerErrors.Select(r => (JsonNode)RouteNode(r)).ToArray()),
+            ["other_server_errors"] = failing.OtherServerErrors,
+            ["client_errors"] = new JsonArray(failing.ClientErrors.Select(r => (JsonNode)RouteNode(r)).ToArray()),
+            ["other_client_errors"] = failing.OtherClientErrors,
+            ["routes_pruned_before"] = failing.RoutesFrom is { } from ? Iso(from) : null,
+            ["routes_withheld"] = !access.DetailedRecords
+        };
+    }
+
+    /// <summary>One failing route. The path leaves only with <c>mcp.detailed_records</c>: it can still name a page or a person.</summary>
+    private JsonObject RouteNode(WebRoute route)
+    {
+        var node = new JsonObject
+        {
+            ["site_id"] = route.SiteId,
+            ["code"] = route.Code,
+            ["at_least"] = route.Requests,
+            ["last"] = Iso(route.Last)
+        };
+        if (access.DetailedRecords) node["route"] = Untrusted(route.Path, WebEvidenceWriter.MaxPathLength);
+        return node;
+    }
+
+    private JsonObject AnsweredFileNode(WebAnsweredFile file, IReadOnlyList<WebSiteCoverage> sites)
+    {
+        var node = new JsonObject
+        {
+            ["site_id"] = file.SiteId,
+            ["requests"] = file.Requests,
+            ["posts"] = file.Posts,
+            ["addresses"] = file.Addresses,
+            ["address"] = file.Address is { } address ? Address(address) : null,
+            ["first"] = Iso(file.First),
+            ["last"] = Iso(file.Last)
+        };
+        if (access.DetailedRecords)
+        {
+            var name = sites.FirstOrDefault(s => s.SiteId == file.SiteId)?.Name;
+            node["site"] = name is null ? null : Untrusted(name, WebEvidenceWriter.MaxSiteNameLength);
+            node["path"] = Untrusted(file.Path, WebEvidenceWriter.MaxPathLength);
         }
         return node;
     }

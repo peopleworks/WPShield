@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using WPShield.Evidence;
+using WPShield.Evidence.Proposals;
 
 namespace WPShield.SecurityMonitor;
 
@@ -48,15 +49,17 @@ internal sealed class HostFactsSession
     private readonly HostFactsSensor owner;
     private readonly HostFactsWriter writer;
     private readonly HostFactsQueries queries;
+    private readonly EvidenceSettings settings;
     private readonly string storePath;
     private readonly Dictionary<string, DateTimeOffset> due = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> lastStatus = new(StringComparer.Ordinal);
     private Job? running;
+    private int silentSqlInstances;
 
     /// <summary>The jobs in priority order: what is cheap and frequent first.</summary>
     internal static readonly IReadOnlyList<string> Jobs =
     [
-        HostFacts.Health, "restarts", HostFacts.Sessions, HostFacts.Ports, HostFacts.Sites, HostFacts.Posture,
+        HostFacts.Health, "restarts", HostFacts.Sessions, HostFacts.Ports, HostFacts.Blocks, HostFacts.SqlAudit, HostFacts.Sites, HostFacts.Posture,
         HostFacts.Inventory + "/" + HostFacts.Accounts, HostFacts.Inventory + "/" + HostFacts.Services, HostFacts.Inventory + "/" + HostFacts.Tasks
     ];
 
@@ -66,11 +69,12 @@ internal sealed class HostFactsSession
         this.storePath = storePath;
         writer = new HostFactsWriter(store);
         queries = new HostFactsQueries(store);
+        settings = new EvidenceSettings(store);
         // Every fact is read at start; then each on its own cadence.
         foreach (var job in Jobs) due[job] = now;
         owner.Logger.LogInformation(
-            "Host facts started (ADR 0013, read-only - nothing on this server is changed). Health every {Health} min; sites, ports and " +
-            "sessions every {Frequent} min; posture and inventory every {Rare} h. Snapshots go to the evidence store.",
+            "Host facts started (ADR 0013, read-only - nothing on this server is changed). Health every {Health} min; sites, ports, " +
+            "sessions, your firewall block rules and SQL Server's login auditing every {Frequent} min; posture and inventory every {Rare} h. Snapshots go to the evidence store.",
             (int)HostFacts.HealthCadence.TotalMinutes, (int)HostFacts.SitesCadence.TotalMinutes, (int)HostFacts.PostureCadence.TotalHours);
     }
 
@@ -135,6 +139,8 @@ internal sealed class HostFactsSession
             "restarts" => RestartWork(source, now, token),
             HostFacts.Sessions => () => source.ReadSessions(now - HostFacts.SessionWindow, token),
             HostFacts.Ports => () => source.ReadPorts(token),
+            HostFacts.Blocks => BlocksWork(source, token),
+            HostFacts.SqlAudit => () => source.ReadSqlAudit(token),
             HostFacts.Sites => () => source.ReadSites(token),
             HostFacts.Posture => () => source.ReadPosture(token),
             _ => () => source.ReadInventory(name[(HostFacts.Inventory.Length + 1)..], token)
@@ -155,6 +161,13 @@ internal sealed class HostFactsSession
             running = null;
             Complete(new Job(name, now, task, cancellation), now);
         }
+    }
+
+    /// <summary>The operator's rule names are read here, on the loop thread, which alone touches SQLite.</summary>
+    private Func<object> BlocksWork(IHostFactSource source, CancellationToken token)
+    {
+        var names = OperatorRuleSettings.Read(settings);
+        return () => source.ReadBlocks(names, token);
     }
 
     private Func<object> RestartWork(IHostFactSource source, DateTimeOffset now, CancellationToken token)
@@ -266,6 +279,7 @@ internal sealed class HostFactsSession
             var stored = writer.Write(reading);
             Written++;
             Announce(stored.Kind is null ? stored.Fact : $"{stored.Fact}/{stored.Kind}", stored.Status, stored.Reason, stored.Remedy);
+            if (stored.Fact == HostFacts.SqlAudit) AnnounceSqlAudit(SqlAuditState.From(stored, now));
             if (stored.Fact is HostFacts.Posture or HostFacts.Inventory && stored.Status == HostFactStatus.Ok)
                 owner.Logger.LogInformation("Host fact recorded: {Fact}{Kind}.", stored.Fact, stored.Kind is null ? "" : "/" + stored.Kind);
         }
@@ -274,6 +288,24 @@ internal sealed class HostFactsSession
             // A reader broke the contract (unknown status, no remedy): say so; the collector carries on.
             owner.Logger.LogError("A host fact was refused by the store ({Fact}): {Problem}", reading.Fact, exception.Message);
         }
+    }
+
+    /// <summary>
+    /// An instance that writes no failed logins is said once, when their number changes: the sensor beside it logs that SQL
+    /// Server logins are being recorded, and for that instance there is nothing to record. Counts only, never a name.
+    /// </summary>
+    private void AnnounceSqlAudit(SqlAuditState audit)
+    {
+        if (audit.State == SqlAuditState.NotKnown || audit.Silent.Count == silentSqlInstances) return;
+        silentSqlInstances = audit.Silent.Count;
+        if (silentSqlInstances == 0)
+        {
+            owner.Logger.LogInformation("Every running SQL Server instance is set to write its failed logins again. SQL Server applies the setting when it restarts.");
+            return;
+        }
+        owner.Logger.LogWarning(
+            "{Silent} of {Running} running SQL Server instances are set not to write failed logins, so attempts on them are never recorded. " +
+            "'wpshield host sql' names them and says how to change it.", silentSqlInstances, audit.Running);
     }
 
     /// <summary>A fact that is not ok is reported once when its status changes, not on every snapshot.</summary>

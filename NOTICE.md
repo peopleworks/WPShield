@@ -70,6 +70,8 @@ packages the repository references:
 | [`Microsoft.Web.Administration`](https://www.nuget.org/packages/Microsoft.Web.Administration/11.1.0) | 11.1.0 | [Microsoft Software License Terms for the Microsoft .NET Library](https://dotnet.microsoft.com/en-us/dotnet_library_license.htm) | `WPShield.Cli` | Reads IIS configuration and applies operator-initiated changes to the named site. |
 | [`Anthropic`](https://github.com/anthropics/anthropic-sdk-csharp) | 13.14.0 | Apache-2.0 | `WPShield.Analyst` | The optional `wpshield analyst` (ADR 0010): the Anthropic Messages API, and the PeopleWorks Relay's `/v1/messages` lane. Brings `Microsoft.Extensions.AI.Abstractions`, `System.Net.ServerSentEvents` and `System.Text.Json` (MIT). |
 | [`OpenAI`](https://github.com/openai/openai-dotnet/tree/OpenAI_2.15.0) | 2.15.0 | [MIT](https://github.com/openai/openai-dotnet/blob/OpenAI_2.15.0/LICENSE) | `WPShield.Analyst` | Responses API and model lookup for the optional analyst (ADR 0010). Brings `System.ClientModel`, `System.Memory.Data`, `Microsoft.Extensions.Configuration.Abstractions`, `Microsoft.Extensions.DependencyInjection.Abstractions`, `Microsoft.Extensions.Diagnostics.Abstractions`, `Microsoft.Extensions.FileProviders.Abstractions`, `Microsoft.Extensions.Hosting.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` and `Microsoft.Extensions.Primitives` (all MIT). |
+| [`MailKit`](https://github.com/jstedfast/MailKit) | 5.1.0 | MIT | `WPShield.Cli` | Sends the bare mail signal of `wpshield notify` (ADR 0017) over TLS, and only sends. Brings `MimeKit.Core` (MIT). |
+| [`System.Security.Cryptography.ProtectedData`](https://github.com/dotnet/runtime) | 10.0.15 | MIT | `WPShield.Cli` | Encrypts the mail settings and password for the machine (DPAPI), in a folder only SYSTEM and Administrators can open (ADR 0017). |
 | [`Microsoft.AspNetCore.TestHost`](https://asp.net/) | 10.0.0 | MIT | `WPShield.Gateway.Tests` | In-process host for the gateway integration suite. |
 | [`Microsoft.NET.Test.Sdk`](https://github.com/microsoft/vstest) | 17.14.1 | MIT | all test projects | Test platform. |
 | [`xunit`](https://github.com/xunit/xunit) | 2.9.3 | Apache-2.0 | all test projects | Test framework. |
@@ -101,7 +103,7 @@ continuous integration so the claim stays falsifiable.
 *WordPress* is a registered trademark of the WordPress Foundation. *WooCommerce*, *Jetpack* and
 *Automattic* are trademarks of Automattic Inc. *Elementor* is a trademark of Elementor Ltd.
 *Google* and *Site Kit* are trademarks of Google LLC. *Microsoft*, *Windows*, *Windows Server*,
-*Internet Information Services (IIS)*, *Microsoft Defender*, *Azure*, *.NET* and *GitHub* are
+*Internet Information Services (IIS)*, *Microsoft Defender*, *SQL Server*, *Azure*, *.NET* and *GitHub* are
 trademarks of Microsoft Corporation. *PHP* is a trademark of The PHP Group. *Cloudflare* is a
 trademark of Cloudflare, Inc. *Claude* is a trademark of Anthropic.
 

@@ -1,6 +1,6 @@
 # ADR 0011 — HTTP evidence from the IIS logs
 
-- **Status:** Accepted on 2026-11-25, with amendment 1 below
+- **Status:** Accepted on 2026-11-25, with amendments 1 to 3 below
 - **Deciders:** Pedro Hernández (maintainer)
 - **Affects:** the evidence collector, `WPShield.Evidence`, the request-path rules, `wpshield`, the
   desktop, the MCP tools
@@ -33,7 +33,9 @@ were chosen against a week of this host's own logs. Today they run only on gatew
 request-path rules on each request. It records findings and bounded aggregates, never the request
 itself.** This ADR decides evidence only. Engine rules that turn this evidence into decisions come
 from a week of data, in an amendment to ADR 0009. Enforcement comes through the same path as logon
-decisions (ADR 0006 and the ADR that connects the engine to it).
+decisions (ADR 0006 and the ADR that connects the engine to it). *(One thing built from this evidence reaches the firewall
+another way: the operator's web block list, in a rule limited to TCP 80 and 443
+([ADR 0016](0016-automatic-blocking.md), stage 1). The engine still takes nothing from here.)*
 
 ### 1. What is read, and what is never read
 
@@ -90,7 +92,7 @@ phase, as a coverage gap.
 - **Hourly aggregates per site and address,** only for addresses that produced a finding or more
   than 50 client errors in that hour. That covers the scanners that fire no rule, without recording
   every visitor of 66 sites.
-- **Nothing else.** Ordinary requests leave only counts.
+- **Nothing else.** Ordinary requests leave only counts. Amendment 3 changes this for requests that failed.
 
 ### 5. Addresses this evidence never counts against
 
@@ -202,7 +204,9 @@ nothing. The first week measures how much legitimate traffic it catches.
   A schema-1 store keeps every row it holds. Read positions are kept in `collector_state`, one per site
   and file, written in the same transaction as what was read up to them.
 - **Bounds added.**
-  - At most 200 finding rows per address, site and hour; past that they are counted, not stored.
+  - At most 200 finding rows per address, site and hour; past that they are counted, not stored. Each rule
+    or observation ID keeps up to 50 rows even then, so a noisy scan cannot hide the one request that was
+    answered.
   - At most 200,000 addresses counted per hour in memory; past that the period is recorded as limited.
   - A catch-up with no position in a file finds where the 15-minute window starts by a binary search
     on the lines' own times, so it reads a few probes, not the file. If the times cannot be read, it
@@ -216,7 +220,8 @@ nothing. The first week measures how much legitimate traffic it catches.
   administrator. [Deployment and IIS read grants](../deployment.md#optional-iis-read-grants)
 - **No web record reaches the decision engine**, live or catch-up, and a test asserts it. The `live`
   flag on a finding is kept for the ADR 0009 amendment that may one day use it.
-- **The desktop Web tab** reads through `WebEvidenceQueries`.
+- **The desktop Web tab** reads through `WebEvidenceQueries`. **Attacks by site** (2026-12-12) reads the hourly totals of
+  every site and decides each cell's coverage from that site's own log intervals, so a log nobody read is never a zero.
 - **The MCP tools, as built (2026-11-25).** `web_summary`, `web_top_sources` and `web_findings` read
   `WebEvidenceQueries` only and take the ranges `wpshield web` takes. A fourth tool, `address_report`,
   joins one address's failed logons, decisions, web evidence, label and allow-list status in one
@@ -245,3 +250,45 @@ the last segment: `wp-content/index.php`, `wp-content/plugins/index.php` and
 
 The week of data decides whether plugin-level placeholders deserve the same treatment; they are not
 excused on a guess.
+
+## Amendment 3 - which routes fail (2026-12-19)
+
+### Why counts are not enough
+
+The store said how many requests a site answered with 5xx, and nothing about where. An operator who saw the number
+still had to open the IIS log by hand to learn which page was broken and whether the application had failed to start or
+its code had thrown. The same went for an address that sent hundreds of 4xx: kept, and silent about what it asked for.
+
+### What is stored now
+
+- **Every answer by code.** Requests per site and hour by `sc-status` and `sc-substatus`. This also tells a 2xx from a
+  3xx. A log without the `sc-substatus` field stores that it has none, which is not `.0`.
+- **The busiest failing routes.** Up to 10 routes answered 5xx and 10 answered 4xx, per site and hour, with the code, a
+  count and the last time. The two halves are kept apart, so a scan of missing pages cannot push out a broken one.
+- **What a kept address failed on.** Up to 10 error routes per address, site and hour, only for an address section 4
+  already keeps. Its successful requests are not recorded.
+
+This is the first time the path of an ordinary visitor's request is stored, so what may be stored is a short list, and
+not everything except a few shapes:
+
+- A path segment is kept only when it reads like a word: letters, at most 20 of them in each part between `-`, `_`, `.`
+  or a space, or, once per
+  segment, a very short name with a version such as `v2`. A segment of digits becomes `{n}`. Everything else (a
+  GUID, an e-mail address, a token, `user42`) becomes `{id}`, and a short extension stays.
+- At most 8 segments. The query string is still never read.
+- **What it cannot tell:** a name in a path, `/author/maria`, or a code made only of letters, `/invite/akubezoqi`, is a word
+  like any other, and stays. That is why routes
+  live as long as findings (`retention.raw_days`, 14 by default) and leave the server only with `mcp.detailed_records`. The codes and their
+  counts live for 90 days and carry no path.
+
+### How the counts must be read
+
+- A route's count is **a minimum.** The sensor counts up to 500 routes per site, hour and half in memory, drops the
+  least seen when it is full, and stores the busiest 10. What the listed routes do not account for is always given as a
+  number, so the list and the total agree.
+- An hour recorded by an earlier version has no codes. It shows as **not broken down**, never as zero.
+- **An error that HTTP.sys answers itself is not here.** It goes to the HTTPERR log, which WPShield does not read yet.
+  So "no failing routes" never means "no failures", and every reader says so.
+
+Schema 4 adds three tables. The migration is additive and one-way, like the ones before it. Nothing here reaches the
+decision engine, the web block list or a rule.

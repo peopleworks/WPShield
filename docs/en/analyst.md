@@ -24,6 +24,7 @@ The CLI and desktop use the same providers, read-only tools, report store and bu
 | --- | --- |
 | `wpshield analyst status` | Whether it is on, the provider and model, whether the key is present (yes or no, never the key), today's runs and tokens against the budgets, and what leaves the host for this provider |
 | `wpshield analyst test` | Checks the provider without generating an answer where possible. For Ollama it checks reachability, the installed model and tool support. For the Relay it prints the project from `/v1/auth/whoami` |
+| `wpshield analyst daily` | [The daily review](#the-daily-review): the whole server over the last 24 hours, the most critical first |
 | `wpshield analyst digest [--since 24h]` | What happened in the period, what changed against the period before, which sources and networks matter, which coverage gaps make the picture incomplete, and what to do by hand |
 | `wpshield analyst investigate <address or network>` | One source in depth: `203.0.113.7` or `203.0.113.0/24` (no host bits) |
 | `wpshield analyst ask "<question>"` | An answer to your question from the evidence |
@@ -32,8 +33,8 @@ The CLI and desktop use the same providers, read-only tools, report store and bu
 | `wpshield analyst reports [--last 20]` | The latest stored reports, newest first |
 | `wpshield analyst show <id>` | One report with its conversation ID and turn number |
 
-Every form takes `--store <path>` for an evidence store somewhere else. `digest`, `investigate` and
-`ask` also take `--simulated`: the whole loop against the real tools, with a scripted provider that
+Every form takes `--store <path>` for an evidence store somewhere else. `daily`, `digest`,
+`investigate` and `ask` also take `--simulated`: the whole loop against the real tools, with a scripted provider that
 sends nothing anywhere and asks no model - a way to see the flow before you have a key.
 
 Like every reader of the evidence store, it needs an **elevated prompt**: the store's folder admits
@@ -195,18 +196,28 @@ the day's runs and the same paid input-token budget as the CLI.
 
 | Guided analysis | Inputs and question |
 | --- | --- |
+| Daily review | No inputs; what is most critical on the whole server in the last 24 hours, in the same eight areas every day. See [the daily review](#the-daily-review) |
 | Digest | Range; what happened, what changed, and what the operator should review |
 | Concentration by source | Range; which networks and addresses account for most failed logons and web attack signals, which appear in both, and what gaps affect the ranking |
 | Investigate a source | IP address, IPv4 `/24` or IPv6 `/64` network with no host bits; the source's history and recorded decisions |
+| Most attacked sites | Range; which IIS sites took most attack signals and which the most dangerous ones, what was tried, from how many addresses, whether the site answered, and what to check first |
 | Attacks on an IIS site | Numeric IIS site ID and range; what was probed, what received `2xx`, and what the maintainer should check |
-| Host health and exposure | No inputs; host health, what the firewall leaves open to any address, and changes to accounts, services and tasks |
+| What is failing | Range; which sites and routes answered with server errors, with which IIS code and what it points to, which 4xx look like a broken page instead of a probe, and what these logs cannot show ([ADR 0011, amendment 3](adr/0011-http-evidence-from-iis-logs.md)) |
+| What to block next | Range; which sources still attack by Remote Desktop, SQL Server or the web and are not blocked by your own rules, in what order, and what to check first. The analyst names the desktop's **Block in the firewall…** and never blocks or writes the command ([ADR 0015](adr/0015-blocking-from-the-desktop.md)) |
+| Web block list | No inputs; which addresses qualify for your `WPShield web` rule, how many it does not hold yet, whether it is on, whether WPShield keeps it up to date by itself, and what to look at. The analyst names the desktop's **Apply now…** or `wpshield proposals --web`, and never writes the firewall command ([ADR 0014, amendment 9](adr/0014-analysis-and-proposals.md)) |
+| Host health and exposure | No inputs; host health, Remote Desktop logons after many failures, what the firewall leaves open to any address, and changes to accounts, services and tasks |
+| Blind spots | Range; what Windows logons, SQL Server logins and the IIS logs recorded and where they recorded nothing, whether SQL Server is set to write its failed logins, and what to correct by hand ([ADR 0013, amendment 2](adr/0013-host-facts-and-the-command-center.md)) |
 | Review Monitor decisions | Range; which sources return after decisions expire and which protected sources deserve review |
 | Your own question | Free text up to 2,000 characters; do not include credentials or other secrets |
 
 Ranges are `1h`, `6h`, `24h`, `7d` and `30d`. Guided questions use the desktop's language, and answers use `analyst.language`, which the header shows. The desktop follows the Windows display language unless you start it with `--es` or `--en`. The site
 template includes the ID only, never the site name; the tools still apply both privacy settings to
-their results. Right-click a row in **Attacks**, **Networks** or **Web** and choose **Analyze with
-AI…** to prefill the source without starting a run.
+their results. Right-click a row in **Attacks**, **Web**, **Web block list**, **Networks** (a network or
+one of its addresses) or **Protection** and choose **Analyze with AI…** to prefill the source without starting
+a run. The item is disabled for a row whose target the guide does not accept: anything but an
+address, a /24 or a /64. In **Web → Attacks by site**, **Analyze this site with AI…** fills the site's ID and the
+range. In **Local ports**, **Analyze exposure with AI…** chooses **Host health and
+exposure**.
 
 Start each turn yourself with **Send** or Enter in the composer; Shift+Enter adds a line. Opening
 the window, selecting a conversation or prefilling a guided question never sends anything. Only one
@@ -214,6 +225,48 @@ turn runs at a time. **Stop**, Esc or closing the window cancels it. The transcr
 read-only tool calls as they happen and the answer when it arrives. The short answer is highlighted
 and **Coverage** starts collapsed, with a gap count when the gaps are listed as items.
 **Copy answer** copies the cleaned, redacted source text, with its formatting characters and opinion label.
+
+## The daily review
+
+One page to read every day: what is most critical on the whole server, not only who attacks it. Press **Daily review** in
+the command center, choose it in the analyst, or run `wpshield analyst daily`. In the desktop nothing is sent until you
+press **Send**. The **AI analyst** tile says when the last one was made, and whether it was partial.
+
+**Findings** starts with one table that has the same eight rows every day, so you can compare two days:
+
+| Area | What decides its state |
+| --- | --- |
+| Signs of a break-in | A stray PHP file that answered; an account, service or task that appeared |
+| Remote Desktop and SQL Server | Who logged on and from how many addresses, whether a logon came after many failures from its address (critical), and the failed logons against the last seven days |
+| Web sites | The most attacked sites, and above all what got an answer |
+| Your blocks | The sources that still attack and that your rules do not block yet |
+| Open ports | What the Windows Firewall rules leave open to any address |
+| IIS settings | The findings of `wpshield audit` |
+| Health and updates | Disk, memory, unexpected restarts and what Windows says about its updates |
+| What WPShield recorded | Where nothing was recorded, so nothing can be said |
+
+Each row has one state. **CRITICAL** needs you today. **ATTENTION** can wait some days, or only you can say whether it is
+yours, such as a Remote Desktop logon or a new task. **FINE** needs a current and complete reading. **UNKNOWN** means nobody
+could look, and it is never shown as fine. The number of attacks is never critical by itself: every server on the internet
+is attacked all day. **What to check** has five steps at most, the most critical first.
+
+It plans nine readings and at most two more, inside the default limit of 12. If `analyst.max_tool_calls` is lower, the areas
+it did not reach are asked to say **UNKNOWN**. Nine readings are more to read than a digest: on a busy server they may not
+fit in the default context of an Ollama model, and the run then stops instead of guessing. Raise `analyst.ollama_context` if
+the model allows it. As in every report, the states are a model's opinion, and it can ignore this
+format: look at the evidence before you act. To have the review ready each morning, create the scheduled task by hand, as
+[below](#bounds-and-budgets).
+
+**The review stays on the server.** The mail of `wpshield notify` ([ADR 0017](adr/0017-a-bare-signal-by-mail.md)) carries
+kinds and counts only, never the review. The analyst knows that mail exists and cannot see whether it is set up or what it
+sent, so it never says you were told by mail. Asked how to hear about the server from afar, it names
+[`wpshield notify`](mail-signal.md).
+
+**WPShield checks the readings itself.** When a planned reading was not made, or every call to it failed, a notice from
+WPShield goes above the answer, in every view and in a copy. It names the readings and the areas nobody checked, whatever
+the table says: read **FINE** there as **UNKNOWN**. That review counts as partial on the **AI analyst** tile,
+`wpshield analyst daily` exits with 2, and a follow-up is told it is incomplete. A reading that answered with old or partial
+data still counts as read: that, only the model can say.
 
 ## Answer format
 
@@ -227,7 +280,7 @@ pipe tables. A column is aligned as its separator row states (`---:` right, `:--
 200 characters stays literal text. Links, URLs, images, HTML, and fenced code are never interpreted;
 nothing is clickable or runs. The loosening warning still appears on a formatted line or table row.
 
-`wpshield analyst ask`, `digest`, `investigate` and `show` use that format in an interactive console.
+`wpshield analyst ask`, `daily`, `digest`, `investigate` and `show` use that format in an interactive console.
 Use **`--plain`** to keep the previous text output exactly, for example `wpshield analyst show 42 --plain`.
 Redirected standard output does this automatically. Formatting does not change the stored report.
 
@@ -239,7 +292,7 @@ host](mcp-server.md#what-leaves-the-host)), so `mcp.detailed_records` decides fo
 
 | `mcp.detailed_records` | Sent to the provider |
 | --- | --- |
-| `false` (default) | Counts, source addresses and their networks, timelines, coverage, block decisions, settings, and your address labels - which name your own addresses |
+| `false` (default) | Counts, source addresses and their networks, timelines, coverage (with how many SQL Server instances run and how many do not write their failed logins, never their names), block decisions, settings, and your address labels - which name your own addresses; and each web finding on its own, with its time, IIS site number, address, method, status, score and rules, whether it was read live or behind a proxy, and whether the address is never counted against |
 | `true` | All of the above, plus the account names that were tried (real accounts on this server among them), single attempts and events, and who requested each decision and who changed each setting |
 
 The host tools follow `mcp.host_details`, which is separate and also `false` by default: without it
@@ -282,7 +335,7 @@ For a complete analysis, ask a narrower question or raise `analyst.max_tool_call
 
 **Nothing starts a run by itself.** No detection, decision or attack volume ever calls the analyst; an
 attacker must not be able to run up your bill. A run starts when you press **Send**, type a command, or when a
-scheduled task **you create by hand** runs `wpshield analyst digest`. Such a task has to run elevated,
+scheduled task **you create by hand** runs `wpshield analyst daily` or `digest`. Such a task has to run elevated,
 as the account with access to any key the provider requires.
 
 ## Reports
@@ -349,8 +402,9 @@ The next writer upgrades the file in place and keeps the existing reports.
   offered fewer parameters than an MCP client and the tool's own default applies to the rest: the
   explicit `from`/`to` range only on `attacks_summary`, `top_sources`, `attack_timeline` and `coverage`
   (the others take named ranges); `limit` only on `top_sources` (20 rows elsewhere); no timeline
-  `bucket` (chosen from the range); no `site` on the web tools (every site, each row names its site ID);
-  and no address filter on `web_findings`, because `address_report` answers one address. The host tools
+  `bucket` (chosen from the range); and no address filter on `web_findings`, because `address_report`
+  answers one address. The web tools' `site` is a required parameter for the analyst, with 0 for every
+  site: only optional parameters count against the 24, so asking about one site costs none. The host tools
   add one optional parameter, the range of `rdp_sessions`: four take none and `host_inventory`'s `kind`
   is required. That is 24 optional parameters across 20 tools - both limits exactly, so a tool or a
   parameter added later has to make room first, and a test fails the build before a request would fail.

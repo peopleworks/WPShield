@@ -35,8 +35,10 @@ namespace WPShield.Cli.Analyst;
 /// would need 33 optional parameters, over the budget of 24. The analyst's schemas therefore leave out a
 /// few parameters whose MCP default is what a digest or an investigation wants, listed in
 /// <see cref="ServerDefaults"/>: <c>limit</c> on every tool but <c>top_sources</c> (20 rows), the timeline's
-/// <c>bucket</c> (chosen from the range), the web tools' <c>site</c> (every site; each row names its site
-/// ID) and the address filter of <c>web_findings</c> (<c>address_report</c> answers one address). That
+/// <c>bucket</c> (chosen from the range) and the address filter of <c>web_findings</c>
+/// (<c>address_report</c> answers one address). The web tools' <c>site</c> is offered as a required parameter
+/// instead (<see cref="AskedAlways"/>): only parameters missing from <c>required</c> count against the budget, so
+/// the analyst can ask about one site at no cost, and 0 stands for every site. That
 /// leaves 24, exactly the budget: the host tools of ADR 0013 add one optional parameter, the range of
 /// <c>rdp_sessions</c>, and nothing else (four take none, and <c>host_inventory</c>'s <c>kind</c> is
 /// required). Twenty tools is also the most strict tool use takes in one request. The next tool needs a
@@ -61,10 +63,17 @@ internal static class McpAnalystTools
             ["attack_timeline"] = Names("bucket"),
             ["decisions"] = Names("limit"),
             ["evidence_events"] = Names("limit"),
-            ["web_summary"] = Names("site"),
-            ["web_top_sources"] = Names("site", "limit"),
-            ["web_findings"] = Names("site", "address", "limit")
+            ["web_top_sources"] = Names("limit"),
+            ["web_findings"] = Names("address", "limit")
         };
+
+    /// <summary>
+    /// Optional MCP parameters the analyst must always give, by tool, with the number that stands for leaving them out.
+    /// A model on a provider without strict schemas may leave one out all the same, and the MCP default then applies.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, (string Name, int Everything, string Help)> AskedAlways =
+        new[] { "web_summary", "web_top_sources", "web_findings" }.ToDictionary(tool => tool,
+            _ => ("site", 0, "One IIS site ID, as the answers give it, or 0 for every site."), StringComparer.Ordinal);
 
     private static readonly string[] ExplicitRange = ["from", "to"];
 
@@ -114,10 +123,12 @@ internal static class McpAnalystTools
             if (omitted?.Contains(name) == true) continue;
             var property = new JsonObject { ["type"] = PlainType(tool, name, node?["type"]) };
             if (node?["description"] is JsonValue description) property["description"] = description.DeepClone();
+            if (Asked(tool, name) is { } asked) property["description"] = asked.Help;
             properties[name] = property;
         }
         var required = (source["required"] as JsonArray ?? [])
-            .Select(n => n!.GetValue<string>()).Where(n => properties.ContainsKey(n)).ToArray();
+            .Select(n => n!.GetValue<string>()).Where(n => properties.ContainsKey(n))
+            .Concat(properties.Select(p => p.Key).Where(n => Asked(tool, n) is not null)).Distinct(StringComparer.Ordinal).ToArray();
         return new JsonObject
         {
             ["type"] = "object",
@@ -126,6 +137,9 @@ internal static class McpAnalystTools
             ["additionalProperties"] = false
         };
     }
+
+    private static (string Name, int Everything, string Help)? Asked(string tool, string parameter) =>
+        AskedAlways.TryGetValue(tool, out var asked) && asked.Name == parameter ? asked : null;
 
     private static string PlainType(string tool, string name, JsonNode? type)
     {
@@ -172,7 +186,7 @@ internal static class McpAnalystTools
                 var type = Nullable.GetUnderlyingType(parameter.ParameterType) ?? parameter.ParameterType;
                 if (Bind(type, given) is not { } bound)
                     return Invalid($"{Name}: '{parameter.Name}' must be {(type == typeof(int) ? "a whole number" : "text")}.");
-                values[i] = bound;
+                values[i] = Asked(Name, parameter.Name!) is { } asked && bound.Equals(asked.Everything) ? parameter.DefaultValue : bound;
             }
             var answer = (CallToolResult)method.Invoke(target, values)!;
             var text = answer.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text

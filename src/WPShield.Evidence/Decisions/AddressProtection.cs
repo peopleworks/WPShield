@@ -45,6 +45,20 @@ public sealed record RemoteDesktopLogons(IReadOnlyCollection<IPAddress>? LoggedO
 
     public static RemoteDesktopLogons Unusable(string problem) => new(null, [], problem);
 
+    /// <summary>A record that does not reach back to when Windows started, and is complete since <paramref name="since"/>.</summary>
+    public static RemoteDesktopLogons Short(string problem, IEnumerable<IPAddress> recent, DateTimeOffset since) =>
+        new(null, [], problem) { Recent = Comparable(recent), Since = since };
+
+    private IReadOnlyCollection<IPAddress>? Recent { get; init; }
+    private DateTimeOffset? Since { get; init; }
+
+    /// <summary>
+    /// The addresses somebody logged on from at least since <paramref name="from"/>, or <see langword="null"/> when the record
+    /// does not reach back that far. A smaller question than <see cref="LoggedOn"/>, for an answer about one window of time:
+    /// the engine never asks it, because a session as old as Windows itself is still one it must not cut.
+    /// </summary>
+    public IReadOnlyCollection<IPAddress>? LoggedOnSince(DateTimeOffset from) => LoggedOn ?? (Since <= from ? Recent : null);
+
     /// <summary>IPv4-mapped IPv6 as IPv4 and no IPv6 scope, so a record and a connection compare equal.</summary>
     private static IPAddress[] Comparable(IEnumerable<IPAddress> addresses) =>
         addresses.Select(a => new IPAddress(AddressRanges.Canonical(a).GetAddressBytes())).Distinct().ToArray();

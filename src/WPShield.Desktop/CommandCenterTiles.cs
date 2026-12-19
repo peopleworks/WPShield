@@ -29,8 +29,9 @@ internal sealed class CommandCenterTiles(bool spanish)
         "Inicie el servicio WPShield con la recolección de evidencia activada.");
     private string Firewall => L(ExposureVerdicts.Source, "según las reglas del Firewall de Windows");
 
-    internal IReadOnlyList<CommandTile> Build(CommandCenterRead? read) =>
-        [Protection(read), Attacks(read), Web(read), Health(read), Posture(read), Exposure(read), Analyst(read), Outbound()];
+    /// <param name="automatic">The automatic refresh of the web block list in one line, or <see langword="null"/> without a reading.</param>
+    internal IReadOnlyList<CommandTile> Build(CommandCenterRead? read, WebRuleText.Automatic? automatic = null) =>
+        [Protection(read), Attacks(read), Web(read, automatic), Health(read), Posture(read), Exposure(read), Analyst(read), Outbound()];
 
     private CommandTile Protection(CommandCenterRead? read)
     {
@@ -71,7 +72,7 @@ internal sealed class CommandCenterTiles(bool spanish)
 
     private CommandTile Attacks(CommandCenterRead? read)
     {
-        var title = L("RDP / SMB attacks", "Ataques RDP / SMB");
+        var title = L("Logon attacks", "Ataques a inicios de sesión");
         if (read is null) return new(CommandSection.Attacks, title, NoData, CommandTone.Grey, []);
         var logons = read.Logons;
         var coverage = logons.HourCoverage.State;
@@ -88,9 +89,20 @@ internal sealed class CommandCenterTiles(bool spanish)
             _ => Unknown
         };
         var exactHour = logons.LastHour.Detailed && (coverage != CoverageReport.None || logons.LastHour.Attempts > 0);
-        return new(CommandSection.Attacks, title, coverage == CoverageReport.Full ? L("Last hour · Windows logons", "Última hora · inicios de Windows")
-            : L("Last hour · coverage incomplete", "Última hora · cobertura incompleta"),
-            coverage == CoverageReport.Full ? CommandTone.Neutral : CommandTone.Grey,
+        // The counts add SQL Server logins to Windows logons, so the status names which of them were recorded: an hour
+        // whose SQL Server logins went unread must never read as one in which nobody tried them.
+        // And reading the log whole says nothing about an instance set not to write to it.
+        var sql = logons.SqlHourCoverage?.State ?? CoverageReport.None;
+        var auditing = SqlAuditState.From(read.Fact(HostFacts.SqlAudit), read.At);
+        var status = coverage != CoverageReport.Full ? L("Last hour · coverage incomplete", "Última hora · cobertura incompleta")
+            : sql == CoverageReport.None ? L("Last hour · Windows logons only", "Última hora · solo inicios de Windows")
+            : auditing.State == SqlAuditState.NotWritten ? L("Last hour · SQL Server writes no failures", "Última hora · SQL Server no escribe los fallidos")
+            : sql == CoverageReport.Full ? auditing.Vouches ? L("Last hour · Windows and SQL Server", "Última hora · Windows y SQL Server")
+                : L("Last hour · SQL Server setting not known", "Última hora · ajuste de SQL Server desconocido")
+            : L("Last hour · SQL Server coverage incomplete", "Última hora · cobertura de SQL Server incompleta");
+        return new(CommandSection.Attacks, title, status,
+            coverage == CoverageReport.Full && sql != CoverageReport.Partial && (sql == CoverageReport.None || auditing.Vouches)
+                ? CommandTone.Neutral : CommandTone.Grey,
         [
             new(L("Failed attempts", "Intentos fallidos"), exactHour ? Number(logons.LastHour.Attempts) : NoData),
             new(L("7-day hourly average", "Media por hora de 7 días"), baseline, Tooltip:
@@ -101,11 +113,38 @@ internal sealed class CommandCenterTiles(bool spanish)
                 Tooltip: L("Grouped from the top recorded source addresses in the last hour.", "Agrupada a partir de los principales orígenes registrados en la última hora.")),
             new(L("Real account full names tried", "Nombres completos de cuentas probados"), fullName,
                 fullName == Unknown ? CommandTone.Grey : accounts?.FullNameTargeted == true ? CommandTone.Red : CommandTone.Neutral,
-                Tooltip: Status(accountFact, read.At))
+                Tooltip: Status(accountFact, read.At)),
+            AfterFailures(read.AfterFailures)
         ]);
     }
 
-    private CommandTile Web(CommandCenterRead? read)
+    /// <summary>
+    /// A Remote Desktop logon from an address that failed many times the day before: somebody may have guessed a password.
+    /// Red when there is one, a number of none only when every logon of the 7 days could be checked, and unknown otherwise.
+    /// </summary>
+    private CommandMetric AfterFailures(LogonsAfterFailures? checks)
+    {
+        var name = L("Remote Desktop logons after failures · 7 days", "Inicios por Escritorio remoto tras fallos · 7 días");
+        var rule = L($"A logon from an address that failed {LogonsAfterFailures.Threshold} or more times in the {LogonsAfterFailures.Window.TotalHours:0} hours before.",
+            $"Un inicio desde una dirección que falló {LogonsAfterFailures.Threshold} o más veces en las {LogonsAfterFailures.Window.TotalHours:0} horas anteriores.");
+        if (checks is null) return new(name, Unknown, CommandTone.Grey, Tooltip: rule);
+        var after = checks.After;
+        if (after.Count > 0)
+        {
+            var newest = after[0];
+            return new(name, Number(after.Count), CommandTone.Red, Tooltip: rule + " " + L(
+                $"Newest: {Time(newest.Logon.At)}, {DisplayText.Clean(newest.Logon.User, 64)} from {newest.Address}, after {newest.Failures:N0} failures. Was it you? If not, change that account's password and look at what changed since: blocking the address is not enough, it already got in.",
+                $"La más reciente: {Time(newest.Logon.At)}, {DisplayText.Clean(newest.Logon.User, 64)} desde {newest.Address}, tras {newest.Failures:N0} fallos. ¿Fue usted? Si no, cambie la contraseña de esa cuenta y revise qué cambió desde entonces: bloquear la dirección no basta, ya entró."));
+        }
+        if (checks.Complete) return new(name, Number(0), CommandTone.Neutral, Tooltip: rule);
+        var unknown = checks.Logons.Count(l => l.Unknown);
+        return new(name, Unknown, CommandTone.Grey, Tooltip: rule + " " + (unknown > 0
+            ? L($"{unknown:N0} logon(s) could not be checked: failed logons were not recorded for the whole day before them.",
+                $"{unknown:N0} inicio(s) no se pudieron comprobar: los inicios fallidos no se registraron durante todo el día anterior.")
+            : L("The Remote Desktop logons were not read whole or are not current.", "Los inicios por Escritorio remoto no se leyeron completos o no están al día.")));
+    }
+
+    private CommandTile Web(CommandCenterRead? read, WebRuleText.Automatic? automatic)
     {
         var title = "Web";
         if (read is null) return new(CommandSection.Web, title, NoData, CommandTone.Grey,
@@ -125,7 +164,9 @@ internal sealed class CommandCenterTiles(bool spanish)
             new("XML-RPC POST", web.HasData ? Number(web.Summary.XmlrpcPosts) : NoData),
             new(WebObservationIds.PhpOutsideEntryPoints, observed > 0 || web.Complete ? Number(observed) : NoData, tone,
                 L("2xx PHP responses outside WordPress entry points.", "Respuestas 2xx de PHP fuera de los puntos de entrada de WordPress.")),
-            new(L("Sites read", "Sitios leídos"), Sites(web))
+            new(L("Sites read", "Sitios leídos"), Sites(web)),
+            .. automatic is null ? Array.Empty<CommandMetric>()
+                : [new(L("Automatic block", "Bloqueo automático"), automatic.Value, automatic.Tone, automatic.Help)]
         ]);
     }
 
@@ -246,8 +287,19 @@ internal sealed class CommandCenterTiles(bool spanish)
     {
         var status = read is null ? NoData : !read.AnalystConfigured ? L("Not configured", "Sin configurar")
             : L("Configured · open analyst for usage and reports", "Configurado · abre el analista para ver el uso y los informes");
-        return new(CommandSection.Analyst, L("AI analyst", "Analista de IA"), status, CommandTone.Grey, []);
+        var metrics = read is not { AnalystConfigured: true } ? Array.Empty<CommandMetric>()
+            : [new(L("Last daily review", "Última revisión diaria"), Daily(read), Tooltip: L(
+                "The whole server over the last 24 hours, the most critical first. Nothing is sent until you press Send.",
+                "Todo el servidor en las últimas 24 horas, lo más crítico primero. No se envía nada hasta que pulses Enviar."))];
+        return new(CommandSection.Analyst, L("AI analyst", "Analista de IA"), status, CommandTone.Grey, metrics);
     }
+
+    private string Daily(CommandCenterRead read) => read.Daily switch
+    {
+        { Read: false } => Unknown,
+        { At: null } => L("None yet", "Ninguna todavía"),
+        { At: { } at } daily => Time(at) + (daily.Complete ? "" : L(" · partial", " · parcial"))
+    };
 
     private CommandTile Outbound() => new(CommandSection.Outbound,
         L("Outbound from web processes", "Conexiones salientes de procesos web"),
@@ -276,7 +328,12 @@ internal sealed class CommandCenterTiles(bool spanish)
 
     private static bool IsStale(HostFactReading reading, DateTimeOffset now) => now - reading.TakenAt > HostFacts.Cadence(reading.Fact);
 
-    private string Sites(CommandWeb web) => web.Sites.Count == 0 ? NoData : $"{web.ReadSites:N0} / {web.Sites.Count:N0}";
+    private string Sites(CommandWeb web) => web.Watch switch
+    {
+        { Sites.Count: 0 } => NoData,
+        { Known: false } => Unknown,
+        var watch => $"{watch.Read:N0} / {watch.Total:N0}"
+    };
     private string Flag(bool? value) => value is null ? Unknown : value.Value ? L("Yes", "Sí") : L("No", "No");
     private string Count(int? value) => value is { } n ? Number(n) : Unknown;
     private string Safe(string? value) => string.IsNullOrWhiteSpace(value) ? Unknown : DisplayText.Clean(value, HostFacts.MaxNameLength);

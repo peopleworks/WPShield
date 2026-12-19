@@ -35,8 +35,9 @@ internal sealed class EvidenceTestStore : IDisposable
 
     internal EvidenceTestStore Append(params AuthFailure[] failures) => Write(store => new EvidenceWriter(store).Append(failures));
 
-    internal EvidenceTestStore Covered(DateTimeOffset from, DateTimeOffset to, string status = "collected", string? reason = null) =>
-        Write(store => new EvidenceWriter(store).BeginCoverage(EvidenceWriter.RawSource, from, to, status, reason));
+    internal EvidenceTestStore Covered(DateTimeOffset from, DateTimeOffset to, string status = "collected", string? reason = null,
+        string source = EvidenceWriter.RawSource) =>
+        Write(store => new EvidenceWriter(store).BeginCoverage(source, from, to, status, reason));
 
     internal EvidenceTestStore Setting(string key, string json) =>
         Write(store => new EvidenceSettings(store).Set(key, json, "test", "test fixture", Now.AddDays(-1)));

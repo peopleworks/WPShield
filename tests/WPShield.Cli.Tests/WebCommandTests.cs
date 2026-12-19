@@ -64,6 +64,56 @@ public sealed class WebCommandTests : IDisposable
     }
 
     [Fact]
+    public void ARefusedFolderGetsLinesThatCarryOnlySiteIds()
+    {
+        Recorded();
+
+        var (_, output, _) = Run();
+
+        Assert.Contains("1 site log folder(s) refuse the service", output, StringComparison.Ordinal);
+        Assert.Contains("($site in $wpSites.site | Where-Object { $_.id -in 7 })", output, StringComparison.Ordinal);
+        Assert.Contains("""icacls $_ /grant "*${wpSid}:(OI)(CI)RX" """.TrimEnd(), output, StringComparison.Ordinal);
+        var commands = string.Join('\n', WPShield.Cli.Install.IisReadGrants.ForSites([7, 12]));
+        Assert.Contains("-in 7,12 }", commands, StringComparison.Ordinal);
+        // The IIS configuration was granted already: these lines touch log folders only.
+        Assert.DoesNotContain("icacls $wpConfig", commands, StringComparison.Ordinal);
+        Assert.DoesNotContain("icacls \"$wpConfig", commands, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ASiteLeftUnreadOnPurposeIsListedAndAsksForNothing()
+    {
+        Recorded();
+        store.Write(s => new EvidenceSettings(s).Set(WebSettings.UnwatchedSites, """["blog.example"]""", "test", "retired", Now));
+
+        var (_, output, _) = Run();
+
+        Assert.Contains("1 read, 0 not read, 1 not read on purpose (http.unwatched_sites)", output, StringComparison.Ordinal);
+        Assert.Contains("7 blog.example: not read (access-denied), on purpose", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("icacls", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("remedy:", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WithoutTheIisConfigurationTheCountIsUnknownInTextAndJson()
+    {
+        Recorded();
+        store.Write(s =>
+        {
+            new EvidenceWriter(s).BeginCoverage(WebEvidenceWriter.SensorSource, Now, Now, "unavailable", "iis-configuration-unreadable");
+            new WebEvidenceWriter(s).MarkAllSites("unavailable", "iis-configuration-unreadable", Now, "grant the configuration folder");
+        });
+        Assert.Contains("remedy: grant the configuration folder", Run().Output, StringComparison.Ordinal);
+
+        Assert.Contains("3 known; which of them are being read now is unknown: the IIS configuration could not be read", Run().Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("icacls", Run().Output, StringComparison.Ordinal);
+        using var json = System.Text.Json.JsonDocument.Parse(Run("--json").Output);
+        var watch = json.RootElement.EnumerateObject().Single(p => p.Name.Equals("watch", StringComparison.OrdinalIgnoreCase)).Value;
+        Assert.Equal(System.Text.Json.JsonValueKind.Null,
+            watch.EnumerateObject().Single(p => p.Name.Equals("notRead", StringComparison.OrdinalIgnoreCase)).Value.ValueKind);
+    }
+
+    [Fact]
     public void TotalsAddressesAndFindingsAreShownWithAttackerTextCleaned()
     {
         Recorded();
@@ -91,6 +141,58 @@ public sealed class WebCommandTests : IDisposable
         Assert.Equal(0, exit);
         Assert.Contains("Source           203.0.113.7  (network 203.0.113.0/24)", output, StringComparison.Ordinal);
         Assert.Contains("requests 60, 4xx 52, findings 1", output, StringComparison.Ordinal);
+    }
+
+    private void RecordedRoutes()
+    {
+        Recorded();
+        store.Write(s => new WebEvidenceWriter(s).Write(new WebBatch([], [], [], [])
+        {
+            Statuses = [new(4, Hour, 200, 0, 900), new(4, Hour, 302, null, 17), new(4, Hour, 404, 0, 80), new(4, Hour, 500, 30, 3)],
+            Routes =
+            [
+                new(4, Hour, null, true, [new("/cart/{n}", 500, 30, 2, Now.AddMinutes(-20))]),
+                new(4, Hour, null, false, [new("/old|page\u001b[2J", 404, 0, 50, Now.AddMinutes(-25))]),
+                new(4, Hour, "203.0.113.7", false, [new("/api/{id}", 403, 4, 52, Now.AddMinutes(-30))])
+            ]
+        }));
+    }
+
+    [Fact]
+    public void FailingRoutesAreShownWithTheirCodeAndWhatIsLeftOutIsSaid()
+    {
+        RecordedRoutes();
+
+        var (exit, output, _) = Run();
+
+        Assert.Equal(0, exit);
+        Assert.Contains("2xx 900, 3xx 17; 200 requests of hours with no status codes are in neither", output, StringComparison.Ordinal);
+        Assert.Matches(@"2\s+500\.30\s+4\s+2026-11-24 11:40\s+/cart/\{n\}\s+the ASP\.NET Core app did not start", output);
+        Assert.Contains("1 more in routes not listed. By status code, all of them: 500.30 3", output, StringComparison.Ordinal);
+        Assert.Contains("30 more in routes not listed. By status code, all of them: 404.0 80", output, StringComparison.Ordinal);
+        Assert.True(output.IndexOf("(5xx)", StringComparison.Ordinal) < output.IndexOf("(4xx)", StringComparison.Ordinal));
+        Assert.DoesNotContain('\u001b', output);
+        // One address shows its own, and never the site's.
+        var own = Run("--source", "203.0.113.7").Output;
+        Assert.Contains("/api/{id}", own, StringComparison.Ordinal);
+        Assert.DoesNotContain("/cart/{n}", own, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void JsonAndMarkdownCarryTheFailingRoutesAndMarkThemAsData()
+    {
+        RecordedRoutes();
+
+        using var document = JsonDocument.Parse(Run("--json").Output);
+        var routes = document.RootElement.GetProperty("failingRoutes");
+        Assert.Equal("/cart/{n}", routes.GetProperty("serverErrors")[0].GetProperty("path").GetProperty("value").GetString());
+        Assert.Equal(1, routes.GetProperty("otherServerErrors").GetInt64());
+        Assert.Equal(200, document.RootElement.GetProperty("statuses").GetProperty("notBrokenDown").GetInt64());
+
+        var (_, markdown, _) = Run("--site", "4", "--markdown");
+        Assert.Contains("## Failing routes", markdown, StringComparison.Ordinal);
+        Assert.Contains("2 | 500.30 | 2026-11-24 11:40", markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("203.0.113.7", markdown, StringComparison.Ordinal);
     }
 
     [Fact]

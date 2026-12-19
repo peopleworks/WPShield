@@ -174,7 +174,7 @@ internal sealed partial class EvidenceTools
         body["coverage"] = new JsonObject { ["snapshots"] = new JsonArray(SnapshotNode(HostFacts.Sites, null, reading)) };
         body["detail"] = HostDetailStatement();
         var sites = reading?.Value<HostSites>();
-        var logs = new WebEvidenceQueries(store).Sites().ToDictionary(s => s.SiteId);
+        var watch = WebSiteWatch.From(store, Now);
         body["result"] = sites is null ? new JsonObject { ["read"] = false } : new JsonObject
         {
             ["read"] = true,
@@ -204,9 +204,7 @@ internal sealed partial class EvidenceTools
                     ["any_host_name"] = string.IsNullOrEmpty(b.Host),
                     ["host"] = string.IsNullOrEmpty(b.Host) ? null : HostName(b.Host)
                 }).ToArray()),
-                ["log"] = logs.TryGetValue(s.Id, out var log)
-                    ? log.Status == "collected" ? "read" : log.Status == "ignored" ? "ignored" : "not-read"
-                    : "not-known-to-the-web-sensor"
+                ["log"] = SiteState(watch, s.Id)
             }).ToArray()),
             ["truncated"] = sites.Sites.Count > MaxLimit
         };
@@ -330,6 +328,9 @@ internal sealed partial class EvidenceTools
                 return;
             }
             var logons = sessions.Recent.Where(l => l.At >= period.From && l.At <= period.To).OrderByDescending(l => l.At).ToArray();
+            var checks = LogonsAfterFailures.Read(store, reading, Now);
+            var checkOf = checks.Logons.ToLookup(c => c.Logon);
+            var checkedInRange = checks.Logons.Where(c => c.Logon.At >= period.From && c.Logon.At <= period.To).ToArray();
             body["result"] = new JsonObject
             {
                 ["read"] = true,
@@ -348,17 +349,30 @@ internal sealed partial class EvidenceTools
                 ["distinct_users"] = logons.Select(l => l.User).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
                 ["distinct_source_addresses"] = logons.Select(l => l.Address).OfType<string>().Distinct(StringComparer.Ordinal).Count(),
                 ["local_logons"] = logons.Count(l => l.Address is null),
+                ["after_failures"] = new JsonObject
+                {
+                    ["rule"] = $"{LogonsAfterFailures.Threshold} or more failed Windows logons from the same address in the {LogonsAfterFailures.Window.TotalHours:0} hours before",
+                    ["logons"] = checkedInRange.Count(c => c.AfterFailures),
+                    ["could_not_check"] = checkedInRange.Count(c => c.Unknown),
+                    ["none_is_known"] = checks.Complete
+                },
                 ["recent"] = new JsonArray(logons.Take(MaxLimit).Select(l => (JsonNode)new JsonObject
                 {
                     ["at"] = Iso(l.At),
                     ["kind"] = Code(l.Kind),
                     ["user"] = HostName(l.User),
-                    ["address"] = l.Address is null ? "local" : access.HostDetails ? Address(l.Address) : Withheld
+                    ["address"] = l.Address is null ? "local" : access.HostDetails ? Address(l.Address) : Withheld,
+                    // An exact count beside a logon time could single out a withheld address in top_sources: only a
+                    // logon after failures, an attacker's by every sign, gives it without mcp.host_details.
+                    ["failed_before"] = checkOf[l].FirstOrDefault() is not { } counted ? null
+                        : access.HostDetails || counted.AfterFailures ? counted.Failures : Withheld,
+                    ["after_failures"] = checkOf[l].FirstOrDefault() is { } check ? check.Unknown ? null : check.AfterFailures : null
                 }).ToArray()),
                 ["truncated"] = logons.Length > MaxLimit
             };
             notes.Add("Source addresses come from the LocalSessionManager log (events 21 and 25), never from the address a client reports about itself.");
             notes.Add("The snapshot holds the RDP logons of the 7 days before its read time; a logon after the read time is not here yet.");
+            notes.Add($"after_failures marks a logon from an address that failed to log on to Windows {LogonsAfterFailures.Threshold} or more times in the {LogonsAfterFailures.Window.TotalHours:0} hours before it: somebody may have guessed a password and be inside. Ask the operator whether it was them. If not, the remedy is changing that account's password and looking at what changed since (new accounts, services, tasks), never only blocking the address: it already got in. It matches the address, not the account, and does not see failures from another address. after_failures null on a remote logon, and could_not_check, mean the day before it was not recorded whole: unknown, never clean. Say that none got in only when none_is_known is true.");
         });
     });
 
@@ -369,28 +383,62 @@ internal sealed partial class EvidenceTools
     public ToolAnswer HostInventory(string kind) => Guard("host_inventory", () =>
     {
         var parsed = kind?.Trim().ToLowerInvariant();
+        if (parsed == EveryInventory) return HostInventories();
         if (!HostFacts.IsInventoryKind(parsed))
-            throw new ToolArgumentException("kind", "kind is accounts, services or tasks.", kind);
+            throw new ToolArgumentException("kind", "kind is accounts, services, tasks or all.", kind);
         return HostAnswer("host_inventory", null, (store, host, body, notes) =>
         {
             var reading = host.Latest(HostFacts.Inventory, parsed);
             body["coverage"] = new JsonObject { ["snapshots"] = new JsonArray(SnapshotNode(HostFacts.Inventory, parsed, reading)) };
             body["detail"] = HostDetailStatement();
-            var result = parsed switch
-            {
-                HostFacts.Accounts => AccountsNode(reading?.Value<HostAccounts>()),
-                HostFacts.Services => ServicesNode(reading?.Value<HostServices>()),
-                _ => TasksNode(reading?.Value<HostTasks>())
-            };
-            result["kind"] = parsed;
-            result["changes_last_7_days"] = ChangesNode(host, parsed!);
-            body["result"] = result;
+            body["result"] = InventoryNode(host, parsed!, reading);
             notes.Add("Only items that are not Microsoft's are listed; a Microsoft-signed item that runs a script host or carries a flag is listed too.");
             notes.Add("Arguments are never stored or returned. flags say what they contained: encoded-command, contains-url, user-writable-path, has-arguments.");
             if (parsed == HostFacts.Accounts)
                 notes.Add("full_name_targeted says whether attackers tried a local account's full name. The collector compares the names in memory and stores only the yes or no and the count; null means it could not tell, never no.");
         });
     });
+
+    private const string EveryInventory = "all";
+
+    /// <summary>The three inventories in counts with what changed, in one answer: the daily review asks for it instead of three.</summary>
+    private ToolAnswer HostInventories() => HostAnswer("host_inventory", null, (_, host, body, notes) =>
+    {
+        var readings = HostFacts.InventoryKinds.Select(kind => (Kind: kind, Reading: host.Latest(HostFacts.Inventory, kind))).ToArray();
+        body["coverage"] = new JsonObject
+        {
+            ["snapshots"] = new JsonArray([.. readings.Select(item => (JsonNode)SnapshotNode(HostFacts.Inventory, item.Kind, item.Reading))])
+        };
+        body["detail"] = HostDetailStatement();
+        var result = new JsonObject { ["kind"] = EveryInventory, ["read"] = true };
+        foreach (var (kind, reading) in readings)
+        {
+            var node = InventoryNode(host, kind, reading);
+            // The list itself is what its own kind answers; here it would be most of the answer.
+            node.Remove(kind);
+            node.Remove("truncated");
+            node.Remove("kind");
+            // True only when the three were: one that nobody could read must not hide behind the others.
+            if (!(bool)node["read"]!) result["read"] = false;
+            result[kind] = node;
+        }
+        body["result"] = result;
+        notes.Add("Counts and the changes of the last 7 days only. Ask for accounts, services or tasks to see the items. flagged and unsigned count items that are often legitimate: what changed matters more than how many there are.");
+        notes.Add("read false means the inventory was never read or could not be: what changed there is unknown, never nothing.");
+    });
+
+    private JsonObject InventoryNode(HostFactsQueries host, string kind, HostFactReading? reading)
+    {
+        var node = kind switch
+        {
+            HostFacts.Accounts => AccountsNode(reading?.Value<HostAccounts>()),
+            HostFacts.Services => ServicesNode(reading?.Value<HostServices>()),
+            _ => TasksNode(reading?.Value<HostTasks>())
+        };
+        node["kind"] = kind;
+        node["changes_last_7_days"] = ChangesNode(host, kind);
+        return node;
+    }
 
     private JsonObject AccountsNode(HostAccounts? accounts)
     {

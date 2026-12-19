@@ -31,6 +31,23 @@ public interface IHostFactSource
 
     /// <param name="kind"><c>accounts</c>, <c>services</c> or <c>tasks</c>.</param>
     HostInventoryReading ReadInventory(string kind, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The operator's own Windows Firewall rules (ADR 0014, section 5). A source that cannot read the firewall says so:
+    /// not measured, never an empty list.
+    /// </summary>
+    /// <param name="ruleNames">The operator's own rule names, read from the store's settings (<see cref="WPShield.Evidence.Proposals.OperatorRuleSettings"/>).</param>
+    HostFactReading ReadBlocks(IReadOnlyList<string> ruleNames, CancellationToken cancellationToken) =>
+        HostFactReading.Failed(HostFacts.Blocks, null, DateTimeOffset.UtcNow, HostFactStatus.NotMeasured, "not-measured",
+            "This source does not read the Windows Firewall.");
+
+    /// <summary>
+    /// Whether each SQL Server instance is set to write its failed logins (ADR 0013, amendment 2). A source that cannot
+    /// look says so: not measured, never "no instance".
+    /// </summary>
+    HostFactReading ReadSqlAudit(CancellationToken cancellationToken) =>
+        HostFactReading.Failed(HostFacts.SqlAudit, null, DateTimeOffset.UtcNow, HostFactStatus.NotMeasured, "not-measured",
+            "This source does not read SQL Server's login auditing.");
 }
 
 /// <summary>

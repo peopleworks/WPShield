@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using WPShield.Cli.Install;
 using WPShield.Evidence;
 
 namespace WPShield.Cli;
@@ -29,14 +30,15 @@ internal static class WebCommand
 
           --range <r>     How far back. Default: 24h. Ranges from 24h up start on a whole hour.
           --site <s>      One IIS site, by ID (the number in its W3SVC log folder) or by name.
-          --source <ip>   One address: its counts on every site, and its findings.
+          --source <ip>   One address: its counts on every site, where it got errors, and its findings.
           --store <path>  The evidence store.
                           Default: %ProgramData%\WPShield\evidence\wpshield-evidence.db
           --json          One JSON document on stdout. Errors go to stderr.
           --markdown      One site report on stdout, without source addresses. Requires --site;
                           cannot be combined with --json or --source.
 
-        EVIDENCE ONLY. Nothing is decided from web evidence in this version and nothing is blocked.
+        EVIDENCE ONLY. The decision engine decides nothing from web evidence. Only your web block list is
+        built from it: wpshield proposals --web.
 
         What is recorded (the service or foreground validation reads each site's W3C log):
           findings       requests a request-path rule flagged, the same rules the gateway runs
@@ -45,6 +47,10 @@ internal static class WebCommand
                          webshell answers. An observation: evidence only, never a score
           WEB-OBS-002    a POST to wp-login.php, counted per address and hour
           WEB-OBS-003    a POST to xmlrpc.php, counted per address and hour
+          failing routes the busiest routes answered 5xx and 4xx per site and hour, with the IIS
+                         status and substatus (500.30). Numbers and identifiers in them are
+                         replaced: /orders/{n}/lines. An error that HTTP.sys answers itself, such
+                         as some 503s, is not in the IIS log and is not here
         Requests are counted per site and hour, so totals cover the whole hours that overlap the
         range. Addresses are kept per hour only when they were flagged or sent more than 50 client
         errors. The query string, the referer and the user name of a request are never read.
@@ -58,6 +64,7 @@ internal static class WebCommand
 
     internal const int TopShown = 20;
     internal const int FindingsShown = 25;
+    internal const int RoutesShown = 15;
     private static readonly string[] Known = ["--range", "--site", "--source", "--store", "--json", "--markdown"];
 
     public static int Run(CliOptions arguments, TextWriter output, TextWriter error) =>
@@ -134,7 +141,7 @@ internal static class WebCommand
                 var window = EvidenceRanges.Window(range, now());
                 return markdown && site is not null
                     ? WebMarkdownReport.Write(output, queries, site, window)
-                    : Answer(output, path, queries, sites, site, source, window, json);
+                    : Answer(output, path, queries, WebSiteWatch.From(store, now()), sites, site, source, window, json);
             }
             catch (Exception ex) when (ex is SqliteException or InvalidOperationException or InvalidCastException or FormatException)
             {
@@ -144,8 +151,8 @@ internal static class WebCommand
         }
     }
 
-    private static int Answer(TextWriter output, string path, WebEvidenceQueries queries, IReadOnlyList<WebSiteCoverage> sites,
-        WebSiteCoverage? site, string? source, EvidenceWindow window, bool json)
+    private static int Answer(TextWriter output, string path, WebEvidenceQueries queries, WebSiteWatch watch,
+        IReadOnlyList<WebSiteCoverage> sites, WebSiteCoverage? site, string? source, EvidenceWindow window, bool json)
     {
         var siteId = site?.SiteId;
         var sourceName = siteId is null ? WebEvidenceWriter.SensorSource : WebEvidenceWriter.SiteSource(siteId.Value);
@@ -157,6 +164,9 @@ internal static class WebCommand
             : queries.TopSources(window.From, window.To, siteId, WebEvidenceQueries.MaxSources, includeProtected: true)
                 .FirstOrDefault(s => s.Address == source);
         var findings = queries.Findings(window.From, window.To, siteId, source, FindingsShown + 1);
+        var statuses = source is null ? queries.Statuses(window.From, window.To, siteId) : null;
+        var failing = source is null ? queries.FailingRoutes(window.From, window.To, siteId, RoutesShown) : null;
+        var own = source is null ? [] : queries.AddressRoutes(window.From, window.To, source, siteId, RoutesShown);
         var noData = coverage.State == CoverageReport.None && summary.Requests == 0 && findings.Count == 0;
 
         if (json)
@@ -164,9 +174,13 @@ internal static class WebCommand
             output.WriteLine(JsonSerializer.Serialize(new Document(path, window.Name, window.From, window.To, summary.HoursFrom, summary.HoursTo,
                 "evidence-only", siteId, source,
                 sites.Select(s => new SiteDto(s.SiteId, s.Name, s.Status, s.Reason, s.Remedy, s.Proxied, s.UpdatedAt)).ToArray(),
+                new WatchDto(watch.Known, watch.Unknown, watch.Total, watch.Read, watch.Known ? watch.NeedYou.Count : null, watch.OnPurpose,
+                    watch.Count(WebSiteReading.NoRequestsYet), watch.Known ? watch.NeedYou.Select(s => s.Site.SiteId).ToArray() : []),
                 new CoverageDto(coverage.State, coverage.Gaps.Select(g => new GapDto(g.From, g.To, g.Status, g.Reason)).ToArray(), coverage.Omitted),
                 noData ? null : summary, noData ? null : rules, noData ? null : (one is null ? top.Take(TopShown).ToArray() : [one]),
-                noData ? null : findings.Take(FindingsShown).Select(FindingDto.From).ToArray(), findings.Count > FindingsShown), AttacksCommand.JsonOptions));
+                noData ? null : findings.Take(FindingsShown).Select(FindingDto.From).ToArray(), findings.Count > FindingsShown,
+                noData || statuses is null ? null : StatusDto.From(statuses), noData || failing is null ? null : RoutesDto.From(failing),
+                noData || source is null ? null : own.Select(RouteDto.From).ToArray()), AttacksCommand.JsonOptions));
             return noData ? 2 : 0;
         }
 
@@ -174,8 +188,8 @@ internal static class WebCommand
         output.WriteLine($"Range            {window.Describe()}: {AttacksCommand.Minute(window.From)} to {AttacksCommand.Minute(window.To)} UTC");
         output.WriteLine($"Counted hours    {AttacksCommand.Minute(summary.HoursFrom)} to {AttacksCommand.Minute(summary.HoursTo)} UTC " +
             "(requests are counted per site and hour)");
-        output.WriteLine("Mode             evidence only - nothing is decided from web evidence and nothing is blocked");
-        WriteSites(output, sites, site);
+        output.WriteLine("Mode             evidence only - nothing is decided from web evidence; only your web block list is built from it");
+        WriteSites(output, watch, site);
         WriteCoverage(output, coverage, site is null ? "Sensor coverage" : "Site coverage");
         output.WriteLine();
 
@@ -207,6 +221,8 @@ internal static class WebCommand
         {
             output.WriteLine($"Requests         {AttacksCommand.Number(summary.Requests)}  (4xx {AttacksCommand.Number(summary.ClientErrors)}, " +
                 $"5xx {AttacksCommand.Number(summary.ServerErrors)})");
+            output.WriteLine($"Answered         2xx {AttacksCommand.Number(statuses!.Success)}, 3xx {AttacksCommand.Number(statuses.Redirects)}" +
+                (statuses.NotBrokenDown > 0 ? $"; {AttacksCommand.Number(statuses.NotBrokenDown)} requests of hours with no status codes are in neither (recorded by an earlier version)" : ""));
             output.WriteLine($"Flagged          findings {AttacksCommand.Number(summary.Findings)}, observations {AttacksCommand.Number(summary.Observations)} " +
                 $"(WEB-OBS-001), wp-login POSTs {AttacksCommand.Number(summary.LoginPosts)}, xmlrpc POSTs {AttacksCommand.Number(summary.XmlrpcPosts)}");
             output.WriteLine($"Addresses        {AttacksCommand.Number(summary.Sources)} kept" +
@@ -225,6 +241,14 @@ internal static class WebCommand
             {
                 NetworkMonitorCommand.ConsoleLabel(r.Id), AttacksCommand.Number(r.Requests), r.Observation ? "observation (evidence only)" : "rule"
             }).ToArray(), rightAligned: [1]);
+            output.WriteLine();
+        }
+
+        if (failing is not null) WriteFailing(output, failing, statuses!, siteId is null);
+        else if (own.Count > 0)
+        {
+            output.WriteLine("Where it got an error (at least; only errors are kept, and identifiers are replaced)");
+            WriteRoutes(output, own, siteId is null);
             output.WriteLine();
         }
 
@@ -266,9 +290,39 @@ internal static class WebCommand
         return 0;
     }
 
-    private static void WriteSites(TextWriter output, IReadOnlyList<WebSiteCoverage> sites, WebSiteCoverage? site)
+    /// <summary>The failing routes, 5xx first. What they do not account for is said, so a short list is never read as the whole.</summary>
+    private static void WriteFailing(TextWriter output, WebFailingRoutes failing, WebStatusSplit statuses, bool manySites)
     {
-        if (sites.Count == 0)
+        Section("Failing routes: server errors (5xx)", failing.ServerErrors, failing.OtherServerErrors, server: true);
+        Section("Failing routes: client errors (4xx)", failing.ClientErrors, failing.OtherClientErrors, server: false);
+
+        void Section(string title, IReadOnlyList<WebRoute> routes, long other, bool server)
+        {
+            if (routes.Count == 0 && other == 0) return;
+            output.WriteLine(title + " - counts are minimums, identifiers are replaced, and a path is untrusted text");
+            if (routes.Count > 0) WriteRoutes(output, routes, manySites);
+            if (other > 0)
+            {
+                var codes = statuses.Errors.Where(e => e.Status >= 500 == server).Take(6).Select(e => $"{e.Code} {AttacksCommand.Number(e.Requests)}");
+                output.WriteLine($"{AttacksCommand.Number(other)} more in routes not listed. By status code, all of them: {string.Join(", ", codes)}");
+            }
+            if (failing.RoutesFrom is { } from) output.WriteLine($"Routes before {AttacksCommand.Minute(from)} UTC were pruned; the counts remain.");
+            output.WriteLine();
+        }
+    }
+
+    private static void WriteRoutes(TextWriter output, IReadOnlyList<WebRoute> routes, bool manySites) =>
+        AttacksCommand.WriteTable(output, manySites ? ["REQUESTS", "STATUS", "SITE", "LAST (UTC)", "ROUTE", "MEANING"] : ["REQUESTS", "STATUS", "LAST (UTC)", "ROUTE", "MEANING"],
+            routes.Select(r =>
+            {
+                string[] row = [AttacksCommand.Number(r.Requests), r.Code, r.SiteId.ToString(CultureInfo.InvariantCulture), AttacksCommand.Minute(r.Last),
+                    NetworkMonitorCommand.ConsoleLabel(Bound(r.Path, 100)), IisStatus.Meaning(r.Status, r.SubStatus) ?? ""];
+                return manySites ? row : [.. row[..2], .. row[3..]];
+            }).ToArray(), rightAligned: [0]);
+
+    private static void WriteSites(TextWriter output, WebSiteWatch watch, WebSiteCoverage? site)
+    {
+        if (watch.Sites.Count == 0)
         {
             output.WriteLine("Sites            none known: the IIS log sensor has not run against this store");
             return;
@@ -279,17 +333,45 @@ internal static class WebCommand
             if (site.Remedy is not null) output.WriteLine($"                 remedy: {NetworkMonitorCommand.ConsoleLabel(site.Remedy)}");
             return;
         }
-        var read = sites.Count(s => s.Status == "collected");
-        var ignored = sites.Count(s => s.Status == "ignored");
-        var notRead = sites.Count - read - ignored;
-        output.WriteLine($"Sites            {sites.Count} known: {read} read, {notRead} not read" +
-            (ignored > 0 ? $", {ignored} ignored (no HTTP binding)" : ""));
-        foreach (var problem in sites.Where(s => s.Status is not "collected" and not "ignored").Take(20))
+        if (!watch.Known)
         {
-            output.WriteLine($"                   {problem.SiteId} {NetworkMonitorCommand.ConsoleLabel(Bound(problem.Name, 40))}: {Describe(problem)}");
-            if (problem.Remedy is not null) output.WriteLine($"                     remedy: {NetworkMonitorCommand.ConsoleLabel(problem.Remedy)}");
+            output.WriteLine($"Sites            {watch.Sites.Count} known; which of them are being read now is unknown: " + watch.Unknown switch
+            {
+                WebSiteWatch.NotRecording => "the sensor is not recording",
+                WebSiteWatch.ConfigurationUnreadable => "the IIS configuration could not be read",
+                WebSiteWatch.CentralLogging => "IIS writes one log for every site, which WPShield does not read",
+                var reason => NetworkMonitorCommand.ConsoleLabel(reason!)
+            });
+            // Such a reason covers every site, and so does its remedy: the rows all carry the same one.
+            if (watch.Unknown != WebSiteWatch.NotRecording && watch.Sites.Select(s => s.Site.Remedy).FirstOrDefault(r => r is not null) is { } all)
+                output.WriteLine($"                 remedy: {NetworkMonitorCommand.ConsoleLabel(all)}");
+            return;
         }
-        if (notRead > 20) output.WriteLine($"                   and {notRead - 20} more ('--json' lists them all)");
+        var needing = watch.NeedYou;
+        output.WriteLine($"Sites            {watch.Sites.Count} known: {watch.Read} read, {needing.Count} not read" +
+            Also(watch.OnPurpose, "not read on purpose (http.unwatched_sites)") +
+            Also(watch.Count(WebSiteReading.NoRequestsYet), "with no requests yet") +
+            Also(watch.Count(WebSiteReading.Starting), "not tried yet") +
+            Also(watch.Count(WebSiteReading.NoHttp), "ignored (no HTTP binding)") +
+            Also(watch.Count(WebSiteReading.Removed), "no longer in IIS"));
+        var listed = needing.Concat(watch.Sites.Where(s =>
+            !s.NeedsYou && s.Reading is (WebSiteReading.NotRead or WebSiteReading.NoRequestsYet or WebSiteReading.Starting))).ToArray();
+        foreach (var (problem, reading, onPurpose) in listed.Take(20))
+        {
+            output.WriteLine($"                   {problem.SiteId} {NetworkMonitorCommand.ConsoleLabel(Bound(problem.Name, 40))}: {Describe(problem)}" +
+                (reading == WebSiteReading.NoRequestsYet ? ", no requests yet" : onPurpose ? ", on purpose" : ""));
+            if (reading == WebSiteReading.NotRead && !onPurpose && problem.Remedy is not null)
+                output.WriteLine($"                     remedy: {NetworkMonitorCommand.ConsoleLabel(problem.Remedy)}");
+        }
+        if (listed.Length > 20) output.WriteLine($"                   and {listed.Length - 20} more ('--json' lists them all)");
+
+        if (watch.NeedGrant is not { Count: > 0 } denied) return;
+        output.WriteLine();
+        output.WriteLine($"{denied.Count} site log folder(s) refuse the service. To let it read them, run these lines yourself in a PowerShell");
+        output.WriteLine("opened as administrator. They grant read access to those folders only; WPShield never runs them.");
+        foreach (var command in IisReadGrants.ForSites(denied)) output.WriteLine("  " + command);
+
+        static string Also(int count, string what) => count > 0 ? $", {count} {what}" : "";
     }
 
     private static string Describe(WebSiteCoverage site) =>
@@ -320,11 +402,37 @@ internal static class WebCommand
     private static string Bound(string text, int max) => text.Length <= max ? text : text[..(max - 1)] + "…";
 
     private sealed record Document(string Store, string Range, DateTimeOffset From, DateTimeOffset To, DateTimeOffset CountedFrom,
-        DateTimeOffset CountedTo, string Mode, long? Site, string? Source, IReadOnlyList<SiteDto> Sites, CoverageDto Coverage,
+        DateTimeOffset CountedTo, string Mode, long? Site, string? Source, IReadOnlyList<SiteDto> Sites, WatchDto Watch, CoverageDto Coverage,
         WebSummary? Summary, IReadOnlyList<WebRuleCount>? Rules, IReadOnlyList<WebSource>? Addresses, IReadOnlyList<FindingDto>? Findings,
-        bool FindingsTruncated);
+        bool FindingsTruncated, StatusDto? Statuses, RoutesDto? FailingRoutes, IReadOnlyList<RouteDto>? AddressRoutes);
+
+    /// <summary>The answers by status, for <c>--json</c>.</summary>
+    /// <param name="NotBrokenDown">Requests of hours with no status codes: in no other number here.</param>
+    private sealed record StatusDto(long Informational, long Success, long Redirects, long NotBrokenDown, IReadOnlyList<CodeDto> Errors)
+    {
+        public static StatusDto From(WebStatusSplit split) => new(split.Informational, split.Success, split.Redirects, split.NotBrokenDown,
+            split.Errors.Select(e => new CodeDto(e.Code, e.Requests, IisStatus.Meaning(e.Status, e.SubStatus))).ToArray());
+    }
+
+    private sealed record CodeDto(string Code, long Requests, string? Meaning);
+
+    private sealed record RoutesDto(IReadOnlyList<RouteDto> ServerErrors, IReadOnlyList<RouteDto> ClientErrors, long OtherServerErrors,
+        long OtherClientErrors, DateTimeOffset? RoutesFrom)
+    {
+        public static RoutesDto From(WebFailingRoutes r) => new(r.ServerErrors.Select(RouteDto.From).ToArray(), r.ClientErrors.Select(RouteDto.From).ToArray(),
+            r.OtherServerErrors, r.OtherClientErrors, r.RoutesFrom);
+    }
+
+    private sealed record RouteDto(long Site, Untrusted Path, string Code, long RequestsAtLeast, DateTimeOffset Last)
+    {
+        public static RouteDto From(WebRoute r) => new(r.SiteId, new(r.Path), r.Code, r.Requests, r.Last);
+    }
 
     private sealed record SiteDto(long Id, string Name, string Status, string? Reason, string? Remedy, bool Proxied, DateTimeOffset UpdatedAt);
+
+    /// <param name="NotRead">The sites that need the operator, or <see langword="null"/> when nobody can tell: never zero then.</param>
+    private sealed record WatchDto(bool Known, string? Unknown, int Sites, int Read, int? NotRead, int NotReadOnPurpose, int NoRequestsYet,
+        IReadOnlyList<long> NotReadSites);
 
     private sealed record CoverageDto(string State, IReadOnlyList<GapDto> Gaps, int Omitted);
 

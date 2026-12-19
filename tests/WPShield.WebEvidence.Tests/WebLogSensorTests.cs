@@ -79,6 +79,35 @@ public sealed class WebLogSensorTests : IDisposable
         Assert.DoesNotContain("203.0.113.7", harness.Logger.Text, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A noisy scan spends the rows an address may store in an hour. Each ID keeps some of its own, so the noise cannot
+    /// hide which file answered, nor the rule that matters most. Those are bounded too.
+    /// </summary>
+    [Fact]
+    public void ANoisyScanCannotHideAPhpFileThatAnswered()
+    {
+        harness.Site(4);
+        harness.Append(4, W3c.Header(Now.AddMinutes(-5)));
+        var session = harness.Sensor.Start(harness.Store, Now);
+        var scan = new StringBuilder();
+        for (var i = 0; i < WebLogSensor.MaxFindingRowsPerSourceHour + 50; i++)
+            scan.Append(W3c.Line(Now.AddSeconds(1 + i * 0.1), "GET", $"/folder-{i}/.env", "203.0.113.7", 404));
+        for (var i = 0; i < WebLogSensor.ReservedRowsPerId + 10; i++)
+            scan.Append(W3c.Line(Now.AddSeconds(40), "GET", $"/wp-content/plugins/synthetic/a{i}.php", "203.0.113.7", 200));
+        scan.Append(W3c.Line(Now.AddSeconds(41), "GET", Shell, "203.0.113.7", 404));
+        harness.Append(4, scan.ToString());
+        session.Tick(Now.AddSeconds(60));
+        session.Stop(Now.AddSeconds(61));
+
+        int Rows(string id) => harness.Findings().Count(f => f.Hits.Any(h => h.Id == id));
+        Assert.Equal((WebLogSensor.MaxFindingRowsPerSourceHour, WebLogSensor.ReservedRowsPerId, 1),
+            (Rows("EXPOSE-PATH-001"), Rows(WebObservationIds.PhpOutsideEntryPoints), Rows("WP-PATH-001")));
+        Assert.Contains(harness.Findings(), f => f.Path == "/wp-content/plugins/synthetic/a0.php");
+        // What lost its row is still counted.
+        var summary = harness.Queries.Summary(Now.AddHours(-1), Now.AddHours(1));
+        Assert.Equal((WebLogSensor.MaxFindingRowsPerSourceHour + 51L, WebLogSensor.ReservedRowsPerId + 10L), (summary.Findings, summary.Observations));
+    }
+
     // =============================================================================================
     //  Catch-up and live.
     // =============================================================================================
@@ -229,6 +258,51 @@ public sealed class WebLogSensorTests : IDisposable
         var site = Assert.Single(harness.Queries.Sites());
         Assert.Equal(("unavailable", "iis-configuration-unreadable"), (site.Status, site.Reason));
         Assert.Contains("optional grants", site.Remedy, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFolderTheServiceMayNotReadIsNamedInTheRemedy()
+    {
+        harness.Site(4);
+        harness.Sensor.Start(harness.Store, Now).Stop(Now);
+        harness.Configuration = IisLogConfiguration.Unreadable(IisLogConfiguration.FolderNotReadable);
+
+        harness.Sensor.Start(harness.Store, Now.AddMinutes(5));
+
+        Assert.Contains("configuration folder as well as its files", Assert.Single(harness.Queries.Sites()).Remedy, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// IIS does not refuse an account that may read its files and not their folder: it never answers. The site list is read
+    /// on the loop that records the logons, so waiting for it stopped all collection.
+    /// </summary>
+    [Fact]
+    public void ASiteListThatNeverComesBackIsAGapAndNeverStopsTheCollector()
+    {
+        using var answer = new ManualResetEventSlim();
+        var reads = 0;
+        harness.Site(4);
+        harness.Append(4, W3c.Header(Now.AddMinutes(-5)));
+        var sensor = new WebLogSensor(() =>
+        {
+            Interlocked.Increment(ref reads);
+            answer.Wait(TimeSpan.FromMinutes(1));
+            return harness.Configuration;
+        }, () => [], harness.Logger)
+        { SitesBudget = TimeSpan.FromMilliseconds(50) };
+
+        var session = sensor.Start(harness.Store, Now);
+        session.Tick(Now + WebLogSensor.RefreshInterval);
+
+        Assert.Empty(session.SiteStates);
+        Assert.Contains(harness.Queries.Coverage(Now.AddHours(-1), Now.AddHours(1)),
+            c => c.Source == WebEvidenceWriter.SensorSource && c.Status == "unavailable" && c.Reason == "iis-configuration-unreadable");
+        session = sensor.Start(harness.Store, Now.AddMinutes(20));
+        Assert.Equal(1, Volatile.Read(ref reads));
+
+        answer.Set();
+        for (var i = 2; i < 200 && session.SiteStates.Count == 0; i++) session.Tick(Now + i * WebLogSensor.RefreshInterval);
+        Assert.Single(session.SiteStates);
     }
 
     [Fact]

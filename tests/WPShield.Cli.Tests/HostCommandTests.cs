@@ -62,6 +62,49 @@ public sealed class HostCommandTests : IDisposable
         Assert.Contains("RED: 445", output, StringComparison.Ordinal);
     }
 
+    private void Logons(params HostRdpLogon[] logons) => store.Write(s =>
+        new HostFactsWriter(s).Write(HostFactReading.Of(HostFacts.Sessions, null, Now.AddMinutes(-5), new HostSessions([], logons))));
+
+    /// <summary>ADR 0013, amendment 3: a Remote Desktop logon after many failures is marked, and an unrecorded day is never clean.</summary>
+    [Fact]
+    public void SessionsMarkALogonAfterFailuresAndNeverCallAnUnrecordedDayClean()
+    {
+        store.Covered(Now.AddHours(-30), Now);
+        // Six failures, twenty minutes apart, in the two hours before the logon.
+        store.Append([.. Enumerable.Range(1, 6).Select(i => store.Failure(60 + 20.0 * i, "203.0.113.7"))]);
+        Logons(new HostRdpLogon(Now.AddHours(-1), @"HOST\operator", "203.0.113.7", "logon"),
+            new HostRdpLogon(Now.AddHours(-29), @"HOST\operator", "198.51.100.20", "reconnect"));
+
+        var (exit, output, _) = Run("sessions");
+        var (_, json, _) = Run("sessions", "--json");
+
+        Assert.Equal(0, exit);
+        Assert.EndsWith("203.0.113.7  AFTER 6 FAILURES", Row(output, "203.0.113.7"), StringComparison.Ordinal);
+        Assert.EndsWith("198.51.100.20  failures before: not recorded", Row(output, "198.51.100.20"), StringComparison.Ordinal);
+        Assert.Contains("Logons after failures (5 or more failed Windows logons from the same address in the 24 hours before): 1.", output, StringComparison.Ordinal);
+        Assert.Contains("Was it you? If not, change that account's password", output, StringComparison.Ordinal);
+        Assert.Contains("Blocking the address is not enough: it already got in.", output, StringComparison.Ordinal);
+        var after = JsonDocument.Parse(json).RootElement.GetProperty("afterFailures");
+        Assert.False(after.GetProperty("complete").GetBoolean());
+        var first = after.GetProperty("logons")[0];
+        Assert.Equal(6, first.GetProperty("failuresBefore").GetInt64());
+        Assert.True(first.GetProperty("afterFailures").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, after.GetProperty("logons")[1].GetProperty("afterFailures").ValueKind);
+    }
+
+    [Fact]
+    public void SessionsSayNoneOnlyWhenEveryLogonWasChecked()
+    {
+        store.Covered(Now.AddHours(-30), Now);
+        store.Append(store.Failure(70, "192.0.2.44"), store.Failure(65, "192.0.2.44"));
+        Logons(new HostRdpLogon(Now.AddHours(-1), @"HOST\operator", "192.0.2.44", "logon"));
+
+        var (_, output, _) = Run("sessions");
+
+        Assert.DoesNotContain("AFTER", output, StringComparison.Ordinal);
+        Assert.Contains("Logons after failures (5 or more failed Windows logons from the same address in the 24 hours before): none.", output, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void PortsSayTheirVerdictsAreByTheFirewallRulesNeverReachable()
     {
@@ -354,6 +397,164 @@ public sealed class HostCommandTests : IDisposable
     public void AllGoesWithPortsAndTasks(params string[] args) =>
         Assert.True(HostCommand.Parse(args).Options.Has("--all"));
 
+    [Fact]
+    public void BlocksListsYourRulesTheirPortsAndAddressesAndNeverAnotherPrograms()
+    {
+        var (exit, output, _) = Run("blocks", "--live");
+
+        Assert.Equal(0, exit);
+        Assert.Contains("WPShield only reads them.", output, StringComparison.Ordinal);
+        Assert.Contains("blocks those ports only", output, StringComparison.Ordinal);
+        Assert.Contains("block     all                      2  WPShield_WEB_BLOCK", output, StringComparison.Ordinal);
+        Assert.Contains("block     TCP 3389                 2  WPShield_RDP_BLOCK", output, StringComparison.Ordinal);
+        Assert.Contains("review by 2027-03-01", output, StringComparison.Ordinal);
+        Assert.Contains("entries WPShield cannot check: 1", output, StringComparison.Ordinal);
+        Assert.Contains("disabled", Line(output, "disabled"), StringComparison.Ordinal);
+        Assert.Contains("not counted as a block: it is disabled.", output, StringComparison.Ordinal);
+        Assert.Contains("203.0.113.0/255.255.255.0, 198.51.100.0/24", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Another program's rule", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("203.0.113.9", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALongRuleShowsTwentyEntriesUnlessAllIsAsked()
+    {
+        var entries = string.Join(",", Enumerable.Range(1, 25).Select(i => $"198.51.100.{i}"));
+        var source = new Source { Rules = [new(true, true, false, 256, null, entries, 7, null, "WPShield_WEB_BLOCK")] };
+
+        var (_, output, _) = Run(source, "blocks", "--live");
+        var (_, all, _) = Run(source, "blocks", "--all", "--live");
+
+        Assert.Contains("and 5 more: wpshield host blocks --all", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("198.51.100.25", output, StringComparison.Ordinal);
+        Assert.Contains("198.51.100.25", all, StringComparison.Ordinal);
+        Assert.DoesNotContain("more: wpshield host blocks --all", all, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ManyRulesShowTheOnesThatNeedReadingFirstAndSayHowManyAreLeft()
+    {
+        FirewallRule One(int i) => new(true, true, false, 256, null, $"198.51.100.{i}", 7, null, $"WPShield block 198.51.100.{i}");
+        var source = new Source { Rules = [.. Enumerable.Range(1, 60).Select(One), One(61) with { Name = "WPShield off", Enabled = false }] };
+
+        var (_, output, _) = Run(source, "blocks", "--live");
+        var (_, all, _) = Run(source, "blocks", "--all", "--live");
+
+        Assert.Contains("and 11 more rules: wpshield host blocks --all", output, StringComparison.Ordinal);
+        Assert.Contains("WPShield off", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("198.51.100.50", output, StringComparison.Ordinal);
+        Assert.Contains("198.51.100.60", all, StringComparison.Ordinal);
+        Assert.DoesNotContain("more rules", all, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheSummaryCountsYourBlockingRulesAndSaysWhenTheyWereNeverRead()
+    {
+        Recorded();
+        var (_, never, _) = Run();
+        store.Write(s => new HostFactsWriter(s).Write(new Source().ReadBlocks([], default) with { TakenAt = Now.AddMinutes(-5) }));
+        var (_, read, _) = Run();
+
+        Assert.Contains("firewall_blocks  no snapshot yet", never, StringComparison.Ordinal);
+        Assert.Contains("3 of your rules, 2 blocking 4 addresses or networks; limited to some ports: 1; entries WPShield cannot check: 1",
+            Line(read, "firewall_blocks"), StringComparison.Ordinal);
+    }
+
+    /// <summary>ADR 0014, amendment 7: from the store only, never from a live read, and never worded as a failure.</summary>
+    [Fact]
+    public void BlocksSaysWhichCoveredAddressesWereSeenAgainFromTheStoreOnly()
+    {
+        store.Covered(Now.AddHours(-4), Now);
+        store.Write(s =>
+        {
+            var writer = new HostFactsWriter(s);
+            for (var at = Now.AddHours(-2); at <= Now.AddMinutes(-5); at += TimeSpan.FromMinutes(15))
+                writer.Write(FirewallBlocks.Read(new FirewallPolicy(1, 0, 0,
+                    [new FirewallRule(true, true, false, 256, null, "203.0.113.0/24", 7, null, "WPShield_WEB_BLOCK")]), null, at));
+        });
+        store.Append(store.Failure(30, "203.0.113.7"), store.Failure(29, "203.0.113.7"));
+
+        var (exit, output, _) = Run("blocks");
+        var (_, live, _) = Run("blocks", "--live");
+        var (_, json, _) = Run("blocks", "--json");
+
+        Assert.Equal(0, exit);
+        Assert.Contains("Seen again after your rules covered them", output, StringComparison.Ordinal);
+        Assert.Contains("Judged: 1 rule(s)", output, StringComparison.Ordinal);
+        var row = Line(output, "203.0.113.7");
+        Assert.Contains(">= 2026-11-24 10:00 UTC", row, StringComparison.Ordinal);
+        Assert.Contains(">= 2", row, StringComparison.Ordinal);
+        Assert.Contains("WPShield_WEB_BLOCK", row, StringComparison.Ordinal);
+        Assert.Contains("Seen again is not proof a rule failed.", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("failed.", output.Replace("not proof a rule failed.", "", StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.DoesNotContain("Seen again", live, StringComparison.Ordinal);
+        Assert.Contains("\"seenAgain\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"coveredSinceAtLeast\": true", json, StringComparison.Ordinal);
+    }
+
+    /// <summary>Right after the collector starts there is one reading of the rules: the verb answers, and says why nothing is judged yet.</summary>
+    [Fact]
+    public void BlocksWithOneReadingSaysSeenAgainStartsWithTheNext()
+    {
+        store.Covered(Now.AddHours(-4), Now);
+        store.Write(s => new HostFactsWriter(s).Write(FirewallBlocks.Read(new FirewallPolicy(1, 0, 0,
+            [new FirewallRule(true, true, false, 256, null, "203.0.113.0/24", 7, null, "WPShield_WEB_BLOCK")]), null, Now.AddMinutes(-1))));
+        store.Append(store.Failure(30, "203.0.113.7"));
+
+        var (exit, output, error) = Run("blocks");
+        var (jsonExit, json, _) = Run("blocks", "--json");
+
+        Assert.Equal(0, exit);
+        Assert.Equal("", error);
+        Assert.Contains("Judged: 1 rule(s)", output, StringComparison.Ordinal);
+        Assert.Contains("Your rules have been read once so far, at 2026-11-24 11:59 UTC. Seen again starts with the next reading, within 15 minutes.",
+            output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Nothing was seen again", output, StringComparison.Ordinal);
+        Assert.Equal(0, jsonExit);
+        Assert.Contains("\"followed\": false", json, StringComparison.Ordinal);
+    }
+
+    /// <summary>A silent instance is marked, the remedy names the restart it costs, and the setting is said to be the configured one.</summary>
+    [Fact]
+    public void TheSqlSectionMarksAnInstanceThatWritesNoFailedLogins()
+    {
+        store.Write(s => new HostFactsWriter(s).Write(SqlLoginAudit.Read(
+            [new("MSSQLSERVER", 2, true), new("REPORTS", 1, true), new("OLD", 0, false)], null, Now.AddMinutes(-5))));
+
+        var (exit, output, _) = Run("sql");
+        var (_, summary, _) = Run();
+
+        Assert.Equal(0, exit);
+        Assert.Contains("written", Line(output, "running   failed logins only"), StringComparison.Ordinal);
+        Assert.Contains("NOT WRITTEN", Line(output, "running   successful logins only"), StringComparison.Ordinal);
+        Assert.Contains("REPORTS", Line(output, "running   successful logins only"), StringComparison.Ordinal);
+        Assert.Contains("the setting as configured", output, StringComparison.Ordinal);
+        Assert.Contains("WPShield never changes it", output, StringComparison.Ordinal);
+        Assert.Contains("only when it restarts", output, StringComparison.Ordinal);
+        Assert.Contains("3 SQL Server instance(s), 2 running; set not to write failed logins: 1", Line(summary, "sql_login_audit"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheSqlSectionSaysWhenThereIsNoSqlServerAndWhenNobodyCouldLook()
+    {
+        store.Write(s => new HostFactsWriter(s).Write(SqlLoginAudit.Read([], null, Now.AddMinutes(-5))));
+        var (_, none, _) = Run("sql");
+        Assert.Contains("No SQL Server instance is installed on this server.", none, StringComparison.Ordinal);
+
+        store.Write(s => new HostFactsWriter(s).Write(SqlLoginAudit.Read([], "access-denied", Now.AddMinutes(-1))));
+        var (_, denied, _) = Run("sql");
+        Assert.Contains("needs-elevation", denied, StringComparison.Ordinal);
+        Assert.Contains("whether they record failed logins is unknown", denied, StringComparison.Ordinal);
+        Assert.DoesNotContain("No SQL Server instance", denied, StringComparison.Ordinal);
+
+        // The default source says it did not look, never "no instance".
+        var (_, live, _) = Run("sql", "--live");
+        Assert.Contains("not-measured", live, StringComparison.Ordinal);
+    }
+
+    private static string Row(string output, string text) =>
+        output.Split('\n').First(l => l.Contains(text, StringComparison.Ordinal)).TrimEnd();
+
     private static string Line(string output, string label) =>
         output.Split('\n').First(l => l.TrimStart().StartsWith(label, StringComparison.Ordinal));
 
@@ -399,6 +600,18 @@ public sealed class HostCommandTests : IDisposable
                 new HostListener("TCP", 3306, "any", null, "mysqld.exe", @"C:\MySQL\mysqld.exe", ExposureVerdicts.Restricted, false),
                 new HostListener("TCP", 1433, "loopback", "127.0.0.1", "sqlservr.exe", null, ExposureVerdicts.LocalOnly, false)
             ], true));
+
+        public IReadOnlyList<FirewallRule> Rules { get; init; } =
+        [
+            new(true, true, false, 256, null, "203.0.113.0/255.255.255.0,198.51.100.0/24", 7, null, "WPShield_WEB_BLOCK"),
+            new(true, true, false, 6, "3389", "192.0.2.0/24,LocalSubnet", 7, null, "WPShield_RDP_BLOCK",
+                Description: "WPShield proposal: review by 2027-03-01"),
+            new(false, true, false, 256, null, "192.0.2.77", 7, null, "WPShield old block"),
+            new(true, true, false, 256, null, "203.0.113.9", 7, null, "Another program's rule")
+        ];
+
+        public HostFactReading ReadBlocks(IReadOnlyList<string> ruleNames, CancellationToken cancellationToken) =>
+            FirewallBlocks.Read(new FirewallPolicy(1, 0, 0, Rules), null, Now, ruleNames);
 
         public HostFactReading ReadSessions(DateTimeOffset since, CancellationToken cancellationToken) =>
             HostFactReading.Of(HostFacts.Sessions, null, Now,

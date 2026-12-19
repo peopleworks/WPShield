@@ -1,3 +1,5 @@
+using System.ServiceProcess;
+
 namespace WPShield.Cli;
 
 /// <summary>
@@ -87,6 +89,28 @@ internal static class StatusCommand
                 "at step 4 of 6, and an install that threw after that step leaves exactly this.");
         }
 
+        Write(output, "starts", report.StartMode switch
+        {
+            ServiceStartMode.Automatic => "with Windows",
+            ServiceStartMode.Disabled => "never: it is disabled",
+            null => "unreadable",
+            _ => "only when somebody starts it"
+        });
+
+        if (report.StartMode is ServiceStartMode.Disabled or ServiceStartMode.Manual)
+        {
+            findings.Add(
+                "The service does not start with Windows, so nothing is recorded after a restart of the server. " +
+                "Re-run the install, which sets it, or run: sc.exe config WPShield start= auto");
+        }
+
+        if (report.UnquotedServicePath)
+        {
+            findings.Add(
+                "The service is registered with a path that has a space and no quotes. Windows then tries C:\\Program.exe " +
+                "before the gateway. Re-run the install: it writes the path with quotes.");
+        }
+
         Write(output, "installed at", report.InstallDirectory ?? "unreadable");
         Write(output, "listens on", report.ConfiguredUrls ?? "not configured");
         Write(output, "configuration", report.OperatorConfigurationPresent
@@ -117,7 +141,11 @@ internal static class StatusCommand
                 $"{report.NewestLogFile}  ({InstallationReport.FormatTimestamp(report.NewestLogWritten!.Value)})");
         }
 
-        if (report.LogDirectoryBroadAccess.Count > 0)
+        if (report.LogDirectoryBroadAccess is null)
+        {
+            Write(output, "log readable by", "unknown: the log directory was not found or its permissions were not read");
+        }
+        else if (report.LogDirectoryBroadAccess.Count > 0)
         {
             Write(output, "log readable by", string.Join(", ", report.LogDirectoryBroadAccess));
             findings.Add(

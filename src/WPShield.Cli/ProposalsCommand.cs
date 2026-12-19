@@ -18,10 +18,11 @@ internal static class ProposalsCommand
 {
     public const string Help = """
         wpshield proposals - what WPShield proposes you block (ADR 0014), from the evidence store. Reads only:
-        WPShield prints the commands, and you run them yourself. It never changes the firewall.
+        WPShield prints the commands, and you run them yourself. This command never changes the firewall.
 
         Usage: wpshield proposals [--commands powershell|netsh] [--ports <list>] [--export cidr|csv]
                                   [--store PATH] [--json]
+               wpshield proposals --web [--commands powershell] [--store PATH] [--json]
 
           --commands <s>  The block command for each proposal, with its undo, for PowerShell or netsh.
           --ports <list>  With --commands: limit each rule to these local TCP ports, for example 3389.
@@ -31,6 +32,9 @@ internal static class ProposalsCommand
           --store <path>  The evidence store.
                           Default: %ProgramData%\WPShield\evidence\wpshield-evidence.db
           --json          One JSON document on stdout. Errors go to stderr.
+          --web           The web block list instead: addresses that sent requests no visitor sends, for one
+                          rule of yours, "WPShield web", limited to TCP 80 and 443. With --commands powershell
+                          it prints the line that fills that rule, and the lines that turn it on and off.
 
         States:
           proposed    the engine decided against it and it attacked on proposals.return_days distinct days,
@@ -42,8 +46,20 @@ internal static class ProposalsCommand
           refused     never proposed: it could lock you out (your allow-list, this host, a private range,
                       a Remote Desktop session), or a fact needed to check could not be read
 
+        Web states (--web):
+          listed      a rule that refuses a request on its own (score 100) matched at least
+                      proposals.web_min_requests distinct requests of its, by site and path, within
+                      proposals.web_days: it goes into the rule the next time the list is applied
+          watching    such requests, but fewer distinct ones
+          refused     never listed: your allow-list, this host, a private range, an address holding a
+                      Remote Desktop session, or everything when the session table cannot be read
+
+        A blocked address sends no more requests, so it leaves the list proposals.web_days after it was
+        blocked, at the next apply; if it comes back, two distinct requests list it again.
+
         Proposals are built over the decision engine's would-block decisions. They are never decisions,
-        never reach the engine, and nothing is blocked unless you run a command.
+        never reach the engine, and this command blocks nobody. The desktop can apply the web list by
+        itself once you turn that on there (ADR 0016).
 
         Exit codes:
           0   answered
@@ -52,7 +68,7 @@ internal static class ProposalsCommand
           3   there is no evidence store
         """;
 
-    private static readonly string[] Known = ["--commands", "--ports", "--export", "--store", "--json"];
+    private static readonly string[] Known = ["--commands", "--ports", "--export", "--store", "--json", "--web"];
 
     public static int Run(CliOptions arguments, TextWriter output, TextWriter error) =>
         Run(arguments, output, error, EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, () => DateTimeOffset.UtcNow,
@@ -68,7 +84,13 @@ internal static class ProposalsCommand
         arguments.RejectUnknown(Known);
         arguments.RejectRepeated();
         if (arguments.Get("--json") is not null) throw new CliArgumentException("--json takes no value.");
+        if (arguments.Get("--web") is not null) throw new CliArgumentException("--web takes no value.");
+        var web = arguments.Has("--web");
+        if (web && (arguments.Has("--ports") || arguments.Has("--export")))
+            throw new CliArgumentException("--web is one rule limited to TCP 80 and 443: it takes neither --ports nor --export.");
         var shell = arguments.Has("--commands") ? Shell(arguments.Get("--commands")) : (CommandShell?)null;
+        if (web && shell == CommandShell.Netsh)
+            throw new CliArgumentException("--web prints PowerShell only: netsh cannot refill a rule without deleting it, which would lose its switch.");
         var export = arguments.Has("--export") ? Export(arguments.Get("--export")) : null;
         if (shell is not null && export is not null) throw new CliArgumentException("--commands and --export are separate outputs; use one.");
         if ((shell is not null || export is not null) && arguments.Has("--json"))
@@ -94,12 +116,17 @@ internal static class ProposalsCommand
             {
                 var settings = new EvidenceSettings(store);
                 var options = ProposalSettings.Read(settings);
+                var ruleNames = OperatorRuleSettings.Read(settings);
                 var pass = protection().Begin(DefenseOptions.Read(settings));
                 var (rules, firewallProblem) = firewall();
                 var at = now();
-                var set = new ProposalQueries(store).Build(at, options,
-                    network => pass.Check(network) is { Verdict: not ProtectionVerdict.Decide } refused ? refused.Reason ?? "protected" : null,
-                    network => rules is null ? null : OperatorBlocks.Covering(rules, network));
+                string? Refuse(IPNetwork network) =>
+                    pass.Check(network) is { Verdict: not ProtectionVerdict.Decide } refused ? refused.Reason ?? "protected" : null;
+                if (web) return Web(output, arguments, path, ReadWeb(store, at, protection(), (rules, firewallProblem)), shell);
+                // The web rule covers TCP 80 and 443 only: it is never the block of an address that tries logons.
+                var covering = rules is null ? null : OperatorBlocks.Covering(rules.Where(rule => !WebBlockRule.Is(rule)), ruleNames);
+                var set = new ProposalQueries(store).Build(at, options, Refuse,
+                    network => covering?.Invoke(network));
 
                 if (export is not null) return Export(output, error, set, export);
                 if (shell is { } chosen) return Commands(output, set, at, chosen, ports, firewallProblem);
@@ -119,6 +146,182 @@ internal static class ProposalsCommand
     }
 
     private sealed record Document(string Store, ProposalSet Proposals, string? FirewallProblem);
+
+    private sealed record WebDocument(string Store, string Rule, IReadOnlyList<int> Ports, WebBlockRuleState? RuleState, WebBlockSet List,
+        string? FirewallProblem, bool Automatic);
+
+    /// <summary>The web block list, the web rule as the firewall holds it, and why the rules could not be read, if they could not.</summary>
+    /// <param name="Automatic">
+    /// Whether the operator turned the automatic refresh on (<c>proposals.web_auto</c>). Not whether it works: only the open
+    /// desktop knows that.
+    /// </param>
+    internal sealed record WebBlockView(WebBlockSet List, WebBlockRuleState? Rule, string? FirewallProblem, bool Automatic = false)
+    {
+        /// <summary>
+        /// A fact the checks need - this host's addresses, the open Remote Desktop sessions - could not be read, so every address
+        /// was refused. The list is empty then because nobody could look, not because nobody attacks.
+        /// </summary>
+        internal bool Unchecked { get; init; }
+    }
+
+    /// <summary>
+    /// The web block list (ADR 0014, amendment 8) as <c>wpshield proposals --web</c> and the desktop's Web view read it: from
+    /// the store, refused with the same protection as every proposal, and marked with what the operator's web rule holds.
+    /// </summary>
+    internal static WebBlockView ReadWeb(EvidenceStore store, DateTimeOffset now, AddressProtection protection,
+        (IReadOnlyList<FirewallRule>? Rules, string? Problem) firewall)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(protection);
+        var settings = new EvidenceSettings(store);
+        var pass = protection.Begin(DefenseOptions.Read(settings));
+        var rules = firewall.Rules;
+        var blind = false;
+        string? Refuse(IPNetwork network)
+        {
+            var verdict = pass.Check(network);
+            blind |= verdict.Verdict == ProtectionVerdict.Refused;
+            return verdict.Verdict == ProtectionVerdict.Decide ? null : verdict.Reason ?? "protected";
+        }
+        var set = new WebBlockQueries(store).Build(now, ProposalSettings.ReadWeb(settings), Refuse, address => WebBlockRule.Holds(rules, address));
+        return new(set, WebBlockRule.Read(rules), rules is null ? firewall.Problem ?? "firewall-unreadable" : null,
+            ProposalSettings.ReadWebAuto(settings))
+        { Unchecked = blind };
+    }
+
+    /// <summary>The live firewall read <c>wpshield proposals</c> uses: every rule, or the reason none could be read.</summary>
+    internal static (IReadOnlyList<FirewallRule>? Rules, string? Problem) ReadFirewallRules() => ReadFirewall();
+
+    private static int Web(TextWriter output, CliOptions arguments, string path, WebBlockView view, CommandShell? shell)
+    {
+        if (shell is not null)
+        {
+            WriteWebScript(output, view, saved: false);
+            return 0;
+        }
+        if (arguments.Has("--json"))
+        {
+            output.WriteLine(JsonSerializer.Serialize(new WebDocument(path, WebBlockRule.Name, WebBlockRule.Ports, view.Rule, view.List,
+                view.FirewallProblem, view.Automatic)));
+            return 0;
+        }
+        return WebText(output, path, view);
+    }
+
+    private static string RuleLine(WebBlockRuleState? rule, string? firewallProblem) => rule switch
+    {
+        null => $"could not be read ({NetworkMonitorCommand.ConsoleLabel(firewallProblem ?? "unknown")}): whether it is on is not known",
+        { Exists: false } => "not created yet: applying the list creates it, switched on",
+        { EveryAddress: true } =>
+            "ON and blocking EVERY address - every site on this host is unreachable on TCP 80 and 443. Switch it off now, " +
+            $"then apply the list: Disable-NetFirewallRule -DisplayName '{WebBlockRule.Name}'",
+        _ => Invariant($"{(rule.Enabled ? "ON" : "OFF")}, {rule.Addresses} address(es)") +
+             (rule.Rules > 1 ? Invariant($", {rule.Rules} rules carry the name and every one is changed together") : "") +
+             (rule.Shaped ? "" : "; it is no longer a TCP 80 and 443 block - applying the list restores that")
+    };
+
+    private static int WebText(TextWriter output, string path, WebBlockView view)
+    {
+        var (set, rule, firewallProblem) = (view.List, view.Rule, view.FirewallProblem);
+        var o = set.Options;
+        output.WriteLine("WPShield web block list (ADR 0014, amendment 8) - from the evidence store. This command changes nothing on");
+        output.WriteLine("this server: it lists, and the list reaches the firewall when it is applied.");
+        output.WriteLine($"Evidence store   {NetworkMonitorCommand.ConsoleLabel(path)} (read-only)    now {Minute(set.Now)} UTC");
+        output.WriteLine(Invariant($"Last {o.Days} d · at least {o.MinRequests} distinct requests (site and path) that a rule refuses on its own (score 100)"));
+        output.WriteLine($"Your rule        '{WebBlockRule.Name}', TCP {string.Join(", ", WebBlockRule.Ports)} only: {RuleLine(rule, firewallProblem)}");
+        output.WriteLine("Automatic        " + (view.Automatic
+            ? Invariant($"on: the desktop applies the list every {WebBlockRule.RefreshEvery.TotalMinutes} minutes while it is open as administrator, and a scheduled task does while it is closed, if you created one (the command center shows the open program's last check; Task Scheduler the task's)")
+            : "off: you apply the list. The desktop can do it for you: Attacks, Web block list, Apply now"));
+        output.WriteLine();
+        var listed = set.InState(WebBlockStates.Listed).ToArray();
+        var fresh = listed.Count(entry => !entry.InRule);
+        output.WriteLine(Invariant($"  listed {listed.Length} (new {fresh}, already in your rule {listed.Length - fresh}) · ") +
+            Invariant($"watching {set.InState(WebBlockStates.Watching).Count()} · refused {set.InState(WebBlockStates.Refused).Count()}"));
+        var gaps = set.Coverage.Count(c => c.Status != "collected");
+        if (gaps > 0)
+            output.WriteLine($"  The web sensor did not record all of the window ({gaps} gap(s)): an address that attacked only then is missing.");
+        if (set.Truncated) output.WriteLine("  A bound stopped the scan: the list may be missing addresses.");
+        if (set.ProxiedSites > 0)
+            output.WriteLine($"  {set.ProxiedSites:N0} {(set.ProxiedSites == 1 ? "site behind a proxy (http.proxied_sites) never counts" : "sites behind a proxy (http.proxied_sites) never count")}, earlier requests included.");
+        if (listed.Length > WebBlockRule.MaxAddresses)
+            output.WriteLine(Invariant($"  The rule holds at most {WebBlockRule.MaxAddresses}: the {listed.Length - WebBlockRule.MaxAddresses} with the fewest requests wait."));
+
+        WebSection(output, set, WebBlockStates.Listed, "LISTED (goes into your rule)");
+        WebSection(output, set, WebBlockStates.Watching, "WATCHING (fewer distinct requests so far)");
+        WebSection(output, set, WebBlockStates.Refused, "REFUSED (never listed)");
+
+        output.WriteLine();
+        output.WriteLine(listed.Length > 0
+            ? "Next: wpshield proposals --web --commands powershell    prints the line that fills the rule, and its switch."
+            : "Nothing is listed.");
+        return 0;
+    }
+
+    private static void WebSection(TextWriter output, WebBlockSet set, string state, string title)
+    {
+        var entries = set.InState(state).ToArray();
+        if (entries.Length == 0) return;
+        output.WriteLine();
+        output.WriteLine(title);
+        output.WriteLine("  ADDRESS                          DISTINCT  REQUESTS  SITES  FIRST (UTC)           LAST (UTC)            RULES");
+        foreach (var entry in entries.Take(200))
+        {
+            output.WriteLine(Invariant($"  {entry.Address,-30}{(entry.InRule ? " *" : "  ")} {entry.Distinct,8} {Number(entry.Requests),9} {entry.Sites,6}  ") +
+                $"{Minute(entry.First),-20}  {Minute(entry.Last),-20}  {string.Join(", ", entry.Rules)}");
+            if (entry.Reason is { Length: > 0 } reason) output.WriteLine("     " + NetworkMonitorCommand.ConsoleLabel(reason));
+        }
+        if (entries.Length > 200) output.WriteLine(Invariant($"  and {entries.Length - 200} more (--json lists them all)"));
+        if (entries.Any(entry => entry.InRule)) output.WriteLine("  * already in your rule");
+    }
+
+    /// <summary>
+    /// The web rule's commands as a PowerShell script, in ASCII so Windows PowerShell 5.1 reads it whatever the file's
+    /// encoding: what <c>--web --commands powershell</c> prints, and what the desktop saves when the operator asks it to
+    /// (<paramref name="saved"/>). Every line but the apply line is a comment, so running the script applies the list and
+    /// nothing else; the switch and the removal are there to copy.
+    /// </summary>
+    internal static void WriteWebScript(TextWriter output, WebBlockView view, bool saved)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(view);
+        var (set, rule, firewallProblem) = (view.List, view.Rule, view.FirewallProblem);
+        var commands = set.Commands();
+        output.WriteLine("# WPShield web block list (ADR 0014, amendment 8). Run these yourself, in an elevated PowerShell.");
+        output.WriteLine($"# WPShield never runs them. One rule, '{WebBlockRule.Name}', blocks TCP {string.Join(" and ", WebBlockRule.Ports)} only:");
+        output.WriteLine("# it can never cut Remote Desktop, SMB or SQL Server.");
+        output.WriteLine($"# Your rule now: {RuleLine(rule, firewallProblem)}.");
+        output.WriteLine();
+        if (commands is null)
+        {
+            // Never an empty list: a block rule with no remote address blocks every address.
+            output.WriteLine("# Nothing is listed, so there is nothing to apply: your rule, if you have one, keeps what it holds.");
+        }
+        else
+        {
+            output.WriteLine(Invariant($"# Apply the list: {commands.Addresses} address(es). It creates the rule, switched on, the first time;"));
+            output.WriteLine("# after that it refills it and keeps it on or off as you left it. A blocked address sends no more");
+            output.WriteLine(Invariant($"# requests, so it leaves the rule {set.Options.Days} days after it was blocked, at the next apply."));
+            if (saved)
+            {
+                output.WriteLine(Invariant($"# Saved by the WPShield desktop at {Minute(set.Now)} UTC. Run this file in an elevated PowerShell,"));
+                output.WriteLine("# from its folder: .\\web-block.ps1");
+            }
+            else
+            {
+                output.WriteLine("# The line is long. Rather than paste it, save this output and run the file in an elevated PowerShell:");
+                output.WriteLine("#   wpshield proposals --web --commands powershell > web-block.ps1");
+                output.WriteLine("#   .\\web-block.ps1");
+            }
+            output.WriteLine(commands.Apply);
+            output.WriteLine();
+        }
+        output.WriteLine("# Switch it off (keeps the list):");
+        output.WriteLine("#   " + WebBlockRule.SwitchOff);
+        output.WriteLine("# Switch it on:");
+        output.WriteLine("#   " + WebBlockRule.SwitchOn);
+        output.WriteLine("# Remove it:");
+        output.WriteLine("#   " + WebBlockRule.RemoveCommand);
+    }
 
     private static (IReadOnlyList<FirewallRule>? Rules, string? Problem) ReadFirewall()
     {

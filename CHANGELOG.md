@@ -6,14 +6,198 @@ section, because in a research preview what a change does not yet cover matters 
 changes — and the project will follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it reaches its first release.
 
-WPShield has **not** been released yet. Everything below is unreleased research-preview work, and
-none of it is approved for production traffic. See [ROADMAP.md](ROADMAP.md) for the milestones that
-must complete first.
+WPShield has **not** been released yet. A version heading below names the packages built from
+`main` at that point; it is not a GitHub release, and none of it is approved for production traffic.
+See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ## [Unreleased]
 
 ### Added
 
+- **Which routes fail, and with which IIS code** (ADR 0011, amendment 3). **Attacks → Web → Failing routes** lists the routes
+  a site answered with an error, server errors first, with the status and substatus (`500.30`), what Microsoft documents
+  about it, a count and the last time. `wpshield web`, its Markdown report and `--json` carry the same, and 2xx and 3xx are
+  counted apart. A kept address also shows where it got errors. Numbers and identifiers in a path are replaced by `{n}`
+  and `{id}` before anything is stored, and a scan of missing pages cannot push a broken page off the list. The analyst
+  has a new guided analysis, **What is failing**; it gets codes and counts, and the routes only with
+  `mcp.detailed_records`. **Upgrade:** this is schema 4. Install the service first, then the desktop, and keep
+  the tasks `WPShield web refresh` and `WPShield notify` disabled until both are updated.
+- **WPShield says when an IIS site is not being read** (ADR 0017, amendment 1). A site added after the installation has a log
+  folder the service may not read, and that was shown only to somebody who looked at that site. Now the command center says
+  how many sites are not being read, which, and why, with the lines that grant the access ready to copy; `wpshield web`
+  prints the same lines, for the refused folders only; and `wpshield notify` mails the number, and nothing else, when it goes
+  up and once when none is left. A site with no requests yet raises nothing, and an IIS configuration that cannot be read is
+  said to be unknown, never zero. `http.unwatched_sites` names the sites you leave unread on purpose. The analyst sees the
+  same numbers.
+- **A bare signal by mail** (ADR 0017). `wpshield notify` mails you through your own mail server when a Remote Desktop
+  logon follows 5 or more failed attempts, when WPShield stops recording or records again, when the task
+  `WPShield web refresh` needs you, and once a day with the counts of the last 24 hours. A mail says what kind of thing
+  happened and how many times, in UTC: never an address, an account, a site, a weakness or a link, and its headers name
+  nothing about the computer. A count nobody could take reads "not recorded", never zero. `notify setup` keeps the
+  settings and the password encrypted for the machine in `%ProgramData%\WPShield\notify`, a folder only SYSTEM and
+  Administrators can open, and every run checks that before reading. Mail goes out over TLS only, with the certificate
+  checked; a server without TLS is refused before the password is sent. `notify task` prints the line that creates the
+  task `WPShield notify` (SYSTEM, every 15 minutes), which you run yourself. At most 4 mails an hour and 24 a day. The
+  analyst knows the signal exists and that it cannot see it. New dependencies: MailKit and
+  `System.Security.Cryptography.ProtectedData`, both MIT.
+- **The web block list can stay up to date while WPShield is closed** (ADR 0016, amendment 1). With the automatic refresh
+  on, **Attacks → Web block list → Apply now…** shows a PowerShell line that creates the scheduled task
+  `WPShield web refresh`, which runs `WPShield.Desktop.exe --refresh-web-list` as SYSTEM every 15 minutes: the same
+  refresh as the open desktop, once, with no window, ending with a code Task Scheduler keeps as its last result. You run
+  the line yourself; WPShield never creates, changes or removes a task. It is offered, and each run goes on, only when
+  nobody but administrators can change the program, its folder and every folder above it; a task over a folder others
+  can change is shown in red with the line that removes it. The window reads the task back and says how its last run
+  ended. The CLI, the MCP server and the analyst say that they cannot see the task.
+- **A Remote Desktop logon after many failures is flagged** (ADR 0013, amendment 3). A logon or reconnection from an
+  address that failed to log on to Windows 5 or more times in the 24 hours before it turns **Remote Desktop logons after
+  failures · 7 days** red in the command center's Logon attacks tile, is marked in `wpshield host sessions`, and is
+  critical in the analyst's daily review (`rdp_sessions` gains `after_failures`). The remedy is a person's: was it you?
+  If not, change that account's password and look at what changed since. It is read from the stored evidence, never
+  stored, never reaches the decision engine, and says unknown, never none, when the day before a logon was not
+  recorded whole. It matches the address, not the account.
+- **The web block list keeps itself up to date** (ADR 0016, stage 1). **Attacks → Web block list → Apply now…** has a new
+  choice: the open desktop then applies the list every 15 minutes, on TCP 80 and 443 only. It is off until you pick it.
+  - **The confirmation lists your sites first** and says what to check: a site behind a CDN or a proxy must be in
+    `http.proxied_sites`.
+  - **With a doubt it changes nothing** and the last list stays: a rule changed by hand, something it cannot read, no log
+    being read, or more than 200 new addresses at once. An address somebody logged on from by Remote Desktop waits for you.
+  - **The command center says whether it works.** The **Web** tile has an **Automatic block** line, and a red line at the top
+    says why when it needs you.
+  - **It runs only while WPShield is open as administrator.** Disconnecting Remote Desktop leaves it open; signing out or
+    restarting Windows closes it, and the last list keeps blocking.
+  - `wpshield proposals --web`, its JSON and the analyst say whether it is on, and never that it is working.
+- **The daily review** (ADR 0010, amendment 12). One page to read every day: what is most critical on the whole server in the
+  last 24 hours, not only who attacks it. **Daily review** in the command center, or `wpshield analyst daily`.
+  - **The same eight areas every day,** each critical, attention, fine or unknown, so two days can be compared. Fine needs a
+    current and complete reading, and the number of attacks is never critical by itself.
+  - **The AI analyst tile says when the last one was made,** and whether it was partial.
+  - In the desktop nothing is sent until you press **Send**. It is a model's opinion, and it changes nothing.
+  - For assistants, `host_inventory` takes `all`: accounts, services and tasks in counts with what changed. No new tool.
+- **A warning when SQL Server writes no failed logins** (ADR 0013, amendment 2). An instance whose login auditing is off looks
+  like one nobody attacks, because it leaves nothing for WPShield to read. The service now reads the setting of every
+  instance, every 15 minutes, and never changes it.
+  - **`wpshield host sql`** shows each instance and how to correct the setting by hand. SQL Server applies it only when it
+    restarts, which disconnects every application.
+  - **Protection, Attacks, the command center and `wpshield attacks`** say it. The **SQL Server logins** chip is green only
+    when every running instance writes its failed logins, or none runs. **It was green before on a server whose SQL Server
+    wrote nothing.** A setting nobody could read is amber, never green.
+  - **The analyst** hears it beside the coverage, in counts, and never calls a SQL Server like that quiet. A new guided
+    question, **Blind spots**, asks what WPShield could not see. No new tool, and an instance's name never leaves.
+- **Apply the web block list with a button** (ADR 0015, amendment 1). **Attacks → Web block list → Apply now…** puts the
+  list into your `WPShield web` rule after a confirmation, with no script to save and run.
+  - **The confirmation shows who enters and who leaves.** An address that leaves can reach your sites again.
+  - **It never leaves a rule that blocks everybody.** Windows keeps an empty list as every address, so the new rule is
+    built and checked first, the old one is removed, and the new one is added and read back. If that fails, your sites
+    stay open or your earlier rule comes back, and the window says which.
+  - The rule stays on or off, as you left it. The script and the switch to copy are still there.
+  - **This widens a rule of the project:** the desktop's one exception to "firewall changes stay manual" now covers this
+    list too. The service, the CLI, the MCP server and the analyst still cannot change the firewall.
+  - **The analyst** names the button.
+- **Attacks by site** (ADR 0011; ADR 0010, amendment 10). **Attacks → Web → Attacks by site** shows which IIS sites are
+  attacked most, how and when: one row per site and one cell per hour or UTC day.
+  - **No data is never a zero:** a log nobody read is hatched, and a period read in part is outlined.
+  - **`PHP 2xx` (`WEB-OBS-001`) has its own column,** outside the total, because one can matter more than a thousand
+    signals. A site that only has that comes before the quiet ones.
+  - Double-click a site to see its addresses, or right-click to ask the analyst about it.
+  - **The analyst** can now say which sites were attacked most and which attacks a site answered, and can ask the web tools
+    about one site. `web_summary` gains `attacked_sites`, `php_files_that_answered` and `counted_only`, and there is a
+    guided question, **Most attacked sites**. No new tool, and nothing new leaves the host.
+- **Block an attacker from the desktop with a right-click** (ADR 0015). In Attacks, Web, Web block list and Networks, **Block in the firewall…**, **Block its network…** and **Remove my block…** create or remove one inbound block rule in your Windows Firewall, in group `WPShield`, after a confirmation.
+  - **This changes a rule of the project:** firewall changes stay manual except for this action. The service, the CLI, the MCP server and the analyst still cannot change the firewall, and a test enforces it.
+  - It refuses your allow-list, this host, private ranges, anything wider than a /24 or a /64 and any target with an open Remote Desktop session, checks again when you confirm, and blocks nothing when one of those cannot be read. It warns when somebody logged on by Remote Desktop from there.
+  - It reads the rule back after writing, removes one that is not exactly what was asked, and marks the row at once.
+  - **The analyst:** it names the menu when a block is worth making, never writes the command, and has a new guided question, **What to block next**.
+- **The Type column says what was attacked:** `RDP`, `SQL`, or `RDP or SMB` when Windows logged type 3 and nothing tells them apart. It used to show the logon type's number. Remote Desktop's own record (140) is what confirms `RDP`.
+- **The web block list in the desktop and the analyst** (ADR 0014, amendment 9; ADR 0010, amendment 8).
+  - **The desktop:** **Attacks → Web block list** shows the list `wpshield proposals --web` prints, read live when the
+    tab opens and on Refresh, never on the live tick. It has the rule's state (red when it blocks every address),
+    the counts and every address with its state and refusal reason.
+  - **Save script…** reads the list again and saves the CLI's script, word for word except the header lines that say
+    how it was saved. **Copy: switch off / on** copies
+    the switch. Nothing runs: the tab joins the proposals source scan.
+  - **The analyst:** `web_summary`, `web_top_sources` and `address_report` say where each address stands, from the
+    store only, with no new tool. A guided question, **Web block list**, asks for it, and the prompt names
+    `wpshield proposals --web` and never writes the firewall command.
+- **SQL Server logins** (ADR 0009, amendment 3; ADR 0007, amendment 2). The WPShield service records failed SQL Server logins from the network - event 18456 in the Application log, from every Database Engine instance - beside failed Windows logons, and its decision engine counts them in Monitor. An address's failures add up across both services, while an account belongs to its service: the SQL Server login `sa` and a Windows account `sa` are two accounts. Each attempt keeps the login, a reason code and the address, never the reason text, because SQL Server writes the requested database into it. A login from the host itself is not read. Their coverage is their own (`sql-logons`): an Application log the service cannot read is SQL Server's gap, retried every minute, and never stops Windows logons. **Attacks** reads them live and from the store, with `SQL` in its type column; **Protection** earns its **SQL Server logins** chip, which said "planned"; the command center's attack tile, now **Logon attacks**, says whether SQL Server's were recorded for the hour; `wpshield attacks` gives their coverage a line of its own and `sqlServerCoverage` in JSON; and the MCP tools and the analyst count them as failed logons.
+
+- **A web block list with a switch** (ADR 0014, amendment 8). `wpshield proposals --web` lists the addresses that sent at least two distinct requests, by site and path, that a rule refusing a request on its own matched (`.env`, `.git`, IIS configuration, credential stores, backup copies, PHPUnit, a script under `uploads` or in an asset folder) in the last seven days. `--commands powershell` prints the one line that creates or refills a single rule of yours, `WPShield web`, limited to TCP 80 and 443 so it can never cut Remote Desktop, SMB or SQL Server, and the commands that switch it off and on without losing the list. Never an empty list, at most 1,000 addresses, refused for your allow-list, this host and private ranges, and never counted as the block of an address that tries logons. A block lasts about seven days: a blocked address sends no more requests, so a later apply drops it, and two distinct requests list it again. An enabled `WPShield web` with no remote address, `*` or `Any` blocks every site, and the list says so first. Two settings, `proposals.web_days` and `proposals.web_min_requests`. WPShield still never runs a command.
+
+### Fixed
+
+- **The day's mail called its web count whole while sites went unread.** It now reads "at least".
+- **A site removed from IIS no longer counts as "not read" for ever** in the desktop, `wpshield web` and the analyst's
+  answers, and sites without an HTTP binding no longer keep the web coverage at "partial".
+- **`list_settings` gave the analyst the site names of `http.proxied_sites`** without `mcp.detailed_records`. It now gives
+  their number, like every web answer.
+- **The analyst never reads "in the rule" as "blocked"** (ADR 0010, amendment 14). An address that `WPShield web` names is
+  blocked only while the rule is on: answers now say `blocked_by_web_rule` beside `in_rule`, and a rule that is off blocks
+  nothing.
+- **The disclosure before the analyst runs names what a web finding carries.** Without `mcp.detailed_records`, web findings
+  still leave one by one, with their time, site number, address and rules; the disclosure said no single records left.
+- **An earlier answer cut when it was stored** reaches a follow-up marked incomplete, like a run that reached a limit.
+- **A daily review is checked against the readings it made** (ADR 0010, amendment 15). It could say FINE about an area it
+  never read. When a planned reading was not made, or every call to it failed, WPShield's own notice now goes above the
+  answer in every view, naming the readings and the areas nobody checked. That review counts as partial on the command
+  center, `wpshield analyst daily` exits with 2, and an empty answer is stored as failed instead of completed.
+- **More than 200 firewall rules no longer stop a block** (ADR 0015, amendment 2). The desktop refused **Block in the
+  firewall…** and **Apply now…** once you had 200 rules, because that was all WPShield stored to mark its tables.
+  - The number of rules never refuses a block now. Past 5,000, the confirmation says a table may not show it.
+  - **The tables, the command line and the analyst mark up to 5,000 rules**, with 20,000 entries. **Update the service too:**
+    it takes the reading they use.
+  - One rule with more than 2,000 entries was cut in the store and still called complete, so an address past that looked
+    free. It is kept whole, or the reading says it is partial.
+  - A reading that changed nothing is stored once, so thousands of rules do not fill the evidence store.
+  - `wpshield host blocks` lists the first 50 rules, those that need reading first, and every one with `--all`.
+- **Installing over a service that already exists works.** An install over one registered by hand, as an interactive
+  service, stopped at step 4 with error 87 and left it at LocalSystem. Now it takes the WPShield account, starts with
+  Windows, and a configuration that is replaced stays beside the new one as `appsettings.Local.json.<UTC time>.bak`.
+  `--path .` and a path that ends in `\` put every file where it belongs. They did not.
+- **The IIS permissions in the guide work the first time.** They named two files and not the folder that holds them, and
+  with those two alone **IIS never answers the service**. The site list is read on the loop that records the logons, so
+  that could stop all collection, with nothing in the log. The block is complete now and covers every site, the service
+  names the permission that is missing, and it waits for IIS 30 seconds at most.
+- **`wpshield status`** reads a service path that has no quotes, instead of reporting an installation at `C:\`. It also says
+  when the service does not start with Windows, and no longer calls a log directory restricted when nobody looked at it.
+- The package is installed for real in CI, on Windows Server 2022 and 2025, over an existing service and as new.
+- **A noisy scan no longer hides the file that answered it** (ADR 0011). The IIS log sensor kept 200 findings per
+  address, site and hour and only counted the rest, so a scanner could spend them on `.env` requests and the stray
+  PHP file that answered next (`WEB-OBS-001`) was a number with no path. Each rule or observation ID now keeps up to
+  50 rows of its own. `WEB-OBS-001` is also counted from the complete hourly totals, so the list by ID agrees with
+  the summary. Rows already lost stay lost; if that hour's IIS log is still there, it has the paths.
+- **`wpshield host blocks` no longer stops with "The range must end after it starts"** right after the
+  collector starts. The first reading of your rules spans no time, and the seen-again section read the
+  evidence over that empty range. It now says your rules were read once and that seen again starts with
+  the next reading, within 15 minutes; `--json` gives `"followed": false`.
+- **A site put behind a proxy later no longer lets its proxy into the web block list** (ADR 0014, amendment 10). A
+  request keeps the mark it was written with, so a site added to `http.proxied_sites` late still counted its earlier
+  requests for the list's whole window, and the proxy's address could be listed, blocking every visitor coming through
+  it. A site behind a proxy now never counts, earlier requests included; the tab, `wpshield proposals --web` and the
+  analyst say how many sites were left out.
+
+### Known limitations
+
+- **"No failing routes" is not "no failures".** An error that HTTP.sys answers itself, such as some 503s, goes to the HTTPERR
+  log, which WPShield does not read yet.
+- **A name in a path is kept, and so is a code made only of letters.** `/author/maria` reads like any other route. Routes are kept for 14 days by default.
+- **A site with no log reads as "no requests yet".** WPShield cannot tell it from a site that logs somewhere else, for example
+  only to Event Tracing for Windows, so it raises no notice for it.
+- WPShield reads SQL Server's login auditing as configured, and SQL Server applies a change only when it restarts. The newest reading speaks for every range, so days before you corrected the setting still read as recorded (ADR 0013, amendment 2). A translated instance's reasons all read `other`: they count as failures, never as names that exist or not. Lockouts (18486) and expired logins (18487, 18488) are not read yet. Past the detailed retention, the hourly aggregates no longer say which service an attempt came from.
+
+## [0.3.0] - 2026-12-09
+
+The first version cut. It gathers everything from the bootstrap to this date, including the work that
+carried the 0.2.0 number, which was never cut on its own. `wpshield version` names the commit, which is
+what tells two builds of 0.3.0 apart.
+
+### Added
+
+- **The analyst knows what you already blocked** (ADR 0014, amendment 6; ADR 0010, amendment 7). `top_sources`, `web_top_sources`, `source_history` and `address_report` say for each address and its network whether your own firewall rules block it: `blocked`, `limited` to some ports, protocols or profiles, `partly`, `not_blocked` or `unknown`, with the reading's time. `not_blocked` needs a complete reading from the last 45 minutes, and a mark from an older reading is reported as one. The rule's name leaves only with `mcp.host_details`, the rules' address lists never leave, and the disclosure you confirm before sending says so.
+- **Do your blocks hold?** (ADR 0014, amendment 7). `wpshield host blocks` lists the addresses a rule of yours closes on every protocol, port and profile that still showed up in failed logons or the IIS logs after the rule covered them, with the rule, the cover time (`>=` when it predates the 7 days of readings kept) and lower-bound counts. A gap between readings, a partial reading or a rule that left and came back starts the count again; port-limited rules and proxied web rows are not judged. It says "seen again", never "failed", and quiet is never offered as proof.
+- **What you already blocked, wherever an address appears** (ADR 0014, amendment 4). A **Firewall** column in **Attacks**, **Web**, **Networks**, a network's addresses and **Protection** says **Blocked by you**, **Blocked on TCP 3389** or **Partly blocked**, with the rule's name, from the newest `firewall_blocks` snapshot. A row blocked whole on every port is muted, and each footer says how many of your rules block and when they were read. **Pending only**, one choice for the three tabs, sets those rows aside and says how many. In **Networks** it ranks what is left again and turns **%** and **Cum. %** into shares of the networks still listed, so the 80% line marks what to block next. A network partly covered, or covered only on some ports, one protocol or some firewall profiles, stays listed. Without a complete reading from the last 45 minutes nothing is set aside, and the check box says why. Evidence only: nothing reaches the decision engine, and nothing changes the firewall.
+- **`firewall.rule_names`** (ADR 0014, amendment 5): names of your own firewall block rules besides group `WPShield` and names that start with `WPShield`, which always count. Each entry matches a rule named so or starting so, without regard to case; up to 20. `wpshield proposals`, the `firewall_blocks` fact (within 15 minutes) and `wpshield host --live` all read it, so they agree about whose a rule is. A name never changes what a rule does: an allow rule is still never a block.
+- **`wpshield host blocks`** and a new host fact, `firewall_blocks` (ADR 0014, amendment 3): your own Windows Firewall rules (group `WPShield`, or a name that starts with `WPShield`), read every 15 minutes from the same read-only firewall read as the listening ports. Each rule shows its state, its ports and its addresses and networks as written, and its review date. A rule limited to some ports says so, and an entry WPShield cannot check is counted. A firewall that cannot be read, or more rules than a snapshot keeps, reads as unknown, never as "not blocked". Nothing changes the firewall, and no analyst tool reads it.
+- **`wpshield host blocks`** and a new host fact, `firewall_blocks` (ADR 0014, amendment 3): your own Windows Firewall rules (group `WPShield`, or a name that starts with `WPShield`), read every 15 minutes from the same read-only firewall read as the listening ports. Each rule shows its state, its ports and its addresses and networks as written, and its review date. A rule limited to some ports says so, and an entry WPShield cannot check is counted. A firewall that cannot be read, or more rules than a snapshot keeps, reads as unknown, never as "not blocked". Nothing changes the firewall, and no analyst tool lists the rules.
+- **Analyze with AI…** on more of the desktop's tables: a network's addresses in **Networks**, and every decision in **Protection**. On a port in **Local ports**, **Analyze exposure with AI…** opens the analyst with **Host health and exposure** chosen. As before, nothing is sent until you press **Send**, and the item is disabled for a row whose target the guide does not accept. One shared menu now serves every table.
 - When an analyst run uses all its tool calls, it now gets one last turn without tools, and its answer is kept as a **partial analysis** (ADR 0010, amendment 6). WPShield, not the model, adds a notice wherever the answer is shown or copied. A follow-up also tells the model that an earlier partial or cut-off answer is incomplete. After each round, the model sees how many calls remain. If the last turn gives no answer, the run stops as before.
 - **Hide conversations** in the desktop analyst gives the list's space to the chat, and the choice is remembered. While the list is hidden, **New conversation** stays at the top of the chat, and Ctrl+F brings the list back.
 - `analyst.max_tool_calls` sets how many tool calls one analyst run may make: 12 by default, from 5 to 30 (ADR 0010, amendment 5). The model is told the same limit, and a stopped run names the setting. `wpshield analyst status` shows it, and the desktop shows every call of a saved run even after the limit is lowered.
@@ -357,6 +541,8 @@ must complete first.
   row of "does not contain" assertions passes just as well against an empty list.
 
 ### Fixed
+
+- **A wide table in an analyst answer no longer squeezes its last column to a letter's width** in the desktop. WPF reads the star widths of a flow-document table as shares of 100, not of their sum; the weights summed to less, so the last column got only what was left, and on a real eight-column answer its text broke at every letter. Columns are now measured with the font they are drawn in and laid out as a browser lays out a table: a table that fits keeps its natural width; otherwise every column gets its longest word first, so an address, a time or a number stays whole, and the rest of the width goes to the longest text. They are laid out again whenever the window's width changes. In a window too narrow even for that, a header's longest word breaks in two, never one letter per line, before the data's do.
 
 - In the analyst window, the confirmation that **Send** needs was hidden when **What leaves the host** was collapsed, and nothing said so. The checkbox now stays visible, a line above **Send** says what is missing, and **Review and confirm** opens the section and goes to the checkbox without checking it. Guided questions now use the desktop's language instead of `analyst.language`, and the header names the answer language.
 - A key variable that cannot be a key, such as the one invisible character a failed paste leaves, no longer hides a good saved key. It is never sent and counts as not set: the analyst uses the key saved in the Windows Credential Manager, and `status`, `key set`, Settings and the analyst window say the variable is ignored and why. A run is refused only when no key is saved either. The removal hint also says when the variable is set for the whole machine.
@@ -1486,4 +1672,5 @@ must complete first.
   window. `PHP-CONTENT-002` proves only the minimal-carrier polyglot; on a real photograph the JPEG
   `EOI` sits far past the sample window and the rule stays silent.
 
-[Unreleased]: https://github.com/peopleworks/WPShield/compare/81ab7500e8446e86c64a30640dc61f9f020c2693...HEAD
+[Unreleased]: https://github.com/peopleworks/WPShield/compare/ef3eeafdd42a2a7e4d61607b8d1c4b715a5c9f9c...HEAD
+[0.3.0]: https://github.com/peopleworks/WPShield/compare/81ab7500e8446e86c64a30640dc61f9f020c2693...ef3eeafdd42a2a7e4d61607b8d1c4b715a5c9f9c
