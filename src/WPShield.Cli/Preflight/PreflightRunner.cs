@@ -239,6 +239,12 @@ internal sealed class PreflightRunner(IHostFacts host, IIisFacts iis, PreflightO
                 "PRE-009", PreflightStatus.Pass, $"Gateway port {_options.GatewayPort} is free",
                 data: PreflightReport.Fields(("gatewayPort", _options.GatewayPort), ("free", true)));
         }
+        else if (_host.IsGateway(_options.GatewayPort))
+        {
+            report.Add(
+                "PRE-009", PreflightStatus.Pass, $"The WPShield gateway is running on port {_options.GatewayPort}",
+                data: PreflightReport.Fields(("gatewayPort", _options.GatewayPort), ("free", false), ("wpshield", true)));
+        }
         else
         {
             report.Add(

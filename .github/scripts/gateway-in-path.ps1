@@ -23,7 +23,7 @@ function Ask([string]$Url, [string[]]$More = @()) {
     $ErrorActionPreference = 'Continue'
     $head = Join-Path $work 'head.txt'; $body = Join-Path $work 'body.txt'
     Remove-Item $head, $body -ErrorAction SilentlyContinue
-    $status = & curl.exe -sk --path-as-is --max-time 40 -D $head -o $body -w '%{http_code}' @More $Url
+    $status = & curl.exe -skg --path-as-is --max-time 40 -D $head -o $body -w '%{http_code}' @More $Url
     $headers = @(Get-Content $head -ErrorAction SilentlyContinue); $lines = @(Get-Content $body -ErrorAction SilentlyContinue)
     $saw = @{}; foreach ($line in $lines) { if ($line -match '^(\w+)=(.*)$') { $saw[$Matches[1]] = $Matches[2] } }
     [pscustomobject]@{
@@ -37,15 +37,15 @@ function Run-Shield { $ErrorActionPreference = 'Continue'; $script:said = (& $wp
 Write-Host '--- IIS with URL Rewrite and ARR'
 Install-WindowsFeature Web-Server, Web-Asp-Net45, Web-Http-Logging -IncludeManagementTools | Out-Null
 $modules = @(
-    @{ Name = 'rewrite.msi'; Url = 'https://download.microsoft.com/download/1/2/8/128E2E22-C1B9-44A4-BE2A-5859ED1D4592/rewrite_amd64_en-US.msi'; Hash = 'PENDING' }
-    @{ Name = 'arr.msi'; Url = 'https://download.microsoft.com/download/E/9/8/E9849D6A-020E-47E4-9FD0-A023E99B54EB/requestRouter_amd64.msi'; Hash = 'PENDING' }
+    @{ Name = 'rewrite.msi'; Url = 'https://download.microsoft.com/download/1/2/8/128E2E22-C1B9-44A4-BE2A-5859ED1D4592/rewrite_amd64_en-US.msi'; Hash = '37342FF2F585F263F34F48E9DE59EB1051D61015A8E967DBDE4075716230A32A' }
+    @{ Name = 'arr.msi'; Url = 'https://download.microsoft.com/download/E/9/8/E9849D6A-020E-47E4-9FD0-A023E99B54EB/requestRouter_amd64.msi'; Hash = 'FB61FDB7101795A34D5129CB37EEE43AB675C7ED76BA3A3B23B039D8C90C2A4B' }
 )
 foreach ($module in $modules) {
     $file = Join-Path $work $module.Name
     & curl.exe -sSfL --retry 4 -o $file $module.Url
     $hash = (Get-FileHash $file).Hash; $signer = Get-AuthenticodeSignature $file
     Write-Host "$($module.Name) $hash $($signer.Status) $($signer.SignerCertificate.Subject)"
-    if ($module.Hash -ne 'PENDING' -and $hash -ne $module.Hash) { throw "$($module.Name) is not the file this test was written with." }
+    if ($hash -ne $module.Hash) { throw "$($module.Name) is not the file this test was written with." }
     if ($signer.Status -ne 'Valid' -or $signer.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw "$($module.Name) is not signed by Microsoft." }
     $install = Start-Process msiexec.exe -ArgumentList "/i `"$file`" /qn /norestart" -Wait -PassThru
     if ($install.ExitCode -notin 0, 3010) { throw "$($module.Name) did not install: $($install.ExitCode)" }
@@ -65,7 +65,7 @@ var forwarded = Request.Headers["X-Forwarded-Proto"];
 var secure = Request.ServerVariables["HTTPS"] == "on" || (forwarded == "https" && !System.IO.File.Exists(Server.MapPath("~/forget.txt")));
 if (!secure) { Response.StatusCode = 301; Response.AddHeader("Location", "https://" + Request.Headers["Host"] + Request.RawUrl); Response.End(); }
 Response.ContentType = "text/plain";
-Response.Write("url=" + Request.RawUrl + "\nlocal=" + Request.ServerVariables["LOCAL_ADDR"] + "\nport=" + Request.ServerVariables["SERVER_PORT"]
+Response.Write("url=" + Request.RawUrl + "\noriginal=" + Request.Headers["X-Original-URL"] + "\nunencoded=" + Request.ServerVariables["UNENCODED_URL"] + "\nlocal=" + Request.ServerVariables["LOCAL_ADDR"] + "\nport=" + Request.ServerVariables["SERVER_PORT"]
   + "\nremote=" + Request.ServerVariables["REMOTE_ADDR"] + "\nproto=" + forwarded + "\nclient=" + Request.Headers["X-Forwarded-For"]
   + "\nhost=" + Request.Headers["Host"] + "\nbytes=" + Request.TotalBytes + "\n");
 %>
@@ -164,7 +164,7 @@ function Assert-Path([string]$When) {
         Check "$When`: nor the name '$name'" ($forged.Stamped -or $forged.Status -notmatch '^2') (Show $forged)
     }
     $forged = Ask 'https://lab.example/' @('-H', 'X-Forwarded-For: 127.0.0.1', '-H', 'X-Forwarded-Proto: http', '-H', 'X-Original-URL: /other', '-H', 'X-Forwarded-Host: 127.0.0.1:8081')
-    Check "$When`: nor forged forwarding headers, which do not reach the site" ($forged.Stamped -and $forged.Saw.client -eq $address -and $forged.Saw.proto -eq 'https' -and $forged.Saw.url -eq '/') (Show $forged)
+    Check "$When`: nor forged forwarding headers, which do not reach the site" ($forged.Stamped -and $forged.Saw.client -eq $address -and $forged.Saw.proto -eq 'https' -and $forged.Saw.url -eq '/' -and $forged.Saw.original -ne '/other') (Show $forged)
     $neighbour = Ask 'https://neighbour.example/'
     Check "$When`: the neighbour is not touched" ($neighbour.Status -eq '200' -and -not $neighbour.Stamped) (Show $neighbour)
 }

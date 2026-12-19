@@ -43,6 +43,9 @@ internal interface IHostFacts
 
     IReadOnlyList<int> ListeningPorts { get; }
 
+    /// <summary>Whether what listens on that loopback port says that it is the WPShield gateway.</summary>
+    bool IsGateway(int port) => false;
+
     /// <summary>Which processes hold a port, best effort. Empty when nothing does or nothing could be read.</summary>
     IReadOnlyList<string> PortOwners(int port);
 
@@ -276,6 +279,27 @@ internal sealed class HostFacts : IHostFacts
         }
 
         return new InstalledService(state, account, imagePath);
+    }
+
+    public bool IsGateway(int port)
+    {
+        try
+        {
+            using var client = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
+            {
+                Timeout = TimeSpan.FromSeconds(5),
+                MaxResponseContentBufferSize = 4096
+            };
+            using var request = new HttpRequestMessage(
+                HttpMethod.Get, FormattableString.Invariant($"http://127.0.0.1:{port}/_wpshield/health/live"));
+            using var response = client.Send(request);
+            using var reader = new StreamReader(response.Content.ReadAsStream());
+            return response.IsSuccessStatusCode && reader.ReadToEnd().Contains("WPShield.Gateway", StringComparison.Ordinal);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or IOException)
+        {
+            return false;
+        }
     }
 
     private static IReadOnlyList<int> ReadListeningPorts()

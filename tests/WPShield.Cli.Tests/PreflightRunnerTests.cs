@@ -272,6 +272,14 @@ public sealed class PreflightRunnerTests
         Assert.Contains("--gateway-port", check.Remedy, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The server this is for already runs WPShield when its first site is put behind it, and setup starts with this check:
+    /// its own gateway must not stop it.
+    /// </summary>
+    [Fact]
+    public void TheGatewayItselfOnItsPort_IsNotABlocker() =>
+        Assert.Equal(PreflightStatus.Pass, Find(Run(new FakeHost { Listening = [10000], GatewayRuns = true }), "PRE-009").Status);
+
     [Fact]
     public void AnExistingServiceOnTheWrongAccount_ShowsTheAccountInTheDetail()
     {
@@ -436,6 +444,8 @@ public sealed class PreflightRunnerTests
         string? IHostFacts.WebServerServiceState => W3svcState;
         InstalledService? IHostFacts.WPShieldService => Service;
         IReadOnlyList<int> IHostFacts.ListeningPorts => Listening;
+        public bool GatewayRuns { get; init; }
+        bool IHostFacts.IsGateway(int port) => GatewayRuns;
 
         public IReadOnlyList<string> PortOwners(int port) => [];
 
