@@ -22,6 +22,7 @@ internal static class ProtectionReason
             "an address of this host" => "una dirección de este host",
             "contains an address of this host" => "contiene una dirección de este host",
             "the host's own addresses could not be read" => "no se pudieron leer las direcciones de este host",
+            Evidence.Proposals.CloudflareRanges.Reason => "una dirección de Cloudflare, compartida por los visitantes de todos los sitios que están detrás",
             "holds a Remote Desktop session" => "tiene una sesión de Escritorio remoto",
             _ when clean.StartsWith("the Remote Desktop connections could not be read", StringComparison.Ordinal) =>
                 "no se pudieron leer las conexiones de Escritorio remoto",

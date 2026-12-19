@@ -14,6 +14,11 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Added
 
+- **Cloudflare is never on the web block list, and code in a path is** (ADR 0014, amendment 11). Every visitor of a site behind
+  Cloudflare shares its addresses, so the list now refuses them and says why; one already in your rule leaves it the next time
+  the list is applied. The new rule `IIS-PATH-003` scores 100 for source code in an ASP.NET cookieless path, the shape of the
+  attack on CVE-2026-142748, so an address that sends two distinct ones enters the list, and the gateway refuses it in Block mode. Findings
+  already stored keep their old score. The rule does not replace Microsoft's updates.
 - **Which routes fail, and with which IIS code** (ADR 0011, amendment 3). **Attacks → Web → Failing routes** lists the routes
   a site answered with an error, server errors first, with the status and substatus (`500.30`), what Microsoft documents
   about it, a count and the last time. `wpshield web`, its Markdown report and `--json` carry the same, and 2xx and 3xx are

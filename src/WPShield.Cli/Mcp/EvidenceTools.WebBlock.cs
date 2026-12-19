@@ -34,7 +34,8 @@ internal sealed partial class EvidenceTools
         "earlier requests included, because their log shows the proxy's address: sites_behind_a_proxy_left_out says how many. " +
         "Those earlier findings may still say proxied false, so never propose blocking an address seen only on such a site. " +
         "watching: fewer so far. refused: never listed, with the reason as a code (allow_list, " +
-        "special_address, private_range). These are the candidates the store supports: 'wpshield proposals --web' and the " +
+        "special_address, private_range, cloudflare_address: every visitor of a site behind Cloudflare shares it). " +
+        "These are the candidates the store supports: 'wpshield proposals --web' and the " +
         "desktop's Web block list also refuse this host's own addresses and any address holding a Remote Desktop session, " +
         "read live, and may list fewer. in_rule says whether the rule named the address at the last firewall reading: yes, " +
         "no, or unknown when that reading is not current and complete. Named is not blocked: blocked_by_web_rule is yes " +
@@ -109,6 +110,7 @@ internal sealed partial class EvidenceTools
         defense.Allow.Any(allowed => AddressRanges.Overlaps(allowed, network)) ? "allow_list"
         : AddressRanges.SpecialKind(network) is not null ? "special_address"
         : !defense.IncludePrivate && AddressRanges.PrivateRangeOf(network) is not null ? "private_range"
+        : CloudflareRanges.Contains(network) ? "cloudflare_address"
         : null;
 
     /// <summary>The whole list in counts, with the rule: for <c>web_summary</c>.</summary>

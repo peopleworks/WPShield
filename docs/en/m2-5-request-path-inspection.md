@@ -80,6 +80,17 @@ refusing: sloppy clients and old caching layers produce paths that need tidying.
 log line — an operator who sees `traversal` or `doubleEncoded` is looking at reconnaissance, whether
 or not this attempt reached anything.
 
+### `IIS-PATH-003` — code in an ASP.NET cookieless path
+
+Score **100**, which blocks alone. Added in December 2026, when the attack on CVE-2026-142748 was published.
+
+ASP.NET can keep a session in the path, as a segment such as `(S(...))`. The attack uses one to reach the compiler of ASP.NET
+on .NET Framework, with source code in the rest of the path. The rule asks for three things together: a cookieless segment, a
+double quote (plain or typographic), and a line break or words of Visual Basic source. Each one alone has an innocent caller
+— an old ASP.NET site, a link copied with its quotes, a page about programming — and tests assert that none of them fires.
+
+It does not replace the updates: a request shaped another way can reach the same flaw.
+
 ## The exposure family
 
 The three rules above answer "is someone running a shell". These nine answer a different question:

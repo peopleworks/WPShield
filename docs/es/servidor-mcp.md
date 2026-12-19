@@ -106,7 +106,7 @@ proxy nunca cuenta, tampoco sus peticiones anteriores, y `sites_behind_a_proxy_l
   corridas. Nada de aquí puede encenderlo ni apagarlo.
 
 Se construye solo desde el almacén. Los rechazos son códigos (`allow_list`, `special_address`,
-`private_range`), y `wpshield proposals --web` y el escritorio, que además rechazan las direcciones propias
+`private_range`, `cloudflare_address`), y `wpshield proposals --web` y el escritorio, que además rechazan las direcciones propias
 de este servidor y cualquier dirección con una sesión de Escritorio remoto, leídas en vivo, pueden listar
 menos. La lista de direcciones de la regla nunca sale, y ninguna
 respuesta lleva el comando que aplica la lista.

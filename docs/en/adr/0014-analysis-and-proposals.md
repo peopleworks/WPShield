@@ -567,6 +567,29 @@ automatic refresh of ADR 0016 nobody would be looking.
 - **It says so.** The tab, `wpshield proposals --web` and `web_block_list` (`sites_behind_a_proxy_left_out`) say how
   many sites were left out. No table, no migration and no new setting: the stored rows keep their mark.
 
+## Amendment 11 - Cloudflare is never listed, and code in a path counts (2026-12-19, requested by Pedro Hernández)
+
+Two things the list got wrong. It could hold an address of Cloudflare's network, and every visitor of a site behind
+Cloudflare shares those addresses. And it never held an address that only sent the attack on CVE-2026-142748: those requests
+matched only `IIS-PATH-001`, which scores 60, and the list asks for one rule at 100.
+
+- **An address Cloudflare publishes as its own is refused.** `WebBlockQueries` asks `CloudflareRanges` itself, after the
+  caller's check, so the CLI, the desktop, its refresh, the scheduled task and the analyst cannot disagree. The reason is
+  shown, and the analyst gets the code `cloudflare_address`. An address already in the rule leaves it the next time the list
+  is applied.
+- **The ranges are a copy in the program,** taken from Cloudflare's published lists on 2026-12-19. WPShield fetches nothing.
+  A range added later is unknown until a release carries it. `http.proxied_sites` stays the answer for every other proxy.
+- **A site is not called "behind Cloudflare" from this.** An attacker can send from Cloudflare's network to any site, and the
+  store keeps the addresses of suspicious requests, not of every visitor, so it cannot tell. Whoever attacks through
+  Cloudflare is stopped there, not by this list.
+- **`IIS-PATH-003`, score 100:** source code in the path of an ASP.NET cookieless request, the shape of the attack on
+  CVE-2026-142748. `IIS-PATH-001` keeps its 60, because an odd path alone can be a sloppy client. The gateway runs the new
+  rule too. It patches nothing: only Microsoft's updates close the flaw.
+- **Not retroactive.** A stored finding keeps the rules it was written with, so an address enters by the new rule only when it
+  sends again.
+- **The block by hand is unchanged** (ADR 0015): the operator names the address, and nothing yet warns that it is
+  Cloudflare's.
+
 ## Revisiting this decision
 
 - After the first month of proposals on the real host: compare what was proposed with what the

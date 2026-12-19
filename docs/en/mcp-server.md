@@ -103,7 +103,7 @@ earlier requests included, and `sites_behind_a_proxy_left_out` says how many wer
   [amendment 1](adr/0016-automatic-blocking.md#amendment-1-2026-12-15-the-scheduled-task) exists or how its runs ended.
   Nothing here can turn it on or off.
 
-It is built from the store only. Refusals are codes (`allow_list`, `special_address`, `private_range`), and
+It is built from the store only. Refusals are codes (`allow_list`, `special_address`, `private_range`, `cloudflare_address`), and
 `wpshield proposals --web` and the desktop, which also refuse this host's own addresses and any address
 holding a Remote Desktop session, read live, may list fewer. The rule's address list never leaves, and no answer carries the command that applies the list.
 

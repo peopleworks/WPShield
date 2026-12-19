@@ -279,9 +279,9 @@ public sealed class RequestPathRuleTests
     [Fact]
     public void TheCorpusRunsEveryShippedPathRule()
     {
-        // Positive control for the reflection above: the three rules this file started with, and the
-        // nine the exposure family added.
-        Assert.Equal(12, AllPathRules.Length);
+        // Positive control for the reflection above: the three rules this file started with, the
+        // nine the exposure family added, and code in a cookieless path.
+        Assert.Equal(13, AllPathRules.Length);
     }
 
     /// <summary>

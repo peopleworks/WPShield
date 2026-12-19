@@ -316,6 +316,7 @@ public sealed class SyntheticGatewayIntegrationTests
     [InlineData("/.aws/credentials", "EXPOSE-PATH-003")]
     [InlineData("/wp-config.php.bak", "EXPOSE-PATH-004")]
     [InlineData("/web.config", "IIS-PATH-002")]
+    [InlineData("/(S(synthetic))/a%22%E2%80%A8b", "IIS-PATH-003")]
     [InlineData("/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php", "PHP-PATH-001")]
     public async Task BlockMode_RefusesAnExposureProbeAndReachesNoBackend(string path, string expectedRuleId)
     {

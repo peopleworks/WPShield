@@ -23,6 +23,8 @@ internal static partial class WebMarkdownReport
             "Review how the application and IIS normalize and rewrite paths. Authorization and file lookup should agree on the effective path."),
         ["IIS-PATH-002"] = new("IIS or ASP.NET configuration probe",
             "Confirm that server configuration files and their deployment copies are not served as content by IIS or the application."),
+        ["IIS-PATH-003"] = new("Code in an ASP.NET cookieless path",
+            "Confirm that the .NET Framework and Windows updates of December 2026 are installed and that the server restarted after them."),
         ["EXPOSE-PATH-001"] = new("Environment file probe",
             "Confirm no .env file or variant is under the web root. Keep environment settings in a protected location outside served content."),
         ["EXPOSE-PATH-002"] = new("Version control probe",

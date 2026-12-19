@@ -221,9 +221,9 @@ public partial class WebRuleWindow : Window
         var sites = switched?.Sites ?? [];
         var direct = sites.Where(site => !site.Proxied).Select(site => DisplayText.Clean(site.Name, 80)).ToArray();
         var proxied = sites.Where(site => site.Proxied).Select(site => DisplayText.Clean(site.Name, 80)).ToArray();
-        yield return new(L("Check first: is any of these sites behind a CDN or a proxy, such as Cloudflare?", "Comprueba antes: ¿alguno de estos sitios está detrás de una CDN o un proxy, como Cloudflare?"),
-            L("Its log shows the proxy's address instead of the visitor's. An attacker behind it would get the proxy blocked, and with it every visitor who comes that way. Add such a site to http.proxied_sites in Settings before you turn this on.",
-                "Su registro muestra la dirección del proxy y no la del visitante. Un atacante detrás de él haría que se bloqueara el proxy, y con él a todos los visitantes que llegan por ahí. Añade ese sitio a http.proxied_sites en Ajustes antes de encender esto."), Bad);
+        yield return new(L("Check first: is any of these sites behind a CDN or a proxy other than Cloudflare?", "Comprueba antes: ¿alguno de estos sitios está detrás de una CDN o un proxy que no sea Cloudflare?"),
+            L("Its log shows the proxy's address instead of the visitor's. An attacker behind it would get the proxy blocked, and with it every visitor who comes that way. Add such a site to http.proxied_sites in Settings before you turn this on. Cloudflare's addresses are never listed.",
+                "Su registro muestra la dirección del proxy y no la del visitante. Un atacante detrás de él haría que se bloqueara el proxy, y con él a todos los visitantes que llegan por ahí. Añade ese sitio a http.proxied_sites en Ajustes antes de encender esto. Las direcciones de Cloudflare nunca entran en la lista."), Bad);
         yield return new(L($"Sites the list is built from: {direct.Length:N0}", $"Sitios de los que sale la lista: {direct.Length:N0}"), string.Join(" · ", direct), Plain);
         if (proxied.Length > 0)
             yield return new(L($"Marked as behind a proxy, so they never count: {proxied.Length:N0}", $"Marcados como detrás de un proxy, así que nunca cuentan: {proxied.Length:N0}"),

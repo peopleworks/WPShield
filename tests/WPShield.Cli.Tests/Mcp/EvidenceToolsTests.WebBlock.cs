@@ -188,6 +188,28 @@ public sealed partial class EvidenceToolsTests
         Assert.Equal("allow_list", (string)mark["refused_because"]!);
     }
 
+    /// <summary>An address of Cloudflare's network is refused with its own code, so nobody proposes blocking it.</summary>
+    [Fact]
+    public void ACloudflareAddressIsRefusedWithItsOwnCode()
+    {
+        Seed(extra: store =>
+        {
+            SeedWeb(store);
+            new WebEvidenceWriter(store).Write(new WebBatch(
+            [
+                new WebFinding(Now.AddMinutes(-30), 1, "104.16.0.9", "GET", "/.env", 404, [new("EXPOSE-PATH-001", 100)], "x", true, false, null),
+                new WebFinding(Now.AddMinutes(-29), 1, "104.16.0.9", "GET", "/.git/config", 404, [new("EXPOSE-PATH-002", 100)], "x", true, false, null)
+            ], [], [], []));
+        });
+        var tools = Tools();
+
+        var list = Ok(tools.WebSummary("24h"))["result"]!["web_block_list"]!;
+        Assert.Equal(1, (int)list["refused_by"]!["cloudflare_address"]!);
+        var mark = Ok(tools.AddressReport("104.16.0.9", "24h"))["result"]!["web_block_list"]!["this_address"]!;
+        Assert.Equal("refused", (string)mark["state"]!);
+        Assert.Equal("cloudflare_address", (string)mark["refused_because"]!);
+    }
+
     /// <summary>A site put behind a proxy after its requests were read never counts, and the answer says how many were left out.</summary>
     [Fact]
     public void ASiteBehindAProxyNowIsLeftOutAndTheAnswerSaysSo()

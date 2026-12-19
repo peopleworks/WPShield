@@ -3,7 +3,7 @@ using WPShield.Abstractions;
 namespace WPShield.Rules.Windows.Tests;
 
 /// <summary>
-/// <c>IIS-PATH-002</c>, <c>NET-PATH-001</c>, <c>PHP-PATH-001</c> and <c>PHP-PATH-002</c> - the files
+/// <c>IIS-PATH-002</c>, <c>IIS-PATH-003</c>, <c>NET-PATH-001</c>, <c>PHP-PATH-001</c> and <c>PHP-PATH-002</c> - the files
 /// that are dangerous because of the platform serving them.
 /// </summary>
 public sealed class PlatformPathRuleTests
@@ -58,6 +58,46 @@ public sealed class PlatformPathRuleTests
         Assert.NotNull(form);
         Assert.NotNull(form.Evidence);
         Assert.Contains("traversal", form.Evidence["anomalies"], StringComparison.Ordinal);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // IIS-PATH-003 - code in an ASP.NET cookieless path. The paths carry the shape and no working request.
+    // ---------------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("/(S(synthetic))/a\"\u2028b")] // as the gateway receives it: a line separator
+    [InlineData("/(x(1))/a\u201D\u2029b/c.aspx")]
+    [InlineData("/app/(A(one)S(two))/a\uFF02\nb")] // a control character, which normalization removes and reports
+    [InlineData("/(S(synthetic))/a\"?Shared Sub Marker?")] // as a log keeps it when the separators were lost
+    [InlineData("/(S(synthetic))/a%22%E2%80%A8b")] // encoded twice: the second view
+    public async Task CodeInACookielessPath_IsBlocked(string path)
+    {
+        var finding = await new CookielessCodeRequestRule().EvaluateAsync(Request(path));
+
+        Assert.NotNull(finding);
+        Assert.Equal("IIS-PATH-003", finding.RuleId);
+        Assert.Equal(100, finding.Score);
+        Assert.Equal("cookieless", finding.Evidence!["form"]);
+    }
+
+    [Theory]
+    // Cookieless sessions, tickets and the cookie test of an ordinary ASP.NET site.
+    [InlineData("/(S(lit3py55t21z5v55vlm25s55))/default.aspx")]
+    [InlineData("/app/(X(1)S(lit3py55t21z5v55vlm25s55))/orders/list.aspx")]
+    [InlineData("/(F(synthetic-ticket))/login.aspx")]
+    [InlineData("/(A(synthetic))/")]
+    // The same with a link somebody copied badly: a quote alone, a line separator alone, a traversal.
+    [InlineData("/(S(synthetic))/page.aspx\"")]
+    [InlineData("/(S(synthetic))/\u201Cquoted\u201D title")]
+    [InlineData("/(S(synthetic))/page.aspx\u2028")]
+    [InlineData("/(S(synthetic))/../page.aspx")]
+    // Code and quotes without the cookieless segment: a page about programming, a title in quotes.
+    [InlineData("/blog/\u201Cshared sub new\u201D explained")]
+    [InlineData("/a \"title\"\u2028")]
+    [InlineData("/wiki/function_(math)/httpcontext.aspx")]
+    public async Task OrdinaryCookielessPathsAndQuotes_StaySilent(string path)
+    {
+        Assert.Null(await new CookielessCodeRequestRule().EvaluateAsync(Request(path)));
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -162,6 +202,7 @@ public sealed class PlatformPathRuleTests
     public void Scores_AreThePublishedCalibration()
     {
         Assert.Equal(100, IisConfigurationRequestRule.Score);
+        Assert.Equal(100, CookielessCodeRequestRule.Score);
         Assert.Equal(30, AppSettingsRequestRule.Score);
         Assert.Equal(100, PhpUnitRequestRule.Score);
         Assert.Equal(30, PhpInfoRequestRule.Score);

@@ -1,5 +1,6 @@
 using System.Net;
 using WPShield.Evidence;
+using WPShield.Evidence.Proposals;
 using WPShield.Rules.WordPress;
 using WPShield.WebEvidence;
 using Xunit;
@@ -40,6 +41,16 @@ public sealed class WebRequestEvaluatorTests
         var result = evaluator.Evaluate(4, Request("/wp-content/uploads/shell.php "));
 
         Assert.Contains(result.Rules, hit => hit.Id == "WP-PATH-001");
+    }
+
+    /// <summary>The attack the web block list could not see: its path shape scored 60, and the list asks for one rule at 100.</summary>
+    [Fact]
+    public void CodeInACookielessPathReachesTheScoreTheWebBlockListAsksFor()
+    {
+        var result = evaluator.Evaluate(4, Request("/(S(synthetic))/a\"\u2028b"));
+
+        Assert.Contains(result.Rules, hit => hit.Id == "IIS-PATH-003" && hit.Score == WebBlockQueries.QualifyingScore);
+        Assert.True(result.Stored);
     }
 
     [Fact]
