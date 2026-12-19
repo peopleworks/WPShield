@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace WPShield.Cli.Install;
 
 /// <summary>
@@ -33,4 +35,20 @@ internal static class IisReadGrants
         """$wpFolders = foreach ($site in $wpSites.site) { $root = if ($site.logFile.directory) { $site.logFile.directory } else { $wpDefault }; Join-Path ([Environment]::ExpandEnvironmentVariables($root)) "W3SVC$($site.id)" }""",
         """$wpFolders | Where-Object { Test-Path $_ } | ForEach-Object { icacls $_ /grant "*${wpSid}:(OI)(CI)RX" }"""
     ]);
+
+    /// <summary>
+    /// The same lines for the log folders of these sites only, without the grants on the IIS configuration, which a service that
+    /// knows the sites already has. The folders come from the configuration when the operator runs them: the only thing put into
+    /// the text is site IDs, so nothing a name or a path holds can become part of a command.
+    /// </summary>
+    public static IReadOnlyList<string> ForSites(IEnumerable<long> sites)
+    {
+        var ids = string.Join(',', sites.Select(id => id.ToString(CultureInfo.InvariantCulture)));
+        return
+        [
+            Commands[0], Commands[1], Commands[5], Commands[6],
+            Commands[7].Replace("($site in $wpSites.site)", $"($site in $wpSites.site | Where-Object {{ $_.id -in {ids} }})", StringComparison.Ordinal),
+            Commands[8]
+        ];
+    }
 }

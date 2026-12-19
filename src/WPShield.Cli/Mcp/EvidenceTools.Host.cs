@@ -174,7 +174,7 @@ internal sealed partial class EvidenceTools
         body["coverage"] = new JsonObject { ["snapshots"] = new JsonArray(SnapshotNode(HostFacts.Sites, null, reading)) };
         body["detail"] = HostDetailStatement();
         var sites = reading?.Value<HostSites>();
-        var logs = new WebEvidenceQueries(store).Sites().ToDictionary(s => s.SiteId);
+        var watch = WebSiteWatch.From(store, Now);
         body["result"] = sites is null ? new JsonObject { ["read"] = false } : new JsonObject
         {
             ["read"] = true,
@@ -204,9 +204,7 @@ internal sealed partial class EvidenceTools
                     ["any_host_name"] = string.IsNullOrEmpty(b.Host),
                     ["host"] = string.IsNullOrEmpty(b.Host) ? null : HostName(b.Host)
                 }).ToArray()),
-                ["log"] = logs.TryGetValue(s.Id, out var log)
-                    ? log.Status == "collected" ? "read" : log.Status == "ignored" ? "ignored" : "not-read"
-                    : "not-known-to-the-web-sensor"
+                ["log"] = SiteState(watch, s.Id)
             }).ToArray()),
             ["truncated"] = sites.Sites.Count > MaxLimit
         };

@@ -157,6 +157,121 @@ public sealed class NotifyTests : IDisposable
         Assert.Contains("The evidence store could not be read (missing)", Assert.Single(sender.Sent).Body, StringComparison.Ordinal);
     }
 
+    /// <summary>Sites of the store: the names and the folder of the remedy must never reach a mail.</summary>
+    private void SeedSites(DateTimeOffset at, string sensor = "collected", string? reason = null, int denied = 0, int read = 1)
+    {
+        using var store = EvidenceStore.OpenForWriting(StorePath);
+        var coverage = new EvidenceWriter(store);
+        coverage.BeginCoverage(EvidenceWriter.RawSource, at.AddDays(-2), at);
+        coverage.BeginCoverage(WebEvidenceWriter.SensorSource, at.AddMinutes(-10), at, sensor, reason);
+        new WebEvidenceWriter(store).RecordSites(
+        [
+            .. Enumerable.Range(1, read).Select(id => new WebSiteState(id, $"markersite{id}.example", "collected", null, null, false, at)),
+            .. Enumerable.Range(100, denied).Select(id => new WebSiteState(id, $"markersite{id}.example", "unavailable", "access-denied",
+                $@"Grant the service read access to ""D:\markerfolder\W3SVC{id}"".", false, at))
+        ], at);
+    }
+
+    [Fact]
+    public void UnreadSitesAreMailedAsABareCountWhenTheyGoUpAndOnceWhenNoneIsLeft()
+    {
+        SetUp(state: new NotifyState { RdpUntil = Now });
+        var sender = new FakeSender();
+        var at = Now;
+        void Run(int denied)
+        {
+            SeedSites(at, denied: denied);
+            Assert.Equal(NotifyExit.Done, NotifyCommand.RunOnce(Host(sender, now: at), TextWriter.Null));
+            at = at.AddMinutes(30);
+        }
+
+        Run(0);
+        Assert.Empty(sender.Sent);
+        Run(2);
+        Run(2);
+        Assert.Contains("- 2 IIS site(s) are not being read: attacks on them are not recorded.", Assert.Single(sender.Sent).Body, StringComparison.Ordinal);
+        Run(1);
+        Assert.Single(sender.Sent);
+        Run(3);
+        Assert.Contains("- 3 IIS site(s) are not being read", sender.Sent[^1].Body, StringComparison.Ordinal);
+        Run(0);
+        Run(0);
+        Assert.Equal(3, sender.Sent.Count);
+        Assert.Contains("No IIS site needs your attention any more", sender.Sent[^1].Body, StringComparison.Ordinal);
+
+        var remembered = File.ReadAllText(vault.StatePath);
+        foreach (var marker in new[] { "markersite", "markerfolder", "W3SVC", "access-denied", "icacls", ":\\" })
+        {
+            Assert.All(sender.Sent, mail => Assert.DoesNotContain(marker, mail.Subject + mail.Body, StringComparison.OrdinalIgnoreCase));
+            Assert.DoesNotContain(marker, remembered, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public void NotKnowingWhichSitesAreReadIsSaidOnceAndNeverAsNone()
+    {
+        SetUp(state: new NotifyState { RdpUntil = Now });
+        var sender = new FakeSender();
+
+        // Nothing was ever known here: this may be a computer without IIS, and there is nothing to say.
+        SeedSites(Now, "unavailable", "iis-configuration-unreadable", read: 0);
+        NotifyCommand.RunOnce(Host(sender), TextWriter.Null);
+        Assert.Empty(sender.Sent);
+
+        SeedSites(Now.AddMinutes(30), denied: 1);
+        NotifyCommand.RunOnce(Host(sender, now: Now.AddMinutes(30)), TextWriter.Null);
+        foreach (var minutes in new[] { 60, 90 })
+        {
+            SeedSites(Now.AddMinutes(minutes), "unavailable", "iis-configuration-unreadable", denied: 1);
+            NotifyCommand.RunOnce(Host(sender, now: Now.AddMinutes(minutes)), TextWriter.Null);
+        }
+        Assert.Equal(2, sender.Sent.Count);
+        Assert.Contains("can no longer tell which IIS sites are being read", sender.Sent[^1].Body, StringComparison.Ordinal);
+        Assert.DoesNotContain("IIS site(s)", sender.Sent[^1].Body, StringComparison.Ordinal);
+
+        // Known again with the same one unread: it is said again, because the mail before said nobody knew.
+        SeedSites(Now.AddMinutes(120), denied: 1);
+        NotifyCommand.RunOnce(Host(sender, now: Now.AddMinutes(120)), TextWriter.Null);
+        Assert.Contains("1 IIS site(s) are not being read", sender.Sent[^1].Body, StringComparison.Ordinal);
+    }
+
+    /// <summary>In the seconds after a start some sites are not tried yet: a lower count then is not good news.</summary>
+    [Fact]
+    public void AServiceThatHasJustStartedChangesNothing()
+    {
+        var state = new NotifyState { SitesUnread = 3 };
+        foreach (var sites in new[] { new SiteFacts(null), null })
+        {
+            var plan = NotifySignals.Plan(state, new(Now, [], DailyCounts.Unknown, Sites: sites), new(new(TaskFound.Missing)), Now, Now, 23);
+            Assert.Empty(plan.Notices);
+            Assert.Equal(3, plan.Sent.SitesUnread);
+        }
+    }
+
+    /// <summary>The sensor runs on while a folder refuses it, so its own coverage alone called the day's count whole.</summary>
+    [Theory]
+    [InlineData("collected", null, true, "0")]
+    [InlineData("unavailable", "access-denied", true, "0 (at least)")]
+    [InlineData("unavailable", "no-log-folder", true, "0")]
+    [InlineData("unavailable", "access-denied", false, "not recorded")]
+    public void TheDaysWebCountIsALowerBoundWhileASiteIsUnread(string status, string? reason, bool anotherRead, string count)
+    {
+        Seed();
+        using (var store = EvidenceStore.OpenForWriting(StorePath))
+        {
+            var coverage = new EvidenceWriter(store);
+            coverage.BeginCoverage(WebEvidenceWriter.SensorSource, Now.AddDays(-2), Now);
+            coverage.BeginCoverage(WebEvidenceWriter.SiteSource(7), Now.AddDays(-2), Now, status, reason);
+            if (anotherRead) coverage.BeginCoverage(WebEvidenceWriter.SiteSource(4), Now.AddDays(-2), Now);
+        }
+        SetUp(Settings(dailyHour: 7), new NotifyState { RdpUntil = Now });
+        var sender = new FakeSender();
+
+        NotifyCommand.RunOnce(Host(sender), TextWriter.Null);
+
+        Assert.Contains($"- Web attack requests: {count}\r\n", Assert.Single(sender.Sent).Body, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("missing", true, 0, 0, null)]
     [InlineData("missing", false, 0, 0, "missing")]

@@ -39,6 +39,7 @@ public partial class ListenerWindow : Window
         ListenersButton.Content = L("Local ports", "Puertos locales");
         Home.OpenTile = OpenCommandTile;
         Home.OpenDaily = () => AnalystWindow.Open(this, spanish, guide: AnalystQuestions.DailyId);
+        Home.OpenWeb = () => ShowAttacks(web: true);
         Home.OpenWebBlock = () => ShowAttacks(web: true, webBlock: true);
         Home.WebRefresh = static () => (Application.Current as App)?.Refresher?.Last;
         Title = "WPShield | " + HomeButton.Content;

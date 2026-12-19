@@ -81,8 +81,8 @@ internal static class NotifyCommand
         A mail says what kind of thing happened and how many times, in UTC, and nothing else: no
         address, account, site or detail, on purpose. Open WPShield on the server to see what happened.
         It is sent when a Remote Desktop logon follows 5 or more failures, when WPShield stops or starts
-        recording again, when the task 'WPShield web refresh' needs you, and once a day with the counts
-        of the last 24 hours. At most 4 mails an hour and 24 a day; what the limit holds back is sent
+        recording again, when more IIS sites than before are not being read and when none is left, when the
+        task 'WPShield web refresh' needs you, and once a day with the counts of the last 24 hours. At most 4 mails an hour and 24 a day; what the limit holds back is sent
         later, never dropped.
 
         setup keeps the settings and the password encrypted for this machine in
@@ -229,12 +229,14 @@ internal static class NotifyCommand
             var summary = queries.Summary(from, now);
             var webQueries = new WebEvidenceQueries(store);
             var web = webQueries.Summary(from, now);
+            var watch = WebSiteWatch.From(store, now);
             var recording = collected is { } at && at >= now - NotifyRules.Silent;
             // Each count says how much of the day it speaks for: a count nobody could take is never written as zero.
             var logonReach = summary.CoveredFrom is not { } covered ? Reach.None : covered > from ? Reach.Part : Reach.Whole;
             var rdpReach = logons.Complete ? Reach.Whole : logons.State != LogonsAfterFailures.Current && afterToday == 0 ? Reach.None : Reach.Part;
             return new(collected, after, new(new(summary.Attempts, logonReach), new(summary.Sources, logonReach),
-                new(web.Findings, WebReach(webQueries.Coverage(from, now), from, now)), new(afterToday, rdpReach), recording));
+                new(web.Findings, WebReach(webQueries.Coverage(from, now), from, now)), new(afterToday, rdpReach), recording),
+                Sites: Sites(watch, now));
         }
         catch (EvidenceAccessException exception)
         {
@@ -255,9 +257,15 @@ internal static class NotifyCommand
         }
     }
 
+    /// <summary>The count of unread sites, and whether not knowing it lasts. Right after a start nobody can tell yet, and that passes.</summary>
+    internal static SiteFacts Sites(WebSiteWatch watch, DateTimeOffset now) =>
+        watch.Known ? new(watch.Settled ? watch.NeedYou.Count : null)
+            : new(null, Lost: watch.Unknown != WebSiteWatch.NotRecording || watch.Until is not { } until || until < now - NotifyRules.Silent);
+
     /// <summary>
     /// How much of the day the web sensor recorded: its collected intervals, joined where they touch, the way the logon summary
-    /// reads its own. One that reaches the last hour and starts by the day's start is the whole day.
+    /// reads its own. One that reaches the last hour and starts by the day's start is the whole day, <b>unless a site's log went
+    /// unread in it</b>: the sensor runs on while a folder refuses it, and what that site received is in no count.
     /// </summary>
     internal static Reach WebReach(IReadOnlyList<EvidenceCoverage> coverage, DateTimeOffset from, DateTimeOffset now)
     {
@@ -270,6 +278,8 @@ internal static class NotifyCommand
             if (interval.From > end) start = interval.From;
             if (interval.To > end) end = interval.To;
         }
+        if (coverage.Any(WebSiteWatch.Missed))
+            return coverage.Any(c => c.Status == "collected" && c.Source != WebEvidenceWriter.SensorSource) ? Reach.Part : Reach.None;
         return start <= from && end >= now - TimeSpan.FromHours(1) ? Reach.Whole : Reach.Part;
     }
 

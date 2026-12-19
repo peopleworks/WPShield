@@ -41,6 +41,7 @@ Dos reglas enmarcan el canal:
 | Dejó de registrar | El colector de inicios de sesión no registra nada desde hace 30 minutos | La hora del último registro |
 | Vuelve a registrar | Registra de nuevo después de un correo que dijo que se detuvo | Que lo hace |
 | Almacén de evidencia ilegible | No se puede abrir el almacén | Un código fijo: `missing`, `not-elevated`, `access-denied`, `schema` o `unreadable` |
+| Sitios sin leer (enmienda 1) | Hay más sitios de IIS que en la última ejecución con un log que WPShield no puede leer; una vez más cuando no queda ninguno; y una vez cuando ya no se puede saber | Cuántos, y nada más |
 | La tarea de la lista web necesita a alguien | La tarea `WPShield web refresh` ([ADR 0016, enmienda 1](0016-bloqueo-automatico.md)) está deshabilitada, su último resultado no es 0 ni 1, lleva una hora sin ejecutarse, hace otra cosa, otros pueden cambiar su programa, o desapareció después de haberse visto | Cuál de ellas |
 | Los conteos del día | Una vez al día, después de una hora local que elige el operador (las 07:00 por defecto) | Inicios de sesión fallidos, las direcciones de origen, peticiones web de ataque, entradas por Escritorio remoto tras fallos, y si WPShield está registrando |
 
@@ -169,6 +170,42 @@ El analista sabe que el aviso existe y que no puede ver si está configurado, si
 
 Ninguna herramienta ni respuesta MCP cambia.
 
+## Enmienda 1 — Sitios que nadie está leyendo (2026-12-19)
+
+**Pedida por** Pedro Hernández ([issue 238](https://github.com/peopleworks/WPShield/issues/238)). Fusionar el pull request
+que la construye la acepta.
+
+Un sitio agregado a IIS después de instalar WPShield tiene una carpeta de log sin el permiso de lectura del servicio.
+WPShield registraba ese hueco y mostraba el remedio solo a quien abría la página Web y miraba ese sitio. Hasta entonces, un
+ataque contra ese sitio no está en ningún conteo.
+
+**Una sola respuesta para todos los lectores.** `WebSiteWatch` decide qué significa el estado de cada sitio. Se lo
+preguntan el escritorio, `wpshield web`, este correo y el analista:
+
+| Estado | Significado | Pide atención |
+| --- | --- | --- |
+| Sin leer | La carpeta rechaza al servicio, el registro está apagado, el formato no es W3C, o desapareció el log de un sitio que antes se leía | Sí |
+| Sin leer a propósito | Lo mismo, y el operador nombró el sitio en `http.unwatched_sites` | No; sigue en la lista |
+| Sin peticiones aún | IIS no ha escrito ningún log, porque el sitio no respondió ninguna petición | No |
+| Sin enlace HTTP, o quitado de IIS | No hay log que leer | No; no se cuenta |
+| Desconocido | No se puede leer la configuración de IIS, IIS escribe un solo archivo para todos los sitios, o el sensor no está registrando | Se dice que se desconoce, nunca cero |
+
+- **Un sitio detenido cuya carpeta rechaza al servicio también pide atención.** El servicio no puede ver con certeza si un
+  sitio está en marcha, y ese sitio quedaría sin leer desde su primera petición. Si eso está bien, nómbrelo en el ajuste.
+- **El correo lleva solo el número.** El motivo, la carpeta y el nombre se quedan en el servidor. Lo que recuerda una
+  ejecución también es solo el número: si entre dos ejecuciones se arregla un sitio y falla otro, nada cambia y no se
+  avisa.
+- **«Sin peticiones aún» es una deducción.** WPShield no ve ningún log donde IIS debe escribirlo. Un sitio que registra en
+  otro lugar, por ejemplo solo en el seguimiento de eventos de Windows (ETW), se ve igual y no pide atención.
+- **Lo desconocido se avisa una vez,** y solo donde antes se conocía el número: un equipo sin IIS se lee igual que uno con
+  la configuración cerrada.
+- **El conteo web del día dice «como mínimo» mientras haya un sitio sin leer.** El sensor sigue en marcha aunque una
+  carpeta lo rechace, y la primera versión daba ese conteo por completo.
+
+**WPShield sigue sin conceder nada.** El escritorio y `wpshield web` dan las líneas para ejecutarlas a mano. Solo llevan
+identificadores de sitio: las carpetas salen de la configuración de IIS cuando el operador las ejecuta, así que un nombre o
+una ruta nunca puede pasar a formar parte de un comando.
+
 ## Alternativas consideradas
 
 - **Enviar por correo la revisión o los hallazgos.** Es lo que el ADR 0010 dejó fuera. Se rechaza por el mismo motivo:
@@ -221,4 +258,4 @@ Un paso de CI necesita un equipo desechable (`WPSHIELD_SCHEDULED_TASK_TEST=1`) y
 - Cuando un operador pida detalles en el correo, la respuesta sigue siendo no. El correo dice dónde mirar, y el servidor
   dice qué pasó.
 - Si MailKit cambia de licencia o deja de mantenerse.
-- Si las cuatro señales resultan ser ruido en servidores reales, los umbrales salen de la evidencia, no de una suposición.
+- Si las señales resultan ser ruido en servidores reales, los umbrales salen de la evidencia, no de una suposición.

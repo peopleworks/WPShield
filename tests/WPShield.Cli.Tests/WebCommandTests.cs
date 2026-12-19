@@ -64,6 +64,56 @@ public sealed class WebCommandTests : IDisposable
     }
 
     [Fact]
+    public void ARefusedFolderGetsLinesThatCarryOnlySiteIds()
+    {
+        Recorded();
+
+        var (_, output, _) = Run();
+
+        Assert.Contains("1 site log folder(s) refuse the service", output, StringComparison.Ordinal);
+        Assert.Contains("($site in $wpSites.site | Where-Object { $_.id -in 7 })", output, StringComparison.Ordinal);
+        Assert.Contains("""icacls $_ /grant "*${wpSid}:(OI)(CI)RX" """.TrimEnd(), output, StringComparison.Ordinal);
+        var commands = string.Join('\n', WPShield.Cli.Install.IisReadGrants.ForSites([7, 12]));
+        Assert.Contains("-in 7,12 }", commands, StringComparison.Ordinal);
+        // The IIS configuration was granted already: these lines touch log folders only.
+        Assert.DoesNotContain("icacls $wpConfig", commands, StringComparison.Ordinal);
+        Assert.DoesNotContain("icacls \"$wpConfig", commands, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ASiteLeftUnreadOnPurposeIsListedAndAsksForNothing()
+    {
+        Recorded();
+        store.Write(s => new EvidenceSettings(s).Set(WebSettings.UnwatchedSites, """["blog.example"]""", "test", "retired", Now));
+
+        var (_, output, _) = Run();
+
+        Assert.Contains("1 read, 0 not read, 1 not read on purpose (http.unwatched_sites)", output, StringComparison.Ordinal);
+        Assert.Contains("7 blog.example: not read (access-denied), on purpose", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("icacls", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("remedy:", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WithoutTheIisConfigurationTheCountIsUnknownInTextAndJson()
+    {
+        Recorded();
+        store.Write(s =>
+        {
+            new EvidenceWriter(s).BeginCoverage(WebEvidenceWriter.SensorSource, Now, Now, "unavailable", "iis-configuration-unreadable");
+            new WebEvidenceWriter(s).MarkAllSites("unavailable", "iis-configuration-unreadable", Now, "grant the configuration folder");
+        });
+        Assert.Contains("remedy: grant the configuration folder", Run().Output, StringComparison.Ordinal);
+
+        Assert.Contains("3 known; which of them are being read now is unknown: the IIS configuration could not be read", Run().Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("icacls", Run().Output, StringComparison.Ordinal);
+        using var json = System.Text.Json.JsonDocument.Parse(Run("--json").Output);
+        var watch = json.RootElement.EnumerateObject().Single(p => p.Name.Equals("watch", StringComparison.OrdinalIgnoreCase)).Value;
+        Assert.Equal(System.Text.Json.JsonValueKind.Null,
+            watch.EnumerateObject().Single(p => p.Name.Equals("notRead", StringComparison.OrdinalIgnoreCase)).Value.ValueKind);
+    }
+
+    [Fact]
     public void TotalsAddressesAndFindingsAreShownWithAttackerTextCleaned()
     {
         Recorded();

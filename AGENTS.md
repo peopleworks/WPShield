@@ -275,6 +275,9 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
   matches is stored. A test searches the database files and the log output for a full name.
 - **An exposure verdict is "by the Windows Firewall rules", never "reachable"**, and it leans open when
   unsure. Other WFP filters decide too; the label says where the verdict comes from.
+- **Which IIS sites are being read is one answer, `WebSiteWatch`.** No reader counts `web_sites` rows by itself: a site removed
+  from IIS keeps its row, a site with no requests yet has no log, and without a current sensor the count is unknown, never
+  zero. A command offered for a refused folder carries site IDs only, never a stored name or path.
 - **The host's own names leave only behind `mcp.host_details`.** The MCP host tools (and so the analyst)
   return site, pool, account, service and task names, host names, paths, local addresses and RDP source
   addresses as `withheld` unless that setting is true, and under `untrusted` when it is. It is separate

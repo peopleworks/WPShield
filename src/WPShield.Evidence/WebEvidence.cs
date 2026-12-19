@@ -267,6 +267,7 @@ public sealed class WebEvidenceWriter
 public static class WebSettings
 {
     public const string ProxiedSites = "http.proxied_sites";
+    public const string UnwatchedSites = "http.unwatched_sites";
     public const int MaxProxiedSites = 500;
 
     internal static IEnumerable<SettingDefinition> Definitions() =>
@@ -277,13 +278,19 @@ public static class WebSettings
             new JsonArray(), SettingEffect.NextUse, new(SettingEditorKind.SiteList, """["shop.example"]""",
                 "Nombres de sitios IIS detrás de un proxy. Las peticiones se registran como provenientes del proxy y no se atribuyen a una dirección. Se relee en un máximo de 15 minutos."),
             ValidateSites),
+        SettingDefinitions.Create(UnwatchedSites,
+            "IIS sites whose log you leave unread on purpose, by name. They stop asking for attention in the desktop and in the " +
+            "mail, and stay listed as not read. It never stops the sensor: a site it can read is read.",
+            new JsonArray(), SettingEffect.NextUse, new(SettingEditorKind.SiteList, """["old.example"]""",
+                "Nombres de sitios IIS cuyo log deja sin leer a propósito. Dejan de pedir atención en el escritorio y en el correo, y siguen en la lista como no leídos. No detiene el sensor: si puede leer un sitio, lo lee."),
+            ValidateSites),
     ];
 
     /// <summary>The site names in a stored value, compared without regard to case as IIS does.</summary>
-    public static IReadOnlySet<string> Read(EvidenceSettings settings)
+    public static IReadOnlySet<string> Read(EvidenceSettings settings, string key = ProxiedSites)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var value = settings.Get(ProxiedSites);
+        var value = settings.Get(key);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (ValidateSites(value) is not null) return names;
         foreach (var entry in value.AsArray())

@@ -12,8 +12,7 @@ namespace WPShield.Desktop;
 internal sealed record CommandLogons(EvidenceSummary LastHour, CoverageReport HourCoverage,
     IReadOnlyList<EvidenceBucket> Week, string? TopNetwork, ActiveDecisions Active, CoverageReport? SqlHourCoverage = null);
 
-internal sealed record CommandWeb(WebSummary Summary, IReadOnlyList<WebSiteCoverage> Sites, int ReadSites,
-    bool Complete, bool HasData);
+internal sealed record CommandWeb(WebSummary Summary, WebSiteWatch Watch, bool Complete, bool HasData);
 
 /// <summary>The last daily review that holds an answer.</summary>
 /// <param name="Read">False when the reports could not be read: then whether there is one is unknown.</param>
@@ -65,19 +64,18 @@ internal sealed class CommandCenterStore(string path, Func<bool> elevated)
         // Start on the last whole hour so the summed request counts have a matching denominator.
         var webFrom = hourStart - hour;
         var summary = web.Summary(webFrom, end);
-        var sites = web.Sites();
+        var watch = WebSiteWatch.From(store, now);
         var intervals = web.Coverage(webFrom, end);
         var bySource = intervals.ToLookup(c => c.Source, StringComparer.Ordinal);
-        var readSites = sites.Count(s => s.Status == "collected" && bySource[WebEvidenceWriter.SiteSource(s.SiteId)]
-            .Any(c => c.Status == "collected" && c.From <= now && c.To >= now - EvidenceQueries.CurrentAllowance));
-        var complete = sites.Count > 0 && readSites == sites.Count &&
+        // A site with no HTTP binding, one removed from IIS and one nobody has visited leave nothing unrecorded.
+        var complete = watch is { Known: true, Read: > 0 } && watch.Read + watch.Count(WebSiteReading.NoRequestsYet) == watch.Total &&
             CoverageReport.Analyse(intervals, webFrom, end, WebEvidenceWriter.SensorSource).State == CoverageReport.Full &&
-            sites.All(s => CoverageReport.Analyse(bySource[WebEvidenceWriter.SiteSource(s.SiteId)].ToArray(),
-                webFrom, end, WebEvidenceWriter.SiteSource(s.SiteId)).State == CoverageReport.Full);
+            watch.Sites.Where(s => s.Reading == WebSiteReading.Read).All(s => WebEvidenceWriter.SiteSource(s.Site.SiteId) is var source &&
+                CoverageReport.Analyse(bySource[source].ToArray(), webFrom, end, source).State == CoverageReport.Full);
         var hasWebData = summary.Requests > 0 || summary.Findings > 0 || summary.Observations > 0 ||
             summary.LoginPosts > 0 || summary.XmlrpcPosts > 0 ||
             intervals.Any(c => c.Source != WebEvidenceWriter.SensorSource && c.Status == "collected" && c.To > c.From);
-        var webRead = new CommandWeb(summary, sites, readSites, complete, hasWebData);
+        var webRead = new CommandWeb(summary, watch, complete, hasWebData);
 
         var facts = host.LatestAll();
         var restarts = host.Restarts(now - HostFacts.RestartWindow, end, HostFactsQueries.MaxRows);

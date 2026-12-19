@@ -68,7 +68,7 @@ internal sealed partial class EvidenceTools
             var web = new WebEvidenceQueries(store);
             var sites = web.Sites();
             var siteId = KnownSite(sites, site);
-            body["coverage"] = WebCoverage(web, sites, period, siteId);
+            body["coverage"] = WebCoverage(web, WebSiteWatch.From(store, Now), sites, period, siteId);
             var summary = web.Summary(period.From, period.To, siteId);
             var rules = web.RuleCounts(period.From, period.To, siteId);
             body["detail"] = DetailStatement(summary.FindingsFrom is null);
@@ -132,7 +132,7 @@ internal sealed partial class EvidenceTools
                 var web = new WebEvidenceQueries(store);
                 var sites = web.Sites();
                 var siteId = KnownSite(sites, site);
-                body["coverage"] = WebCoverage(web, sites, period, siteId);
+                body["coverage"] = WebCoverage(web, WebSiteWatch.From(store, Now), sites, period, siteId);
                 var summary = web.Summary(period.From, period.To, siteId);
                 var sources = web.TopSources(period.From, period.To, siteId, limit + 1);
                 var labels = Labels(store);
@@ -186,7 +186,7 @@ internal sealed partial class EvidenceTools
                 var web = new WebEvidenceQueries(store);
                 var sites = web.Sites();
                 var siteId = KnownSite(sites, site);
-                body["coverage"] = WebCoverage(web, sites, period, siteId);
+                body["coverage"] = WebCoverage(web, WebSiteWatch.From(store, Now), sites, period, siteId);
                 var found = web.Findings(period.From, period.To, siteId, canonical, limit + 1);
                 var pruned = web.Summary(period.From, period.To, siteId).FindingsFrom;
                 body["detail"] = DetailStatement(pruned is null);
@@ -345,31 +345,48 @@ internal sealed partial class EvidenceTools
     }
 
     /// <summary>Coverage first: the sensor's intervals (or one site's) and every site the sensor knows, with its state.</summary>
-    private JsonObject WebCoverage(WebEvidenceQueries web, IReadOnlyList<WebSiteCoverage> sites, TimeRange period, long? siteId)
+    private JsonObject WebCoverage(WebEvidenceQueries web, WebSiteWatch watch, IReadOnlyList<WebSiteCoverage> sites, TimeRange period, long? siteId)
     {
         var source = siteId is { } id ? WebEvidenceWriter.SiteSource(id) : WebEvidenceWriter.SensorSource;
         var coverage = CoverageStatement(web.Coverage(period.From, period.To), period, [source]);
-        var read = sites.Count(s => s.Status == "collected");
-        var ignored = sites.Count(s => s.Status == "ignored");
         IReadOnlyList<WebSiteCoverage> listed = siteId is null ? sites : [.. sites.Where(s => s.SiteId == siteId)];
         coverage["sites"] = new JsonObject
         {
             ["known"] = sites.Count,
-            ["read"] = read,
-            ["not_read"] = sites.Count - read - ignored,
-            ["ignored_no_http_binding"] = ignored,
-            ["sites"] = new JsonArray(listed.Take(MaxLimit).Select(s => (JsonNode)SiteNode(s)).ToArray()),
+            // Unknown is never none: without a current reading there is no count of sites not read.
+            ["not_read_is_known"] = watch.Known,
+            ["why_unknown"] = watch.Unknown is null ? null : Code(watch.Unknown),
+            ["read"] = watch.Known ? watch.Read : null,
+            ["not_read"] = watch.Known ? watch.NeedYou.Count : null,
+            ["not_read_on_purpose"] = watch.OnPurpose,
+            ["no_requests_yet"] = watch.Count(WebSiteReading.NoRequestsYet),
+            ["ignored_no_http_binding"] = watch.Count(WebSiteReading.NoHttp),
+            ["no_longer_in_iis"] = watch.Count(WebSiteReading.Removed),
+            ["sites"] = new JsonArray(listed.Take(MaxLimit).Select(s => (JsonNode)SiteNode(s, SiteState(watch, s.SiteId))).ToArray()),
             ["truncated"] = listed.Count > MaxLimit
         };
         return coverage;
     }
 
-    private JsonObject SiteNode(WebSiteCoverage site)
+    /// <summary>One site's state in the words every web answer uses.</summary>
+    private static string SiteState(WebSiteWatch watch, long siteId) => watch.Sites.FirstOrDefault(s => s.Site.SiteId == siteId) switch
+    {
+        null => "not-known-to-the-web-sensor",
+        { Reading: WebSiteReading.Read } => "read",
+        { Reading: WebSiteReading.NotRead, OnPurpose: true } => "not-read-on-purpose",
+        { Reading: WebSiteReading.NotRead } => "not-read",
+        { Reading: WebSiteReading.NoRequestsYet } => "no-requests-yet",
+        { Reading: WebSiteReading.Starting } => "not-tried-yet",
+        { Reading: WebSiteReading.NoHttp } => "ignored",
+        _ => "no-longer-in-iis"
+    };
+
+    private JsonObject SiteNode(WebSiteCoverage site, string state)
     {
         var node = new JsonObject
         {
             ["site_id"] = site.SiteId,
-            ["state"] = site.Status == "collected" ? "read" : site.Status == "ignored" ? "ignored" : "not-read",
+            ["state"] = state,
             ["status"] = Code(site.Status),
             ["reason"] = site.Reason is null ? null : Code(site.Reason),
             ["proxied"] = site.Proxied

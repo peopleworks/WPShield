@@ -16,10 +16,11 @@ detail. Open WPShield on the server to see what happened. The decision and its r
 | A Remote Desktop logon after 5 or more failed attempts | A new one, counted and timed |
 | WPShield stopped recording logons, or records again | 30 minutes without a record; and again when it records |
 | The evidence store could not be read | When it cannot be opened |
+| Some IIS sites are not being read | When there are more than at the last run, once when none is left, and once when nobody can tell any longer. Only the number: open the command center, or run `wpshield web`, to see which and why |
 | The task `WPShield web refresh` needs you | Disabled, a last result other than 0 or 1, idle for an hour, changed, a program others can change, or gone after it was seen |
 | The day's counts | Once a day after the hour you pick: failed logons, addresses, web attack requests, Remote Desktop logons after failures, and whether WPShield records |
 
-A count reads "at least" when the store covers only part of the day, and "not recorded" when nothing was recorded. It is
+A count reads "at least" when the store covers only part of the day or, for web requests, when a site went unread; and "not recorded" when nothing was recorded. It is
 never written as zero when nobody counted.
 
 The limit is at most 4 mails an hour and 24 a day. A signal the limit holds back is sent by a later run; it is never

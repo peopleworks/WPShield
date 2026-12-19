@@ -618,7 +618,10 @@ wpshield web --source 203.0.113.7    # una dirección
 wpshield web --json                  # rutas y agentes envueltos como no confiables
 ```
 
-La respuesta empieza por qué sitios se leyeron, cuáles no, y por qué. Después vienen los totales de las
+La respuesta empieza por qué sitios se leyeron, cuáles no, y por qué. Si una carpeta de log rechaza al
+servicio, imprime las líneas que dan lectura solo en esa carpeta; WPShield nunca las ejecuta. Si no se
+puede leer la configuración de IIS o el sensor no está registrando, dice que el número se desconoce.
+Un sitio nombrado en `http.unwatched_sites` sigue en la lista y no pide nada. Después vienen los totales de las
 horas completas que se solapan con el rango, las reglas y observaciones con sus recuentos, las
 direcciones guardadas y los hallazgos más recientes. Las rutas se marcan como texto no confiable y se
 limpian para la consola. La salida 2 significa que el sensor no registró nada en el rango: sin datos,

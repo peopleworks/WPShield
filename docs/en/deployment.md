@@ -237,7 +237,10 @@ Then `Restart-Service WPShield`, to see the result at once instead of within 15 
 - **`applicationHost.config` describes every site on the server.** Microsoft keeps it for administrators. A password in it
   is encrypted, but names, paths and bindings are not.
 - **For fewer sites,** leave out the last four lines and grant `(OI)(CI)RX` on each `W3SVC<id>` folder you choose.
-- **A site added later** needs its folder granted too: run the block again.
+- **A site added later** needs its folder granted too. The command center says so by itself, with the lines for that site to
+  copy; `wpshield web` prints the same lines. Running the whole block again works too.
+- **A site you leave unread on purpose:** add its name to `http.unwatched_sites` in **Settings**. It stops asking for
+  attention and stays listed as not read.
 - **A shared configuration** lives in another folder, and the service needs read access there too.
 
 
