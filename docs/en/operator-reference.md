@@ -97,8 +97,8 @@ evidence. [Host facts](host-facts.md)
 
 Start the WPShield service on the IIS host and review its site coverage. In the desktop monitor,
 open **Attacks → Web**, or launch the desktop executable with `--web`. The tab opens
-the evidence store read-only. If the store is from before schema 2, the current collector
-migrates it when it opens it for writing. Refresh the tab after that.
+the evidence store read-only. A store from an earlier version is migrated when the
+current service opens it. Update the service first, then the desktop, and refresh the tab after that.
 
 Select **1 h**, **6 h**, **24 h**, **7 d** or **30 d** and choose **All sites** or a site by name.
 **Live** re-reads the store every 10 seconds while the tab is open. **Refresh** reads it on demand.
@@ -108,7 +108,8 @@ data**. Request and address totals cover whole hours. The chart plots rule findi
 address table. The red `WEB-OBS-001` card counts 2xx PHP responses outside WordPress entry points,
 a signal of possible web shell activity.
 
-Select an address to see the stored time, site, method, normalized path, status and IDs.
+Select an address to see the routes where it got errors, and the stored time, site, method, normalized path, status and
+IDs of its findings.
 **Label…** and **Allow…** use the same elevated and audited settings editor as **Attacks**.
 Web evidence is for review only. It produces no decisions or blocks.
 
@@ -128,6 +129,23 @@ row per IIS site, the most attacked first, and one cell per hour, or per UTC day
   the address column is empty: every address in its log is the proxy's.
 - **ID** is the site's number in IIS, the one the AI analyst and the `W3SVC` log folder use.
 - **Double-click a site,** or press Enter, to see its addresses. Right-click for **Analyze this site with AI…**.
+
+#### Failing routes
+
+**Failing routes** answers what is broken. It lists the routes IIS answered with an error, server errors (5xx) first, for
+every site or the one chosen in **Site**.
+
+![The routes that answered with an error, server errors first: a payment page of shop.example fails with 500.0, learn.example failed to start with 500.30, and the 404s of scanners come after them.](../assets/screenshots/web-routes-en.png)
+
+- **Code** is the IIS status and substatus, and **Meaning** is what Microsoft documents about it: `500.30` is an ASP.NET
+  Core application that did not start, `500.19` a configuration that is not valid. It is empty when none is known here.
+- **At least** is a minimum, because each hour keeps only its busiest failing routes. The footer says how many errors are
+  in routes not listed.
+- **In a route, `{n}` stands for a number and `{id}` for any other identifier.** A name, or a code
+  made only of letters, stays as it is.
+- **An error that HTTP.sys answers itself, such as some 503s, is not in the IIS log and is not here.** An empty list never
+  proves that a site did not fail.
+- Right-click for **Analyze what is failing with AI…**.
 
 ### Desktop web block list
 
@@ -265,6 +283,9 @@ wpshield web --site shop.example --markdown --range 7d | Out-File -Encoding utf8
 `--site` accepts an IIS site ID or name. The range defaults to `24h`; valid ranges are `1h`, `6h`,
 `24h`, `7d` and `30d`. Do not combine `--markdown` with `--json` or `--source`. The command reads
 only the evidence store and makes no changes to IIS or protection settings.
+
+Without `--markdown`, `wpshield web` also prints the failing routes with their IIS code, 5xx first, and
+`--source` prints where one address got errors. The Markdown report has the same table under **Failing routes**.
 
 Read **Coverage** before **Totals**: zero recorded requests does not mean no requests in an
 unread range. Totals cover whole UTC hours. **What answered** shows at most 50 groups of recorded
@@ -514,7 +535,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 4,243 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 1,019 for the CLI (one creates a scheduled task and runs only in CI), 694 for the desktop monitor (three write to a real Windows Firewall and one creates a scheduled task; they run only in CI), 495 for the gateway, 58 for the network sensor, 14 for the network filter, 185 for the security monitor, 551 for the evidence store, 70 for the IIS log sensor, 251 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 4,289 tests across fourteen projects — 251 for the abstractions, 90 for the core, 233 for the Windows rules, 327 for the WordPress rules, 1,023 for the CLI (one creates a scheduled task and runs only in CI), 699 for the desktop monitor (three write to a real Windows Firewall and one creates a scheduled task; they run only in CI), 495 for the gateway, 58 for the network sensor, 14 for the network filter, 185 for the security monitor, 557 for the evidence store, 101 for the IIS log sensor, 251 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

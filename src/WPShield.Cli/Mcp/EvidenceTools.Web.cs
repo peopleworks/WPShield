@@ -38,17 +38,22 @@ internal sealed partial class EvidenceTools
         "observations counts WEB-OBS-001: a .php file that answered 2xx and is not a WordPress entry point, which is how a webshell answers. wp_login_posts is WEB-OBS-002 and xmlrpc_posts WEB-OBS-003. Observations are evidence only and carry no score.";
 
     private const string SiteDetailWithheld =
-        "Site names, request paths, user agents and remedies are withheld: the operator has not enabled mcp.detailed_records. Site IDs, counts and rule and observation IDs are complete.";
+        "Site names, request paths, failing routes, user agents and remedies are withheld: the operator has not enabled mcp.detailed_records. Site IDs, counts and rule and observation IDs are complete.";
 
     /// <summary>The most sites one answer ranks: the first <see cref="DefaultLimit"/>, and any other with an observation.</summary>
     private const int MaxSitesListed = 30;
     private const int RulesPerSite = 6;
+    private const int RoutesPerAnswer = 10;
+    private const int CodesPerAnswer = 15;
 
     private const string AttackedSitesNote =
         "attacked_sites counts signals: findings plus POSTs to wp-login.php and xmlrpc.php, protected addresses included and also counted apart. observations are not signals; a site that has only observations is listed after the attacked ones, because a stray .php file answered there. A site whose coverage is partial has a minimum, and a site whose log was not read is missing here, not quiet: coverage.sites says which. behind_proxy means every address in its log is the proxy's, so the attackers of that site are not known. Volume is not danger: in rules, score is the rule's own and answered_2xx is how many of its requests the site answered.";
 
     private const string AnsweredFilesNote =
         "php_files_that_answered lists each stray .php file that answered 2xx (WEB-OBS-001), the latest first, one entry per site and path. It is how a webshell answers and also how some plugins do, so it says which file to look at, never that the site is compromised.";
+
+    private const string FailingRoutesNote =
+        "answered splits the requests by status. not_broken_down were counted by an earlier version without status codes: they are in no other number there, and are unknown, never zero. error_codes is every 4xx and 5xx as IIS logs it, status.substatus; meaning is Microsoft's, and null means none is known. failing_routes are the routes answered 5xx and 4xx most: at_least is a minimum, because each hour keeps only its busiest, and other_server_errors and other_client_errors are the rest. In a route {n} stands for a number and {id} for any other identifier. An error that HTTP.sys answers itself, such as some 503s, is not in the IIS log, so no failing route never proves that a site did not fail.";
 
     private const string UnstoredNote =
         "counted_only: findings and observations that were counted with no row of their own, because one address flooded a site within an hour or the rows were pruned. Counts per rule are then minimums, and the IIS log of that hour is where the paths are.";
@@ -57,7 +62,7 @@ internal sealed partial class EvidenceTools
         "The IIS log sensor has not run against this store: it knows no site. That is no data, not zero requests.";
 
     private const string KeptAddresses =
-        "An address is kept per hour only when a rule or an observation flagged it, or it sent more than 50 client errors to one site; an ordinary visitor leaves only counts, so an address missing here may still have sent requests.";
+        "An address is kept per hour only when a rule or an observation flagged it, or it sent more than 50 client errors to one site; an ordinary visitor leaves counts and, for a request that failed, its route without the address, so an address missing here may still have sent requests.";
 
     public ToolAnswer WebSummary(string? range = null, int? site = null) => Guard("web_summary", () =>
     {
@@ -114,6 +119,8 @@ internal sealed partial class EvidenceTools
                 body["result"]!["counted_only"] = new JsonObject { ["findings"] = unstored.Findings, ["observations"] = unstored.Observations };
                 notes.Add(UnstoredNote);
             }
+            AddFailing(body["result"]!, web, period, siteId);
+            notes.Add(FailingRoutesNote);
             notes.Add(WebObservations);
             notes.Add(WebBlockNote);
             if (summary.FindingsFrom is not null)
@@ -254,7 +261,9 @@ internal sealed partial class EvidenceTools
                 ["never_counted_against"] = ProtectionNode(kept?.Protection),
                 ["rules_and_observations"] = RulesNode(web.RuleCounts(period.From, period.To, null, canonical)),
                 ["recent_findings"] = new JsonArray(findings.Take(DefaultLimit).Select(f => (JsonNode)FindingNode(f, sites)).ToArray()),
-                ["truncated"] = findings.Count > DefaultLimit
+                ["truncated"] = findings.Count > DefaultLimit,
+                // Only of an address the evidence keeps, and only its errors: where it got an answer is in its findings or nowhere.
+                ["failing_routes"] = new JsonArray(web.AddressRoutes(period.From, period.To, canonical, limit: RoutesPerAnswer).Select(r => (JsonNode)RouteNode(r)).ToArray())
             };
 
             var decisions = queries.DecisionsAbout(canonical, period.From, period.To, DefaultLimit + 1);
@@ -450,6 +459,52 @@ internal sealed partial class EvidenceTools
             }).ToArray()),
             ["truncated"] = listed.Length > shown.Length || map.Truncated
         };
+    }
+
+    private void AddFailing(JsonNode result, WebEvidenceQueries web, TimeRange period, long? siteId)
+    {
+        var statuses = web.Statuses(period.From, period.To, siteId);
+        var failing = web.FailingRoutes(period.From, period.To, siteId, RoutesPerAnswer);
+        result["answered"] = new JsonObject
+        {
+            ["success_2xx"] = statuses.Success,
+            ["redirects_3xx"] = statuses.Redirects,
+            ["informational_1xx"] = statuses.Informational,
+            ["not_broken_down"] = statuses.NotBrokenDown
+        };
+        result["error_codes"] = new JsonObject
+        {
+            ["codes"] = new JsonArray(statuses.Errors.Take(CodesPerAnswer).Select(e => (JsonNode)new JsonObject
+            {
+                ["code"] = e.Code,
+                ["requests"] = e.Requests,
+                ["meaning"] = IisStatus.Meaning(e.Status, e.SubStatus)
+            }).ToArray()),
+            ["truncated"] = statuses.Errors.Count > CodesPerAnswer
+        };
+        result["failing_routes"] = new JsonObject
+        {
+            ["server_errors"] = new JsonArray(failing.ServerErrors.Select(r => (JsonNode)RouteNode(r)).ToArray()),
+            ["other_server_errors"] = failing.OtherServerErrors,
+            ["client_errors"] = new JsonArray(failing.ClientErrors.Select(r => (JsonNode)RouteNode(r)).ToArray()),
+            ["other_client_errors"] = failing.OtherClientErrors,
+            ["routes_pruned_before"] = failing.RoutesFrom is { } from ? Iso(from) : null,
+            ["routes_withheld"] = !access.DetailedRecords
+        };
+    }
+
+    /// <summary>One failing route. The path leaves only with <c>mcp.detailed_records</c>: it can still name a page or a person.</summary>
+    private JsonObject RouteNode(WebRoute route)
+    {
+        var node = new JsonObject
+        {
+            ["site_id"] = route.SiteId,
+            ["code"] = route.Code,
+            ["at_least"] = route.Requests,
+            ["last"] = Iso(route.Last)
+        };
+        if (access.DetailedRecords) node["route"] = Untrusted(route.Path, WebEvidenceWriter.MaxPathLength);
+        return node;
     }
 
     private JsonObject AnsweredFileNode(WebAnsweredFile file, IReadOnlyList<WebSiteCoverage> sites)

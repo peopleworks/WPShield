@@ -7,7 +7,7 @@ public sealed class AnalystQuestionsTests
     [Fact]
     public void TheCatalogComposesEveryQuestionInBothLanguages()
     {
-        Assert.Equal(["daily", "digest", "who-concentrates", "investigate-target", "attacked-sites", "site-attacks", "what-to-block", "web-block", "host-health", "blind-spots", "decisions-review", "free"],
+        Assert.Equal(["daily", "digest", "who-concentrates", "investigate-target", "attacked-sites", "site-attacks", "failing-routes", "what-to-block", "web-block", "host-health", "blind-spots", "decisions-review", "free"],
             AnalystQuestions.Catalog.Select(template => template.Id));
         foreach (var template in AnalystQuestions.Catalog)
         {

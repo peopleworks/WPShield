@@ -9,6 +9,7 @@ internal static partial class WebMarkdownReport
 {
     private const int AnsweredShown = 50;
     private const int PathsShown = 10;
+    private const int RoutesShown = 15;
     private const int MaxFieldLength = 200;
     private const string Fence = "```";
 
@@ -67,7 +68,8 @@ internal static partial class WebMarkdownReport
         output.WriteLine("WPShield is a research preview, not approved for production traffic.");
 
         WriteCoverage(output, site, coverage);
-        WriteTotals(output, summary);
+        WriteTotals(output, summary, queries.Statuses(window.From, window.To, site.SiteId));
+        WriteFailing(output, queries.FailingRoutes(window.From, window.To, site.SiteId, RoutesShown));
 
         if (noData || (site.Status != "collected" && rules.Count == 0 && findings.Count == 0))
             return noData ? 2 : 0;
@@ -127,12 +129,16 @@ internal static partial class WebMarkdownReport
         if (coverage.Omitted > 0) output.WriteLine($"- {Number(coverage.Omitted)} more gap(s) not shown.");
     }
 
-    private static void WriteTotals(TextWriter output, WebSummary summary)
+    private static void WriteTotals(TextWriter output, WebSummary summary, WebStatusSplit statuses)
     {
         output.WriteLine();
         output.WriteLine("## Totals");
         output.WriteLine();
         output.WriteLine($"- Requests: {Number(summary.Requests)}");
+        output.WriteLine($"- Successful answers (2xx): {Number(statuses.Success)}");
+        output.WriteLine($"- Redirects (3xx): {Number(statuses.Redirects)}");
+        if (statuses.NotBrokenDown > 0)
+            output.WriteLine($"- Recorded by an earlier version without status codes, in neither of the two above: {Number(statuses.NotBrokenDown)}");
         output.WriteLine($"- Client errors (4xx): {Number(summary.ClientErrors)}");
         output.WriteLine($"- Server errors (5xx): {Number(summary.ServerErrors)}");
         output.WriteLine($"- Rule findings: {Number(summary.Findings)}");
@@ -141,6 +147,38 @@ internal static partial class WebMarkdownReport
         output.WriteLine($"- XML-RPC POSTs: {Number(summary.XmlrpcPosts)}");
         output.WriteLine($"- Distinct source addresses kept: {Number(summary.Sources + summary.ProtectedSources)}");
         output.WriteLine();
+    }
+
+    private static void WriteFailing(TextWriter output, WebFailingRoutes failing)
+    {
+        if (failing is { ServerErrors.Count: 0, ClientErrors.Count: 0, OtherServerErrors: 0, OtherClientErrors: 0 }) return;
+        output.WriteLine("## Failing routes");
+        output.WriteLine();
+        output.WriteLine("Counts are minimums: each hour keeps only its busiest failing routes. Numbers and identifiers in a path are replaced " +
+            "by {n} and {id}. An error that HTTP.sys answers itself is not in the IIS log and is not here.");
+        if (failing.RoutesFrom is { } from) output.WriteLine($"Routes before {Minute(from)} UTC were pruned; hourly totals remain.");
+        output.WriteLine();
+        Table("Server errors (5xx)", failing.ServerErrors, failing.OtherServerErrors);
+        Table("Client errors (4xx)", failing.ClientErrors, failing.OtherClientErrors);
+
+        void Table(string title, IReadOnlyList<WebRoute> routes, long other)
+        {
+            if (routes.Count == 0 && other == 0) return;
+            output.WriteLine($"### {title}");
+            output.WriteLine();
+            if (routes.Count > 0)
+            {
+                output.WriteLine(Fence + "text");
+                output.WriteLine("COUNT | STATUS | LAST SEEN (UTC) | MEANING | ROUTE");
+                foreach (var r in routes)
+                    output.WriteLine($"{Number(r.Requests)} | {r.Code} | {Timestamp(r.Last)} | {IisStatus.Meaning(r.Status, r.SubStatus) ?? "-"} | {Cell(r.Path)}");
+                output.WriteLine(Fence);
+                output.WriteLine();
+            }
+            if (other == 0) return;
+            output.WriteLine($"{Number(other)} more in routes not listed.");
+            output.WriteLine();
+        }
     }
 
     private static void WriteAnswered(TextWriter output, ILookup<string, WebFindingRecord> details, bool logRead)

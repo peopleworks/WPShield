@@ -10,6 +10,9 @@ public sealed record EvidenceLimits
     public TimeSpan AggregateRetention { get; init; } = TimeSpan.FromDays(400);
     public TimeSpan EventRetention { get; init; } = TimeSpan.FromDays(90);
     public long MaxEventRows { get; init; } = 2_000_000;
+
+    /// <summary>Rows of failing routes, the sites' and the addresses' each: they are detail, and age as the findings do.</summary>
+    public long MaxRouteRows { get; init; } = 1_000_000;
     public long MaxBytes { get; init; } = 2L * 1024 * 1024 * 1024;
 }
 
@@ -26,10 +29,10 @@ public sealed class EvidenceStore : IDisposable
 {
     /// <summary>
     /// 1: failed logons, decisions, coverage, events, settings. 2 adds the IIS log evidence of ADR 0011
-    /// (<c>web_*</c> tables). 3 adds the host facts of ADR 0013 (<c>host_*</c> tables). Every migration is
-    /// additive: a store written by an earlier build keeps every row it holds and gains the new tables.
+    /// (<c>web_*</c> tables). 3 adds the host facts of ADR 0013 (<c>host_*</c> tables). 4 adds the status codes and
+    /// failing routes of ADR 0011, amendment 3. Every migration is additive: a store written by an earlier build keeps every row it holds and gains the new tables.
     /// </summary>
-    public const int SchemaVersion = 3;
+    public const int SchemaVersion = 4;
     public const string FileName = "wpshield-evidence.db";
 
     private EvidenceStore(SqliteConnection connection, bool readOnly)
@@ -265,6 +268,38 @@ public sealed class EvidenceStore : IDisposable
                 memory_total INTEGER,
                 memory_min_available INTEGER,
                 volumes TEXT NOT NULL CHECK (json_valid(volumes)));
+            """, transaction);
+        // Schema 4 (ADR 0011, amendment 3): the answers by status and substatus, and the routes that failed. Additive only. An
+        // hour written before it has no rows here, which a reader tells from an hour without errors by web_hourly_sites. A
+        // path is a route pattern, never a logged path; substatus is -1 when the log does not carry it.
+        Execute("""
+            CREATE TABLE IF NOT EXISTS web_hourly_statuses(
+                hour INTEGER NOT NULL,
+                site_id INTEGER NOT NULL,
+                status INTEGER NOT NULL,
+                substatus INTEGER NOT NULL,
+                requests INTEGER NOT NULL,
+                PRIMARY KEY(hour, site_id, status, substatus)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS web_hourly_routes(
+                hour INTEGER NOT NULL,
+                site_id INTEGER NOT NULL,
+                status INTEGER NOT NULL,
+                substatus INTEGER NOT NULL,
+                path TEXT NOT NULL,
+                requests INTEGER NOT NULL,
+                last_ts INTEGER NOT NULL,
+                PRIMARY KEY(hour, site_id, status, substatus, path)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS web_hourly_source_routes(
+                hour INTEGER NOT NULL,
+                site_id INTEGER NOT NULL,
+                address TEXT NOT NULL,
+                status INTEGER NOT NULL,
+                substatus INTEGER NOT NULL,
+                path TEXT NOT NULL,
+                requests INTEGER NOT NULL,
+                last_ts INTEGER NOT NULL,
+                PRIMARY KEY(hour, site_id, address, status, substatus, path)) WITHOUT ROWID;
+            CREATE INDEX IF NOT EXISTS ix_web_hourly_source_routes_address ON web_hourly_source_routes(address, hour);
             """, transaction);
         Execute($"PRAGMA user_version = {SchemaVersion};", transaction);
         transaction.Commit();

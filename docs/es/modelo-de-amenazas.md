@@ -415,6 +415,12 @@ provisto por el atacante. Las respuestas de error llevan solo un código de erro
 solicitud. [SECURITY.md](../../SECURITY.md) trata la aparición de un secreto en un registro como una
 vulnerabilidad, no como una aspereza.
 
+El sensor de los logs de IIS guarda las rutas que más fallaron, también las de visitantes normales, sin su dirección.
+Una lista de lo permitido decide qué partes de una ruta pueden quedarse, y los números e identificadores se reemplazan
+antes de guardar nada ([ADR 0011, enmienda 3](adr/0011-evidencia-http-desde-los-logs-de-iis.md)). Un nombre o un código
+solo de letras parece una palabra y se queda; por eso las rutas se guardan 14 días por defecto y solo salen del servidor
+con `mcp.detailed_records`.
+
 **Validación y riesgo residual.** Las pruebas automatizadas cubren encabezados sensibles, cadenas
 de consulta, contenido de cargas y rutas normalizadas. La rotación y retención JSON Lines están
 implementadas; los permisos restringidos de directorio forman parte de la instalación. Las pruebas
