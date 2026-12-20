@@ -122,6 +122,9 @@ Required behavior:
 
 ### Loop prevention must not rely on a header a client can forge
 
+> **Superseded by [amendment 1](#amendment-1-the-loop-guard-looks-at-the-connection).** The title is right, and the rule
+> below did not honour it.
+
 The rewrite rule must skip requests that WPShield has already inspected, otherwise the request that
 WPShield sends back to IIS matches the rule again. The natural marker is the correlation header
 WPShield stamps on every forwarded request.
@@ -186,3 +189,23 @@ Move to Option B when all of the following hold: Monitor mode has run stably on 
 sustained period, measurement shows the extra hop is a real cost rather than a theoretical one, and
 certificate automation on Windows has been solved and tested including renewal. Until then the
 reversibility of Option A is worth more than the latency it costs.
+
+## Amendment 1: the loop guard looks at the connection
+
+**The rule above could be skipped by any visitor.** It let through every request that carried `X-WPShield-Request-ID`, and
+argued that the gateway strips that header. But IIS evaluates the rule on the public binding, before the gateway has seen
+anything: the visitor's own header is what it read. Proved on Windows Server 2022 and 2025 with URL Rewrite 2.1 and ARR 3.0.
+
+- **The guard is `{LOCAL_ADDR}:{SERVER_PORT}`**, the address and port the connection arrived on, compared with the site's
+  private one. On the same servers, a `Host` header that names the private port changes neither.
+- **The header becomes a fuse.** The gateway refuses with 508 `loop_detected`, in every mode, any request that arrives with
+  its own header: either IIS sent an inspected request back, or somebody forged it. A wrong guard costs one refused request
+  and not an endless loop.
+- **The scheme comes from the connection too**, from `{CACHE_URL}`, and is no longer a fixed `https`: a site with an http
+  binding was told that everybody used https.
+- **`reverseRewriteHostInResponseHeaders` must be off** for a site that answers over http and https. ARR rewrites the
+  redirect to https into http, port included. With `preserveHostHeader` on, applications already redirect to the name the
+  visitor used, which is what that setting is for.
+
+`.github/scripts/gateway-in-path.ps1` builds this path on a disposable server with a real IIS, and tries to get past it, on
+every pull request.

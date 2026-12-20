@@ -448,20 +448,39 @@ public sealed class EnablerTests : IDisposable
         Assert.Empty(LastWriter.Calls);
     }
 
-    /// <summary>A rule that breaks the site is repaired by writing it again, so a failing site is no reason to refuse here.</summary>
+    /// <summary>
+    /// A rule that breaks the site breaks the rehearsal too, so it is switched off first: the site is back at once, and the new
+    /// rule is tried as on any other site.
+    /// </summary>
     [Fact]
-    public void A_site_that_fails_with_the_rule_it_has_gets_the_rule_replaced()
+    public void A_site_that_fails_with_the_rule_it_has_gets_it_back_off_and_then_replaced()
     {
-        var site = Site(new IisBinding("https", $"*:443:{PublicHost}"), new IisBinding("http", "127.0.0.1:8081:")) with
-        {
-            RewriteRules = [new IisRewriteRule("WPShield", ".*", "Rewrite", "http://127.0.0.1:10000/{R:0}", true)]
-        };
-
-        var result = Run(iis: Iis(sites: [site]), probe: new FakeProbe(Well) { Before = new(false, "HTTP 508") });
+        var writer = new FakeWriter();
+        var result = Run(
+            iis: Iis(sites: [WithARule()]),
+            writer: writer,
+            probe: new FakeProbe(Well) { BeforeNow = () => writer.Calls.Contains("SetRuleEnabled:False") ? Well : new SiteHealth(false, "HTTP 508") });
 
         Assert.Equal(Enabler.ExitEnabled, result.Exit);
-        Assert.Contains("AddRuleFirst", result.Writer.Calls);
+        Assert.True(writer.Calls.IndexOf("BackupWebConfig") < writer.Calls.IndexOf("SetRuleEnabled:False"));
+        Assert.True(writer.Calls.IndexOf("SetRuleEnabled:False") < writer.Calls.IndexOf("AddRuleFirst"));
     }
+
+    [Fact]
+    public void A_site_that_fails_without_the_rule_too_is_left_with_it_off()
+    {
+        var failure = Assert.Throws<CliArgumentException>(() =>
+            Run(iis: Iis(sites: [WithARule()]), probe: new FakeProbe(Well) { Before = new(false, "HTTP 500") }));
+
+        Assert.Contains("stays switched off", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("SetRuleEnabled:False", LastWriter.Calls);
+        Assert.DoesNotContain("AddRuleFirst", LastWriter.Calls);
+    }
+
+    private IisSite WithARule() => Site(new IisBinding("https", $"*:443:{PublicHost}"), new IisBinding("http", "127.0.0.1:8081:")) with
+    {
+        RewriteRules = [new IisRewriteRule("WPShield", ".*", "Rewrite", "http://127.0.0.1:10000/{R:0}", true)]
+    };
 
     private IisSite Site(params IisBinding[] bindings) => new(SiteName, "Started", _root, bindings, []);
 
@@ -609,6 +628,7 @@ public sealed class EnablerTests : IDisposable
         private static readonly SiteHealth Well = new(true, "HTTP 200");
 
         public SiteHealth Before { get; init; } = Well;
+        public Func<SiteHealth>? BeforeNow { get; init; }
 
         /// <summary>An address that does not answer as the others do, before or after.</summary>
         public string? Odd { get; init; }
@@ -619,7 +639,7 @@ public sealed class EnablerTests : IDisposable
         public SiteHealth Check(string url)
         {
             Asked.Add($"before {url}");
-            return url == Odd && OddFromTheStart ? new SiteHealth(false, "HTTP 500") : Before;
+            return url == Odd && OddFromTheStart ? new SiteHealth(false, "HTTP 500") : BeforeNow?.Invoke() ?? Before;
         }
 
         public SiteHealth CheckGateway(int gatewayPort, string publicHost, string scheme)

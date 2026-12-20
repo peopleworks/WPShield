@@ -94,19 +94,21 @@ internal static class EnableCommand
           --site <name>            The IIS site. Required, and exactly one. There is no --all.
           --gateway-port <n>       The loopback port WPShield listens on. Default 10000.
           --destination-port <n>   The private loopback port to forward back to. Defaults to the
-                                   site's existing loopback binding.
+                                   port in the gateway's configuration for this site.
           --backup-dir <dir>       Where to put the web.config backup. Default the temp directory.
           --dry-run                Print the exact plan and the rollback. Changes nothing, and does
                                    not require elevation.
 
         WHAT IT CHANGES, all for the one named site and each individually reversible:
           1. the private loopback binding, if the site has none
-          2. HTTP_X_FORWARDED_PROTO added to the allowed server variables
+          2. HTTP_X_FORWARDED_PROTO added to the allowed server variables, for this site only
           3. the WPShield rewrite rule, placed FIRST in the list
 
         WHAT IT REFUSES, and these refusals are the reason it is allowed to exist at all:
           - ARR's preserveHostHeader. Server-wide, no per-site override, and it changes what every
             ARR proxy on this machine sends downstream. Turn it on yourself after reading PRE-017.
+          - Running while ARR rewrites redirects, on a site that answers over http and https: it
+            would send http visitors round in circles. Server-wide too, so it is yours to turn off.
           - Writing wp-config.php. That is the site's own source. It reads the file and REFUSES TO
             PROCEED without the scheme translation - which is what makes this verb unable to create
             the redirect loop it exists to prevent.
@@ -114,12 +116,16 @@ internal static class EnableCommand
             looking at the site while they happen.
           - Running while nothing answers on the gateway port, which would take the site down
             instantly.
-          - Running when the GATEWAY DOES NOT KNOW THIS SITE'S HOST. It answers 421 for a host it
-            has no site for, so the site would be down the moment the rule went live. Add the site
-            to appsettings.Local.json and restart the service first.
+          - Running when the GATEWAY DOES NOT KNOW EVERY NAME OF THIS SITE, only collects evidence,
+            or does not trust IIS on this server. 'wpshield setup' arranges all three.
+          - Running when the site is failing already.
 
-        AFTER APPLYING it requests the site through its public binding. A 5xx, or a redirect chain
-        that does not settle, reverts every change before this command returns.
+        BEFORE THE RULE it asks the running gateway for the site on its private port, while every
+        visitor still goes straight to IIS. If that fails, no visitor ever sees it.
+
+        AFTER THE RULE it requests every public address of the site. A 5xx, a redirect chain that
+        does not settle, an answer that did not come through WPShield, or a forged header that gets
+        past it reverts every change before this command returns.
 
         THE ROLLBACK IS 'wpshield disable --site <name>'. Stopping the service does NOT bypass
         WPShield - it takes the site down.

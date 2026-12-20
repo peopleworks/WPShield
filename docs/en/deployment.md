@@ -293,31 +293,61 @@ Invoke-WebRequest http://127.0.0.1:10000/_wpshield/health/ready -UseBasicParsing
 
 If the health endpoint does not answer, diagnose the service before any routing change.
 
-## 6. The IIS steps, by hand
+## 6. Put one site behind WPShield
+
+```powershell
+wpshield preflight --site "<name>"
+wpshield setup --site "<name>" --destination-port 8081 --dry-run
+wpshield setup --site "<name>" --destination-port 8081
+```
+
+`setup` works on the one site you name. It writes the site into WPShield's configuration, restarts the WPShield service so
+that it reads it, and asks the running gateway for the site on a private port **while every visitor still goes straight to
+IIS**. Only if that works does it add the rewrite rule. Then it requests every public address of the site, checks that the
+answer came through WPShield and that a forged header does not get past it, and reverts everything if one of them fails.
+
+Three settings of ARR are for the whole server, so they stay yours to change: the proxy on, **Preserve client Host header**
+on, and, for a site that answers over http and https, **Reverse rewrite host in response headers** off. `preflight` says
+which one is missing, and `setup` stops. So does the translation in `wp-config.php`, which is the site's own source.
+
+What it does, step by step, for when you would rather do it by hand:
 
 **a. Add a private loopback binding** to each site, on the destination port from your configuration
 — `127.0.0.1:8081`, `127.0.0.1:8082`. This is what WPShield forwards to.
 
-**b. Enable `preserveHostHeader`.**
+**b. Enable `preserveHostHeader`, and leave redirects alone.**
 
 ```powershell
 Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' `
   -Filter 'system.webServer/proxy' -Name 'preserveHostHeader' -Value $true
+Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' `
+  -Filter 'system.webServer/proxy' -Name 'reverseRewriteHostInResponseHeaders' -Value $false
 ```
+
+The second line matters to a site that sends http visitors to https. ARR would turn that address back into http, and the
+browser would go round until it gave up. `PRE-022` reports it.
 
 > **This is server-wide.** `system.webServer/proxy` lives in `applicationHost.config` and has **no
 > per-site override**, so this changes the `Host` header that *every* ARR proxy on the machine sends
-> downstream — not only the ones WPShield uses. `PRE-017` lists the other proxies by name. Test each
-> of them immediately after the change, not the next day. Reverting is the same line with `$false`.
+> downstream — not only the ones WPShield uses. The second setting stops ARR from editing their redirects. `PRE-017` lists the other proxies by name. Test each
+> of them immediately after the change, not the next day. Reverting is the same two lines with the opposite values.
 
-**c. Add the rewrite rule**, to each site:
+**c. Allow the variable the rule sets.** In IIS Manager: the site, URL Rewrite, View Server Variables, add
+`HTTP_X_FORWARDED_PROTO`. IIS keeps that list in `applicationHost.config`, under the site's own location. Written in the
+site's `web.config` it gives an HTTP 500 on every page, because the section is locked there by default.
+
+**d. Add the rewrite rule**, to each site, with that site's own private port in the first condition:
 
 ```xml
 <rule name="WPShield" stopProcessing="true">
   <match url=".*" />
   <conditions>
-    <add input="{HTTP_X_WPSHIELD_REQUEST_ID}" pattern="^$" />
+    <add input="{LOCAL_ADDR}:{SERVER_PORT}" pattern="^127\.0\.0\.1:8081$" negate="true" />
+    <add input="{CACHE_URL}" pattern="^(https?)?" />
   </conditions>
+  <serverVariables>
+    <set name="HTTP_X_FORWARDED_PROTO" value="{C:1}" />
+  </serverVariables>
   <action type="Rewrite" url="http://127.0.0.1:10000/{R:0}" />
 </rule>
 ```
@@ -327,10 +357,23 @@ before any later rule is evaluated, and **the WordPress permalink rule has exact
 the WPShield rule below it and it never runs — and the failure is silent: the site works perfectly
 and nothing is ever inspected. `PRE-018` reports which sites have one.
 
-The condition is the loop guard. WPShield stamps `X-WPShield-Request-ID` on everything it forwards,
-so the request coming back does not match the rule again; and it **strips any inbound copy**, so a
-visitor cannot add the header themselves and skip inspection. Both halves are load-bearing — remove
-the stripping and the loop guard becomes an authentication bypass.
+The first condition is the loop guard: what arrives on the site's private address is what WPShield sent, so it goes to the
+site. **Never decide that by a header.** IIS evaluates this rule before WPShield sees the request, so a visitor could write
+the header and skip inspection; the rule this document showed before did exactly that. If you built one from it, `PRE-021`
+names it and `wpshield enable --site "<name>"` replaces it. The gateway also refuses, with a 508, any request that arrives
+with its own header, so a guard with the wrong port costs an error and never an endless loop.
+
+The second condition takes the scheme the visitor used and must stay last, because `{C:1}` is what the last condition matched.
+
+### Good to know before the first site
+
+- **Uploads larger than `Gateway:MaximumRequestBytes` (6 MiB) get a 413, in Monitor mode too.** Try the site's largest upload.
+- **The site must know its names.** WPShield answers 421 to a name that is not in its configuration; `setup` adds every name
+  the site has in IIS.
+- **Adding a site restarts WPShield.** The sites already behind it answer an error for those seconds, so choose a quiet moment.
+- **An encoded slash arrives as a slash.** IIS decodes the path before proxying it, so `/a%2Fb` reaches the site as `/a/b`.
+- **Each request appears twice in the site's IIS log,** the second time from 127.0.0.1. That address never enters the web
+  block list, but the counts of `wpshield web` for that site include both.
 
 ## 7. Watch it in Monitor mode
 
@@ -354,7 +397,7 @@ state the service is in. That is the control to reach for, and it is the one to 
 | --- | --- |
 | WPShield is blocking something it should not | Set the site to `Monitor` and restart the service. |
 | The gateway is misbehaving and you need the site back now | **Disable the rewrite rule.** |
-| Something else broke after `preserveHostHeader` | Set it back to `$false`, then investigate. |
+| Something else broke after the ARR settings | Disable the WPShield rules first, then set them back and investigate. |
 | Removing WPShield for good | Disable the rules, confirm the sites serve, then `wpshield uninstall`. |
 
 ## Uninstalling

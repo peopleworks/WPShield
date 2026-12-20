@@ -304,12 +304,28 @@ internal sealed class Enabler(
 
     private int Apply(IisSite site, EnablePlan plan)
     {
+        var backup = Path.Combine(
+            _options.BackupDirectory ?? Path.GetTempPath(),
+            $"web.config.{site.Name}.{DateTimeOffset.UtcNow:yyyyMMddHHmmss}.bak");
+
         // Before the first change, so that a site that was failing already is not blamed on it, nor reverted for it.
         var before = _probe.Check(plan.Url);
         if (!before.Healthy && plan.RuleExists)
         {
-            // The rule itself may be what fails, and replacing it is how it is repaired. If that does not help, it is switched off.
-            Say($"note: {plan.Url} is not answering correctly with the rule it has now: {before.Detail}. Replacing it.");
+            // The rule itself may be what fails, for visitors and for the rehearsal alike. Off it goes: that is the rollback, so
+            // the site is back while its new rule is tried, and it is also how a failure leaves it.
+            Say($"{plan.Url} is not answering correctly with the WPShield rule it has now: {before.Detail}");
+            _writer.BackupWebConfig(site.PhysicalPath, backup);
+            _writer.SetRuleEnabled(site.Name, enabled: false);
+            Say("switched that rule off, to write it again");
+
+            before = Settle(() => _probe.Check(plan.Url));
+            if (!before.Healthy)
+            {
+                throw new CliArgumentException(
+                    $"{plan.Url} does not answer correctly without WPShield either: {before.Detail}. The rule stays switched off, so " +
+                    $"visitors go straight to the site. web.config as it was before: {backup}");
+            }
         }
         else if (!before.Healthy)
         {
@@ -333,11 +349,11 @@ internal sealed class Enabler(
             }
         }
 
-        var backup = Path.Combine(
-            _options.BackupDirectory ?? Path.GetTempPath(),
-            $"web.config.{site.Name}.{DateTimeOffset.UtcNow:yyyyMMddHHmmss}.bak");
+        if (!File.Exists(backup))
+        {
+            _writer.BackupWebConfig(site.PhysicalPath, backup);
+        }
 
-        _writer.BackupWebConfig(site.PhysicalPath, backup);
         Say($"web.config backed up to {backup}");
 
         var applied = new Stack<SiteChange>();

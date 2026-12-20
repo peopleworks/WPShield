@@ -312,9 +312,12 @@ headers `X-Original-URL`, `X-Rewrite-URL`, `X-Original-Host`; and WPShield's own
 `X-WPShield-Request-ID`. Only then does it set `X-Forwarded-For` from the resolved client,
 `X-Forwarded-Proto`, `X-Forwarded-Host` and a fresh request ID.
 
-Stripping the inbound `X-WPShield-Request-ID` is **load-bearing, not cosmetic**: ADR 0001's
-loop-prevention rewrite rule skips requests that already carry it. If a client could set it, a client
-could skip inspection entirely.
+**The IIS rule never trusts a header.** It decides which requests WPShield has already inspected by the address and port the
+connection arrived on (ADR 0001, amendment 1). An earlier rule let through what carried `X-WPShield-Request-ID`, and IIS
+evaluates the rule before the gateway can strip anything, so a visitor could send the header and skip inspection entirely.
+The gateway now refuses a request that arrives with that header, with a 508, and `wpshield enable` tries a forged one before
+it says that it worked. What remains: another program on the server can reach the private port directly, as it can reach the
+site today.
 
 **Trusted proxies.** `Gateway:TrustedProxies` exists and defaults to an empty list. Only exact peer
 IP addresses are accepted. A trusted peer can supply `X-Forwarded-For` and `X-Forwarded-Proto`;

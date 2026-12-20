@@ -129,6 +129,19 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Fixed
 
+- **A visitor could skip WPShield by sending a header** (ADR 0001, amendment 1). The IIS rule let past what carried
+  `X-WPShield-Request-ID`, and IIS reads it before the gateway can strip it. The rule now looks at the connection, the
+  gateway refuses such a request with a 508, and `PRE-021` names a rule of the old kind: run `wpshield enable --site "<name>"`
+  to replace it. A server without a WPShield rule was never affected.
+- **`wpshield setup` and `enable` work against a real IIS** (ADR 0005, amendment 1). The server variable was written where IIS
+  answers 500. Setup now leaves collect-only mode, trusts IIS on the same server, restarts the service to read the site, and
+  accepts its own gateway on port 10000. Enable rehearses before any visitor is sent, checks every public address and that
+  the answer came through WPShield, and reverts only what it added.
+- **An http visitor sent to https no longer goes round in circles.** ARR rewrites that redirect back to http. It is a
+  server-wide setting, so `PRE-022` and `enable` say how to turn it off, and nothing changes it for you. The scheme WordPress
+  is told is now the one the visitor used, and not always https.
+- **An upgrade keeps the sites behind WPShield up.** It brought back the example sites of the shipped file, and the gateway
+  refuses to start on them beside real ones.
 - **An upgrade no longer copies over a process that is still closing.** Windows reports the service as stopped a moment before
   its process ends, and an upgrade in that moment failed on a file in use, with the service stopped and some files replaced.
   It now waits for the process, and copies nothing if it does not end.

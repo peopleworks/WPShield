@@ -154,12 +154,11 @@ dos cabeceras.
 | `Forwarded` y toda otra variante `X-Forwarded-*` | Se descarta | **Se descarta** |
 | `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP` y el resto de la familia de IP de cliente | Se descarta | **Se descarta** |
 | `X-Original-URL`, `X-Rewrite-URL` | Se descarta | **Se descarta** |
-| `X-WPShield-Request-ID` | Se descarta | **Se descarta** |
+| `X-WPShield-Request-ID` | Se rechaza con 508 | **Se rechaza con 508** |
 
 Las últimas cuatro filas son el punto. Una cabecera de sobrescritura de ruta no se vuelve legítima
-porque la haya presentado un proxy, y `X-WPShield-Request-ID` debe seguir siendo imposible de
-falsificar desde cualquier par: la condición de prevención de bucles de la regla de reescritura de
-IIS depende de que un cliente no pueda establecerla.
+porque la haya presentado un proxy, y una petición que llega con la cabecera `X-WPShield-Request-ID` del propio WPShield es una
+ya inspeccionada que IIS devolvió, o una falsificación: el gateway la rechaza en todos los modos.
 
 ### Solo direcciones exactas
 

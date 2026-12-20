@@ -329,6 +329,7 @@ Las demás respuestas llegan del backend y se reenvían intactas. `403`, `408` y
 | Estado | Cuándo | Cuerpo |
 | --- | --- | --- |
 | `421 Misdirected Request` | El `Host` carece de sitio configurado y de backend predeterminado | `{"error":"unknown_host","requestId":"…"}` |
+| `508 Loop Detected` | La petición llegó con la cabecera `X-WPShield-Request-ID` del propio WPShield: IIS devolvió una ya inspeccionada, o alguien la falsificó. En todos los modos | `{"error":"loop_detected","requestId":"…"}` |
 | `403 Forbidden` | Una carga llega al umbral en `Block` | `{"error":"upload_blocked","requestId":"…","ruleIds":["…"]}` |
 | `415 Unsupported Media Type` | En `Block`, el multipart incumple el formato o un límite de frontera, archivos, campos, cabeceras o nombres. Monitor reenvía y avisa | `multipart_not_inspectable` con `requestId`, `reason` (`malformed` o `limit_exceeded`) y la regla `GATEWAY-MULTIPART-001` |
 | `429 Too Many Requests` | En `Block`, se agotan los búferes o el presupuesto de tasa. Monitor registra y reenvía. Solo el caso de tasa agrega `Retry-After` | `multipart_concurrent_limit_exceeded` o `rate_limited` con `requestId` |

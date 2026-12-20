@@ -370,6 +370,7 @@ ports 80 and 443 and forwards to the loopback gateway through URL Rewrite and AR
 must remain a single rule toggle. Installing ARR is a prerequisite, and the trusted-proxy design that
 ADR requires must land before M3 rate limiting can identify clients correctly.
 
+- [x] Validate the rewrite rule, `setup`, `enable` and the rollback on a disposable IIS with URL Rewrite and ARR, in CI.
 - [ ] Install and configure ARR with the validated loop-safe rewrite rule.
 - [x] Implement `Gateway:TrustedProxies` with an empty, strip-everything default.
 - [ ] Complete synthetic and loopback IIS validation.

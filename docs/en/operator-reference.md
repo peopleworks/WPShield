@@ -537,7 +537,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 4,326 tests across fourteen projects — 251 for the abstractions, 90 for the core, 250 for the Windows rules, 327 for the WordPress rules, 1,027 for the CLI (one creates a scheduled task and runs only in CI, and one needs administrator rights), 700 for the desktop monitor (three write to a real Windows Firewall and one creates a scheduled task; they run only in CI), 496 for the gateway, 58 for the network sensor, 14 for the network filter, 185 for the security monitor, 570 for the evidence store, 102 for the IIS log sensor, 251 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 4,365 tests across fourteen projects — 251 for the abstractions, 90 for the core, 250 for the Windows rules, 327 for the WordPress rules, 1,064 for the CLI (one creates a scheduled task and runs only in CI, and one needs administrator rights), 700 for the desktop monitor (three write to a real Windows Firewall and one creates a scheduled task; they run only in CI), 498 for the gateway, 58 for the network sensor, 14 for the network filter, 185 for the security monitor, 570 for the evidence store, 102 for the IIS log sensor, 251 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 
