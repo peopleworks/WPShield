@@ -223,36 +223,58 @@ $allowed = (& $appcmd list config neighbour -section:system.webServer/rewrite/al
 Check 'the variable is allowed for this site only' ($allowed -notmatch 'FORWARDED_PROTO') $allowed
 
 Write-Host '--- FACTS: an IP restriction on a folder, with WPShield in front and without it'
-New-Item -ItemType Directory -Force "$root\wp-admin" | Out-Null; Copy-Item "$root\index.aspx" "$root\wp-admin\index.aspx"
-$stranger = '--resolve', 'lab.example:443:127.0.0.1', '--interface', '127.0.0.2'
+# IIS does not tell one 127.x.x.x from another, so the second visitor has an address that is not loopback.
+$second = '198.51.100.7'
+New-NetIPAddress -InterfaceAlias 'Loopback Pseudo-Interface 1' -IPAddress $second -PrefixLength 32 | Out-Null; Start-Sleep 5
+New-Item -ItemType Directory -Force "$root\wp-admin" | Out-Null; Set-Content "$root\wp-admin\index.aspx" ((Get-Content "$root\index.aspx" -Raw) -replace '"url="', '"panel=open\nurl="')
+$asSecond = '--resolve', "lab.example:443:$second"
+$fact = Ask 'https://lab.example/' $asSecond; Write-Host "fact: the second visitor is $(Show $fact)"
 function Restrict([string]$Unlisted, [string]$Proxy, [string[]]$Listed, [string]$As) {
     & $appcmd clear config 'lab/wp-admin' -section:system.webServer/security/ipSecurity /commit:apphost | Out-Null
     $more = @($Listed | ForEach-Object { "/+[ipAddress='$_',allowed='$As']" })
-    & $appcmd set config 'lab/wp-admin' -section:system.webServer/security/ipSecurity "/allowUnlisted:$Unlisted" "/enableProxyMode:$Proxy" @more /commit:apphost | Out-Host
+    & $appcmd set config 'lab/wp-admin' -section:system.webServer/security/ipSecurity "/allowUnlisted:$Unlisted" "/enableProxyMode:$Proxy" @more /commit:apphost | Out-Null
     Start-Sleep 3
 }
+$spellings = '/wp-admin/', '/wp-admin', '/WP-ADMIN/index.aspx', '//wp-admin/index.aspx', '/./wp-admin/index.aspx', '/x/../wp-admin/index.aspx', '/%77p-admin/index.aspx', '/wp-admin%2Findex.aspx',
+    '/x%2F..%2Fwp-admin/index.aspx', '/%2Fwp-admin/index.aspx', '/%2E/wp-admin/index.aspx', '/x/%2e%2e/wp-admin/index.aspx', '/x/%252e%252e/wp-admin/index.aspx', '/x%252F..%252Fwp-admin/index.aspx', '/%2577p-admin/index.aspx',
+    '/wp-admin%252Findex.aspx', '/wp-admin./index.aspx', '/wp-admin%2e/index.aspx', '/wp-admin%20/index.aspx', '/wp-admin%2520/index.aspx', '/wp-admin\index.aspx', '/wp-admin%5Cindex.aspx', '/%5Cwp-admin/index.aspx', '/wp-admin%255Cindex.aspx',
+    '/wp-admin::$INDEX_ALLOCATION/index.aspx', '/wp-admin;x/index.aspx', '/(S(x))/wp-admin/index.aspx', '/wp-admin/index.aspx/x', '/wp-admin/index.aspx%00', '/WP-ADM~1/index.aspx', '/index.aspx/../wp-admin/index.aspx', '/x/..%2Fwp-admin/index.aspx', '/x/..%5Cwp-admin/index.aspx', '/?/../wp-admin/index.aspx', '/%3F/../wp-admin/index.aspx', '/wp-admin%3Fx/index.aspx'
 function Facts([string]$When) {
-    foreach ($path in '/wp-admin/', '/wp-admin/index.aspx', '/wp-admin/none.php') {
-        $row = foreach ($who in @{ N = 'owner'; A = @() }, @{ N = 'stranger'; A = $stranger }, @{ N = 'stranger+forged owner'; A = $stranger + @('-H', "X-Forwarded-For: $address") },
-            @{ N = 'stranger+forged loopback'; A = $stranger + @('-H', 'X-Forwarded-For: 127.0.0.1') }, @{ N = 'owner+forged stranger'; A = @('-H', 'X-Forwarded-For: 127.0.0.2') }) {
-            $answer = Ask "https://lab.example$path" $who.A
-            "$($who.N)=$($answer.Status)$(if ($answer.Stamped) { 'w' }) c=$($answer.Saw.client)"
-        }
-        Write-Host "fact: $When $path : $($row -join ' | ')"
+    foreach ($who in @{ N = 'first'; A = @() }, @{ N = 'second'; A = $asSecond }, @{ N = 'first+forged second'; A = @('-H', "X-Forwarded-For: $second") }, @{ N = 'first+forged loopback'; A = @('-H', 'X-Forwarded-For: 127.0.0.1') }, @{ N = 'second+forged first'; A = $asSecond + @('-H', "X-Forwarded-For: $address") }) {
+        $answer = Ask 'https://lab.example/wp-admin/' $who.A
+        Write-Host "fact: $When | $($who.N) = $($answer.Status) stamped=$($answer.Stamped) panel=$($answer.Saw.panel) client=$($answer.Saw.client)"
+    }
+}
+function Spell([string]$When) {
+    foreach ($path in $spellings) {
+        $answer = Ask "https://lab.example$path"
+        Write-Host "spell: $When | $($answer.Status) stamped=$($answer.Stamped) panel=$($answer.Saw.panel) | $path | url=$($answer.Saw.url)$(if ($answer.Saw.panel) { ' <<<<<< OPEN' })"
     }
 }
 foreach ($inPath in $true, $false) {
     if (-not $inPath) { Run-Shield disable --site lab; Start-Sleep 3 }
     $where = if ($inPath) { 'BEHIND' } else { 'DIRECT' }
     foreach ($proxy in 'false', 'true') {
-        Restrict 'false' $proxy @($address) 'true'; Facts "$where allow=owner proxyMode=$proxy"
-        Restrict 'false' $proxy @($address, '127.0.0.1') 'true'; Facts "$where allow=owner,loopback proxyMode=$proxy"
-        Restrict 'true' $proxy @('127.0.0.2') 'false'; Facts "$where deny=stranger proxyMode=$proxy"
+        Restrict 'false' $proxy @($second) 'true'; Facts "$where allow=second proxyMode=$proxy"
+        if (-not $inPath -and $proxy -eq 'false') { Spell "$where allow=second" }
+        Restrict 'false' $proxy @($second, '127.0.0.1') 'true'; Facts "$where allow=second,loopback proxyMode=$proxy"
+        if ($inPath) { Spell "$where allow=second,loopback proxyMode=$proxy" }
+        Restrict 'true' $proxy @($address) 'false'; Facts "$where deny=first proxyMode=$proxy"
+        if ($inPath) { Spell "$where deny=first proxyMode=$proxy" }
     }
 }
 & $appcmd clear config 'lab/wp-admin' -section:system.webServer/security/ipSecurity /commit:apphost | Out-Null
-Get-ChildItem C:\inetpub\logs\LogFiles -Recurse -Filter *.log | Get-Content | Select-String '/wp-admin' | Select-Object -Last 400 | ForEach-Object { ($_.Line -split ' ')[4, 6, 8, 11, 12, 13] -join ' ' } | Group-Object | ForEach-Object { "log: $($_.Count) $($_.Name)" } | Out-Host
-Run-Shield enable --site lab
+Write-Host '--- FACTS: a limit per address'
+foreach ($inPath in $false, $true) {
+    if ($inPath) { Run-Shield enable --site lab }
+    foreach ($proxy in 'false', 'true') {
+        & $appcmd set config lab -section:system.webServer/security/dynamicIpSecurity "/enableProxyMode:$proxy" /denyByRequestRate.enabled:true /denyByRequestRate.maxRequests:6 /denyByRequestRate.requestIntervalInMilliseconds:20000 /commit:apphost | Out-Host
+        Start-Sleep 25
+        $first = foreach ($n in 1..5) { (Ask 'https://lab.example/plain.txt').Status }; $other = foreach ($n in 1..5) { (Ask 'https://lab.example/plain.txt' $asSecond).Status }
+        Write-Host "fact: limit 6, behind=$inPath proxyMode=$proxy | first $($first -join ',') | second $($other -join ',')"
+    }
+    & $appcmd clear config lab -section:system.webServer/security/dynamicIpSecurity /commit:apphost | Out-Null; Start-Sleep 3
+}
 exit 1
 
 Write-Host '--- Out, and in again'
