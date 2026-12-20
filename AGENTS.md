@@ -107,6 +107,11 @@ Before modifying code:
   resolves to exactly `http` or `https` or to nothing at all; echoing the client's text back into the
   header WordPress reads would forward attacker-controlled bytes into `$_SERVER` even after the
   comparison succeeded.
+- **The rewrite rule decides who is already inspected by the connection, never by a header** (ADR 0001, amendment 1). IIS
+  evaluates it before the gateway sees the request, so whatever header it trusts, any visitor can send. The gateway refuses
+  a request that arrives with its own header with a 508, in every mode: a fuse, not the guard. `wpshield enable` rehearses on
+  the private port before it writes the rule, asks every public address afterwards and tries a forged header; a change to the
+  rule, the writer or the probe is proved by `.github/scripts/gateway-in-path.ps1`, which runs on a disposable server only.
 - Never commit real hostnames, internal ports, or deployment topology. Use RFC 2606 `.example`
   placeholders; operator values belong in the gitignored `appsettings.Local.json`.
 - Configuration must never appear to reload when it does not.
@@ -337,10 +342,10 @@ there.
   first invites the operator to continue. For the same reason, an unelevated run is itself a
   blocker — without elevation every check answers optimistically, which is the worst direction for
   this question.
-- **`ARR proxy enabled` and `ARR preserveHostHeader` are checked, and both default to the value that
-  breaks the design.** With the proxy off, the rewrite rule 404s every request with nothing in the
+- **`ARR proxy enabled`, `ARR preserveHostHeader` and `reverseRewriteHostInResponseHeaders` are checked, and all default to the value that breaks the design.** With the proxy off, the rewrite rule 404s every request with nothing in the
   log; without the host header, WPShield's Host-based site resolution fails closed and the whole
-  site answers 421. Both fail on the live site at the moment the rule is enabled. Do not remove
+  site answers 421; with redirects rewritten, one to another scheme or name goes round in circles. All fail on the live site at the moment the
+  rule is enabled. Do not remove
   these checks, and do not soften them to warnings.
 - **The JSON escaper is duplicated across the single-file tools on purpose.** Each has to run alone
   on a server where nothing may be installed and the only transport may be a chat window; a shared

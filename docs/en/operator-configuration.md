@@ -148,11 +148,11 @@ Trust is granted to a **peer address**, never to a header, and it unlocks exactl
 | `Forwarded`, every other `X-Forwarded-*` | Stripped | **Stripped** |
 | `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP`, the rest of the client-address family | Stripped | **Stripped** |
 | `X-Original-URL`, `X-Rewrite-URL` | Stripped | **Stripped** |
-| `X-WPShield-Request-ID` | Stripped | **Stripped** |
+| `X-WPShield-Request-ID` | Refused with 508 | **Refused with 508** |
 
 The last four rows are the point. A path-override header does not become legitimate because a proxy
-presented it, and `X-WPShield-Request-ID` must stay unforgeable from every peer — the loop-prevention
-condition in the IIS rewrite rule depends on a client being unable to set it.
+presented it, and a request that arrives with WPShield's own `X-WPShield-Request-ID` is either an inspected request that IIS
+sent back or a forgery, so the gateway refuses it in every mode.
 
 ### Exact addresses only
 

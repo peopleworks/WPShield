@@ -55,7 +55,7 @@ Every one of those is a five-minute fix and a very bad twenty minutes if you fin
 | `PRE-006` | Is ARR installed? URL Rewrite can rewrite a URL but cannot forward a request to another process. |
 | `PRE-007` | **Is the ARR server-level proxy enabled?** The silent-404 trap. |
 | `PRE-008` | **Does ARR preserve the client `Host` header?** The whole-site-421 trap. |
-| `PRE-009` | Is the gateway's loopback port free? |
+| `PRE-009` | Is the gateway's loopback port free, or held by WPShield itself? |
 | `PRE-010` | Are the candidate private ports free, or already an IIS binding? |
 | `PRE-011` | What holds ports 80 and 443? WPShield never binds a public port. |
 | `PRE-012` | Site inventory: bindings, physical path, state, whether it looks like WordPress. |
@@ -67,6 +67,8 @@ Every one of those is a five-minute fix and a very bad twenty minutes if you fin
 | `PRE-018` | Catch-all rewrite rules the WPShield rule must be ordered before. |
 | `PRE-019` | **Would any part of WPShield sit inside a directory IIS serves?** |
 | `PRE-020` | **Can the service account read the Security log?** Membership of Event Log Readers, for the evidence collector. |
+| `PRE-021` | **A WPShield rule that any visitor can skip**, because it trusts a header. `wpshield enable` replaces it. |
+| `PRE-022` | **Does ARR rewrite redirects?** One from http to https, or from `www` to the plain name, would go round in circles. |
 
 `PRE-016` is a blocker rather than a warning. `C:\ProgramData` is the conventional place for a log
 directory and its default ACL grants `BUILTIN\Users` read — so a WPShield log holding request paths,
@@ -202,17 +204,20 @@ degradation.
 <rule name="WPShield" stopProcessing="true">
   <match url=".*" />
   <conditions>
-    <add input="{HTTP_X_WPSHIELD_REQUEST_ID}" pattern="^$" />
+    <add input="{LOCAL_ADDR}:{SERVER_PORT}" pattern="^127\.0\.0\.1:8081$" negate="true" />
+    <add input="{CACHE_URL}" pattern="^(https?)?" />
   </conditions>
+  <serverVariables>
+    <set name="HTTP_X_FORWARDED_PROTO" value="{C:1}" />
+  </serverVariables>
   <action type="Rewrite" url="http://127.0.0.1:10000/{R:0}" />
 </rule>
 ```
 
-The condition is the loop guard, and **both halves of it are load-bearing.** WPShield stamps
-`X-WPShield-Request-ID` on everything it forwards, so the request coming back from the gateway does
-not match the rule again. And WPShield *strips* any inbound copy of that header, so a visitor cannot
-add it themselves and skip inspection entirely. Remove the stripping and the loop guard becomes an
-authentication bypass.
+The first condition is the loop guard: what arrives on the site's private address came from WPShield. It looks at the
+connection and never at a header, because IIS evaluates the rule before WPShield sees the request and a visitor can write any
+header. `PRE-021` names a rule built from the earlier instructions, which did look at one. `wpshield setup --site <name>`
+does all of this for one site. [Deployment](deployment.md#6-put-one-site-behind-wpshield)
 
 ## The report
 

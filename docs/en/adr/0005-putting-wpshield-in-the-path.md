@@ -179,3 +179,21 @@ an automatic rollback.** That is the honest size of the improvement.
 Revisit if the automatic revert ever fails to restore a site. The entire case for this verb rests on
 the revert being faster and more reliable than a person; if that turns out not to hold, Option A was
 right and the printed instructions are as far as this should go.
+
+## Amendment 1: rehearse first, and check that it is WPShield that answers
+
+Before its first use on a real site, the verb was run against a real IIS. It changed four things.
+
+- **A rehearsal before the rule.** The running gateway is asked for the site on its private port, as IIS will ask. A gateway
+  that has not read its configuration, a closed private port or a site that does not learn the scheme is found while every
+  visitor still goes straight to IIS.
+- **"The site works" is not the question.** It works just as well when nothing is inspected. The verification wants
+  WPShield's own header on the answer, tries a forged one, and asks every public address, http and the `www` name included.
+  It asks them before the change too, so that a site that was failing already is neither blamed nor reverted.
+- **The allowed server variable goes to `applicationHost.config`, under the site's own location.** In `web.config`, where the
+  verb first wrote it, the section is locked and the whole site answers 500. It is still one site's setting, and still
+  reversible; the writer takes a site name and reaches no other location.
+- **The revert removes only what the run added.** A variable somebody had allowed stays allowed, and a rule that was already
+  there is switched off, not deleted.
+
+`setup` also restarts the WPShield service, and no other, after it writes a site: until then the gateway answers 421 to it.

@@ -43,6 +43,9 @@ internal interface IHostFacts
 
     IReadOnlyList<int> ListeningPorts { get; }
 
+    /// <summary>Whether what listens on that loopback port says that it is the WPShield gateway.</summary>
+    bool IsGateway(int port) => false;
+
     /// <summary>Which processes hold a port, best effort. Empty when nothing does or nothing could be read.</summary>
     IReadOnlyList<string> PortOwners(int port);
 
@@ -75,6 +78,9 @@ internal interface IIisFacts
     string? UnreadableReason { get; }
     bool? ArrProxyEnabled { get; }
     bool? ArrPreserveHostHeader { get; }
+
+    /// <summary>Whether ARR rewrites the address a site redirects to. Null when it could not be read.</summary>
+    bool? ArrRewritesRedirects => null;
     IReadOnlyList<IisSite> Sites { get; }
 }
 
@@ -90,7 +96,11 @@ internal sealed record IisRewriteRule(
     string MatchUrl,
     string ActionType,
     string ActionUrl,
-    bool StopProcessing);
+    bool StopProcessing)
+{
+    /// <summary>What its conditions read, such as <c>{HTTP_HOST}</c>.</summary>
+    public IReadOnlyList<string> Conditions { get; init; } = [];
+}
 
 // =================================================================================================
 //  The real implementations. Everything below reads.
@@ -274,6 +284,27 @@ internal sealed class HostFacts : IHostFacts
         return new InstalledService(state, account, imagePath);
     }
 
+    public bool IsGateway(int port)
+    {
+        try
+        {
+            using var client = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
+            {
+                Timeout = TimeSpan.FromSeconds(5),
+                MaxResponseContentBufferSize = 4096
+            };
+            using var request = new HttpRequestMessage(
+                HttpMethod.Get, FormattableString.Invariant($"http://127.0.0.1:{port}/_wpshield/health/live"));
+            using var response = client.Send(request);
+            using var reader = new StreamReader(response.Content.ReadAsStream());
+            return response.IsSuccessStatusCode && reader.ReadToEnd().Contains("WPShield.Gateway", StringComparison.Ordinal);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or IOException)
+        {
+            return false;
+        }
+    }
+
     private static IReadOnlyList<int> ReadListeningPorts()
     {
         try
@@ -301,6 +332,7 @@ internal sealed class IisFacts : IIisFacts
     public string? UnreadableReason { get; private init; }
     public bool? ArrProxyEnabled { get; private init; }
     public bool? ArrPreserveHostHeader { get; private init; }
+    public bool? ArrRewritesRedirects { get; private init; }
     public IReadOnlyList<IisSite> Sites { get; private init; } = [];
 
     public static IisFacts Read()
@@ -311,12 +343,14 @@ internal sealed class IisFacts : IIisFacts
 
             bool? proxyEnabled = null;
             bool? preserveHost = null;
+            bool? rewritesRedirects = null;
 
             try
             {
                 var proxy = manager.GetApplicationHostConfiguration().GetSection("system.webServer/proxy");
                 proxyEnabled = proxy["enabled"] as bool?;
                 preserveHost = proxy["preserveHostHeader"] as bool?;
+                rewritesRedirects = proxy["reverseRewriteHostInResponseHeaders"] as bool?;
             }
             catch (Exception exception) when (exception is COMException or FileNotFoundException or InvalidOperationException)
             {
@@ -330,6 +364,7 @@ internal sealed class IisFacts : IIisFacts
                 Readable = true,
                 ArrProxyEnabled = proxyEnabled,
                 ArrPreserveHostHeader = preserveHost,
+                ArrRewritesRedirects = rewritesRedirects,
                 Sites = [.. manager.Sites.Select(ReadSite)]
             };
         }
@@ -388,7 +423,10 @@ internal sealed class IisFacts : IIisFacts
                     rule.GetChildElement("match")["url"] as string ?? string.Empty,
                     rule.GetChildElement("action")["type"]?.ToString() ?? string.Empty,
                     rule.GetChildElement("action")["url"] as string ?? string.Empty,
-                    rule["stopProcessing"] as bool? ?? false))
+                    rule["stopProcessing"] as bool? ?? false)
+                {
+                    Conditions = [.. rule.GetChildElement("conditions").GetCollection().Select(condition => condition["input"] as string ?? string.Empty)]
+                })
             ];
         }
         catch (Exception exception) when (

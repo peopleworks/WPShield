@@ -55,7 +55,6 @@ public sealed class SyntheticGatewayIntegrationTests
         request.Headers.Add("X-Forwarded-For", "203.0.113.99");
         request.Headers.Add("X-Forwarded-Proto", "https");
         request.Headers.Add("X-Forwarded-Host", "spoofed.example");
-        request.Headers.Add("X-WPShield-Request-ID", "spoofed-request-id");
 
         using var response = await harness.Client.SendAsync(request);
 
@@ -68,9 +67,30 @@ public sealed class SyntheticGatewayIntegrationTests
         Assert.NotEqual("203.0.113.99", recorded.ForwardedFor);
         Assert.True(IPAddress.TryParse(recorded.ForwardedFor, out var forwardedAddress));
         Assert.True(IPAddress.IsLoopback(forwardedAddress));
-        Assert.NotEqual("spoofed-request-id", recorded.RequestId);
         Assert.Equal(response.Headers.GetValues("X-WPShield-Request-ID").Single(), recorded.RequestId);
         Assert.Empty(harness.SiteTwo.Requests);
+    }
+
+    /// <summary>
+    /// The header WPShield writes on what it forwards. Arriving with it means that IIS sent an inspected request back, or
+    /// that somebody forged it: the first would turn for ever, and the second asks to pass for inspected. Neither gets in,
+    /// in Monitor either.
+    /// </summary>
+    [Theory]
+    [InlineData("spoofed-request-id")]
+    [InlineData("")]
+    public async Task ARequestThatAlreadyCarriesTheIdentifier_IsRefusedAndReachesNoBackend(string value)
+    {
+        await using var harness = await SyntheticGatewayHarness.StartAsync();
+        using var request = harness.CreateRequest("site-one.test", HttpMethod.Get, "/");
+        Assert.True(request.Headers.TryAddWithoutValidation("X-WPShield-Request-ID", value));
+
+        using var response = await harness.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.LoopDetected, response.StatusCode);
+        Assert.Contains("loop_detected", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.NotEqual("spoofed-request-id", response.Headers.GetValues("X-WPShield-Request-ID").Single());
+        Assert.Empty(harness.SiteOne.Requests);
     }
 
     /// <summary>

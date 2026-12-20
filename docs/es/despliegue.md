@@ -17,18 +17,16 @@ El gateway permanece en loopback durante M1 y M2. Configurar el tráfico de IIS 
 | `Invoke-WPShieldTriage.ps1` | servidor | ¿Este servidor ya está comprometido? Un gateway delante de un webshell existente protege la entrada, no lo que ya está dentro. |
 | `wpshield preflight` | servidor | ¿Puede funcionar aquí la ruta de tráfico? Despeje todo bloqueante. |
 | `wpshield install` | servidor | Directorios, ACLs, servicio, identidad de mínimo privilegio. |
-| **IIS: enlace privado** | **a mano** | El puerto al que WPShield reenvía de vuelta. |
-| **IIS: `preserveHostHeader`** | **a mano** | Es de servidor entero. Vea la advertencia. |
-| **IIS: la regla de reescritura** | **a mano** | El interruptor que pone a WPShield en la ruta. |
+| **IIS: los ajustes de ARR** | **a mano** | Son de servidor entero. Vea la advertencia. |
+| `wpshield setup --site <nombre>` | servidor | Pone un sitio detrás de WPShield: ensayado, verificado y revertido si falla. |
 | **IIS: verificar y observar** | **a mano** | Modo Monitor, leyendo el registro, antes de bloquear nada. |
 | `wpshield uninstall` | servidor | Revierte la instalación. **No** es una marcha atrás por sí solo. |
 
-Los pasos de IIS son manuales a propósito. Son los cambios que tumban un sitio en producción,
-necesitan una persona mirando el sitio mientras ocurren, y en un servidor compartido afectan a
-aplicaciones que no tienen nada que ver con WPShield. `AGENTS.md` lo convierte en invariante: nada de
-este repositorio modifica IIS, certificados, DNS, reglas de cortafuegos ni servicios de Windows de
-forma automática, y `Test-WPShieldScripts.ps1` rompe la compilación si aparece un cmdlet que escriba
-en IIS dentro de cualquier script.
+Nada de aquí toca IIS por sí solo. `wpshield setup` y `wpshield enable` cambian un sitio, el que usted nombra, y lo devuelven a
+como estaba si deja de responder ([ADR 0005](adr/0005-poner-wpshield-en-la-ruta.md)). Los ajustes del servidor, los
+certificados, el DNS y las reglas de cortafuegos siguen siendo suyos, porque en un servidor compartido afectan a aplicaciones
+que no tienen nada que ver con WPShield. `Test-WPShieldScripts.ps1` rompe la compilación si aparece un cmdlet que escriba en
+IIS dentro de cualquier script.
 
 ## 1. Compilar
 
@@ -300,32 +298,63 @@ Invoke-WebRequest http://127.0.0.1:10000/_wpshield/health/ready -UseBasicParsing
 
 Si el endpoint de salud no responde, diagnostica el servicio antes de cambiar el enrutamiento.
 
-## 6. Los pasos de IIS, a mano
+## 6. Poner un sitio detrás de WPShield
+
+```powershell
+wpshield preflight --site "<nombre>"
+wpshield setup --site "<nombre>" --destination-port 8081 --dry-run
+wpshield setup --site "<nombre>" --destination-port 8081
+```
+
+`setup` trabaja sobre el único sitio que usted nombra. Escribe el sitio en la configuración de WPShield, reinicia el servicio
+WPShield para que la lea y le pide el sitio al gateway en marcha por un puerto privado, **mientras todos los visitantes
+siguen entrando directo a IIS**. Solo si eso funciona añade la regla de reescritura. Después pide cada dirección pública del
+sitio, comprueba que la respuesta pasó por WPShield y que una cabecera falsificada no lo esquiva, y lo revierte todo si una
+falla.
+
+Tres ajustes de ARR son de todo el servidor, así que los cambia usted: el proxy activado, **Preserve client Host header**
+activado y **Reverse rewrite host in response headers** desactivado.
+`preflight` dice cuál falta, y `setup` se detiene. Lo mismo con la traducción en `wp-config.php`, que es código del sitio.
+
+Lo que hace, paso a paso, por si prefiere hacerlo a mano:
 
 **a. Añada un enlace privado de loopback** a cada sitio, en el puerto de destino de su configuración —
 `127.0.0.1:8081`, `127.0.0.1:8082`. Es a donde WPShield reenvía.
 
-**b. Active `preserveHostHeader`.**
+**b. Active `preserveHostHeader`, y que nadie toque las redirecciones.**
 
 ```powershell
 Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' `
   -Filter 'system.webServer/proxy' -Name 'preserveHostHeader' -Value $true
+Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' `
+  -Filter 'system.webServer/proxy' -Name 'reverseRewriteHostInResponseHeaders' -Value $false
 ```
+
+Sin la segunda línea, ARR pone la dirección del propio visitante en lugar de aquella a la que el sitio lo manda. De http a
+https, o de `www` al nombre sin él, el navegador da vueltas hasta rendirse. `PRE-022` lo avisa.
 
 > **Esto es de servidor entero.** `system.webServer/proxy` vive en `applicationHost.config` y **no
 > tiene anulación por sitio**, así que esto cambia la cabecera `Host` que *todo* proxy de ARR de la
-> máquina envía aguas abajo, no solo los que usa WPShield. `PRE-017` lista los otros proxies por
-> nombre. Pruebe cada uno inmediatamente después del cambio, no al día siguiente. Revertir es la misma
-> línea con `$false`.
+> máquina envía aguas abajo, no solo los que usa WPShield. El segundo ajuste impide que ARR edite sus redirecciones. `PRE-017` lista los otros proxies por
+> nombre. Pruebe cada uno inmediatamente después del cambio, no al día siguiente. Revertir son las
+> mismas dos líneas con los valores contrarios.
 
-**c. Añada la regla de reescritura** a cada sitio:
+**c. Permita la variable que la regla establece.** En el Administrador de IIS: el sitio, URL Rewrite, View Server Variables,
+añada `HTTP_X_FORWARDED_PROTO`. IIS guarda esa lista en `applicationHost.config`, en la ubicación del propio sitio. Escrita en
+el `web.config` del sitio da un HTTP 500 en todas las páginas, porque ahí la sección viene bloqueada.
+
+**d. Añada la regla de reescritura** a cada sitio, con el puerto privado de ese sitio en la primera condición:
 
 ```xml
 <rule name="WPShield" stopProcessing="true">
   <match url=".*" />
   <conditions>
-    <add input="{HTTP_X_WPSHIELD_REQUEST_ID}" pattern="^$" />
+    <add input="{LOCAL_ADDR}:{SERVER_PORT}" pattern="^127\.0\.0\.1:8081$" negate="true" />
+    <add input="{CACHE_URL}" pattern="^(https?)?" />
   </conditions>
+  <serverVariables>
+    <set name="HTTP_X_FORWARDED_PROTO" value="{C:1}" />
+  </serverVariables>
   <action type="Rewrite" url="http://127.0.0.1:10000/{R:0}" />
 </rule>
 ```
@@ -336,10 +365,28 @@ tiene exactamente esa forma**. Ponga la de WPShield por debajo y no se ejecuta n
 silencioso: el sitio funciona perfectamente y no se inspecciona nada. `PRE-018` reporta qué sitios
 tienen una.
 
-La condición es la guarda de bucle. WPShield estampa `X-WPShield-Request-ID` en todo lo que reenvía,
-así que la petición de vuelta no vuelve a coincidir; y **elimina cualquier copia entrante**, así que un
-visitante no puede añadir la cabecera él mismo y saltarse la inspección. Las dos mitades son
-estructurales — quite la eliminación y la guarda de bucle se convierte en un bypass de autenticación.
+La primera condición es la guarda de bucle: lo que llega a la dirección privada del sitio es lo que envió WPShield, así que va
+al sitio. **Nunca lo decida por una cabecera.** IIS evalúa esta regla antes de que WPShield vea la petición, así que un
+visitante podría escribir la cabecera y saltarse la inspección; la regla que este documento mostraba antes hacía justo eso. Si
+creó una a partir de ella, `PRE-021` la nombra y `wpshield enable --site "<nombre>"` la reemplaza. El gateway además rechaza,
+con un 508, toda petición que llegue con su propia cabecera: una guarda con el puerto equivocado cuesta un error, nunca un
+bucle sin fin.
+
+La segunda condición toma el esquema que usó el visitante y debe quedar la última, porque `{C:1}` es lo que coincidió en la
+última condición.
+
+### Conviene saberlo antes del primer sitio
+
+- **Una subida mayor que `Gateway:MaximumRequestBytes` (6 MiB) recibe un 413, también en modo Monitor.** Pruebe la subida más
+  grande del sitio.
+- **El sitio debe conocer sus nombres.** WPShield responde 421 a un nombre que no está en su configuración; `setup` añade
+  todos los nombres que el sitio tiene en IIS.
+- **Añadir un sitio reinicia WPShield, y una actualización lo detiene mientras copia.** Entretanto, los sitios que ya están
+  detrás responden un error: elija un momento tranquilo, o ejecute antes `wpshield disable` en cada uno.
+- **Una barra codificada llega como barra.** IIS decodifica la ruta antes de reenviarla, así que `/a%2Fb` llega al sitio como
+  `/a/b`.
+- **Cada petición aparece dos veces en el registro de IIS del sitio,** la segunda desde 127.0.0.1. Esa dirección nunca entra
+  en la lista de bloqueo web, pero los conteos de `wpshield web` de ese sitio incluyen ambas.
 
 ## 7. Obsérvelo en modo Monitor
 
@@ -363,7 +410,7 @@ como esté el servicio. Ese es el control al que hay que recurrir, y el que hay 
 | --- | --- |
 | WPShield bloquea algo que no debería | Ponga el sitio en `Monitor` y reinicie el servicio. |
 | El gateway se porta mal y necesita el sitio ya | **Desactive la regla de reescritura.** |
-| Algo más se rompió tras `preserveHostHeader` | Póngalo de vuelta en `$false`, y luego investigue. |
+| Algo más se rompió tras los ajustes de ARR | Desactive primero las reglas de WPShield, devuélvalos a su valor e investigue. |
 | Quitar WPShield definitivamente | Desactive las reglas, confirme que los sitios sirven, y entonces `wpshield uninstall`. |
 
 ## Desinstalar

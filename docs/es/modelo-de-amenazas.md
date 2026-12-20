@@ -334,9 +334,12 @@ cliente `X-Real-IP`, `X-Client-IP`, `X-Cluster-Client-IP`, `True-Client-IP`, `CF
 WPShield. Solo entonces establece `X-Forwarded-For` a partir del cliente resuelto,
 `X-Forwarded-Proto`, `X-Forwarded-Host` y un identificador de solicitud nuevo.
 
-Eliminar el `X-WPShield-Request-ID` entrante **sostiene peso, no es cosmético**: la regla de reescritura
-contra bucles del ADR 0001 omite las solicitudes que ya lo traen. Si un cliente pudiera establecerlo,
-un cliente podría saltarse la inspección por completo.
+**La regla de IIS nunca se fía de una cabecera.** Decide qué solicitudes ya inspeccionó WPShield por la dirección y el puerto
+a los que llegó la conexión (ADR 0001, enmienda 1). Una regla anterior dejaba pasar lo que traía `X-WPShield-Request-ID`, e
+IIS evalúa la regla antes de que el gateway pueda eliminar nada, así que un visitante podía enviar la cabecera y saltarse la
+inspección por completo. El gateway ahora rechaza con un 508 la solicitud que llega con esa cabecera, y `wpshield enable`
+prueba con una falsificada antes de decir que funcionó. Lo que queda: otro programa del servidor puede llegar directo al
+puerto privado, igual que hoy puede llegar al sitio.
 
 **Proxies de confianza.** `Gateway:TrustedProxies` existe y su lista predeterminada está vacía.
 Solo admite direcciones IP exactas del par. Un par de confianza puede aportar `X-Forwarded-For` y

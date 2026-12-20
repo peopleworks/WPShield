@@ -58,6 +58,60 @@ public sealed class PreflightRunnerTests
         Assert.Equal(PreflightStatus.Warn, Find(report, "PRE-008").Status);
     }
 
+    /// <summary>
+    /// Measured on a real IIS: whatever address a site redirects to, ARR puts the visitor's own in its place, so a redirect
+    /// from http to https or from www to the plain name never ends. Every other check passes meanwhile.
+    /// </summary>
+    [Fact]
+    public void ArrRewritingRedirects_IsABlocker()
+    {
+        FakeIis Rewriting(bool? on) =>
+            new() { Readable = true, ArrProxyEnabled = true, ArrPreserveHostHeader = true, ArrRewritesRedirects = on, Sites = [Site("shop")] };
+
+        var check = Find(Run(iis: Rewriting(true)), "PRE-022");
+        Assert.Equal(PreflightStatus.Blocker, check.Status);
+        Assert.Contains("SERVER-LEVEL", check.Remedy, StringComparison.Ordinal);
+
+        Assert.Equal(PreflightStatus.Pass, Find(Run(iis: Rewriting(false)), "PRE-022").Status);
+        Assert.DoesNotContain(Run(iis: Rewriting(null)).Checks, candidate => candidate.Id == "PRE-022");
+    }
+
+    /// <summary>A server set up by hand from the old instructions lets any visitor past, and nothing else would say so.</summary>
+    [Fact]
+    public void ARuleThatTrustsTheOldHeader_IsNamedWithItsRemedy()
+    {
+        IisRewriteRule Rule(string input) =>
+            new("WPShield", ".*", "Rewrite", "http://127.0.0.1:10000/{R:0}", true) { Conditions = [input] };
+
+        var check = Find(Run(iis: Iis(sites: [Site("shop", rules: [Rule("{HTTP_X_WPSHIELD_REQUEST_ID}")])])), "PRE-021.shop");
+        Assert.Equal(PreflightStatus.Warn, check.Status);
+        Assert.Contains("wpshield enable --site", check.Remedy, StringComparison.Ordinal);
+
+        Assert.DoesNotContain(
+            Run(iis: Iis(sites: [Site("shop", rules: [Rule(Enable.IisSiteWriter.GuardInput)])])).Checks,
+            candidate => candidate.Id.StartsWith("PRE-021", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// What is printed is what people paste. It once said to trust a header, and it has to say the same as the rule
+    /// <c>enable</c> writes.
+    /// </summary>
+    [Fact]
+    public void ThePrintedRule_IsTheOneEnableWrites()
+    {
+        using var output = new StringWriter();
+        SuggestedConfiguration.Write(
+            [Site("shop", bindings: [new IisBinding("https", "*:443:shop.example"), new IisBinding("http", "127.0.0.1:8085:")])],
+            new PreflightOptions(),
+            output);
+        var text = output.ToString();
+
+        Assert.Contains($"input=\"{Enable.IisSiteWriter.GuardInput}\" pattern=\"{Enable.IisSiteWriter.GuardPattern(8085)}\" negate=\"true\"", text, StringComparison.Ordinal);
+        Assert.Contains($"input=\"{Enable.IisSiteWriter.SchemeInput}\" pattern=\"{Enable.IisSiteWriter.SchemePattern}\"", text, StringComparison.Ordinal);
+        Assert.Contains("Reverse rewrite host in response headers OFF", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("REQUEST_ID", text, StringComparison.OrdinalIgnoreCase);
+    }
+
     // =============================================================================================
     //  PRE-018 — the defect this migration is partly about.
     // =============================================================================================
@@ -272,6 +326,14 @@ public sealed class PreflightRunnerTests
         Assert.Contains("--gateway-port", check.Remedy, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The server this is for already runs WPShield when its first site is put behind it, and setup starts with this check:
+    /// its own gateway must not stop it.
+    /// </summary>
+    [Fact]
+    public void TheGatewayItselfOnItsPort_IsNotABlocker() =>
+        Assert.Equal(PreflightStatus.Pass, Find(Run(new FakeHost { Listening = [10000], GatewayRuns = true }), "PRE-009").Status);
+
     [Fact]
     public void AnExistingServiceOnTheWrongAccount_ShowsTheAccountInTheDetail()
     {
@@ -436,6 +498,8 @@ public sealed class PreflightRunnerTests
         string? IHostFacts.WebServerServiceState => W3svcState;
         InstalledService? IHostFacts.WPShieldService => Service;
         IReadOnlyList<int> IHostFacts.ListeningPorts => Listening;
+        public bool GatewayRuns { get; init; }
+        bool IHostFacts.IsGateway(int port) => GatewayRuns;
 
         public IReadOnlyList<string> PortOwners(int port) => [];
 
@@ -459,6 +523,7 @@ public sealed class PreflightRunnerTests
         public string? UnreadableReason { get; init; }
         public bool? ArrProxyEnabled { get; init; }
         public bool? ArrPreserveHostHeader { get; init; }
+        public bool? ArrRewritesRedirects { get; init; }
         public IReadOnlyList<IisSite> Sites { get; init; } = [];
     }
 }

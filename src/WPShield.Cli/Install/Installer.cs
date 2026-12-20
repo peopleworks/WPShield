@@ -123,6 +123,23 @@ internal sealed class Installer(IInstallEnvironment environment, InstallOptions 
                 () => _environment.CopyFile(_options.ConfigurationPath!, destination));
         }
 
+        // The copy brought back the .example sites of the shipped file, and the gateway refuses to start on them beside real
+        // ones. Over a site that is already in the path, an upgrade that stopped there would take it down.
+        Do("keep only the operator's sites, if there are any", () =>
+        {
+            // Reported and not thrown: the service is stopped and half the install is done, and stopping here would leave it so.
+            try
+            {
+                Say(_environment.ClearShippedSites(_options.InstallPath)
+                    ? $"emptied the placeholder sites of {SettingsFileName}: {OverlayFileName} has the real ones"
+                    : "no sites of the operator's, or no placeholders left");
+            }
+            catch (Exception exception) when (exception is CliArgumentException or InvalidOperationException)
+            {
+                Say($"WARNING: the sites of {OverlayFileName} could not be read, so the placeholders stay: {exception.Message}");
+            }
+        });
+
         Step("4. Register the service");
         var executable = Path.Combine(_options.InstallPath, ExecutableName);
 
@@ -357,11 +374,10 @@ internal sealed class Installer(IInstallEnvironment environment, InstallOptions 
         WriteOptionalIisReadGrants();
         _environment.Report("  3. Start the service and confirm it listens, before any IIS change.");
         _environment.Report("     For collection alone, this completes setup. The remaining steps are for a lab traffic path.");
-        _environment.Report("  4. Add the private loopback binding to each site.");
-        _environment.Report("  5. Add the rewrite rule, ordered BEFORE any catch-all the site already has,");
-        _environment.Report("     with its serverVariables block, and translate the header in wp-config.php.");
-        _environment.Report("     'wpshield preflight' prints all three.");
-        _environment.Report("  6. Watch the log with the sites in Monitor mode before changing anything to Block.");
+        _environment.Report("  4. To put a site behind WPShield, one at a time: wpshield setup --site <name> --dry-run, and then");
+        _environment.Report("     without --dry-run. It says what only you can change, rehearses before any visitor is sent through,");
+        _environment.Report("     and reverts if the site does not answer. 'wpshield preflight' prints the same steps by hand.");
+        _environment.Report("  5. Watch the log with the sites in Monitor mode before changing anything to Block.");
         _environment.Report(string.Empty);
         _environment.Report("Know the bypass before you enable the rule: once IIS forwards to the gateway,");
         _environment.Report("stopping this service DOES NOT bypass WPShield - it takes the site down, because");

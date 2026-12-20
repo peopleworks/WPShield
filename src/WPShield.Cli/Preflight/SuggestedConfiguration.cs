@@ -1,4 +1,5 @@
 using System.Text.Json;
+using WPShield.Cli.Enable;
 
 namespace WPShield.Cli.Preflight;
 
@@ -97,6 +98,12 @@ internal static class SuggestedConfiguration
         return JsonSerializer.Serialize(document, new JsonSerializerOptions { WriteIndented = true });
     }
 
+    /// <summary>The guard for the one site there is, or with its port to fill in when there are several.</summary>
+    private static string GuardPatternFor(IReadOnlyList<IisSite> sites) =>
+        sites is [var only] && only.Bindings.FirstOrDefault(binding => binding.IsLoopback) is { } loopback
+            ? IisSiteWriter.GuardPattern(loopback.Port)
+            : @"^127\.0\.0\.1:<its private port>$";
+
     private static int NextCandidate(PreflightOptions options, ref int index)
     {
         if (options.PrivatePorts.Count == 0)
@@ -134,13 +141,17 @@ internal static class SuggestedConfiguration
         bool anyHttps)
     {
         output.WriteLine();
-        output.WriteLine("Then, in IIS, three changes per site - IN THIS ORDER. Doing (b) before (a) returns");
+        output.WriteLine("Then 'wpshield setup --site <name>' does the IIS part for one site: it rehearses, applies, verifies");
+        output.WriteLine("and reverts. What it does, if you would rather do it by hand:");
+        output.WriteLine();
+        output.WriteLine("In IIS, three changes per site - IN THIS ORDER. Doing (b) before (a) returns");
         output.WriteLine("HTTP 500 for the whole site.");
         output.WriteLine();
 
         output.WriteLine("  (a) Allow the server variable, once per site.");
         output.WriteLine("      IIS Manager -> the site -> URL Rewrite -> View Server Variables -> Add:");
         output.WriteLine("        HTTP_X_FORWARDED_PROTO");
+        output.WriteLine("      Not in the site's web.config: IIS locks that list there, and answers 500 to every request.");
         output.WriteLine("      URL Rewrite refuses to set an HTTP_ variable that is not on this list, and the");
         output.WriteLine("      symptom is a 500 on every request.");
         output.WriteLine();
@@ -152,18 +163,20 @@ internal static class SuggestedConfiguration
         output.WriteLine("      <rule name=\"WPShield\" patternSyntax=\"ECMAScript\" stopProcessing=\"true\">");
         output.WriteLine("        <match url=\".*\" />");
         output.WriteLine("        <conditions>");
-        output.WriteLine("          <add input=\"{HTTP_X_WPSHIELD_REQUEST_ID}\" pattern=\"^$\" />");
+        output.WriteLine($"          <add input=\"{IisSiteWriter.GuardInput}\" pattern=\"{GuardPatternFor(sites)}\" negate=\"true\" />");
+        output.WriteLine($"          <add input=\"{IisSiteWriter.SchemeInput}\" pattern=\"{IisSiteWriter.SchemePattern}\" />");
         output.WriteLine("        </conditions>");
         output.WriteLine("        <serverVariables>");
-        output.WriteLine("          <set name=\"HTTP_X_FORWARDED_PROTO\" value=\"https\" />");
+        output.WriteLine("          <set name=\"HTTP_X_FORWARDED_PROTO\" value=\"{C:1}\" />");
         output.WriteLine("        </serverVariables>");
         output.WriteLine($"        <action type=\"Rewrite\" url=\"http://127.0.0.1:{options.GatewayPort}/{{R:0}}\" />");
         output.WriteLine("      </rule>");
         output.WriteLine();
-        output.WriteLine("      The condition is the loop guard. WPShield stamps that header on everything it");
-        output.WriteLine("      forwards and strips any inbound copy, so the request coming back does not match");
-        output.WriteLine("      the rule and a visitor cannot forge it to skip inspection. Both halves are");
-        output.WriteLine("      load-bearing. The value \"https\" is right when the public binding is HTTPS only.");
+        output.WriteLine("      The first condition is the loop guard: what arrives on the site's private address is");
+        output.WriteLine("      what WPShield sent, so it goes to the site. Its port is the one in Destination. Never");
+        output.WriteLine("      decide it by a header: IIS reads this rule before WPShield sees the request, so any");
+        output.WriteLine("      visitor could write that header and skip inspection. The second condition takes the");
+        output.WriteLine("      scheme the visitor used, http or https, and it must stay last.");
         output.WriteLine();
 
         if (anyHttps)
@@ -182,7 +195,11 @@ internal static class SuggestedConfiguration
             output.WriteLine();
         }
 
-        output.WriteLine("  Each site also needs a private loopback binding on its destination port.");
+        output.WriteLine("  Each site also needs a private loopback binding on its destination port, 127.0.0.1 only.");
+        output.WriteLine();
+        output.WriteLine("  Server-wide, once, in ARR's Server Proxy Settings: Enable proxy ON, Preserve client Host header ON");
+        output.WriteLine("  and Reverse rewrite host in response headers OFF. Left on, it turns every redirect, such as the one from");
+        output.WriteLine("  http to https, back to the address the visitor used, for ever. They affect every ARR proxy here: see PRE-017.");
         output.WriteLine();
         output.WriteLine("  KNOW THE ROLLBACK BEFORE YOU ENABLE THE RULE. Once IIS forwards to the gateway,");
         output.WriteLine("  stopping the service does NOT bypass WPShield - it takes the site down, because IIS");

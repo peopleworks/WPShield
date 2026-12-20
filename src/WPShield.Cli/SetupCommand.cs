@@ -34,7 +34,9 @@ internal static class SetupCommand
         THE FIVE STEPS, in order, and it refuses to skip one:
           1. preflight            is this host able to run WPShield
           2. gateway installed    is the service there and answering
-          3. site configuration   does the gateway know this site      (writes it if not)
+          3. site configuration   does the gateway know this site      (writes it if not, trusts
+                                  IIS on this server, leaves collect-only mode, and restarts
+                                  the WPShield service to read it)
           4. wp-config.php        has WordPress been told the scheme   (NEVER written for you)
           5. in the traffic path  'enable', verified, reverted if the site stops answering
 
@@ -94,6 +96,7 @@ internal static class SetupCommand
             }).Run(),
             InstallationReport.Gather,
             site => RunEnable(site, options, output),
+            GatewayRestart.Run,
             output).Run();
     }
 

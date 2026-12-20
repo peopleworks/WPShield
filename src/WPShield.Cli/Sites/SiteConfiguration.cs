@@ -17,6 +17,31 @@ internal sealed record SiteEntry
     public string Destination => FormattableString.Invariant($"http://127.0.0.1:{DestinationPort}");
 }
 
+/// <summary>What a save changed besides the site table, for the caller to say: none of it was typed.</summary>
+/// <param name="EmptiedShippedSites">The placeholder sites of the shipped file were removed.</param>
+/// <param name="TrustsLocalProxy"><c>Gateway:TrustedProxies</c> was not set and now holds 127.0.0.1.</param>
+/// <param name="LeftCollectorOnly"><c>Evidence:CollectorOnly</c> was on, which ignores every site, and is now off.</param>
+internal sealed record SiteSaveResult(bool EmptiedShippedSites, bool TrustsLocalProxy, bool LeftCollectorOnly)
+{
+    public IEnumerable<string> Describe()
+    {
+        if (TrustsLocalProxy)
+        {
+            yield return "set Gateway:TrustedProxies to 127.0.0.1, which is IIS on this server: it tells WPShield each visitor's address and scheme";
+        }
+
+        if (LeftCollectorOnly)
+        {
+            yield return "turned off Evidence:CollectorOnly, which ignores every site; evidence is still collected";
+        }
+
+        if (EmptiedShippedSites)
+        {
+            yield return "emptied the Sites array of the shipped file: the gateway refuses to start on its .example placeholders beside real hosts";
+        }
+    }
+}
+
 /// <summary>
 /// Reads and writes the gateway's site table, so that no operator ever hand-authors JSON again.
 /// </summary>
@@ -91,19 +116,27 @@ internal sealed class SiteConfiguration
         }
     }
 
+    /// <summary>Whether the gateway would serve the sites in the file: it trusts IIS on this server and does not only collect.</summary>
+    public bool ServesSites() =>
+        Enable.GatewayFacts.ReadFrom(_directory) is { TrustsLocalProxy: true, CollectorOnly: false };
+
     /// <summary>
     /// Writes the whole table into the overlay and neutralises the shipped placeholder sites.
     /// </summary>
-    /// <returns>True when the shipped file was changed, so the caller can report it.</returns>
-    public bool Save(IReadOnlyList<SiteEntry> sites)
+    /// <remarks>
+    /// A site is only served when the gateway is not collecting only, and it is only served well when the gateway believes IIS
+    /// about the visitor. Both are set here, with the site, because each one missing looks like a broken site much later. A
+    /// <c>TrustedProxies</c> somebody wrote is theirs and stays.
+    /// </remarks>
+    public SiteSaveResult Save(IReadOnlyList<SiteEntry> sites)
     {
         ArgumentNullException.ThrowIfNull(sites);
 
-        WriteOverlay(sites);
-        return NeutraliseShippedSites();
+        var (trusts, left) = WriteOverlay(sites);
+        return new SiteSaveResult(NeutraliseShippedSites(), trusts, left);
     }
 
-    private void WriteOverlay(IReadOnlyList<SiteEntry> sites)
+    private (bool TrustsLocalProxy, bool LeftCollectorOnly) WriteOverlay(IReadOnlyList<SiteEntry> sites)
     {
         // Preserve anything else the operator put in the overlay - a Logging override, a rate limit
         // rule. Only the Sites array is ours to own.
@@ -120,14 +153,40 @@ internal sealed class SiteConfiguration
         }
 
         root["Sites"] = new JsonArray([.. sites.Select(ToJson)]);
+
+        var trusts = false;
+        var left = false;
+
+        if (sites.Count > 0)
+        {
+            if (root["Gateway"] is null)
+            {
+                root["Gateway"] = new JsonObject();
+            }
+
+            if (root["Gateway"] is JsonObject gateway && gateway["TrustedProxies"] is null)
+            {
+                gateway["TrustedProxies"] = new JsonArray(JsonValue.Create(Enable.GatewayFacts.LocalProxy));
+                trusts = true;
+            }
+
+            if (root["Evidence"] is JsonObject evidence && evidence["CollectorOnly"] is JsonValue only &&
+                only.TryGetValue<bool>(out var collects) && collects)
+            {
+                evidence["CollectorOnly"] = false;
+                left = true;
+            }
+        }
+
         Write(OverlayPath, root);
+        return (trusts, left);
     }
 
     /// <summary>
     /// Empties <c>Sites</c> in the installed <c>appsettings.json</c> so the overlay is the only source
     /// of the site table. See the remarks on this type for why this is necessary rather than tidy.
     /// </summary>
-    private bool NeutraliseShippedSites()
+    internal bool NeutraliseShippedSites()
     {
         if (!File.Exists(ShippedPath))
         {

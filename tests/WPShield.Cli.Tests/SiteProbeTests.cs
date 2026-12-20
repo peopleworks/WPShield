@@ -69,4 +69,75 @@ public sealed class SiteProbeTests
         Assert.Contains("after 1 request(s)", SiteProbe.Classify(200, hop: 0, Url)!.Detail);
         Assert.Contains("after 3 request(s)", SiteProbe.Classify(200, hop: 2, Url)!.Detail);
     }
+
+    // =============================================================================================
+    //  Through WPShield, or only working.
+    // =============================================================================================
+
+    private sealed class Answers(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
+    {
+        protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken) => answer(request);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(answer(request));
+    }
+
+    private static SiteProbe Probe(Func<HttpRequestMessage, HttpResponseMessage> answer) => new(() => new Answers(answer));
+
+    private static HttpResponseMessage Answer(int status, bool stamped, string? location = null)
+    {
+        var response = new HttpResponseMessage((System.Net.HttpStatusCode)status);
+        if (stamped) response.Headers.Add(SiteProbe.StampHeader, "a-request");
+        if (location is not null) response.Headers.Location = new Uri(location, UriKind.RelativeOrAbsolute);
+        return response;
+    }
+
+    private static bool IsForged(HttpRequestMessage request) => request.Headers.Contains(SiteProbe.StampHeader);
+
+    /// <summary>The bypass itself: a rule that believes a header lets anyone who sends it straight to the site.</summary>
+    [Fact]
+    public void A_forged_header_that_skips_WPShield_is_a_failure()
+    {
+        var health = Probe(request => Answer(200, stamped: !IsForged(request))).CheckInPath(Url);
+
+        Assert.False(health.Healthy);
+        Assert.Contains("forged", health.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>The site works and nothing is inspected, which is what success used to look like.</summary>
+    [Fact]
+    public void An_answer_that_did_not_come_through_WPShield_is_a_failure()
+    {
+        var health = Probe(_ => Answer(200, stamped: false)).CheckInPath(Url);
+
+        Assert.False(health.Healthy);
+        Assert.Contains("did not come through WPShield", health.Detail, StringComparison.Ordinal);
+        Assert.True(Probe(_ => Answer(200, stamped: false)).Check(Url).Healthy);
+    }
+
+    [Fact]
+    public void Through_WPShield_with_the_forged_one_refused_by_it_is_healthy() =>
+        Assert.True(Probe(request => Answer(IsForged(request) ? 508 : 200, stamped: true)).CheckInPath(Url).Healthy);
+
+    [Theory]
+    [InlineData(200, true, null, true, "")]
+    [InlineData(404, true, null, true, "")]
+    [InlineData(302, true, "/welcome/", true, "")]
+    [InlineData(301, true, "https://www.example.test/", true, "")]
+    [InlineData(301, true, "https://example.test/", false, "ERR_TOO_MANY_REDIRECTS")]
+    [InlineData(301, true, "/", false, "ERR_TOO_MANY_REDIRECTS")]
+    [InlineData(421, true, null, false, "restart the WPShield service")]
+    [InlineData(502, true, null, false, "private port")]
+    [InlineData(200, false, null, false, "Another program")]
+    public void The_rehearsal_says_what_the_running_gateway_would_do(int status, bool stamped, string? location, bool healthy, string says)
+    {
+        HttpRequestMessage? asked = null;
+        var health = Probe(request => { asked = request; return Answer(status, stamped, location); }).CheckGateway(10000, "example.test", "https");
+
+        Assert.Equal(healthy, health.Healthy);
+        Assert.Contains(says, health.Detail, StringComparison.Ordinal);
+        Assert.Equal("http://127.0.0.1:10000/", asked!.RequestUri!.ToString());
+        Assert.Equal("example.test", asked.Headers.Host);
+        Assert.Equal("https", asked.Headers.GetValues("X-Forwarded-Proto").Single());
+    }
 }

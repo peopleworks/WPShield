@@ -133,6 +133,9 @@ La regla de reescritura debe omitir las solicitudes que WPShield ya inspeccionó
 solicitud que WPShield devuelve a IIS vuelve a coincidir con la regla. El marcador natural es el
 encabezado de correlación que WPShield estampa en cada solicitud reenviada.
 
+> **Reemplazado por la [enmienda 1](#enmienda-1-la-guarda-de-bucle-mira-la-conexión).** El título acierta, y la regla de
+> abajo no lo cumplía.
+
 Esto solo es seguro porque WPShield elimina cualquier `X-WPShield-Request-ID` suministrado por el
 cliente antes de reenviar. Sin esa garantía, cualquier visitante podría añadir el encabezado y
 saltarse la inspección por completo. La eliminación de encabezados en `WPShieldTransformer` es, por
@@ -197,3 +200,24 @@ estable con tráfico real durante un período sostenido, la medición demuestra 
 un costo real y no teórico, y la automatización de certificados en Windows está resuelta y probada,
 incluida la renovación. Hasta entonces, la reversibilidad de la Opción A vale más que la latencia que
 cuesta.
+
+## Enmienda 1: la guarda de bucle mira la conexión
+
+**Cualquier visitante podía saltarse la regla de arriba.** Dejaba pasar toda petición que trajera `X-WPShield-Request-ID`, con
+el argumento de que el gateway elimina esa cabecera. Pero IIS evalúa la regla en el enlace público, antes de que el gateway
+vea nada: lo que leía era la cabecera del propio visitante. Probado en Windows Server 2022 y 2025 con URL Rewrite 2.1 y ARR
+3.0.
+
+- **La guarda es `{LOCAL_ADDR}:{SERVER_PORT}`**, la dirección y el puerto a los que llegó la conexión, comparados con los
+  privados del sitio. En los mismos servidores, una cabecera `Host` que nombra el puerto privado no cambia ninguno de los dos.
+- **La cabecera pasa a ser un fusible.** El gateway rechaza con 508 `loop_detected`, en todos los modos, toda petición que
+  llegue con su propia cabecera: o IIS devolvió una petición ya inspeccionada, o alguien la falsificó. Una guarda equivocada
+  cuesta una petición rechazada y no un bucle sin fin.
+- **El esquema también viene de la conexión**, de `{CACHE_URL}`, y ya no es un `https` fijo: a un sitio con enlace http se le
+  decía que todos usaban https.
+- **`reverseRewriteHostInResponseHeaders` debe estar desactivado.** ARR pone el esquema y el nombre del propio visitante en
+  lugar de la dirección a la que el sitio lo manda: la que va a https vuelve a http, y la que va a otro nombre nunca sale. Con `preserveHostHeader` activo, las aplicaciones ya redirigen al nombre
+  que usó el visitante, que es para lo que existe ese ajuste.
+
+`.github/scripts/gateway-in-path.ps1` monta esta ruta en un servidor desechable con un IIS real, e intenta esquivarla, en cada
+pull request.

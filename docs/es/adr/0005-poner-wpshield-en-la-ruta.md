@@ -188,3 +188,22 @@ herramienta comprueba, y una marcha atrás automática.** Ese es el tamaño hone
 Revísela si la reversión automática alguna vez no logra restaurar un sitio. Todo el caso de este
 verbo descansa en que la reversión sea más rápida y más fiable que una persona; si eso resultara no
 ser cierto, la Opción A era la correcta y las instrucciones impresas son hasta donde esto debe llegar.
+
+## Enmienda 1: ensayar primero, y comprobar que quien responde es WPShield
+
+Antes de usarlo en un sitio real, el verbo se ejecutó contra un IIS real. Eso cambió cuatro cosas.
+
+- **Un ensayo antes de la regla.** Se le pide el sitio al gateway en marcha por su puerto privado, como lo pedirá IIS. Un
+  gateway que no ha leído su configuración, un puerto privado cerrado o un sitio que no se entera del esquema se descubren
+  mientras todos los visitantes siguen entrando directo a IIS.
+- **«El sitio funciona» no es la pregunta.** Funciona igual de bien cuando no se inspecciona nada. La verificación exige la
+  cabecera de WPShield en la respuesta, prueba con una falsificada y pide todas las direcciones públicas, http y el nombre
+  `www` incluidos. También las pide antes del cambio, para no culpar ni revertir a un sitio que ya fallaba.
+- **La variable de servidor permitida va en `applicationHost.config`, en la ubicación del propio sitio.** En `web.config`,
+  donde el verbo la escribía al principio, la sección está bloqueada y el sitio entero responde 500. Sigue siendo un ajuste de
+  un solo sitio, y sigue siendo reversible; quien escribe recibe un nombre de sitio y no alcanza ninguna otra ubicación.
+- **La reversión quita solo lo que añadió esa ejecución.** Una variable que alguien había permitido sigue permitida, y una
+  regla que ya existía se apaga, no se borra.
+
+`setup` además reinicia el servicio WPShield, y ningún otro, después de escribir un sitio: hasta entonces el gateway le
+responde 421.

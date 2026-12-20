@@ -58,7 +58,7 @@ producción.
 | `PRE-006` | ¿Está instalado ARR? URL Rewrite reescribe una URL pero no puede reenviar la petición a otro proceso. |
 | `PRE-007` | **¿Está habilitado el proxy de ARR a nivel de servidor?** La trampa del 404 silencioso. |
 | `PRE-008` | **¿Preserva ARR la cabecera `Host` del cliente?** La trampa del 421 en todo el sitio. |
-| `PRE-009` | ¿Está libre el puerto de loopback del gateway? |
+| `PRE-009` | ¿Está libre el puerto de loopback del gateway, o lo tiene el propio WPShield? |
 | `PRE-010` | ¿Están libres los puertos privados candidatos, o ya son un enlace de IIS? |
 | `PRE-011` | ¿Quién tiene los puertos 80 y 443? WPShield nunca ocupa un puerto público. |
 | `PRE-012` | Inventario de sitios: enlaces, ruta física, estado, si parece WordPress. |
@@ -70,6 +70,8 @@ producción.
 | `PRE-018` | Reglas atrapa-todo antes de las cuales debe ir la de WPShield. |
 | `PRE-019` | **¿Alguna parte de WPShield quedaría dentro de un directorio que IIS sirve?** |
 | `PRE-020` | **¿Puede la cuenta del servicio leer el registro de Seguridad?** Pertenencia a Event Log Readers, para el recolector de evidencia. |
+| `PRE-021` | **Una regla de WPShield que cualquier visitante puede esquivar**, porque se fía de una cabecera. `wpshield enable` la reemplaza. |
+| `PRE-022` | **¿Reescribe ARR las redirecciones?** Una de http a https, o de `www` al nombre sin él, daría vueltas sin fin. |
 
 `PRE-016` es bloqueante y no advertencia. `C:\ProgramData` es el sitio convencional para un directorio
 de registros y su ACL por omisión concede lectura a `BUILTIN\Users` — así que un registro de WPShield
@@ -207,17 +209,20 @@ una degradación sutil.
 <rule name="WPShield" stopProcessing="true">
   <match url=".*" />
   <conditions>
-    <add input="{HTTP_X_WPSHIELD_REQUEST_ID}" pattern="^$" />
+    <add input="{LOCAL_ADDR}:{SERVER_PORT}" pattern="^127\.0\.0\.1:8081$" negate="true" />
+    <add input="{CACHE_URL}" pattern="^(https?)?" />
   </conditions>
+  <serverVariables>
+    <set name="HTTP_X_FORWARDED_PROTO" value="{C:1}" />
+  </serverVariables>
   <action type="Rewrite" url="http://127.0.0.1:10000/{R:0}" />
 </rule>
 ```
 
-La condición es la guarda de bucle, y **sus dos mitades son estructurales.** WPShield estampa
-`X-WPShield-Request-ID` en todo lo que reenvía, así que la petición que vuelve del gateway no vuelve a
-coincidir con la regla. Y WPShield *elimina* cualquier copia entrante de esa cabecera, así que un
-visitante no puede añadirla y saltarse la inspección entera. Quite la eliminación y la guarda de bucle
-se convierte en un bypass de autenticación.
+La primera condición es la guarda de bucle: lo que llega a la dirección privada del sitio viene de WPShield. Mira la conexión y
+nunca una cabecera, porque IIS evalúa la regla antes de que WPShield vea la petición y un visitante puede escribir cualquier
+cabecera. `PRE-021` nombra una regla creada con las instrucciones anteriores, que sí miraba una. `wpshield setup --site
+<nombre>` hace todo esto para un sitio. [Despliegue](despliegue.md#6-poner-un-sitio-detrás-de-wpshield)
 
 ## El informe
 

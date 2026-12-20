@@ -1,4 +1,3 @@
-using System.ServiceProcess;
 using WPShield.Cli.Sites;
 
 namespace WPShield.Cli;
@@ -141,7 +140,7 @@ internal static class SiteCommand
             sites.Add(entry);
         }
 
-        var shippedChanged = configuration.Save(sites);
+        var saved = configuration.Save(sites);
 
         output.WriteLine();
         output.WriteLine($"  {(replacing ? "Updated" : "Added")}    {entry.Id}");
@@ -151,11 +150,9 @@ internal static class SiteCommand
         output.WriteLine();
         output.WriteLine($"  wrote      {configuration.OverlayPath}");
 
-        if (shippedChanged)
+        foreach (var line in saved.Describe())
         {
-            output.WriteLine($"  emptied    the Sites array in {configuration.ShippedPath}");
-            output.WriteLine("             (the shipped .example placeholders would otherwise stay live and the");
-            output.WriteLine("              gateway refuses to start on real hosts mixed with placeholders)");
+            output.WriteLine($"  also       {line}");
         }
 
         Restart(arguments, output);
@@ -269,36 +266,17 @@ internal static class SiteCommand
             return;
         }
 
-        try
+        var restart = GatewayRestart.Run();
+        output.WriteLine(restart.Outcome switch
         {
-            using var service = new ServiceController(Install.Installer.ServiceName);
-            var state = service.Status;
-
-            if (state is ServiceControllerStatus.Stopped)
-            {
-                output.WriteLine("  The service is stopped, so nothing needed restarting. Start it when ready.");
-                output.WriteLine();
-                return;
-            }
-
-            service.Stop();
-            service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30));
-            service.Start();
-            service.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30));
-
-            output.WriteLine("  Restarted the gateway. The new site table is live.");
-            output.WriteLine("  Confirm it with: wpshield status");
-        }
-        catch (InvalidOperationException)
-        {
-            output.WriteLine("  No installed WPShield service was found, so nothing was restarted.");
-            output.WriteLine("  The configuration is saved and will be read the next time the gateway starts.");
-        }
-        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or System.ServiceProcess.TimeoutException)
-        {
-            output.WriteLine($"  The service could not be restarted: {exception.Message}");
-            output.WriteLine($"  The configuration IS saved. Restart it yourself: sc stop {Install.Installer.ServiceName} && sc start {Install.Installer.ServiceName}");
-        }
+            RestartOutcome.Restarted => "  Restarted the gateway. The new site table is live." + Environment.NewLine +
+                                        "  Confirm it with: wpshield status",
+            RestartOutcome.NotRunning => "  The service is stopped, so nothing needed restarting. Start it when ready.",
+            RestartOutcome.NotInstalled => "  No installed WPShield service was found, so nothing was restarted." + Environment.NewLine +
+                                           "  The configuration is saved and will be read the next time the gateway starts.",
+            _ => $"  The service could not be restarted: {restart.Problem}" + Environment.NewLine +
+                 $"  The configuration IS saved. Restart it yourself: sc stop {Install.Installer.ServiceName} && sc start {Install.Installer.ServiceName}"
+        });
 
         output.WriteLine();
     }

@@ -171,8 +171,8 @@ internal sealed class PreflightRunner(IHostFacts host, IIisFacts iis, PreflightO
     }
 
     /// <summary>
-    /// The two settings this whole check exists for. Both default to the value that breaks, both
-    /// live in a server-level section with no per-site override, and both fail on the live site at
+    /// The settings this whole check exists for. All default to the value that breaks, all
+    /// live in a server-level section with no per-site override, and all fail on the live site at
     /// the moment the rewrite rule is enabled.
     /// </summary>
     private void CheckArrSwitches(PreflightReport report)
@@ -223,6 +223,21 @@ internal sealed class PreflightRunner(IHostFacts host, IIisFacts iis, PreflightO
                     PreflightReport.Fields(("preserveHostHeader", false)));
                 break;
         }
+
+        if (_iis.ArrRewritesRedirects is false)
+        {
+            report.Add("PRE-022", PreflightStatus.Pass, "ARR leaves the address of a redirect as the site wrote it",
+                data: PreflightReport.Fields(("rewritesRedirects", false)));
+        }
+        else if (_iis.ArrRewritesRedirects is true)
+        {
+            report.Add(
+                "PRE-022", PreflightStatus.Blocker, "ARR rewrites every redirect to the address the visitor used",
+                "A site that sends a visitor from http to https, from www to the plain name, or to another site to sign in, would send them back to where they were. The browser goes round until it says ERR_TOO_MANY_REDIRECTS.",
+                "Turn off Reverse rewrite host in response headers, in the same Server Proxy Settings page as PRE-008. It is a SERVER-LEVEL setting too. With Preserve client Host header on, " +
+                "applications already redirect to the name the visitor used, so re-test the ones PRE-017 names.",
+                PreflightReport.Fields(("rewritesRedirects", true)));
+        }
     }
 
     // =============================================================================================
@@ -238,6 +253,12 @@ internal sealed class PreflightRunner(IHostFacts host, IIisFacts iis, PreflightO
             report.Add(
                 "PRE-009", PreflightStatus.Pass, $"Gateway port {_options.GatewayPort} is free",
                 data: PreflightReport.Fields(("gatewayPort", _options.GatewayPort), ("free", true)));
+        }
+        else if (_host.IsGateway(_options.GatewayPort))
+        {
+            report.Add(
+                "PRE-009", PreflightStatus.Pass, $"The WPShield gateway is running on port {_options.GatewayPort}",
+                data: PreflightReport.Fields(("gatewayPort", _options.GatewayPort), ("free", false), ("wpshield", true)));
         }
         else
         {
@@ -363,6 +384,22 @@ internal sealed class PreflightRunner(IHostFacts host, IIisFacts iis, PreflightO
                     : $"{site.Name} has {site.RewriteRules.Count} existing rewrite rule(s)",
                 $"rules: {string.Join(", ", names)}. The WPShield rule must be ordered so these still behave as intended.",
                 data: PreflightReport.Fields(("site", site.Name), ("rules", names)));
+
+            // The rule WPShield itself used to print. IIS evaluates it before the gateway sees the request, so the header it
+            // trusts is whatever the visitor sent.
+            if (site.RewriteRules.Any(rule =>
+                    rule.Name.Contains("WPShield", StringComparison.OrdinalIgnoreCase) &&
+                    rule.Conditions.Any(input => input.Contains("X_WPSHIELD_REQUEST_ID", StringComparison.OrdinalIgnoreCase))))
+            {
+                report.Add(
+                    $"PRE-021.{site.Name}",
+                    PreflightStatus.Warn,
+                    $"The WPShield rule on {site.Name} can be skipped by any visitor",
+                    "It lets through every request that carries the X-WPShield-Request-ID header, and a visitor can send that " +
+                    "header. The rule has to decide by the connection instead.",
+                    $"Replace it: wpshield enable --site \"{site.Name}\"",
+                    data: PreflightReport.Fields(("site", site.Name)));
+            }
 
             foreach (var rule in site.RewriteRules)
             {
