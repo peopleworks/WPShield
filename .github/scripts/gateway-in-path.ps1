@@ -35,7 +35,7 @@ function Show($Answer) { "status $($Answer.Status), through WPShield $($Answer.S
 function Run-Shield { $ErrorActionPreference = 'Continue'; $script:said = (& $wpshield @args 2>&1 | Out-String); $script:code = $LASTEXITCODE; Write-Host $script:said }
 
 Write-Host '--- IIS with URL Rewrite and ARR'
-Install-WindowsFeature Web-Server, Web-Asp-Net45, Web-Http-Logging -IncludeManagementTools | Out-Null
+Install-WindowsFeature Web-Server, Web-Asp-Net45, Web-Http-Logging, Web-IP-Security -IncludeManagementTools | Out-Null
 $modules = @(
     @{ Name = 'rewrite.msi'; Url = 'https://download.microsoft.com/download/1/2/8/128E2E22-C1B9-44A4-BE2A-5859ED1D4592/rewrite_amd64_en-US.msi'; Hash = '37342FF2F585F263F34F48E9DE59EB1051D61015A8E967DBDE4075716230A32A' }
     @{ Name = 'arr.msi'; Url = 'https://download.microsoft.com/download/E/9/8/E9849D6A-020E-47E4-9FD0-A023E99B54EB/requestRouter_amd64.msi'; Hash = 'FB61FDB7101795A34D5129CB37EEE43AB675C7ED76BA3A3B23B039D8C90C2A4B' }
@@ -221,6 +221,39 @@ $posted = Ask 'https://lab.example/post' @('-F', "file=@$upload;filename=photo.b
 Check 'a 3 MB upload arrives' ($posted.Status -eq '200' -and [int]$posted.Saw.bytes -gt 3000000) (Show $posted)
 $allowed = (& $appcmd list config neighbour -section:system.webServer/rewrite/allowedServerVariables) -join ' '
 Check 'the variable is allowed for this site only' ($allowed -notmatch 'FORWARDED_PROTO') $allowed
+
+Write-Host '--- FACTS: an IP restriction on a folder, with WPShield in front and without it'
+New-Item -ItemType Directory -Force "$root\wp-admin" | Out-Null; Copy-Item "$root\index.aspx" "$root\wp-admin\index.aspx"
+$stranger = '--resolve', 'lab.example:443:127.0.0.1', '--interface', '127.0.0.2'
+function Restrict([string]$Unlisted, [string]$Proxy, [string[]]$Listed, [string]$As) {
+    & $appcmd clear config 'lab/wp-admin' -section:system.webServer/security/ipSecurity /commit:apphost | Out-Null
+    $more = @($Listed | ForEach-Object { "/+[ipAddress='$_',allowed='$As']" })
+    & $appcmd set config 'lab/wp-admin' -section:system.webServer/security/ipSecurity "/allowUnlisted:$Unlisted" "/enableProxyMode:$Proxy" @more /commit:apphost | Out-Host
+    Start-Sleep 3
+}
+function Facts([string]$When) {
+    foreach ($path in '/wp-admin/', '/wp-admin/index.aspx', '/wp-admin/none.php') {
+        $row = foreach ($who in @{ N = 'owner'; A = @() }, @{ N = 'stranger'; A = $stranger }, @{ N = 'stranger+forged owner'; A = $stranger + @('-H', "X-Forwarded-For: $address") },
+            @{ N = 'stranger+forged loopback'; A = $stranger + @('-H', 'X-Forwarded-For: 127.0.0.1') }, @{ N = 'owner+forged stranger'; A = @('-H', 'X-Forwarded-For: 127.0.0.2') }) {
+            $answer = Ask "https://lab.example$path" $who.A
+            "$($who.N)=$($answer.Status)$(if ($answer.Stamped) { 'w' }) c=$($answer.Saw.client)"
+        }
+        Write-Host "fact: $When $path : $($row -join ' | ')"
+    }
+}
+foreach ($inPath in $true, $false) {
+    if (-not $inPath) { Run-Shield disable --site lab; Start-Sleep 3 }
+    $where = if ($inPath) { 'BEHIND' } else { 'DIRECT' }
+    foreach ($proxy in 'false', 'true') {
+        Restrict 'false' $proxy @($address) 'true'; Facts "$where allow=owner proxyMode=$proxy"
+        Restrict 'false' $proxy @($address, '127.0.0.1') 'true'; Facts "$where allow=owner,loopback proxyMode=$proxy"
+        Restrict 'true' $proxy @('127.0.0.2') 'false'; Facts "$where deny=stranger proxyMode=$proxy"
+    }
+}
+& $appcmd clear config 'lab/wp-admin' -section:system.webServer/security/ipSecurity /commit:apphost | Out-Null
+Get-ChildItem C:\inetpub\logs\LogFiles -Recurse -Filter *.log | Get-Content | Select-String '/wp-admin' | Select-Object -Last 400 | ForEach-Object { ($_.Line -split ' ')[4, 6, 8, 11, 12, 13] -join ' ' } | Group-Object | ForEach-Object { "log: $($_.Count) $($_.Name)" } | Out-Host
+Run-Shield enable --site lab
+exit 1
 
 Write-Host '--- Out, and in again'
 Run-Shield disable --site lab
