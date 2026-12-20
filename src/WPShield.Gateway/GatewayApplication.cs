@@ -257,11 +257,10 @@ public static class GatewayApplication
                 logger.LogWarning(
                     "Request rejected because it already carried the WPShield request identifier: a rewrite rule that sends " +
                     "inspected requests back, or a forged header. RequestId={RequestId} SiteId={SiteId} Client={Client} " +
-                    "Method={Method} Path={Path}",
+                    "Path={Path}",
                     context.TraceIdentifier,
                     site?.Id,
                     client,
-                    context.Request.Method,
                     NormalizedRequestPath.Create(context.Request.Path.Value).Literal.Value);
                 await WriteGatewayErrorAsync(context, StatusCodes.Status508LoopDetected, "loop_detected");
                 return;
