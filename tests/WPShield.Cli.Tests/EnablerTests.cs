@@ -448,6 +448,24 @@ public sealed class EnablerTests : IDisposable
         Assert.Empty(LastWriter.Calls);
     }
 
+    /// <summary>The rehearsal asks for the front page, so it would pass, and the panel would be closed to its owner.</summary>
+    [Theory]
+    [InlineData(false, "Allow 127.0.0.1 there too")]
+    [InlineData(true, "Turn the limit off for this site")]
+    public void With_an_address_rule_that_WPShield_would_turn_on_everybody_it_refuses(bool limits, string remedy)
+    {
+        IisAddressRule rule = limits
+            ? new(SiteName, true, [], true)
+            : new(SiteName + "/wp-admin", false, [new IisAddressEntry("198.51.100.7", "255.255.255.255", true)], false);
+        IisSite site = Site(new IisBinding("https", $"*:443:{PublicHost}"), new IisBinding("http", "127.0.0.1:8081:")) with { AddressRules = [rule] };
+
+        var failure = Assert.Throws<CliArgumentException>(() => Run(iis: Iis(sites: [site])));
+
+        Assert.Contains(rule.Location, failure.Message, StringComparison.Ordinal);
+        Assert.Contains(remedy, failure.Message, StringComparison.Ordinal);
+        Assert.Empty(LastWriter.Calls);
+    }
+
     /// <summary>
     /// A rule that breaks the site breaks the rehearsal too, so it is switched off first: the site is back at once, and the new
     /// rule is tried as on any other site.

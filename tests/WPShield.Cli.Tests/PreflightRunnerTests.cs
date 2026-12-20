@@ -92,6 +92,94 @@ public sealed class PreflightRunnerTests
             candidate => candidate.Id.StartsWith("PRE-021", StringComparison.Ordinal));
     }
 
+    /// <summary>The question is what else a server-wide setting touches, so naming one site must not hide the others.</summary>
+    [Fact]
+    public void TheOtherProxies_AreNamed_WhicheverSiteWasAskedAbout()
+    {
+        IisRewriteRule Proxy(string name) => new(name, "(.*)", "Rewrite", "http://127.0.0.1:5000/{R:1}", true);
+        FakeIis iis = new()
+        {
+            Readable = true,
+            ArrProxyEnabled = true,
+            ArrPreserveHostHeader = true,
+            Sites = [Site("shop", rules: [Proxy("WPShield")]), Site("app", rules: [Proxy("to the app")])],
+            OtherProxyRules = ["every site/farm"]
+        };
+
+        var check = Find(Run(iis: iis, options: new PreflightOptions { SiteNames = ["shop"] }), "PRE-017");
+
+        Assert.Equal(PreflightStatus.Warn, check.Status);
+        Assert.Contains("app/to the app, every site/farm", check.Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain("shop/WPShield", check.Detail, StringComparison.Ordinal);
+
+        Assert.Equal(PreflightStatus.Info, Find(Run(iis: Iis(sites: [Site("shop")])), "PRE-017").Status);
+    }
+
+    /// <summary>
+    /// Everything WPShield forwards reaches the site from 127.0.0.1, so a folder open to one address is closed to it as well.
+    /// </summary>
+    [Fact]
+    public void AFolderOpenToSomeAddresses_IsABlockerForTheSiteAskedAbout_WithTheLineToPaste()
+    {
+        IisSite[] sites = [Site("shop's") with { AddressRules = [new IisAddressRule("shop's/wp-admin", false, [new IisAddressEntry("198.51.100.7", "255.255.255.255", true)], false)] }];
+
+        var check = Find(Run(iis: Iis(sites: sites), options: new PreflightOptions { SiteNames = ["shop's"] }), "PRE-023.shop's");
+
+        Assert.Equal(PreflightStatus.Blocker, check.Status);
+        Assert.Contains("shop's/wp-admin", check.Title, StringComparison.Ordinal);
+        Assert.Contains("set config 'shop''s/wp-admin' -section:system.webServer/security/ipSecurity \"/+[ipAddress='127.0.0.1',allowed='true']\" /commit:apphost", check.Remedy, StringComparison.Ordinal);
+        Assert.DoesNotContain("198.51.100.7", check.Detail + check.Remedy, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AddressRules_AreOnlyAWarning_WhenNoSiteWasNamed()
+    {
+        var host = new FakeHost();
+        host.Files.Add(@"C:\sites\one\wp-config.php");
+        IisSite site = Site("shop", rules: [new IisRewriteRule("only me", ".*", "CustomResponse", "", true) { Conditions = ["{REMOTE_ADDR}"] }]) with
+        {
+            AddressRules = [new IisAddressRule("shop", false, [new IisAddressEntry("198.51.100.7", "", true)], true)]
+        };
+
+        var report = Run(host, Iis(sites: [site]));
+
+        foreach (var id in new[] { "PRE-023.shop", "PRE-024.shop", "PRE-025.shop" })
+        {
+            Assert.Equal(PreflightStatus.Warn, Find(report, id).Status);
+        }
+
+        // A site that is not WordPress, and that nobody asked about, is not going behind WPShield.
+        Assert.DoesNotContain(Run(iis: Iis(sites: [site])).Checks, check => check.Id.EndsWith(".shop", StringComparison.Ordinal) && check.Id.StartsWith("PRE-02", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The rows were measured on a real IIS, the one about 127.0.0.2 included: IIS takes every 127.x.x.x for one address.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "", false)]
+    [InlineData(true, "-198.51.100.7", false)]
+    [InlineData(true, "-127.0.0.2", true)]
+    [InlineData(false, "", false)]
+    [InlineData(false, "-198.51.100.7", false)]
+    [InlineData(false, "+198.51.100.7", true)]
+    [InlineData(false, "+198.51.100.7 +127.0.0.1", false)]
+    [InlineData(false, "+198.51.100.7 -127.0.0.1", true)]
+    [InlineData(false, "-127.0.0.1 +198.51.100.7 +127.0.0.1", true)]
+    [InlineData(false, "+2001:db8::7", true)]
+    [InlineData(false, "+198.51.100.0/255.255.255.0", true)]
+    [InlineData(false, "+0.0.0.0/0.0.0.0", false)]
+    public void ClosedToWPShield_IsWhatLetsSomebodyInButNot127001(bool allowUnlisted, string entries, bool closed)
+    {
+        IisAddressEntry[] list =
+        [
+            .. entries.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(entry =>
+                new IisAddressEntry(entry[1..].Split('/')[0], entry.Contains('/') ? entry.Split('/')[1] : "255.255.255.255", entry[0] == '+'))
+        ];
+        IisSite site = Site("shop") with { AddressRules = [new IisAddressRule("shop/wp-admin", allowUnlisted, list, false)] };
+
+        Assert.Equal(closed, AddressRestrictions.ClosedToWPShield(site).Count == 1);
+    }
+
     /// <summary>
     /// What is printed is what people paste. It once said to trust a header, and it has to say the same as the rule
     /// <c>enable</c> writes.
@@ -525,5 +613,6 @@ public sealed class PreflightRunnerTests
         public bool? ArrPreserveHostHeader { get; init; }
         public bool? ArrRewritesRedirects { get; init; }
         public IReadOnlyList<IisSite> Sites { get; init; } = [];
+        public IReadOnlyList<string> OtherProxyRules { get; init; } = [];
     }
 }

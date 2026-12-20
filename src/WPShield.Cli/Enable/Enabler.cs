@@ -198,9 +198,29 @@ internal sealed class Enabler(
                 "setting. Nothing was changed.");
         }
 
+        // The rehearsal asks for the front page, and these are about a folder or about many visitors: it would pass.
+        if (AddressRestrictions.ClosedToWPShield(site) is { Count: > 0 } closed)
+        {
+            throw new CliArgumentException(
+                $"An IP restriction would lock out the addresses it allows: {string.Join(", ", closed)}. {AddressRestrictions.ClosedDetail} " +
+                $"{AddressRestrictions.ClosedRemedy(closed)}{Environment.NewLine}Then run this again. Nothing was changed.");
+        }
+
+        if (AddressRestrictions.SharedLimits(site) is { Count: > 0 } limited)
+        {
+            throw new CliArgumentException(
+                $"IIS limits how much one address may ask for: {string.Join(", ", limited)}. {AddressRestrictions.LimitDetail} " +
+                $"{AddressRestrictions.LimitRemedy} Nothing was changed.");
+        }
+
         if (plan.HasUnnamedBinding)
         {
             Say("note: the site also answers to any name, through a binding without one. WPShield answers 421 to a name it does not know.");
+        }
+
+        if (site.RewriteRules.Where(rule => rule.ReadsTheAddress).Select(rule => rule.Name).ToArray() is { Length: > 0 } byAddress)
+        {
+            Say($"note: {string.Join(", ", byAddress)} decide by the visitor's address and will see 127.0.0.1 for everybody. See PRE-025.");
         }
 
         if (plan.RuleOrderedBefore.Count > 0)
