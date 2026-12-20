@@ -134,6 +134,9 @@ Run-Shield setup --site lab --destination-port 8081
 Check 'setup stops while ARR is not a proxy, and changes nothing in IIS' `
     ($script:code -eq 1 -and $unchanged -eq (Get-FileHash $appHost).Hash + (Get-FileHash "$root\web.config").Hash) $script:code
 & $appcmd set config -section:system.webServer/proxy /enabled:true /preserveHostHeader:true /commit:apphost | Out-Host
+Run-Shield setup --site lab --destination-port 8081
+Check 'nor while ARR would turn the redirect to https back into http' ($script:code -eq 1 -and $script:said -match 'PRE-022') $script:code
+& $appcmd set config -section:system.webServer/proxy /reverseRewriteHostInResponseHeaders:false /commit:apphost | Out-Host
 
 Write-Host '--- A site that forgets the scheme is found before any visitor is'
 Set-Content "$root\forget.txt" ''
@@ -171,14 +174,14 @@ function Assert-Path([string]$When) {
 }
 Assert-Path 'set up'
 $plainHttp = Ask 'http://lab.example/'
-Check 'http is still sent to https, through WPShield' ($plainHttp.Status -eq '301' -and $plainHttp.Stamped -and $plainHttp.Location -eq 'https://lab.example:443/') (Show $plainHttp)
+Check 'http is still sent to https, through WPShield' ($plainHttp.Status -eq '301' -and $plainHttp.Stamped -and $plainHttp.Location -eq 'https://lab.example/') (Show $plainHttp)
 # ARR rewrites redirects to the name it proxied for, so each shape has to come out as the site wrote it.
 foreach ($to in 'https://lab.example/x?a=b', 'https://lab.example:443/x', 'https://www.lab.example/x', 'http://lab.example/x', '/x', 'https://neighbour.example/x') {
     $answer = Ask "https://lab.example/?go=$([uri]::EscapeDataString($to))"
-    Check "a redirect to $to still goes there" (($answer.Location -replace ':(443|80)/', '/') -eq ($to -replace ':443/', '/')) (Show $answer)
+    Check "a redirect to $to still goes there" ($answer.Location -eq $to) (Show $answer)
 }
 $plainHttp = Ask 'http://lab.example/some/page?a=b'
-Check 'and a page keeps its path when http is sent to https' (($plainHttp.Location -replace ':443/', '/') -eq 'https://lab.example/some/page?a=b') (Show $plainHttp)
+Check 'and a page keeps its path when http is sent to https' ($plainHttp.Location -eq 'https://lab.example/some/page?a=b') (Show $plainHttp)
 $settled = Ask 'http://www.lab.example/some/page' @('-L', '--max-redirs', '5')
 Check 'and a browser arrives' ($settled.Body -match 'proto=https' -and $settled.Body -match 'host=www.lab.example') (Show $settled)
 foreach ($path in $paths) {

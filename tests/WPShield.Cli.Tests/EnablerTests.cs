@@ -436,6 +436,18 @@ public sealed class EnablerTests : IDisposable
         Assert.Contains($"{http} is not answering correctly now", before.Output, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void With_ARR_rewriting_redirects_a_site_over_http_and_https_is_refused()
+    {
+        IisSite both = Site(new IisBinding("http", $"*:80:{PublicHost}"), new IisBinding("https", $"*:443:{PublicHost}"), new IisBinding("http", "127.0.0.1:8081:"));
+        FakeIis iis = new() { Readable = true, ArrProxyEnabled = true, ArrPreserveHostHeader = true, ArrRewritesRedirects = true, Sites = [both] };
+
+        var failure = Assert.Throws<CliArgumentException>(() => Run(iis: iis));
+
+        Assert.Contains("Reverse rewrite host in response headers", failure.Message, StringComparison.Ordinal);
+        Assert.Empty(LastWriter.Calls);
+    }
+
     /// <summary>A rule that breaks the site is repaired by writing it again, so a failing site is no reason to refuse here.</summary>
     [Fact]
     public void A_site_that_fails_with_the_rule_it_has_gets_the_rule_replaced()
@@ -649,6 +661,7 @@ public sealed class EnablerTests : IDisposable
         public string? UnreadableReason { get; init; }
         public bool? ArrProxyEnabled { get; init; }
         public bool? ArrPreserveHostHeader { get; init; }
+        public bool? ArrRewritesRedirects { get; init; }
         public IReadOnlyList<IisSite> Sites { get; init; } = [];
     }
 }

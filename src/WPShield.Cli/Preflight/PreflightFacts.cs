@@ -78,6 +78,9 @@ internal interface IIisFacts
     string? UnreadableReason { get; }
     bool? ArrProxyEnabled { get; }
     bool? ArrPreserveHostHeader { get; }
+
+    /// <summary>Whether ARR rewrites the address a site redirects to. Null when it could not be read.</summary>
+    bool? ArrRewritesRedirects => null;
     IReadOnlyList<IisSite> Sites { get; }
 }
 
@@ -86,7 +89,13 @@ internal sealed record IisSite(
     string State,
     string PhysicalPath,
     IReadOnlyList<IisBinding> Bindings,
-    IReadOnlyList<IisRewriteRule> RewriteRules);
+    IReadOnlyList<IisRewriteRule> RewriteRules)
+{
+    /// <summary>Visitors reach it over http and over https, so it probably sends the first to the second.</summary>
+    public bool AnswersBothSchemes =>
+        Bindings.Any(binding => !binding.IsLoopback && binding.Protocol.Equals("http", StringComparison.OrdinalIgnoreCase)) &&
+        Bindings.Any(binding => !binding.IsLoopback && binding.Protocol.Equals("https", StringComparison.OrdinalIgnoreCase));
+}
 
 internal sealed record IisRewriteRule(
     string Name,
@@ -329,6 +338,7 @@ internal sealed class IisFacts : IIisFacts
     public string? UnreadableReason { get; private init; }
     public bool? ArrProxyEnabled { get; private init; }
     public bool? ArrPreserveHostHeader { get; private init; }
+    public bool? ArrRewritesRedirects { get; private init; }
     public IReadOnlyList<IisSite> Sites { get; private init; } = [];
 
     public static IisFacts Read()
@@ -339,12 +349,14 @@ internal sealed class IisFacts : IIisFacts
 
             bool? proxyEnabled = null;
             bool? preserveHost = null;
+            bool? rewritesRedirects = null;
 
             try
             {
                 var proxy = manager.GetApplicationHostConfiguration().GetSection("system.webServer/proxy");
                 proxyEnabled = proxy["enabled"] as bool?;
                 preserveHost = proxy["preserveHostHeader"] as bool?;
+                rewritesRedirects = proxy["reverseRewriteHostInResponseHeaders"] as bool?;
             }
             catch (Exception exception) when (exception is COMException or FileNotFoundException or InvalidOperationException)
             {
@@ -358,6 +370,7 @@ internal sealed class IisFacts : IIisFacts
                 Readable = true,
                 ArrProxyEnabled = proxyEnabled,
                 ArrPreserveHostHeader = preserveHost,
+                ArrRewritesRedirects = rewritesRedirects,
                 Sites = [.. manager.Sites.Select(ReadSite)]
             };
         }

@@ -58,6 +58,44 @@ public sealed class PreflightRunnerTests
         Assert.Equal(PreflightStatus.Warn, Find(report, "PRE-008").Status);
     }
 
+    /// <summary>
+    /// Measured on a real IIS: WordPress sends an http visitor to https, ARR turns the address back into http, and every other
+    /// check passes. Only a site that answers over both can do it.
+    /// </summary>
+    [Fact]
+    public void ArrRewritingRedirects_IsABlockerForASiteThatAnswersOverHttpAndHttps()
+    {
+        IisSite both = Site("shop", bindings: [new IisBinding("http", "*:80:shop.example"), new IisBinding("https", "*:443:shop.example")]);
+        IisSite secure = Site("blog", bindings: [new IisBinding("https", "*:443:blog.example"), new IisBinding("http", "127.0.0.1:8081:")]);
+
+        FakeIis Rewriting(bool? on, params IisSite[] sites) =>
+            new() { Readable = true, ArrProxyEnabled = true, ArrPreserveHostHeader = true, ArrRewritesRedirects = on, Sites = sites };
+
+        var check = Find(Run(iis: Rewriting(true, both, secure)), "PRE-022");
+        Assert.Equal(PreflightStatus.Blocker, check.Status);
+        Assert.Contains("SERVER-LEVEL", check.Remedy, StringComparison.Ordinal);
+
+        Assert.DoesNotContain(Run(iis: Rewriting(true, secure)).Checks, candidate => candidate.Id == "PRE-022");
+        Assert.Equal(PreflightStatus.Pass, Find(Run(iis: Rewriting(false, both)), "PRE-022").Status);
+        Assert.DoesNotContain(Run(iis: Rewriting(null, both)).Checks, candidate => candidate.Id == "PRE-022");
+    }
+
+    /// <summary>A server set up by hand from the old instructions lets any visitor past, and nothing else would say so.</summary>
+    [Fact]
+    public void ARuleThatTrustsTheOldHeader_IsNamedWithItsRemedy()
+    {
+        IisRewriteRule Rule(string input) =>
+            new("WPShield", ".*", "Rewrite", "http://127.0.0.1:10000/{R:0}", true) { Conditions = [input] };
+
+        var check = Find(Run(iis: Iis(sites: [Site("shop", rules: [Rule("{HTTP_X_WPSHIELD_REQUEST_ID}")])])), "PRE-021.shop");
+        Assert.Equal(PreflightStatus.Warn, check.Status);
+        Assert.Contains("wpshield enable --site", check.Remedy, StringComparison.Ordinal);
+
+        Assert.DoesNotContain(
+            Run(iis: Iis(sites: [Site("shop", rules: [Rule(Enable.IisSiteWriter.GuardInput)])])).Checks,
+            candidate => candidate.Id.StartsWith("PRE-021", StringComparison.Ordinal));
+    }
+
     // =============================================================================================
     //  PRE-018 — the defect this migration is partly about.
     // =============================================================================================
@@ -469,6 +507,7 @@ public sealed class PreflightRunnerTests
         public string? UnreadableReason { get; init; }
         public bool? ArrProxyEnabled { get; init; }
         public bool? ArrPreserveHostHeader { get; init; }
+        public bool? ArrRewritesRedirects { get; init; }
         public IReadOnlyList<IisSite> Sites { get; init; } = [];
     }
 }

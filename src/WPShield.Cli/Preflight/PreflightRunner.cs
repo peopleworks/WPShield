@@ -170,9 +170,13 @@ internal sealed class PreflightRunner(IHostFacts host, IIisFacts iis, PreflightO
         CheckArrSwitches(report);
     }
 
+    /// <summary>Every site, or the ones named on the command line.</summary>
+    private bool IsInspected(IisSite site) =>
+        _options.SiteNames.Count == 0 || _options.SiteNames.Contains(site.Name, StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
-    /// The two settings this whole check exists for. Both default to the value that breaks, both
-    /// live in a server-level section with no per-site override, and both fail on the live site at
+    /// The settings this whole check exists for. All default to the value that breaks, all
+    /// live in a server-level section with no per-site override, and all fail on the live site at
     /// the moment the rewrite rule is enabled.
     /// </summary>
     private void CheckArrSwitches(PreflightReport report)
@@ -222,6 +226,21 @@ internal sealed class PreflightRunner(IHostFacts host, IIisFacts iis, PreflightO
                     "Turn on Preserve client Host header in Server Proxy Settings. It is a SERVER-LEVEL setting with no per-site override - see PRE-017 for which other applications it changes.",
                     PreflightReport.Fields(("preserveHostHeader", false)));
                 break;
+        }
+
+        if (_iis.ArrRewritesRedirects is false)
+        {
+            report.Add("PRE-022", PreflightStatus.Pass, "ARR leaves the address of a redirect as the site wrote it",
+                data: PreflightReport.Fields(("rewritesRedirects", false)));
+        }
+        else if (_iis.ArrRewritesRedirects is true && _iis.Sites.Any(site => IsInspected(site) && site.AnswersBothSchemes))
+        {
+            report.Add(
+                "PRE-022", PreflightStatus.Blocker, "ARR rewrites redirects, and would send http visitors round in circles",
+                "A site that sends http visitors to https answers with its https address. ARR turns that address back into http, and the browser goes round until it says ERR_TOO_MANY_REDIRECTS.",
+                "Turn off Reverse rewrite host in response headers, in the same Server Proxy Settings page as PRE-008. It is a SERVER-LEVEL setting too. With Preserve client Host header on, " +
+                "applications already redirect to the name the visitor used, so re-test the ones PRE-017 names.",
+                PreflightReport.Fields(("rewritesRedirects", true)));
         }
     }
 
@@ -325,8 +344,7 @@ internal sealed class PreflightRunner(IHostFacts host, IIisFacts iis, PreflightO
 
         foreach (var site in _iis.Sites)
         {
-            if (_options.SiteNames.Count > 0 &&
-                !_options.SiteNames.Contains(site.Name, StringComparer.OrdinalIgnoreCase))
+            if (!IsInspected(site))
             {
                 continue;
             }
