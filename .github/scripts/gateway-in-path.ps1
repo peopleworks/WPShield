@@ -225,7 +225,8 @@ Check 'the variable is allowed for this site only' ($allowed -notmatch 'FORWARDE
 Write-Host '--- FACTS: an IP restriction on a folder, with WPShield in front and without it'
 # IIS does not tell one 127.x.x.x from another, so the second visitor has an address that is not loopback.
 $second = '198.51.100.7'
-New-NetIPAddress -InterfaceAlias 'Loopback Pseudo-Interface 1' -IPAddress $second -PrefixLength 32 | Out-Null; Start-Sleep 5
+& netsh interface ipv4 add address 'Loopback Pseudo-Interface 1' $second 255.255.255.255 store=active | Out-Host
+foreach ($try in 1..20) { if (Get-NetIPAddress -IPAddress $second -AddressState Preferred -ErrorAction SilentlyContinue) { break }; Start-Sleep 1 }
 New-Item -ItemType Directory -Force "$root\wp-admin" | Out-Null; Set-Content "$root\wp-admin\index.aspx" ((Get-Content "$root\index.aspx" -Raw) -replace '"url="', '"panel=open\nurl="')
 $asSecond = '--resolve', "lab.example:443:$second"
 $fact = Ask 'https://lab.example/' $asSecond; Write-Host "fact: the second visitor is $(Show $fact)"
