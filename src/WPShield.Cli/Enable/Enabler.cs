@@ -258,6 +258,7 @@ internal sealed class Enabler(
             PublicHost = publicHost,
             PublicHosts = [.. named.Select(binding => binding.HostHeader).Distinct(StringComparer.OrdinalIgnoreCase)],
             Scheme = IsHttps(named[0]) ? "https" : "http",
+            Urls = [.. named.Select(Address).Distinct(StringComparer.OrdinalIgnoreCase)],
             HasUnnamedBinding = site.Bindings.Any(binding =>
                 !binding.IsLoopback && string.IsNullOrWhiteSpace(binding.HostHeader) &&
                 binding.Protocol.StartsWith("http", StringComparison.OrdinalIgnoreCase)),
@@ -269,6 +270,8 @@ internal sealed class Enabler(
             RuleOrderedBefore = [.. site.RewriteRules.Where(rule => !IsOurs(rule)).Select(rule => rule.Name)]
         };
 
+        static string Address(IisBinding binding) =>
+            new UriBuilder(IsHttps(binding) ? "https" : "http", binding.HostHeader, binding.Port).Uri.ToString();
         static bool IsHttps(IisBinding binding) => binding.Protocol.Equals("https", StringComparison.OrdinalIgnoreCase);
         static bool IsOurs(IisRewriteRule rule) => rule.Name.Equals(IisSiteWriter.RuleName, StringComparison.OrdinalIgnoreCase);
     }
@@ -283,7 +286,7 @@ internal sealed class Enabler(
         Say($"would ask the gateway for {plan.Url} on its private port, and stop if it cannot serve it");
         Say($"would allow the server variable {IisSiteWriter.ServerVariable}");
         Say($"would add the WPShield rewrite rule, FIRST in the list, forwarding to 127.0.0.1:{_options.GatewayPort}");
-        Say($"would then request {plan.Url} and revert everything if it does not answer through WPShield");
+        Say($"would then request {string.Join(" and ", plan.Urls)} and revert everything if it does not answer through WPShield");
     }
 
     // =============================================================================================
@@ -294,11 +297,31 @@ internal sealed class Enabler(
     {
         // Before the first change, so that a site that was failing already is not blamed on it, nor reverted for it.
         var before = _probe.Check(plan.Url);
-        if (!before.Healthy)
+        if (!before.Healthy && plan.RuleExists)
+        {
+            // The rule itself may be what fails, and replacing it is how it is repaired. If that does not help, it is switched off.
+            Say($"note: {plan.Url} is not answering correctly with the rule it has now: {before.Detail}. Replacing it.");
+        }
+        else if (!before.Healthy)
         {
             throw new CliArgumentException(
                 $"{plan.Url} is not answering correctly now, before any change: {before.Detail}. There would be no way to tell whether " +
                 "this worked. Nothing was changed.");
+        }
+
+        // The other addresses must not get worse: a name or an http binding that fails already is nothing this could answer for.
+        List<string> addresses = [plan.Url];
+        foreach (var url in plan.Urls.Skip(1))
+        {
+            var other = _probe.Check(url);
+            if (other.Healthy)
+            {
+                addresses.Add(url);
+            }
+            else
+            {
+                Say($"note: {url} is not answering correctly now, so it will not be verified: {other.Detail}");
+            }
         }
 
         var backup = Path.Combine(
@@ -370,13 +393,22 @@ internal sealed class Enabler(
         }
 
         Say(string.Empty);
-        Say($"Verifying {plan.Url} ...");
+        foreach (var url in addresses)
+        {
+            Say($"Verifying {url} ...");
+            health = Settle(() => _probe.CheckInPath(url));
 
-        health = Settle(() => _probe.CheckInPath(plan.Url));
+            if (!health.Healthy)
+            {
+                health = health with { Detail = $"{url}: {health.Detail}" };
+                break;
+            }
+
+            Say($"  {health.Detail}");
+        }
 
         if (health.Healthy)
         {
-            Say($"  {health.Detail}");
             Say(string.Empty);
             Say("Enabled. WPShield is now in the path for this site.");
             Say($"The rollback is: wpshield disable --site \"{site.Name}\"");

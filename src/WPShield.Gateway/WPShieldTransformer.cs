@@ -97,6 +97,49 @@ public sealed class WPShieldTransformer : HttpTransformer
         proxyRequest.Headers.TryAddWithoutValidation(RequestIdHeaderName, httpContext.TraceIdentifier);
     }
 
+    public override async ValueTask<bool> TransformResponseAsync(
+        HttpContext httpContext,
+        HttpResponseMessage? proxyResponse,
+        CancellationToken cancellationToken)
+    {
+        var copyBody = await base.TransformResponseAsync(httpContext, proxyResponse, cancellationToken);
+
+        var scheme = httpContext.Features.Get<ResolvedClient>()?.Scheme ?? httpContext.Request.Scheme;
+        if (WithExplicitPort(httpContext.Response.Headers.Location, httpContext.Request.Host.Host, scheme) is { } location)
+        {
+            httpContext.Response.Headers.Location = location;
+        }
+
+        return copyBody;
+    }
+
+    /// <summary>
+    /// The same address with its default port written out, when a site sends the visitor to its own name over the other
+    /// scheme; otherwise null.
+    /// </summary>
+    /// <remarks>
+    /// ARR rewrites the <c>Location</c> of a redirect to the name it proxied for, scheme included, and that is a server-wide
+    /// setting other applications rely on. WordPress sending http visitors to https would therefore send them back to http,
+    /// for ever. It leaves an address with a port alone, and <c>https://name:443/</c> is <c>https://name/</c> to every browser.
+    /// </remarks>
+    internal static string? WithExplicitPort(string? location, string host, string scheme)
+    {
+        if (location is null || host.Length == 0)
+        {
+            return null;
+        }
+
+        var (other, port) = scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+            ? (Uri.UriSchemeHttp, ":80")
+            : (Uri.UriSchemeHttps, ":443");
+        var address = $"{other}://{host}";
+
+        return location.StartsWith(address, StringComparison.OrdinalIgnoreCase) &&
+               (location.Length == address.Length || location[address.Length] is '/' or '?' or '#')
+            ? string.Concat(location.AsSpan(0, address.Length), port, location.AsSpan(address.Length))
+            : null;
+    }
+
     /// <summary>
     /// Strips untrusted headers before WPShield adds its own, so the sweep cannot remove the trusted
     /// values this transformer just produced.

@@ -64,6 +64,7 @@ Set-Content "$root\index.aspx" @'
 var forwarded = Request.Headers["X-Forwarded-Proto"];
 var secure = Request.ServerVariables["HTTPS"] == "on" || (forwarded == "https" && !System.IO.File.Exists(Server.MapPath("~/forget.txt")));
 if (!secure) { Response.StatusCode = 301; Response.AddHeader("Location", "https://" + Request.Headers["Host"] + Request.RawUrl); Response.End(); }
+if (Request.QueryString["go"] != null) { Response.StatusCode = 302; Response.AddHeader("Location", Request.QueryString["go"]); Response.End(); }
 Response.ContentType = "text/plain";
 Response.Write("url=" + Request.RawUrl + "\noriginal=" + Request.Headers["X-Original-URL"] + "\nunencoded=" + Request.ServerVariables["UNENCODED_URL"] + "\nlocal=" + Request.ServerVariables["LOCAL_ADDR"] + "\nport=" + Request.ServerVariables["SERVER_PORT"]
   + "\nremote=" + Request.ServerVariables["REMOTE_ADDR"] + "\nproto=" + forwarded + "\nclient=" + Request.Headers["X-Forwarded-For"]
@@ -117,7 +118,7 @@ Set-Content "$root\web.config" ($webConfig -replace '<rewrite>', '<rewrite><allo
 Start-Sleep 3; Write-Host "fact: allowedServerVariables in web.config gives $(Show (Ask 'https://lab.example/'))"
 Set-Content "$root\web.config" $webConfig; Start-Sleep 3
 
-$paths = '/plain.txt', '/a%20b/c', '/caf%C3%A9/', '/a+b/?x=1&y=%2Fz%20w', '/wp-json/x?filter[a]=1', '/100%25/', '/a%2Fb', '/x/%252e%252e%252fy', '/%C3%B1?q=%C3%B1'
+$paths = '/plain.txt', '/a%20b/c', '/caf%C3%A9/', '/a+b/?x=1&y=%2Fz%20w', '/wp-json/x?filter[a]=1', '/100%25/', '/a%2Fb', '/a//b', '/x/%252e%252e%252fy', '/%C3%B1?q=%C3%B1'
 $expected = @{}; foreach ($path in $paths) { $expected[$path] = (Ask "https://lab.example$path").Body }
 
 Write-Host '--- The service as it runs on a server that only collects'
@@ -170,10 +171,19 @@ function Assert-Path([string]$When) {
 }
 Assert-Path 'set up'
 $plainHttp = Ask 'http://lab.example/'
-Check 'http is still sent to https, through WPShield' ($plainHttp.Status -eq '301' -and $plainHttp.Stamped -and $plainHttp.Location -eq 'https://lab.example/') (Show $plainHttp)
+Check 'http is still sent to https, through WPShield' ($plainHttp.Status -eq '301' -and $plainHttp.Stamped -and $plainHttp.Location -eq 'https://lab.example:443/') (Show $plainHttp)
+# ARR rewrites redirects to the name it proxied for, so each shape has to come out as the site wrote it.
+foreach ($to in 'https://lab.example/x?a=b', 'https://lab.example:443/x', 'https://www.lab.example/x', 'http://lab.example/x', '/x', 'https://neighbour.example/x') {
+    $answer = Ask "https://lab.example/?go=$([uri]::EscapeDataString($to))"
+    Check "a redirect to $to still goes there" (($answer.Location -replace ':(443|80)/', '/') -eq ($to -replace ':443/', '/')) (Show $answer)
+}
+$plainHttp = Ask 'http://lab.example/some/page?a=b'
+Check 'and a page keeps its path when http is sent to https' (($plainHttp.Location -replace ':443/', '/') -eq 'https://lab.example/some/page?a=b') (Show $plainHttp)
+$settled = Ask 'http://www.lab.example/some/page' @('-L', '--max-redirs', '5')
+Check 'and a browser arrives' ($settled.Body -match 'proto=https' -and $settled.Body -match 'host=www.lab.example') (Show $settled)
 foreach ($path in $paths) {
     $answer = Ask "https://lab.example$path"
-    $same = ($answer.Body -replace '(local|port|remote|proto|client)=\S*', '') -eq ($expected[$path] -replace '(local|port|remote|proto|client)=\S*', '')
+    $same = ($answer.Body -replace '(unencoded|local|port|remote|proto|client)=\S*', '') -eq ($expected[$path] -replace '(unencoded|local|port|remote|proto|client)=\S*', '')
     Check "the page sees the same address for $path" ($same -and $answer.Stamped) "$(Show $answer)`n      direct: $($expected[$path])"
 }
 $upload = Join-Path $work 'upload.bin'; [IO.File]::WriteAllBytes($upload, (New-Object byte[] 3000000))

@@ -217,6 +217,38 @@ public sealed class SyntheticGatewayIntegrationTests
     }
 
     /// <summary>
+    /// ARR turns <c>https://name/</c> back into <c>http://name/</c> for a visitor who came over http, and the browser goes round
+    /// until it gives up. It leaves an address with its port written out alone, and to a browser both are the same page.
+    /// </summary>
+    [Fact]
+    public async Task ARedirectFromHttpToHttps_LeavesWithItsPortWrittenOut()
+    {
+        await using var harness = await SyntheticGatewayHarness.StartAsync(trustedProxies: ["127.0.0.1", "::1"]);
+        using var request = harness.CreateRequest("site-one.test", HttpMethod.Get, "/to-https");
+        request.Headers.TryAddWithoutValidation("X-Forwarded-Proto", "http");
+
+        using var response = await harness.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.MovedPermanently, response.StatusCode);
+        Assert.Equal("https://site-one.test:443/to-https?a=b", response.Headers.GetValues("Location").Single());
+    }
+
+    [Theory]
+    [InlineData("https://shop.example/a", "http", "https://shop.example:443/a")]
+    [InlineData("HTTPS://Shop.example", "http", "HTTPS://Shop.example:443")]
+    [InlineData("https://shop.example?a=b", "http", "https://shop.example:443?a=b")]
+    [InlineData("http://shop.example/a", "https", "http://shop.example:80/a")]
+    [InlineData("https://shop.example/a", "https", null)]
+    [InlineData("https://shop.example:8443/a", "http", null)]
+    [InlineData("https://shop.example.evil.example/a", "http", null)]
+    [InlineData("https://shop.example@evil.example/a", "http", null)]
+    [InlineData("https://www.shop.example/a", "http", null)]
+    [InlineData("/a", "http", null)]
+    [InlineData(null, "http", null)]
+    public void OnlyARedirectToTheSameNameOverTheOtherScheme_IsTouched(string? location, string scheme, string? expected) =>
+        Assert.Equal(expected, WPShieldTransformer.WithExplicitPort(location, "shop.example", scheme));
+
+    /// <summary>
     /// The spoof the rightmost-entry rule refuses, proved end to end. A client that appends the
     /// trusted proxy's own address to its chain is trying to make the resolver step over that entry
     /// and believe the one to its left.
@@ -635,6 +667,13 @@ public sealed class SyntheticGatewayIntegrationTests
                 if (context.Request.Path == "/slow")
                 {
                     await Task.Delay(TimeSpan.FromSeconds(10), context.RequestAborted);
+                    return;
+                }
+
+                // WordPress, reached over http, sends the visitor to the same page over https.
+                if (context.Request.Path == "/to-https")
+                {
+                    context.Response.Redirect($"https://{context.Request.Host}/to-https?a=b", permanent: true);
                     return;
                 }
 

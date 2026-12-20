@@ -415,6 +415,42 @@ public sealed class EnablerTests : IDisposable
         Assert.DoesNotContain("RemoveRule", calls);
     }
 
+    /// <summary>
+    /// The http address and the www name are visited too, and ARR can send one of them round in circles while the https home
+    /// page answers: that is a site half down.
+    /// </summary>
+    [Fact]
+    public void Every_public_address_is_verified_and_one_that_breaks_reverts_everything()
+    {
+        IisSite site = Site(new IisBinding("http", $"*:80:{PublicHost}"), new IisBinding("https", $"*:443:{PublicHost}"), new IisBinding("http", "127.0.0.1:8081:"));
+        var http = $"http://{PublicHost}/";
+
+        var result = Run(iis: Iis(sites: [site]), probe: new FakeProbe(Well) { Odd = http });
+        Assert.Equal(Enabler.ExitRevertedAfterFailure, result.Exit);
+        Assert.Contains("RemoveRule", result.Writer.Calls);
+        Assert.Contains(http, result.Output, StringComparison.Ordinal);
+
+        // One that was failing before is named, and is not a reason to leave the rest unprotected.
+        var before = Run(iis: Iis(sites: [site]), probe: new FakeProbe(Well) { Odd = http, OddFromTheStart = true });
+        Assert.Equal(Enabler.ExitEnabled, before.Exit);
+        Assert.Contains($"{http} is not answering correctly now", before.Output, StringComparison.Ordinal);
+    }
+
+    /// <summary>A rule that breaks the site is repaired by writing it again, so a failing site is no reason to refuse here.</summary>
+    [Fact]
+    public void A_site_that_fails_with_the_rule_it_has_gets_the_rule_replaced()
+    {
+        var site = Site(new IisBinding("https", $"*:443:{PublicHost}"), new IisBinding("http", "127.0.0.1:8081:")) with
+        {
+            RewriteRules = [new IisRewriteRule("WPShield", ".*", "Rewrite", "http://127.0.0.1:10000/{R:0}", true)]
+        };
+
+        var result = Run(iis: Iis(sites: [site]), probe: new FakeProbe(Well) { Before = new(false, "HTTP 508") });
+
+        Assert.Equal(Enabler.ExitEnabled, result.Exit);
+        Assert.Contains("AddRuleFirst", result.Writer.Calls);
+    }
+
     private IisSite Site(params IisBinding[] bindings) => new(SiteName, "Started", _root, bindings, []);
 
     // =============================================================================================
@@ -561,13 +597,17 @@ public sealed class EnablerTests : IDisposable
         private static readonly SiteHealth Well = new(true, "HTTP 200");
 
         public SiteHealth Before { get; init; } = Well;
+
+        /// <summary>An address that does not answer as the others do, before or after.</summary>
+        public string? Odd { get; init; }
+        public bool OddFromTheStart { get; init; }
         public SiteHealth Gateway { get; init; } = Well;
         public List<string> Asked { get; } = [];
 
         public SiteHealth Check(string url)
         {
             Asked.Add($"before {url}");
-            return Before;
+            return url == Odd && OddFromTheStart ? new SiteHealth(false, "HTTP 500") : Before;
         }
 
         public SiteHealth CheckGateway(int gatewayPort, string publicHost, string scheme)
@@ -579,7 +619,7 @@ public sealed class EnablerTests : IDisposable
         public SiteHealth CheckInPath(string url)
         {
             Asked.Add($"in path {url}");
-            return health;
+            return url == Odd ? new SiteHealth(false, "it redirected 5 times") : health;
         }
     }
 

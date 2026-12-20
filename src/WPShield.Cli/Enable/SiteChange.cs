@@ -25,7 +25,10 @@ internal sealed record EnablePlan
     /// <summary>The site also answers to any name, through a binding without one.</summary>
     public bool HasUnnamedBinding { get; init; }
 
-    public string Url => $"{Scheme}://{PublicHost}/";
+    public string Url => Urls[0];
+
+    /// <summary>Every public address of the site, the one it is verified by first: each name, over each scheme it answers to.</summary>
+    public required IReadOnlyList<string> Urls { get; init; }
     public required int DestinationPort { get; init; }
     public bool NeedsLoopbackBinding { get; init; }
 
