@@ -342,10 +342,9 @@ there.
   first invites the operator to continue. For the same reason, an unelevated run is itself a
   blocker — without elevation every check answers optimistically, which is the worst direction for
   this question.
-- **`ARR proxy enabled`, `ARR preserveHostHeader` and, for a site over http and https,
-  `reverseRewriteHostInResponseHeaders` are checked, and all default to the value that breaks the design.** With the proxy off, the rewrite rule 404s every request with nothing in the
+- **`ARR proxy enabled`, `ARR preserveHostHeader` and `reverseRewriteHostInResponseHeaders` are checked, and all default to the value that breaks the design.** With the proxy off, the rewrite rule 404s every request with nothing in the
   log; without the host header, WPShield's Host-based site resolution fails closed and the whole
-  site answers 421; with redirects rewritten, http visitors go round in circles. All fail on the live site at the moment the
+  site answers 421; with redirects rewritten, one to another scheme or name goes round in circles. All fail on the live site at the moment the
   rule is enabled. Do not remove
   these checks, and do not soften them to warnings.
 - **The JSON escaper is duplicated across the single-file tools on purpose.** Each has to run alone

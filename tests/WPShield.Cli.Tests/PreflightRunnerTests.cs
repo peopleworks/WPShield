@@ -59,25 +59,21 @@ public sealed class PreflightRunnerTests
     }
 
     /// <summary>
-    /// Measured on a real IIS: WordPress sends an http visitor to https, ARR turns the address back into http, and every other
-    /// check passes. Only a site that answers over both can do it.
+    /// Measured on a real IIS: whatever address a site redirects to, ARR puts the visitor's own in its place, so a redirect
+    /// from http to https or from www to the plain name never ends. Every other check passes meanwhile.
     /// </summary>
     [Fact]
-    public void ArrRewritingRedirects_IsABlockerForASiteThatAnswersOverHttpAndHttps()
+    public void ArrRewritingRedirects_IsABlocker()
     {
-        IisSite both = Site("shop", bindings: [new IisBinding("http", "*:80:shop.example"), new IisBinding("https", "*:443:shop.example")]);
-        IisSite secure = Site("blog", bindings: [new IisBinding("https", "*:443:blog.example"), new IisBinding("http", "127.0.0.1:8081:")]);
+        FakeIis Rewriting(bool? on) =>
+            new() { Readable = true, ArrProxyEnabled = true, ArrPreserveHostHeader = true, ArrRewritesRedirects = on, Sites = [Site("shop")] };
 
-        FakeIis Rewriting(bool? on, params IisSite[] sites) =>
-            new() { Readable = true, ArrProxyEnabled = true, ArrPreserveHostHeader = true, ArrRewritesRedirects = on, Sites = sites };
-
-        var check = Find(Run(iis: Rewriting(true, both, secure)), "PRE-022");
+        var check = Find(Run(iis: Rewriting(true)), "PRE-022");
         Assert.Equal(PreflightStatus.Blocker, check.Status);
         Assert.Contains("SERVER-LEVEL", check.Remedy, StringComparison.Ordinal);
 
-        Assert.DoesNotContain(Run(iis: Rewriting(true, secure)).Checks, candidate => candidate.Id == "PRE-022");
-        Assert.Equal(PreflightStatus.Pass, Find(Run(iis: Rewriting(false, both)), "PRE-022").Status);
-        Assert.DoesNotContain(Run(iis: Rewriting(null, both)).Checks, candidate => candidate.Id == "PRE-022");
+        Assert.Equal(PreflightStatus.Pass, Find(Run(iis: Rewriting(false)), "PRE-022").Status);
+        Assert.DoesNotContain(Run(iis: Rewriting(null)).Checks, candidate => candidate.Id == "PRE-022");
     }
 
     /// <summary>A server set up by hand from the old instructions lets any visitor past, and nothing else would say so.</summary>

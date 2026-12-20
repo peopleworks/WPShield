@@ -313,7 +313,7 @@ sitio, comprueba que la respuesta pasó por WPShield y que una cabecera falsific
 falla.
 
 Tres ajustes de ARR son de todo el servidor, así que los cambia usted: el proxy activado, **Preserve client Host header**
-activado y, para un sitio que responde por http y por https, **Reverse rewrite host in response headers** desactivado.
+activado y **Reverse rewrite host in response headers** desactivado.
 `preflight` dice cuál falta, y `setup` se detiene. Lo mismo con la traducción en `wp-config.php`, que es código del sitio.
 
 Lo que hace, paso a paso, por si prefiere hacerlo a mano:
@@ -330,8 +330,8 @@ Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' `
   -Filter 'system.webServer/proxy' -Name 'reverseRewriteHostInResponseHeaders' -Value $false
 ```
 
-La segunda línea importa en un sitio que manda a https a quien llega por http. ARR convertiría esa dirección otra vez en
-http, y el navegador daría vueltas hasta rendirse. `PRE-022` lo avisa.
+Sin la segunda línea, ARR pone la dirección del propio visitante en lugar de aquella a la que el sitio lo manda. De http a
+https, o de `www` al nombre sin él, el navegador da vueltas hasta rendirse. `PRE-022` lo avisa.
 
 > **Esto es de servidor entero.** `system.webServer/proxy` vive en `applicationHost.config` y **no
 > tiene anulación por sitio**, así que esto cambia la cabecera `Host` que *todo* proxy de ARR de la

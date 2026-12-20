@@ -68,7 +68,7 @@ Every one of those is a five-minute fix and a very bad twenty minutes if you fin
 | `PRE-019` | **Would any part of WPShield sit inside a directory IIS serves?** |
 | `PRE-020` | **Can the service account read the Security log?** Membership of Event Log Readers, for the evidence collector. |
 | `PRE-021` | **A WPShield rule that any visitor can skip**, because it trusts a header. `wpshield enable` replaces it. |
-| `PRE-022` | **Does ARR rewrite redirects?** On a site that answers over http and https, it would send http visitors round in circles. |
+| `PRE-022` | **Does ARR rewrite redirects?** One from http to https, or from `www` to the plain name, would go round in circles. |
 
 `PRE-016` is a blocker rather than a warning. `C:\ProgramData` is the conventional place for a log
 directory and its default ACL grants `BUILTIN\Users` read — so a WPShield log holding request paths,

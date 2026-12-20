@@ -215,8 +215,8 @@ vea nada: lo que leía era la cabecera del propio visitante. Probado en Windows 
   cuesta una petición rechazada y no un bucle sin fin.
 - **El esquema también viene de la conexión**, de `{CACHE_URL}`, y ya no es un `https` fijo: a un sitio con enlace http se le
   decía que todos usaban https.
-- **`reverseRewriteHostInResponseHeaders` debe estar desactivado** para un sitio que responde por http y https. ARR convierte
-  en http la redirección a https, puerto incluido. Con `preserveHostHeader` activo, las aplicaciones ya redirigen al nombre
+- **`reverseRewriteHostInResponseHeaders` debe estar desactivado.** ARR pone el esquema y el nombre del propio visitante en
+  lugar de la dirección a la que el sitio lo manda: la que va a https vuelve a http, y la que va a otro nombre nunca sale. Con `preserveHostHeader` activo, las aplicaciones ya redirigen al nombre
   que usó el visitante, que es para lo que existe ese ajuste.
 
 `.github/scripts/gateway-in-path.ps1` monta esta ruta en un servidor desechable con un IIS real, e intenta esquivarla, en cada

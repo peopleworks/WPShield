@@ -181,11 +181,11 @@ internal sealed class Enabler(
                 "Proxy Settings yourself, re-test the applications PRE-017 names, then run this again. Nothing was changed.");
         }
 
-        if (_iis.ArrRewritesRedirects is true && site.AnswersBothSchemes)
+        if (_iis.ArrRewritesRedirects is true)
         {
             throw new CliArgumentException(
-                "ARR rewrites the address of every redirect, and this site answers over http and https: when it sends an http visitor to " +
-                "https, ARR sends them back to http, for ever. This verb will not change that setting, which is server-wide. Turn off " +
+                "ARR rewrites the address of every redirect to the one the visitor used, so a site that sends them from http to https, " +
+                "or from www to the plain name, sends them round for ever. This verb will not change that setting, which is server-wide. Turn off " +
                 "'Reverse rewrite host in response headers' in Server Proxy Settings yourself, re-test the applications PRE-017 names, " +
                 "then run this again. Nothing was changed.");
         }

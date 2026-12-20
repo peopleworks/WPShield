@@ -89,13 +89,7 @@ internal sealed record IisSite(
     string State,
     string PhysicalPath,
     IReadOnlyList<IisBinding> Bindings,
-    IReadOnlyList<IisRewriteRule> RewriteRules)
-{
-    /// <summary>Visitors reach it over http and over https, so it probably sends the first to the second.</summary>
-    public bool AnswersBothSchemes =>
-        Bindings.Any(binding => !binding.IsLoopback && binding.Protocol.Equals("http", StringComparison.OrdinalIgnoreCase)) &&
-        Bindings.Any(binding => !binding.IsLoopback && binding.Protocol.Equals("https", StringComparison.OrdinalIgnoreCase));
-}
+    IReadOnlyList<IisRewriteRule> RewriteRules);
 
 internal sealed record IisRewriteRule(
     string Name,

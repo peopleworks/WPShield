@@ -203,8 +203,8 @@ anything: the visitor's own header is what it read. Proved on Windows Server 202
   and not an endless loop.
 - **The scheme comes from the connection too**, from `{CACHE_URL}`, and is no longer a fixed `https`: a site with an http
   binding was told that everybody used https.
-- **`reverseRewriteHostInResponseHeaders` must be off** for a site that answers over http and https. ARR rewrites the
-  redirect to https into http, port included. With `preserveHostHeader` on, applications already redirect to the name the
+- **`reverseRewriteHostInResponseHeaders` must be off.** ARR puts the visitor's own scheme and name in the place of whatever
+  address a site redirects to: one to https goes back to http, and one to another name never leaves. With `preserveHostHeader` on, applications already redirect to the name the
   visitor used, which is what that setting is for.
 
 `.github/scripts/gateway-in-path.ps1` builds this path on a disposable server with a real IIS, and tries to get past it, on

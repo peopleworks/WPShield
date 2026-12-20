@@ -198,8 +198,8 @@ internal static class SuggestedConfiguration
         output.WriteLine("  Each site also needs a private loopback binding on its destination port, 127.0.0.1 only.");
         output.WriteLine();
         output.WriteLine("  Server-wide, once, in ARR's Server Proxy Settings: Enable proxy ON, Preserve client Host header ON");
-        output.WriteLine("  and, when a site answers over http and https, Reverse rewrite host in response headers OFF. Left on,");
-        output.WriteLine("  it turns the redirect to https back into http, for ever. They affect every ARR proxy here: see PRE-017.");
+        output.WriteLine("  and Reverse rewrite host in response headers OFF. Left on, it turns every redirect, such as the one from");
+        output.WriteLine("  http to https, back to the address the visitor used, for ever. They affect every ARR proxy here: see PRE-017.");
         output.WriteLine();
         output.WriteLine("  KNOW THE ROLLBACK BEFORE YOU ENABLE THE RULE. Once IIS forwards to the gateway,");
         output.WriteLine("  stopping the service does NOT bypass WPShield - it takes the site down, because IIS");

@@ -301,7 +301,7 @@ public sealed class SetupRunnerTests : IDisposable
     [Fact]
     public void A_collector_becomes_a_gateway_that_trusts_iis_and_is_restarted_once()
     {
-        var overlay = Path.Combine(_dir, SiteConfiguration.OverlayFileName);
+        var overlay = Path.Join(_dir, SiteConfiguration.OverlayFileName);
         File.WriteAllText(overlay, """{ "Evidence": { "Enabled": true, "CollectorOnly": true } }""");
 
         var first = Run();

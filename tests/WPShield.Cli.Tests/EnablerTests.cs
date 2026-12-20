@@ -437,10 +437,10 @@ public sealed class EnablerTests : IDisposable
     }
 
     [Fact]
-    public void With_ARR_rewriting_redirects_a_site_over_http_and_https_is_refused()
+    public void With_ARR_rewriting_redirects_it_refuses()
     {
-        IisSite both = Site(new IisBinding("http", $"*:80:{PublicHost}"), new IisBinding("https", $"*:443:{PublicHost}"), new IisBinding("http", "127.0.0.1:8081:"));
-        FakeIis iis = new() { Readable = true, ArrProxyEnabled = true, ArrPreserveHostHeader = true, ArrRewritesRedirects = true, Sites = [both] };
+        IisSite site = Site(new IisBinding("https", $"*:443:{PublicHost}"), new IisBinding("http", "127.0.0.1:8081:"));
+        FakeIis iis = new() { Readable = true, ArrProxyEnabled = true, ArrPreserveHostHeader = true, ArrRewritesRedirects = true, Sites = [site] };
 
         var failure = Assert.Throws<CliArgumentException>(() => Run(iis: iis));
 

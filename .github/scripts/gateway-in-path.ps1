@@ -52,7 +52,9 @@ foreach ($module in $modules) {
 }
 
 Write-Host '--- A site that behaves like WordPress over https, and a neighbour'
-$address = (Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1).IPv4Address.IPAddress
+# The runner's own address, as routing sees it: connecting a UDP socket sends nothing. Get-NetIPConfiguration fails on some.
+$route = New-Object Net.Sockets.UdpClient; $route.Connect('192.0.2.1', 9)
+$address = $route.Client.LocalEndPoint.Address.ToString(); $route.Close()
 Add-Content "$env:windir\System32\drivers\etc\hosts" "`r`n$address lab.example`r`n$address www.lab.example`r`n$address neighbour.example`r`n$address secure.example"
 Set-Content "$root\wp-config.php" "<?php if ( isset( `$_SERVER['HTTP_X_FORWARDED_PROTO'] ) ) { `$_SERVER['HTTPS'] = 'on'; }"
 Set-Content "$root\plain.txt" 'file=plain'
@@ -136,10 +138,13 @@ Run-Shield setup --site lab --destination-port 8081
 Check 'setup stops while ARR is not a proxy, and changes nothing in IIS' `
     ($script:code -eq 1 -and $unchanged -eq (Get-FileHash $appHost).Hash + (Get-FileHash "$root\web.config").Hash) $script:code
 & $appcmd set config -section:system.webServer/proxy /enabled:true /preserveHostHeader:true /commit:apphost | Out-Host
-Run-Shield setup --site lab --destination-port 8081
-Check 'nor while ARR would turn the redirect to https back into http' ($script:code -eq 1 -and $script:said -match 'PRE-022') $script:code
+foreach ($site in 'lab', 'secure') {
+    Run-Shield setup --site $site --destination-port 8081
+    Check "nor while ARR would rewrite the redirects of $site" ($script:code -eq 1 -and $script:said -match 'PRE-022') $script:code
+}
+& $appcmd set config -section:system.webServer/proxy /reverseRewriteHostInResponseHeaders:false /commit:apphost | Out-Host
 
-Write-Host '--- A site over https only goes in as ARR comes'
+Write-Host '--- A site over https only'
 function Assert-Secure([string]$When) {
     $page = Ask 'https://secure.example/'
     Check "$When`: the https-only site answers through WPShield, on its own private port" ($page.Status -eq '200' -and $page.Stamped -and $page.Saw.port -eq '8082' -and $page.Saw.client -eq $address) (Show $page)
@@ -152,8 +157,12 @@ function Assert-Secure([string]$When) {
 }
 Run-Shield setup --site secure --destination-port 8082
 Check 'setup completes' ($script:code -eq 0) $script:code
-Assert-Secure 'ARR as it comes'
-& $appcmd set config -section:system.webServer/proxy /reverseRewriteHostInResponseHeaders:false /commit:apphost | Out-Host
+Assert-Secure 'alone'
+# Why the setting is refused, measured: with it on, every redirect that names another address is lost.
+& $appcmd set config -section:system.webServer/proxy /reverseRewriteHostInResponseHeaders:true /commit:apphost | Out-Null; Start-Sleep 3
+$lost = Ask "https://secure.example/?go=$([uri]::EscapeDataString('https://neighbour.example/x'))"
+Check 'with the ARR setting on, a redirect to another site never leaves' ($lost.Location -eq 'https://secure.example/x') (Show $lost)
+& $appcmd set config -section:system.webServer/proxy /reverseRewriteHostInResponseHeaders:false /commit:apphost | Out-Null; Start-Sleep 3
 
 Write-Host '--- A site that forgets the scheme is found before any visitor is'
 Set-Content "$root\forget.txt" ''

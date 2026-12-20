@@ -305,8 +305,7 @@ IIS**. Only if that works does it add the rewrite rule. Then it requests every p
 answer came through WPShield and that a forged header does not get past it, and reverts everything if one of them fails.
 
 Three settings of ARR are for the whole server, so they stay yours to change: the proxy on, **Preserve client Host header**
-on, and, for a site that answers over http and https, **Reverse rewrite host in response headers** off. `preflight` says
-which one is missing, and `setup` stops. So does the translation in `wp-config.php`, which is the site's own source.
+on, and **Reverse rewrite host in response headers** off. `preflight` says which one is missing, and `setup` stops. So does the translation in `wp-config.php`, which is the site's own source.
 
 What it does, step by step, for when you would rather do it by hand:
 
@@ -322,8 +321,8 @@ Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' `
   -Filter 'system.webServer/proxy' -Name 'reverseRewriteHostInResponseHeaders' -Value $false
 ```
 
-The second line matters to a site that sends http visitors to https. ARR would turn that address back into http, and the
-browser would go round until it gave up. `PRE-022` reports it.
+Without the second line ARR puts the visitor's own address in the place of whatever address a site redirects to. From http to
+https, or from `www` to the plain name, the browser goes round until it gives up. `PRE-022` reports it.
 
 > **This is server-wide.** `system.webServer/proxy` lives in `applicationHost.config` and has **no
 > per-site override**, so this changes the `Host` header that *every* ARR proxy on the machine sends

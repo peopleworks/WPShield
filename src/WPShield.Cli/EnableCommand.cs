@@ -107,8 +107,8 @@ internal static class EnableCommand
         WHAT IT REFUSES, and these refusals are the reason it is allowed to exist at all:
           - ARR's preserveHostHeader. Server-wide, no per-site override, and it changes what every
             ARR proxy on this machine sends downstream. Turn it on yourself after reading PRE-017.
-          - Running while ARR rewrites redirects, on a site that answers over http and https: it
-            would send http visitors round in circles. Server-wide too, so it is yours to turn off.
+          - Running while ARR rewrites redirects: one from http to https, or from www to the plain
+            name, would go round in circles. Server-wide too, so it is yours to turn off.
           - Writing wp-config.php. That is the site's own source. It reads the file and REFUSES TO
             PROCEED without the scheme translation - which is what makes this verb unable to create
             the redirect loop it exists to prevent.

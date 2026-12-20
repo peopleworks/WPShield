@@ -183,7 +183,7 @@ public sealed class InstallerTests
     public void AConfigurationThatCannotBeReadDoesNotStopTheUpgradeHalfway()
     {
         var environment = new FakeEnvironment { ClearSitesFails = "it is not JSON" };
-        environment.Files.Add(Path.Combine(Source, "WPShield.Gateway.exe"));
+        environment.Files.Add(Path.Join(Source, "WPShield.Gateway.exe"));
         environment.Directories.Add(Source);
 
         Install(environment);
@@ -670,7 +670,12 @@ public sealed class InstallerTests
         public bool ClearShippedSites(string installPath)
         {
             Mutations.Add("ClearShippedSites");
-            return ClearSitesFails is { } problem ? throw new CliArgumentException(problem) : true;
+            if (ClearSitesFails is { } problem)
+            {
+                throw new CliArgumentException(problem);
+            }
+
+            return true;
         }
 
         public string? ClearSitesFails { get; init; }

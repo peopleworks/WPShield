@@ -83,8 +83,8 @@ internal sealed class GatewayFacts : IGatewayFacts
         if (directory is not null)
         {
             // In the order the gateway reads them, so that the operator's file has the last word.
-            facts.Add(Path.Combine(directory, "appsettings.json"));
-            facts.Add(Path.Combine(directory, Install.Installer.OverlayFileName));
+            facts.Add(Path.Join(directory, "appsettings.json"));
+            facts.Add(Path.Join(directory, Install.Installer.OverlayFileName));
         }
 
         return facts;

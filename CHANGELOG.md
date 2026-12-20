@@ -137,8 +137,8 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
   answers 500. Setup now leaves collect-only mode, trusts IIS on the same server, restarts the service to read the site, and
   accepts its own gateway on port 10000. Enable rehearses before any visitor is sent, checks every public address and that
   the answer came through WPShield, and reverts only what it added.
-- **An http visitor sent to https no longer goes round in circles.** ARR rewrites that redirect back to http. It is a
-  server-wide setting, so `PRE-022` and `enable` say how to turn it off, and nothing changes it for you. The scheme WordPress
+- **A redirect from a site behind WPShield goes where the site says.** ARR puts the visitor's own address in its place, so one
+  from http to https, or from `www` to the plain name, went round in circles. It is a server-wide setting, so `PRE-022` and `enable` say how to turn it off, and nothing changes it for you. The scheme WordPress
   is told is now the one the visitor used, and not always https.
 - **Sites behind WPShield come back after an upgrade.** It brought back the example sites of the shipped file, and the gateway
   refuses to start on them beside real ones. They still answer an error while the service is stopped for the copy.

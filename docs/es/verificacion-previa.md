@@ -71,7 +71,7 @@ producción.
 | `PRE-019` | **¿Alguna parte de WPShield quedaría dentro de un directorio que IIS sirve?** |
 | `PRE-020` | **¿Puede la cuenta del servicio leer el registro de Seguridad?** Pertenencia a Event Log Readers, para el recolector de evidencia. |
 | `PRE-021` | **Una regla de WPShield que cualquier visitante puede esquivar**, porque se fía de una cabecera. `wpshield enable` la reemplaza. |
-| `PRE-022` | **¿Reescribe ARR las redirecciones?** En un sitio que responde por http y https, haría dar vueltas a quien llega por http. |
+| `PRE-022` | **¿Reescribe ARR las redirecciones?** Una de http a https, o de `www` al nombre sin él, daría vueltas sin fin. |
 
 `PRE-016` es bloqueante y no advertencia. `C:\ProgramData` es el sitio convencional para un directorio
 de registros y su ACL por omisión concede lectura a `BUILTIN\Users` — así que un registro de WPShield

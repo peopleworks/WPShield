@@ -138,7 +138,7 @@ public sealed class SiteConfigurationTests : IDisposable
     public void A_trust_list_somebody_wrote_is_left_alone()
     {
         File.WriteAllText(
-            Path.Combine(_dir, SiteConfiguration.OverlayFileName),
+            Path.Join(_dir, SiteConfiguration.OverlayFileName),
             """{ "Gateway": { "TrustedProxies": [ "192.0.2.10" ], "ActivityTimeoutSeconds": 60 } }""");
 
         Assert.False(Configuration.Save([Site("real.example.test", "real.example.test")]).TrustsLocalProxy);
@@ -153,7 +153,7 @@ public sealed class SiteConfigurationTests : IDisposable
     [Fact]
     public void Removing_the_last_site_turns_nothing_on()
     {
-        File.WriteAllText(Path.Combine(_dir, SiteConfiguration.OverlayFileName), """{ "Evidence": { "CollectorOnly": true } }""");
+        File.WriteAllText(Path.Join(_dir, SiteConfiguration.OverlayFileName), """{ "Evidence": { "CollectorOnly": true } }""");
 
         Assert.Equal(new SiteSaveResult(false, false, false), Configuration.Save([]));
 
