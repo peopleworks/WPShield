@@ -53,7 +53,7 @@ foreach ($module in $modules) {
 
 Write-Host '--- A site that behaves like WordPress over https, and a neighbour'
 $address = (Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1).IPv4Address.IPAddress
-Add-Content "$env:windir\System32\drivers\etc\hosts" "`r`n$address lab.example`r`n$address www.lab.example`r`n$address neighbour.example"
+Add-Content "$env:windir\System32\drivers\etc\hosts" "`r`n$address lab.example`r`n$address www.lab.example`r`n$address neighbour.example`r`n$address secure.example"
 Set-Content "$root\wp-config.php" "<?php if ( isset( `$_SERVER['HTTP_X_FORWARDED_PROTO'] ) ) { `$_SERVER['HTTPS'] = 'on'; }"
 Set-Content "$root\plain.txt" 'file=plain'
 Set-Content "$otherRoot\index.html" 'neighbour=here'
@@ -93,16 +93,18 @@ $webConfig = @'
 Set-Content "$root\web.config" $webConfig
 & $appcmd set config /section:defaultDocument "/+files.[value='index.aspx']" /commit:apphost | Out-Null
 & $appcmd stop site 'Default Web Site' | Out-Null
-$certificate = New-SelfSignedCertificate -DnsName lab.example, www.lab.example, neighbour.example -CertStoreLocation Cert:\LocalMachine\My
-foreach ($site in @{ Name = 'lab'; Root = $root; Hosts = 'lab.example', 'www.lab.example' }, @{ Name = 'neighbour'; Root = $otherRoot; Hosts = , 'neighbour.example' }) {
-    $bindings = ($site.Hosts | ForEach-Object { "http/*:80:$_", "https/*:443:$_" }) -join ','
+$certificate = New-SelfSignedCertificate -DnsName lab.example, www.lab.example, neighbour.example, secure.example -CertStoreLocation Cert:\LocalMachine\My
+# And one that answers over https only, with a folder of its own.
+$secureRoot = 'C:\lab\secure'; Copy-Item $root $secureRoot -Recurse
+foreach ($site in @{ Name = 'secure'; Root = $secureRoot; Hosts = , 'secure.example' }, @{ Name = 'lab'; Root = $root; Hosts = 'lab.example', 'www.lab.example' }, @{ Name = 'neighbour'; Root = $otherRoot; Hosts = , 'neighbour.example' }) {
+    $bindings = ($site.Hosts | ForEach-Object { if ($site.Name -ne 'secure') { "http/*:80:$_" }; "https/*:443:$_" }) -join ','
     & $appcmd add site "/name:$($site.Name)" "/bindings:$bindings" "/physicalPath:$($site.Root)" | Out-Host
     foreach ($name in $site.Hosts) {
         & $appcmd set site "$($site.Name)" "/bindings.[protocol='https',bindingInformation='*:443:$name'].sslFlags:1" | Out-Null
         & netsh http add sslcert "hostnameport=${name}:443" "certhash=$($certificate.Thumbprint)" 'appid={4dc3e181-e14b-4a21-b022-59fc669b0914}' certstorename=MY | Out-Null
     }
 }
-Start-Service W3SVC; & $appcmd start site lab | Out-Null; & $appcmd start site neighbour | Out-Null
+Start-Service W3SVC; & $appcmd start site lab | Out-Null; & $appcmd start site neighbour | Out-Null; & $appcmd start site secure | Out-Null
 $direct = $null; foreach ($try in 1..30) { $direct = Ask 'https://lab.example/'; if ($direct.Status -eq '200') { break }; Start-Sleep 2 }
 Check 'the site answers by itself' ($direct.Status -eq '200' -and -not $direct.Stamped) (Show $direct)
 Check 'a name of the visitor does not change the address the connection arrived on' ($direct.Saw.local -eq $address -and $direct.Saw.port -eq '443') (Show $direct)
@@ -136,6 +138,21 @@ Check 'setup stops while ARR is not a proxy, and changes nothing in IIS' `
 & $appcmd set config -section:system.webServer/proxy /enabled:true /preserveHostHeader:true /commit:apphost | Out-Host
 Run-Shield setup --site lab --destination-port 8081
 Check 'nor while ARR would turn the redirect to https back into http' ($script:code -eq 1 -and $script:said -match 'PRE-022') $script:code
+
+Write-Host '--- A site over https only goes in as ARR comes'
+function Assert-Secure([string]$When) {
+    $page = Ask 'https://secure.example/'
+    Check "$When`: the https-only site answers through WPShield, on its own private port" ($page.Status -eq '200' -and $page.Stamped -and $page.Saw.port -eq '8082' -and $page.Saw.client -eq $address) (Show $page)
+    $forged = Ask 'https://secure.example/' @('-H', 'X-WPShield-Request-ID: x')
+    Check "$When`: and a forged identifier does not get past it" ($forged.Status -eq '508') (Show $forged)
+    foreach ($to in 'https://secure.example/x?a=b', 'https://www.secure.example/x', '/x') {
+        $answer = Ask "https://secure.example/?go=$([uri]::EscapeDataString($to))"
+        Check "$When`: its redirect to $to still goes there" ($answer.Location -eq $to) (Show $answer)
+    }
+}
+Run-Shield setup --site secure --destination-port 8082
+Check 'setup completes' ($script:code -eq 0) $script:code
+Assert-Secure 'ARR as it comes'
 & $appcmd set config -section:system.webServer/proxy /reverseRewriteHostInResponseHeaders:false /commit:apphost | Out-Host
 
 Write-Host '--- A site that forgets the scheme is found before any visitor is'
@@ -173,6 +190,7 @@ function Assert-Path([string]$When) {
     Check "$When`: the neighbour is not touched" ($neighbour.Status -eq '200' -and -not $neighbour.Stamped) (Show $neighbour)
 }
 Assert-Path 'set up'
+Assert-Secure 'with a second site'
 $plainHttp = Ask 'http://lab.example/'
 Check 'http is still sent to https, through WPShield' ($plainHttp.Status -eq '301' -and $plainHttp.Stamped -and $plainHttp.Location -eq 'https://lab.example/') (Show $plainHttp)
 # ARR rewrites redirects to the name it proxied for, so each shape has to come out as the site wrote it.
@@ -198,6 +216,7 @@ Check 'the variable is allowed for this site only' ($allowed -notmatch 'FORWARDE
 Write-Host '--- Out, and in again'
 Run-Shield disable --site lab
 Start-Sleep 3; $answer = Ask 'https://lab.example/'
+Assert-Secure 'the other site disabled'
 Check 'disable gives the site back' ($script:code -eq 0 -and $answer.Status -eq '200' -and -not $answer.Stamped) (Show $answer)
 Run-Shield enable --site lab
 Check 'enable puts it back in the path' ($script:code -eq 0) $script:code
@@ -208,6 +227,7 @@ Run-Shield install --path $Build --start
 Check 'the upgrade succeeds' ($script:code -eq 0) $script:code
 foreach ($try in 1..30) { if ((Ask 'https://lab.example/').Status -eq '200') { break }; Start-Sleep 2 }
 Assert-Path 'upgraded'
+Assert-Secure 'upgraded'
 
 Write-Host '--- A rule that sends inspected requests back'
 $rule = "/[name='WPShield'].conditions.[input='{LOCAL_ADDR}:{SERVER_PORT}'].pattern"

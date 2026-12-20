@@ -140,8 +140,8 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 - **An http visitor sent to https no longer goes round in circles.** ARR rewrites that redirect back to http. It is a
   server-wide setting, so `PRE-022` and `enable` say how to turn it off, and nothing changes it for you. The scheme WordPress
   is told is now the one the visitor used, and not always https.
-- **An upgrade keeps the sites behind WPShield up.** It brought back the example sites of the shipped file, and the gateway
-  refuses to start on them beside real ones.
+- **Sites behind WPShield come back after an upgrade.** It brought back the example sites of the shipped file, and the gateway
+  refuses to start on them beside real ones. They still answer an error while the service is stopped for the copy.
 - **An upgrade no longer copies over a process that is still closing.** Windows reports the service as stopped a moment before
   its process ends, and an upgrade in that moment failed on a file in use, with the service stopped and some files replaced.
   It now waits for the process, and copies nothing if it does not end.

@@ -374,11 +374,10 @@ internal sealed class Installer(IInstallEnvironment environment, InstallOptions 
         WriteOptionalIisReadGrants();
         _environment.Report("  3. Start the service and confirm it listens, before any IIS change.");
         _environment.Report("     For collection alone, this completes setup. The remaining steps are for a lab traffic path.");
-        _environment.Report("  4. Add the private loopback binding to each site.");
-        _environment.Report("  5. Add the rewrite rule, ordered BEFORE any catch-all the site already has,");
-        _environment.Report("     with its serverVariables block, and translate the header in wp-config.php.");
-        _environment.Report("     'wpshield preflight' prints all three.");
-        _environment.Report("  6. Watch the log with the sites in Monitor mode before changing anything to Block.");
+        _environment.Report("  4. To put a site behind WPShield, one at a time: wpshield setup --site <name> --dry-run, and then");
+        _environment.Report("     without --dry-run. It says what only you can change, rehearses before any visitor is sent through,");
+        _environment.Report("     and reverts if the site does not answer. 'wpshield preflight' prints the same steps by hand.");
+        _environment.Report("  5. Watch the log with the sites in Monitor mode before changing anything to Block.");
         _environment.Report(string.Empty);
         _environment.Report("Know the bypass before you enable the rule: once IIS forwards to the gateway,");
         _environment.Report("stopping this service DOES NOT bypass WPShield - it takes the site down, because");

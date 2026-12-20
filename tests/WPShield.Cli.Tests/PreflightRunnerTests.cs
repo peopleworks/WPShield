@@ -96,6 +96,26 @@ public sealed class PreflightRunnerTests
             candidate => candidate.Id.StartsWith("PRE-021", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// What is printed is what people paste. It once said to trust a header, and it has to say the same as the rule
+    /// <c>enable</c> writes.
+    /// </summary>
+    [Fact]
+    public void ThePrintedRule_IsTheOneEnableWrites()
+    {
+        using var output = new StringWriter();
+        SuggestedConfiguration.Write(
+            [Site("shop", bindings: [new IisBinding("https", "*:443:shop.example"), new IisBinding("http", "127.0.0.1:8085:")])],
+            new PreflightOptions(),
+            output);
+        var text = output.ToString();
+
+        Assert.Contains($"input=\"{Enable.IisSiteWriter.GuardInput}\" pattern=\"{Enable.IisSiteWriter.GuardPattern(8085)}\" negate=\"true\"", text, StringComparison.Ordinal);
+        Assert.Contains($"input=\"{Enable.IisSiteWriter.SchemeInput}\" pattern=\"{Enable.IisSiteWriter.SchemePattern}\"", text, StringComparison.Ordinal);
+        Assert.Contains("Reverse rewrite host in response headers OFF", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("REQUEST_ID", text, StringComparison.OrdinalIgnoreCase);
+    }
+
     // =============================================================================================
     //  PRE-018 — the defect this migration is partly about.
     // =============================================================================================

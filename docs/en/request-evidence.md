@@ -35,7 +35,7 @@ It is `unknown` if no address was resolved.
 - `forwarded` / `exchange_completed`: the forwarder finished without a transport error. A backend
   HTTP 4xx or 5xx can still have this outcome; it does not mean WordPress accepted an upload.
 - `rejected`: the gateway refused before calling the forwarder. `Reason` is its existing error token,
-  such as `unknown_host`, `request_blocked`, `upload_blocked`, `multipart_not_inspectable`,
+  such as `unknown_host`, `loop_detected`, `request_blocked`, `upload_blocked`, `multipart_not_inspectable`,
   `multipart_concurrent_limit_exceeded`, `rate_limited`, `request_timeout` or `request_too_large`.
 - `forwarding_failed`: a forward was attempted but failed; for example `backend_unavailable` or
   `request_too_large` when a streaming body exceeds the limit after forwarding began.

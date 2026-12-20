@@ -151,6 +151,7 @@ internal static class SuggestedConfiguration
         output.WriteLine("  (a) Allow the server variable, once per site.");
         output.WriteLine("      IIS Manager -> the site -> URL Rewrite -> View Server Variables -> Add:");
         output.WriteLine("        HTTP_X_FORWARDED_PROTO");
+        output.WriteLine("      Not in the site's web.config: IIS locks that list there, and answers 500 to every request.");
         output.WriteLine("      URL Rewrite refuses to set an HTTP_ variable that is not on this list, and the");
         output.WriteLine("      symptom is a 500 on every request.");
         output.WriteLine();
@@ -194,7 +195,11 @@ internal static class SuggestedConfiguration
             output.WriteLine();
         }
 
-        output.WriteLine("  Each site also needs a private loopback binding on its destination port.");
+        output.WriteLine("  Each site also needs a private loopback binding on its destination port, 127.0.0.1 only.");
+        output.WriteLine();
+        output.WriteLine("  Server-wide, once, in ARR's Server Proxy Settings: Enable proxy ON, Preserve client Host header ON");
+        output.WriteLine("  and, when a site answers over http and https, Reverse rewrite host in response headers OFF. Left on,");
+        output.WriteLine("  it turns the redirect to https back into http, for ever. They affect every ARR proxy here: see PRE-017.");
         output.WriteLine();
         output.WriteLine("  KNOW THE ROLLBACK BEFORE YOU ENABLE THE RULE. Once IIS forwards to the gateway,");
         output.WriteLine("  stopping the service does NOT bypass WPShield - it takes the site down, because IIS");

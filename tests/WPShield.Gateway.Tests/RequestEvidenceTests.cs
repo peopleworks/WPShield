@@ -199,12 +199,14 @@ public sealed class RequestEvidenceTests
 
     [Theory]
     [InlineData("unknown.example", "/", "unknown_host", "not_started", 421)]
+    [InlineData("one.example", "/", "loop_detected", "not_started", 508)]
     [InlineData("one.example", "/wp-content/uploads/sample.php", "request_blocked", "complete", 403)]
     public async Task EarlyRefusal_DoesNotInventBodyInspection(string host, string path, string reason, string pathStatus, int status)
     {
         await using var harness = await Harness.StartAsync("Block");
         using var request = new HttpRequestMessage(HttpMethod.Get, path);
         request.Headers.Host = host;
+        if (reason == "loop_detected") request.Headers.TryAddWithoutValidation("X-WPShield-Request-ID", "forged");
         using var response = await harness.Client.SendAsync(request);
         var evidence = await harness.NextAsync();
         Assert.Equal(status, (int)response.StatusCode);

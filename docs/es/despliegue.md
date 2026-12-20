@@ -17,18 +17,16 @@ El gateway permanece en loopback durante M1 y M2. Configurar el tráfico de IIS 
 | `Invoke-WPShieldTriage.ps1` | servidor | ¿Este servidor ya está comprometido? Un gateway delante de un webshell existente protege la entrada, no lo que ya está dentro. |
 | `wpshield preflight` | servidor | ¿Puede funcionar aquí la ruta de tráfico? Despeje todo bloqueante. |
 | `wpshield install` | servidor | Directorios, ACLs, servicio, identidad de mínimo privilegio. |
-| **IIS: enlace privado** | **a mano** | El puerto al que WPShield reenvía de vuelta. |
-| **IIS: `preserveHostHeader`** | **a mano** | Es de servidor entero. Vea la advertencia. |
-| **IIS: la regla de reescritura** | **a mano** | El interruptor que pone a WPShield en la ruta. |
+| **IIS: los ajustes de ARR** | **a mano** | Son de servidor entero. Vea la advertencia. |
+| `wpshield setup --site <nombre>` | servidor | Pone un sitio detrás de WPShield: ensayado, verificado y revertido si falla. |
 | **IIS: verificar y observar** | **a mano** | Modo Monitor, leyendo el registro, antes de bloquear nada. |
 | `wpshield uninstall` | servidor | Revierte la instalación. **No** es una marcha atrás por sí solo. |
 
-Los pasos de IIS son manuales a propósito. Son los cambios que tumban un sitio en producción,
-necesitan una persona mirando el sitio mientras ocurren, y en un servidor compartido afectan a
-aplicaciones que no tienen nada que ver con WPShield. `AGENTS.md` lo convierte en invariante: nada de
-este repositorio modifica IIS, certificados, DNS, reglas de cortafuegos ni servicios de Windows de
-forma automática, y `Test-WPShieldScripts.ps1` rompe la compilación si aparece un cmdlet que escriba
-en IIS dentro de cualquier script.
+Nada de aquí toca IIS por sí solo. `wpshield setup` y `wpshield enable` cambian un sitio, el que usted nombra, y lo devuelven a
+como estaba si deja de responder ([ADR 0005](adr/0005-poner-wpshield-en-la-ruta.md)). Los ajustes del servidor, los
+certificados, el DNS y las reglas de cortafuegos siguen siendo suyos, porque en un servidor compartido afectan a aplicaciones
+que no tienen nada que ver con WPShield. `Test-WPShieldScripts.ps1` rompe la compilación si aparece un cmdlet que escriba en
+IIS dentro de cualquier script.
 
 ## 1. Compilar
 
@@ -383,8 +381,8 @@ La segunda condición toma el esquema que usó el visitante y debe quedar la úl
   grande del sitio.
 - **El sitio debe conocer sus nombres.** WPShield responde 421 a un nombre que no está en su configuración; `setup` añade
   todos los nombres que el sitio tiene en IIS.
-- **Añadir un sitio reinicia WPShield.** Los sitios que ya están detrás responden un error durante esos segundos: elija un
-  momento tranquilo.
+- **Añadir un sitio reinicia WPShield, y una actualización lo detiene mientras copia.** Entretanto, los sitios que ya están
+  detrás responden un error: elija un momento tranquilo, o ejecute antes `wpshield disable` en cada uno.
 - **Una barra codificada llega como barra.** IIS decodifica la ruta antes de reenviarla, así que `/a%2Fb` llega al sitio como
   `/a/b`.
 - **Cada petición aparece dos veces en el registro de IIS del sitio,** la segunda desde 127.0.0.1. Esa dirección nunca entra

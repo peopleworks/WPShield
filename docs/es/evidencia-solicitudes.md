@@ -37,7 +37,7 @@ el tratamiento de proxies confiables. Vale `unknown` si no se resolvió ninguna 
 - `forwarded` / `exchange_completed`: el reenviador terminó sin error de transporte. Una respuesta
   HTTP 4xx o 5xx del backend puede tener este resultado; no significa que WordPress aceptara un archivo.
 - `rejected`: el gateway rechazó antes de llamar al reenviador. `Reason` conserva el token de error
-  existente, como `unknown_host`, `request_blocked`, `upload_blocked`, `multipart_not_inspectable`,
+  existente, como `unknown_host`, `loop_detected`, `request_blocked`, `upload_blocked`, `multipart_not_inspectable`,
   `multipart_concurrent_limit_exceeded`, `rate_limited`, `request_timeout` o `request_too_large`.
 - `forwarding_failed`: se intentó reenviar, pero hubo un fallo; por ejemplo `backend_unavailable`
   o `request_too_large` cuando un cuerpo en streaming supera el límite después de iniciar el envío.

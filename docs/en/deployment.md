@@ -17,16 +17,14 @@ The gateway stays on loopback during M1 and M2. IIS traffic configuration is a s
 | `Invoke-WPShieldTriage.ps1` | server | Is this host already compromised? A gateway in front of an existing webshell protects the way in, not what is inside. |
 | `wpshield preflight` | server | Can the traffic path work here? Clear every blocker. |
 | `wpshield install` | server | Directories, ACLs, service, least-privilege identity. |
-| **IIS: private binding** | **by hand** | The port WPShield forwards back to. |
-| **IIS: `preserveHostHeader`** | **by hand** | Server-wide. See the warning below. |
-| **IIS: the rewrite rule** | **by hand** | The switch that puts WPShield in the path. |
+| **IIS: the ARR settings** | **by hand** | Server-wide. See the warning below. |
+| `wpshield setup --site <name>` | server | Puts one site behind WPShield: rehearsed, verified and reverted if it fails. |
 | **IIS: verify and watch** | **by hand** | Monitor mode, reading the log, before anything blocks. |
 | `wpshield uninstall` | server | Reverses the install. **Not** a rollback on its own. |
 
-The IIS steps are manual on purpose. They are the changes that take a live site down, they need a
-person looking at the site while they happen, and on a shared host they affect applications that
-have nothing to do with WPShield. `AGENTS.md` makes this an invariant: nothing in this repository
-modifies IIS, certificates, DNS, firewall rules or Windows services automatically, and
+Nothing here touches IIS by itself. `wpshield setup` and `wpshield enable` change one site, the one you name, and put it back
+if it stops answering ([ADR 0005](adr/0005-putting-wpshield-in-the-path.md)). Server settings, certificates, DNS and firewall
+rules stay yours, because on a shared host they affect applications that have nothing to do with WPShield.
 `Test-WPShieldScripts.ps1` fails the build if an IIS-writing cmdlet appears in any script.
 
 ## 1. Build
@@ -370,7 +368,8 @@ The second condition takes the scheme the visitor used and must stay last, becau
 - **Uploads larger than `Gateway:MaximumRequestBytes` (6 MiB) get a 413, in Monitor mode too.** Try the site's largest upload.
 - **The site must know its names.** WPShield answers 421 to a name that is not in its configuration; `setup` adds every name
   the site has in IIS.
-- **Adding a site restarts WPShield.** The sites already behind it answer an error for those seconds, so choose a quiet moment.
+- **Adding a site restarts WPShield, and an upgrade stops it for the copy.** The sites already behind it answer an error
+  meanwhile, so choose a quiet moment, or `wpshield disable` each one first.
 - **An encoded slash arrives as a slash.** IIS decodes the path before proxying it, so `/a%2Fb` reaches the site as `/a/b`.
 - **Each request appears twice in the site's IIS log,** the second time from 127.0.0.1. That address never enters the web
   block list, but the counts of `wpshield web` for that site include both.
