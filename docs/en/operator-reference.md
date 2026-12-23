@@ -418,6 +418,13 @@ It reads the store only, never `--live`, and `--json` gives the same under `seen
 
 ### Editing settings in the desktop
 
+**Settings** lists every setting under a heading for what it is about: the AI analyst, the decision engine, the evidence store,
+the firewall proposals, the web and the rest. Headings, and the settings inside each one, are in alphabetical order of the
+title you see; the key that `wpshield settings` takes is under it. **Find a setting** (**Ctrl+F**) narrows the list to those
+where every word you type appears in the title, the key, the description, the heading or the value shown, so `changed` lists
+the ones that are not at their default. Capitals and accents do not matter, and part of a word is enough. Searching never
+discards a change you have not saved.
+
 **Settings** uses on/off controls, bounded number boxes, drop-down choices with explanations, and
 rows for allow-lists, address labels and IIS sites. Site suggestions come from the last recorded IIS
 snapshot; you can also type a name. An invalid value disables **Save** and shows how to fix it, with
@@ -439,7 +446,8 @@ contents. Right-click a header to show or hide columns or choose **Reset columns
 columns and sort are saved per table when you close the window in
 `%LOCALAPPDATA%\WPShield\desktop-grids.json`, not in the evidence store.
 
-Type in the filter box (**Search** in Attacks, Protection and Local ports) or press **Ctrl+F** to jump to it.
+Type in the filter box (**Search** in Attacks, Protection and Local ports) or press **Ctrl+F** to jump to it. In Settings,
+**Ctrl+F** goes to **Find a setting** unless you are in the history table.
 It matches the cleaned text of visible columns; the status line shows the number of rows displayed
 and the sort. Choose **Clear** to remove the filter. Refreshing keeps the filter, layout and sort,
 as well as the scroll position and selected rows that are still present.
@@ -537,7 +545,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 4,367 tests across fourteen projects — 251 for the abstractions, 90 for the core, 250 for the Windows rules, 327 for the WordPress rules, 1,065 for the CLI (one creates a scheduled task and runs only in CI, and one needs administrator rights), 700 for the desktop monitor (three write to a real Windows Firewall and one creates a scheduled task; they run only in CI), 499 for the gateway, 58 for the network sensor, 14 for the network filter, 185 for the security monitor, 570 for the evidence store, 102 for the IIS log sensor, 251 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 4,378 tests across fourteen projects — 251 for the abstractions, 90 for the core, 250 for the Windows rules, 327 for the WordPress rules, 1,065 for the CLI (one creates a scheduled task and runs only in CI, and one needs administrator rights), 711 for the desktop monitor (three write to a real Windows Firewall and one creates a scheduled task; they run only in CI), 499 for the gateway, 58 for the network sensor, 14 for the network filter, 185 for the security monitor, 570 for the evidence store, 102 for the IIS log sensor, 251 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

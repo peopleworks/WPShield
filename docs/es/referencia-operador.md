@@ -433,6 +433,13 @@ cuándo las cubre y conteos mínimos. Lee solo el almacén, nunca `--live`, y `-
 
 ### Editar ajustes en el escritorio
 
+**Ajustes** muestra cada ajuste bajo un encabezado según de qué trata: el analista de IA, el motor de decisiones, el almacén de
+evidencia, las propuestas para el firewall, la web y el resto. Los encabezados, y los ajustes dentro de cada uno, van en orden
+alfabético del título que se ve; debajo está la clave que usa `wpshield settings`. **Buscar un ajuste** (**Ctrl+F**) deja en la
+lista solo aquellos en los que cada palabra que escribes aparece en el título, la clave, la descripción, el encabezado o el
+valor que se muestra; por ejemplo, `cambiado` muestra los que no tienen su valor por defecto. No importan las mayúsculas ni los
+acentos, y basta con parte de una palabra. Buscar nunca descarta un cambio sin guardar.
+
 **Ajustes** usa controles de activado o desactivado, cuadros numéricos con límites, opciones
 desplegables con explicaciones y filas para direcciones permitidas, etiquetas y sitios IIS. Los
 sitios sugeridos vienen de la última instantánea de IIS guardada; también puedes escribir el nombre.
@@ -459,6 +466,7 @@ ocultas y el orden se guardan por tabla al cerrar la ventana en
 `%LOCALAPPDATA%\WPShield\desktop-grids.json`, no en el almacén de evidencia.
 
 Escribe en el filtro (**Buscar** en Ataques, Protección y Puertos locales) o pulsa **Ctrl+F** para ir a él.
+En Ajustes, **Ctrl+F** va a **Buscar un ajuste**, salvo que estés en la tabla del historial.
 El filtro busca en el texto limpio de las columnas visibles; la línea de estado indica cuántas filas
 se muestran y el orden. Elige **Limpiar** para quitar el filtro. Al actualizar se conservan el filtro,
 la disposición, el orden, la posición de desplazamiento y las filas seleccionadas que sigan presentes.

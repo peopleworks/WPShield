@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Text.Json.Nodes;
@@ -5,6 +6,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Media;
 using Microsoft.Data.Sqlite;
 using WPShield.Evidence;
@@ -67,7 +69,7 @@ public sealed class SettingsWindowTests
                 await window.LoadAsync();
                 Assert.Equal(Visibility.Collapsed, window.Banner.Visibility);
                 var rows = window.Keys.Items.OfType<SettingRow>().ToArray();
-                Assert.Equal(SettingCatalog.All.Keys.Order(StringComparer.Ordinal), rows.Select(r => r.Key));
+                Assert.Equal(SettingCatalog.All.Keys.Order(StringComparer.Ordinal), rows.Select(r => r.Key).Order(StringComparer.Ordinal));
 
                 await window.Select("retention.raw_days");
                 Assert.Equal("Detailed records kept (days)", window.DetailName.Text);
@@ -85,6 +87,130 @@ public sealed class SettingsWindowTests
                 Assert.Equal(Visibility.Visible, window.ToggleEditor.Visibility);
                 // Honest about a start-time setting: saving restarts nothing.
                 Assert.Contains("restarts nothing", window.EffectValue.Text, StringComparison.Ordinal);
+            }
+            finally
+            {
+                window.Close();
+                Remove(path);
+            }
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task TheListIsGroupedAndEachGroupIsInTheOrderOfTheTitlesItShows(bool spanish) =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            var path = TempStore();
+            var window = Window(path, spanish: spanish);
+            try
+            {
+                window.Show();
+                await window.LoadAsync();
+                var groups = window.Keys.Items.Groups!.Cast<CollectionViewGroup>().ToArray();
+                var culture = CultureInfo.GetCultureInfo(spanish ? "es-ES" : "en-US").CompareInfo;
+                void Sorted(IEnumerable<string> shown)
+                {
+                    var titles = shown.ToArray();
+                    for (var i = 1; i < titles.Length; i++)
+                        Assert.True(culture.Compare(titles[i - 1], titles[i], CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) < 0,
+                            titles[i - 1] + " / " + titles[i]);
+                }
+                Sorted(groups.Select(g => (string)g.Name));
+                foreach (var group in groups) Sorted(group.Items.Cast<SettingRow>().Select(r => r.Name));
+                Assert.Equal(SettingCatalog.All.Count, groups.Sum(g => g.ItemCount));
+
+                // The web list's settings sit with the web, not with the proposals their key starts with.
+                var web = groups.Single(g => g.Items.Cast<SettingRow>().Any(r => r.Key == "proposals.web_auto"));
+                Assert.Contains(web.Items.Cast<SettingRow>(), r => r.Key == WebSettings.ProxiedSites);
+                Assert.DoesNotContain(web.Items.Cast<SettingRow>(), r => r.Key == "proposals.observe_days");
+                Assert.Equal(spanish ? "47 ajustes" : "47 settings", window.SearchStatus.Text.Replace(
+                    SettingCatalog.All.Count.ToString(CultureInfo.InvariantCulture), "47", StringComparison.Ordinal));
+            }
+            finally
+            {
+                window.Close();
+                Remove(path);
+            }
+        });
+
+    [Theory]
+    [InlineData("DIRECCION permitida", DefenseSettings.Allow)]
+    [InlineData("web_auto", "proposals.web_auto")]
+    [InlineData("web  auto", "proposals.web_auto")]
+    [InlineData("HOST-AUTH-002 cuentas probadas", "defense.unknown_accounts.count")]
+    [InlineData("almacén detalle", "retention.raw_days")]
+    [InlineData("cambiado", "retention.event_days")]
+    public Task TheSearchFindsASettingByWhatTheScreenSays(string query, string key) =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            var path = TempStore(store => new EvidenceSettings(store).Set("retention.event_days", "30", "LAB\\earlier", "a month"));
+            var window = Window(path, spanish: true);
+            try
+            {
+                window.Show();
+                await window.LoadAsync();
+                window.SearchBox.Text = query;
+                var found = window.Keys.Items.OfType<SettingRow>().ToArray();
+                Assert.Contains(found, r => r.Key == key);
+                Assert.True(found.Length <= 6, $"{found.Length} rows for '{query}'");
+                Assert.StartsWith($"{found.Length} de {SettingCatalog.All.Count}", window.SearchStatus.Text, StringComparison.Ordinal);
+
+                window.SearchBox.Text = "nada-de-esto";
+                Assert.Empty(window.Keys.Items);
+                Assert.StartsWith("Ningún ajuste coincide", window.SearchStatus.Text, StringComparison.Ordinal);
+                Assert.True(window.ClearSearchButton.IsEnabled);
+
+                window.ClearSearchButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Assert.Equal(SettingCatalog.All.Count, window.Keys.Items.Count);
+                Assert.False(window.ClearSearchButton.IsEnabled);
+            }
+            finally
+            {
+                window.Close();
+                Remove(path);
+            }
+        });
+
+    [Fact]
+    public Task SearchingForSomethingElseKeepsTheUnsavedChangeAndItsReason() =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            var path = TempStore();
+            var window = Window(path);
+            try
+            {
+                window.Show();
+                await window.LoadAsync();
+                await window.Select("retention.raw_days");
+                window.ValueEditor.Text = "21";
+                window.ReasonBox.Text = "three weeks";
+                var edit = window.Edit;
+
+                window.SearchBox.Text = "analyst";
+                Assert.DoesNotContain(window.Keys.Items.OfType<SettingRow>(), r => r.Key == "retention.raw_days");
+                Assert.Same(edit, window.Edit);
+                Assert.Equal(Visibility.Visible, window.DetailPanel.Visibility);
+                Assert.True(window.SaveButton.IsEnabled);
+
+                window.SearchBox.Clear();
+                Assert.Same(edit, window.Edit);
+                Assert.Equal("retention.raw_days", Assert.IsType<SettingRow>(window.Keys.SelectedItem).Key);
+                Assert.Equal(("21", "three weeks"), (window.ValueEditor.Text, window.ReasonBox.Text));
+
+                // Saved while the search hides it: the detail shows what the store holds now, and the search stays.
+                window.SearchBox.Text = "analyst";
+                await window.SaveAsync();
+                Assert.Equal("21", Stored(path, "retention.raw_days").ToJsonString());
+                Assert.Equal("retention.raw_days", window.DetailKey.Text);
+                Assert.Equal("21", window.CurrentValue.Text);
+                Assert.StartsWith("Saved", window.StatusText.Text, StringComparison.Ordinal);
+                Assert.Equal("analyst", window.SearchBox.Text);
+                Assert.DoesNotContain(window.Keys.Items.OfType<SettingRow>(), r => r.Key == "retention.raw_days");
+
+                // Choosing a row still opens it.
+                window.Keys.SelectedItem = window.Keys.Items.OfType<SettingRow>().Single(r => r.Key == AnalystSettings.DailyRuns);
+                Assert.Equal(AnalystSettings.DailyRuns, window.DetailKey.Text);
             }
             finally
             {
@@ -138,6 +264,12 @@ public sealed class SettingsWindowTests
                 window.Show();
                 await window.LoadAsync();
                 Assert.Equal(DefenseSettings.Allow, Assert.IsType<SettingRow>(window.Keys.SelectedItem).Key);
+
+                // The list opens where the setting is, not at its top.
+                window.UpdateLayout();
+                var row = Assert.IsType<ListBoxItem>(window.Keys.ItemContainerGenerator.ContainerFromItem(window.Keys.SelectedItem));
+                var top = row.TranslatePoint(new Point(), window.Keys).Y;
+                Assert.InRange(top, 0, window.Keys.ActualHeight - row.ActualHeight + 1);
             }
             finally
             {
@@ -738,6 +870,7 @@ public sealed class SettingsWindowTests
                 await window.LoadAsync();
                 await window.Select("example.future_list");
                 Assert.Equal("example.future_list", window.DetailName.Text);
+                Assert.Equal("Otros", Assert.IsType<SettingRow>(window.Keys.SelectedItem).Group);
                 Assert.Equal(FakeStore.Description, window.DetailDescription.Text);
                 Assert.Equal(Visibility.Visible, window.ListEditor.Visibility);
                 Assert.Equal(Visibility.Collapsed, window.AddressEditor.Visibility);
