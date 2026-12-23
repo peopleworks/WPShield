@@ -302,7 +302,7 @@ public sealed class HostFactsStoreTests : IDisposable
         using var store = EvidenceStore.OpenForWriting(DbPath);
         var writer = new HostFactsWriter(store);
         for (var i = 0; i < 520; i++)
-            writer.Write(HostFactReading.Of(HostFacts.Posture, null, Now.AddHours(-6 * i), new HostPosture("collector", true, [], 600, i, true, 0, 0)));
+            writer.Write(HostFactReading.Of(HostFacts.Posture, null, Now.AddHours(-6.0 * i), new HostPosture("collector", true, [], 600, i, true, 0, 0)));
 
         var history = new HostFactsQueries(store).PostureHistory(Now.AddDays(-400), Now.AddSeconds(1));
 
