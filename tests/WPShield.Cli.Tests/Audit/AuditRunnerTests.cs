@@ -1,6 +1,7 @@
 using WPShield.Cli;
 using WPShield.Cli.Audit;
 using WPShield.Cli.Preflight;
+using WPShield.Evidence;
 
 namespace WPShield.Cli.Tests.Audit;
 
@@ -702,6 +703,336 @@ public sealed class AuditRunnerTests
     }
 
     // =============================================================================================
+    //  AUDIT-011 - one application pool for several sites
+    // =============================================================================================
+
+    [Fact]
+    public void SitesSharingOnePool_AreAWarningThatNamesThem()
+    {
+        var report = Run(Facts(
+            pools: [Pool("shared"), Pool("own")],
+            sites:
+            [
+                Site("shop", @"C:\sites\shop", pool: "shared"),
+                Site("forum", @"C:\sites\forum", pool: "shared"),
+                Site("blog", @"C:\sites\blog", pool: "own")
+            ]));
+
+        var finding = Find(report, "AUDIT-011");
+        Assert.Equal(AuditSeverity.Warn, finding.Severity);
+        Assert.Equal("1 application pool(s) serve more than one site", finding.Title);
+        Assert.Equal("shared  serves 2 sites: shop, forum", Assert.Single(finding.Items!));
+        Assert.Equal(["shared"], (string[])finding.Data!["sharedPools"]!);
+        Assert.Contains("by hand", finding.Remedy, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EveryWebSiteWithAPoolOfItsOwn_Passes()
+    {
+        var report = Run(Facts(
+            pools: [Pool("shop"), Pool("blog")],
+            sites: [Site("shop", @"C:\sites\shop", pool: "shop"), Site("blog", @"C:\sites\blog", pool: "blog")]));
+
+        var finding = Find(report, "AUDIT-011");
+        Assert.Equal((AuditSeverity.Pass, "Every web site has an application pool of its own"), (finding.Severity, finding.Title));
+    }
+
+    /// <summary>An FTP site runs no code in its pool, so it shares nothing with a web site there.</summary>
+    [Fact]
+    public void AnFtpSiteInTheSamePool_IsNotSharing()
+    {
+        var report = Run(Facts(
+            pools: [Pool("pool")],
+            sites: [Site("shop", @"C:\sites\shop"), Site("files", @"C:\example\ftp") with { Bindings = [Ftp()] }]));
+
+        Assert.Equal(AuditSeverity.Pass, Find(report, "AUDIT-011").Severity);
+    }
+
+    /// <summary>A stopped site shares the pool again the moment it starts.</summary>
+    [Fact]
+    public void AStoppedSite_StillSharesItsPool()
+    {
+        var report = Run(Facts(
+            pools: [Pool("pool")],
+            sites: [Site("shop", @"C:\sites\shop"), Site("old", @"C:\sites\old", state: "Stopped")]));
+
+        Assert.Equal(AuditSeverity.Warn, Find(report, "AUDIT-011").Severity);
+    }
+
+    // =============================================================================================
+    //  Seen from one site (ADR 0013, amendment 6)
+    // =============================================================================================
+
+    [Fact]
+    public void SeenFromOneSite_OnlyItsOwnPoolCounts()
+    {
+        var facts = Facts(
+            pools: [Pool("blog"), Pool("bi", identity: "LocalSystem"), Pool("legacy", identity: "NetworkService")],
+            sites:
+            [
+                Site("blog", @"C:\sites\blog", pool: "blog"),
+                Site("bi", @"C:\sites\bi", pool: "bi"),
+                Site("help", @"C:\sites\help", pool: "legacy")
+            ]);
+
+        var blog = RunFrom(facts, "blog");
+        Assert.Equal((AuditSeverity.Pass, "The application pool of 'blog' does not run with administrator rights"),
+            (Find(blog, "AUDIT-002").Severity, Find(blog, "AUDIT-002").Title));
+        Assert.Equal(AuditSeverity.Pass, Find(blog, "AUDIT-003").Severity);
+
+        var bi = Find(RunFrom(facts, "bi"), "AUDIT-002");
+        Assert.Equal((AuditSeverity.Critical, "The application pool of 'bi' runs with administrator rights"), (bi.Severity, bi.Title));
+        Assert.Equal(AuditSeverity.Warn, Find(RunFrom(facts, "help"), "AUDIT-003").Severity);
+    }
+
+    /// <summary>A pool IIS does not list runs as nobody knows whom. That is unknown, never a pool that passed.</summary>
+    [Fact]
+    public void SeenFromOneSite_APoolIisDoesNotList_IsUnknownRatherThanClean()
+    {
+        var report = RunFrom(Facts(pools: [Pool("other")], sites: [Site("shop", @"C:\sites\shop", pool: "gone")]), "shop");
+
+        foreach (var id in new[] { "AUDIT-002", "AUDIT-003", "AUDIT-011" })
+        {
+            var finding = Find(report, id);
+            Assert.Equal(AuditSeverity.Warn, finding.Severity);
+            Assert.Contains("could not be found", finding.Title, StringComparison.Ordinal);
+            Assert.Contains("'gone'", finding.Detail, StringComparison.Ordinal);
+            Assert.False(string.IsNullOrWhiteSpace(finding.Remedy));
+        }
+    }
+
+    [Fact]
+    public void SeenFromOneSite_OnlyItsOwnFolderCounts()
+    {
+        var facts = Facts(
+            pools: [Pool("shop"), Pool("forum")],
+            sites:
+            [
+                Site("shop", @"C:\sites\shop", pool: "shop"),
+                Site("forum", @"C:\sites\forum", pool: "forum", writers: ["Everyone (S-1-1-0)"])
+            ]);
+
+        Assert.Equal((AuditSeverity.Pass, "The folder of 'shop' is not writable by every account"),
+            (Find(RunFrom(facts, "shop"), "AUDIT-005").Severity, Find(RunFrom(facts, "shop"), "AUDIT-005").Title));
+
+        var forum = Find(RunFrom(facts, "forum"), "AUDIT-005");
+        Assert.Equal(AuditSeverity.Critical, forum.Severity);
+        Assert.Equal("The folder of 'forum' is writable by every account on this server", forum.Title);
+        Assert.Contains("forum", Assert.Single(forum.Items!), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A site whose folder sits under one that answers any host name is reachable through it, and stopping the site does
+    /// not take its files offline. Seen from that site, the finding names the site that serves it, and lists only itself.
+    /// </summary>
+    [Fact]
+    public void SeenFromOneSite_ACatchAllSiteOverIt_IsNamed()
+    {
+        var facts = Facts(
+            pools: [Pool("pool")],
+            sites:
+            [
+                Site("Default Web Site", WebRoot, binding: "*:80:"),
+                Site("blog", $@"{WebRoot}\blog"),
+                Site("help", $@"{WebRoot}\help")
+            ]);
+
+        var finding = Find(RunFrom(facts, "blog"), "AUDIT-006.Default Web Site");
+        Assert.Equal(AuditSeverity.Critical, finding.Severity);
+        Assert.Equal("'Default Web Site' answers any host name, and its folder contains the folder of 'blog'", finding.Title);
+        Assert.Equal($@"blog  ({WebRoot}\blog)", Assert.Single(finding.Items!));
+
+        var fromTheCatchAll = Find(RunFrom(facts, "Default Web Site"), "AUDIT-006.Default Web Site");
+        Assert.Equal(2, fromTheCatchAll.Items!.Count);
+    }
+
+    [Fact]
+    public void SeenFromOneSite_WithNoCatchAllSiteOverIt_Passes()
+    {
+        var facts = Facts(
+            pools: [Pool("pool")],
+            sites: [Site("Default Web Site", WebRoot, binding: "*:80:"), Site("blog", $@"{WebRoot}\blog"), Site("api", @"C:\sites\api")]);
+
+        var finding = Find(RunFrom(facts, "api"), "AUDIT-006");
+        Assert.Equal((AuditSeverity.Pass, "No site that answers any host name contains the folder of 'api'"), (finding.Severity, finding.Title));
+    }
+
+    [Fact]
+    public void SeenFromOneSite_OnlyTheFtpOverlapsThatInvolveItCount()
+    {
+        var facts = Facts(
+            pools: [Pool("pool")],
+            sites:
+            [
+                Site("blog", $@"{WebRoot}\blog"),
+                Site("api", @"C:\sites\api"),
+                Site("files", WebRoot) with { Bindings = [Ftp()] }
+            ]);
+
+        var api = Find(RunFrom(facts, "api"), "AUDIT-007");
+        Assert.Equal((AuditSeverity.Pass, "The folder of 'api' overlaps no FTP folder"), (api.Severity, api.Title));
+
+        var blog = Find(RunFrom(facts, "blog"), "AUDIT-007");
+        Assert.Equal((AuditSeverity.Warn, "Web and FTP folders overlap at 'blog'"), (blog.Severity, blog.Title));
+        Assert.Contains("blog", Assert.Single(blog.Items!), StringComparison.Ordinal);
+
+        Assert.Single(Find(RunFrom(facts, "files"), "AUDIT-007").Items!);
+    }
+
+    /// <summary>
+    /// PHP mapped for the whole server and the Windows settings are the server's, and they apply to every site: seen from
+    /// one site they are all still there, and every check still reports.
+    /// </summary>
+    [Fact]
+    public void SeenFromOneSite_TheServersOwnSettingsStillApply()
+    {
+        var report = RunFrom(Facts(
+            pools: [Pool("shop")],
+            sites: [Site("shop", @"C:\sites\shop", pool: "shop", wordPress: true, php: true)],
+            handlers: [Php()],
+            windows: TestWindows.Hardened with { WDigestUseLogonCredential = RegistryNumber.Of(1) }), "shop");
+
+        Assert.Equal((AuditSeverity.Info, "PHP is mapped for the whole server"), (Find(report, "AUDIT-004").Severity, Find(report, "AUDIT-004").Title));
+        Assert.Equal(AuditSeverity.Critical, Find(report, "AUDIT-008").Severity);
+        Assert.Equal(PostureVerdict.RequiredChecks, report.Findings.Select(finding => finding.Id[..9]).Distinct());
+    }
+
+    [Fact]
+    public void SeenFromOneSite_PhpWithoutWordPress_Warns()
+    {
+        var finding = Find(RunFrom(Facts(pools: [Pool("pool")], sites: [Site("tools", @"C:\sites\tools", php: true)]), "tools"), "AUDIT-004");
+
+        Assert.Equal((AuditSeverity.Warn, "PHP runs on 'tools', and there is no WordPress"), (finding.Severity, finding.Title));
+        Assert.False(string.IsNullOrWhiteSpace(finding.Remedy));
+    }
+
+    [Fact]
+    public void SeenFromOneSite_SharingItsPool_NamesTheOtherSites()
+    {
+        var facts = Facts(
+            pools: [Pool("shared"), Pool("own")],
+            sites:
+            [
+                Site("shop", @"C:\sites\shop", pool: "shared"),
+                Site("forum", @"C:\sites\forum", pool: "shared"),
+                Site("blog", @"C:\sites\blog", pool: "own")
+            ]);
+
+        var shop = Find(RunFrom(facts, "shop"), "AUDIT-011");
+        Assert.Equal((AuditSeverity.Warn, "'shop' shares its application pool with 1 other site(s)"), (shop.Severity, shop.Title));
+        Assert.Equal(@"forum  (C:\sites\forum)", Assert.Single(shop.Items!));
+        Assert.Contains("'shared'", shop.Detail, StringComparison.Ordinal);
+
+        var blog = Find(RunFrom(facts, "blog"), "AUDIT-011");
+        Assert.Equal((AuditSeverity.Pass, "'blog' has an application pool of its own"), (blog.Severity, blog.Title));
+    }
+
+    /// <summary>
+    /// The view from one site is the same checks over the same facts. For every site of the worst case, what it says about
+    /// the site's pool, folder and own pool is what the server's audit says about that site.
+    /// </summary>
+    [Fact]
+    public void SeenFromOneSite_TheTwoViewsAgreeAboutEverySite()
+    {
+        var facts = WorstCase();
+        var server = Run(facts);
+
+        foreach (var site in facts.Sites)
+        {
+            var view = RunFrom(facts, site.Name);
+
+            bool Named(string id, string name) => Find(server, id).Items?.Any(item => item.StartsWith(name + "  ", StringComparison.Ordinal)) == true;
+            Assert.Equal(Named("AUDIT-005", site.Name), Find(view, "AUDIT-005").Severity == AuditSeverity.Critical);
+
+            // A pool IIS does not list is unknown from the site, and the server's audit has no line for it either.
+            if (facts.Pools.All(pool => pool.Name != site.ApplicationPool))
+            {
+                Assert.Equal(AuditSeverity.Warn, Find(view, "AUDIT-002").Severity);
+                continue;
+            }
+
+            Assert.Equal(Named("AUDIT-002", site.ApplicationPool), Find(view, "AUDIT-002").Severity == AuditSeverity.Critical);
+            Assert.Equal(Named("AUDIT-003", site.ApplicationPool), Find(view, "AUDIT-003").Severity == AuditSeverity.Warn);
+        }
+    }
+
+    [Fact]
+    public void SeenFromOneSite_EveryWarningAndCriticalCarriesARemedyMadeByHand()
+    {
+        var facts = WorstCase();
+
+        foreach (var site in facts.Sites)
+        {
+            var actionable = RunFrom(facts, site.Name).Findings.Where(finding => finding.Severity is AuditSeverity.Warn or AuditSeverity.Critical);
+
+            Assert.All(actionable, finding => Assert.False(string.IsNullOrWhiteSpace(finding.Remedy), finding.Id));
+            Assert.All(actionable.Where(finding => finding.Severity == AuditSeverity.Critical && finding.Id != "AUDIT-001"),
+                finding => Assert.Contains("by hand", finding.Remedy, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    [Fact]
+    public void NoLineOfTheJsonReportHasTwoKeysThatDifferOnlyByCase()
+    {
+        // PowerShell's ConvertFrom-Json refuses such a line. Seen from 'blog', the catch-all site's finding names a
+        // site of its own, so the line keeps the view under a key that no finding's data uses.
+        var facts = WorstCase();
+
+        AssertReadableInPowerShell(Run(facts), seenFrom: null);
+        foreach (var site in facts.Sites)
+        {
+            AssertReadableInPowerShell(RunFrom(facts, site.Name), site.Name);
+        }
+
+        var catchAll = Lines(RunFrom(facts, "blog"), "blog").Single(state => state.GetProperty("CheckId").GetString() == "AUDIT-006.Default Web Site");
+        Assert.Equal(("blog", "Default Web Site"), (catchAll.GetProperty("SeenFrom").GetString(), catchAll.GetProperty("site").GetString()));
+    }
+
+    private static void AssertReadableInPowerShell(AuditReport report, string? seenFrom)
+    {
+        var lines = Lines(report, seenFrom);
+        Assert.Equal(report.Findings.Count, lines.Count);
+
+        foreach (var state in lines)
+        {
+            var names = state.EnumerateObject().Select(property => property.Name).ToList();
+            Assert.Equal(names.Count, names.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.Equal(seenFrom, state.TryGetProperty("SeenFrom", out var view) ? view.GetString() : null);
+        }
+    }
+
+    private static List<System.Text.Json.JsonElement> Lines(AuditReport report, string? seenFrom)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"wpshield-audit-keys-{Guid.NewGuid():N}.jsonl");
+
+        try
+        {
+            AuditCommand.WriteJsonLines(report, path, TextWriter.Null, seenFrom);
+
+            var states = new List<System.Text.Json.JsonElement>();
+            foreach (var line in File.ReadAllLines(path))
+            {
+                using var document = System.Text.Json.JsonDocument.Parse(line);
+                states.Add(document.RootElement.GetProperty("state").Clone());
+            }
+
+            return states;
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void ASiteThatIsNotAmongTheFacts_IsRefused()
+    {
+        var facts = Facts(pools: [Pool("pool")], sites: [Site("shop", @"C:\sites\shop")]);
+
+        Assert.Throws<ArgumentException>(() => new AuditRunner(facts, Site("elsewhere", @"C:\sites\elsewhere")));
+    }
+
+    // =============================================================================================
     //  Contracts
     // =============================================================================================
 
@@ -758,6 +1089,9 @@ public sealed class AuditRunnerTests
         windows: TestWindows.AsInstalled with { WDigestUseLogonCredential = RegistryNumber.Of(1), Smb1Driver = RegistryNumber.Of(3) });
 
     private static AuditReport Run(AuditFacts facts) => new AuditRunner(facts).Run();
+
+    private static AuditReport RunFrom(AuditFacts facts, string site) =>
+        new AuditRunner(facts, facts.Sites.Single(candidate => candidate.Name == site)).Run();
 
     private static AuditFinding Find(AuditReport report, string id) =>
         Assert.Single(report.Findings, finding => finding.Id == id);

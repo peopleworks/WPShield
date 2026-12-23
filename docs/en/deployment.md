@@ -304,6 +304,11 @@ that it reads it, and asks the running gateway for the site on a private port **
 IIS**. Only if that works does it add the rewrite rule. Then it requests every public address of the site, checks that the
 answer came through WPShield and that a forged header does not get past it, and reverts everything if one of them fails.
 
+Once the five steps pass, a dry run included, `setup` prints the site's audit: the same report as
+`wpshield audit --site "<name>"` ([Audit](audit.md#seen-from-one-site)), about the site's pool, folder and PHP and the server
+settings it runs under. It only reads, it records nothing, and whatever it finds, the result of `setup` is the result of the
+five steps. Every remedy in it is a change you make by hand.
+
 Three settings of ARR are for the whole server, so they stay yours to change: the proxy on, **Preserve client Host header**
 on, and **Reverse rewrite host in response headers** off. `preflight` says which one is missing, and `setup` stops. So does the translation in `wp-config.php`, which is the site's own source.
 

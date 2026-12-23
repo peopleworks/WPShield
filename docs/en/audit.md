@@ -8,6 +8,7 @@ service, no firewall rule.
 ```powershell
 wpshield audit
 wpshield audit --output audit.jsonl
+wpshield audit --site "<name>"
 ```
 
 Run it elevated. Without elevation the pool identities, the handler mappings and the folder
@@ -38,6 +39,9 @@ compromised server, and no scan of the sites themselves reports any of them:
    minutes; and without LSA protection nothing stops administrator code from reading the process that
    holds the passwords. Old protocols the server still accepts - SMB 1, SSL 3.0, TLS 1.0, TLS 1.1 - are
    the rest of that list.
+7. **Several sites in one application pool.** They run as one identity, in the same worker processes,
+   so a shell in one of them reads and changes the files of the others, and no folder permission can
+   keep them apart.
 
 None of these is a WordPress problem, and none of them is visible from outside. Together they are the
 difference between one compromised site and a compromised server.
@@ -56,6 +60,7 @@ difference between one compromised site and a compromised server.
 | `AUDIT-008` | Critical with WDigest on, otherwise a warning | How Windows keeps and sends passwords. WDigest `UseLogonCredential` other than `0` keeps clear-text passwords in memory: critical, and the remedy says to change every password kept while it was on. `NoLMHash = 0` (LM hashes stored) and `LmCompatibilityLevel` below `3` (LM or NTLMv1 sent) are warnings. |
 | `AUDIT-009` | Warning | Old protocols the server accepts: the SMB 1 server (its driver installed and on), and SSL 3.0, TLS 1.0 and TLS 1.1 on the server side of Schannel, which is what every https binding offers unless it turns them off itself. The remedy is to find who still uses them first - the `CRYPT_PROTOCOL` server variable in the IIS log, SMB 1's own audit - and then turn them off by hand. |
 | `AUDIT-010` | Information when off | Whether LSA protection (`RunAsPPL`) is set to start with Windows. Turning it on can stop an unsigned LSA plug-in or driver from loading, so it is information and never decides the verdict; the remedy starts with Microsoft's audit mode. |
+| `AUDIT-011` | Warning | Application pools that serve more than one site with an HTTP or HTTPS binding, by the pool of each site's root application. A stopped site counts, because it shares the pool again when it starts; an FTP site does not, because it runs no code in its pool. The remedy gives each site a pool of its own, one site at a time. |
 
 `AUDIT-008` to `AUDIT-010` read the registry; see [the Windows settings](#the-windows-settings). A
 setting that could not be read is a warning, never a pass.
@@ -82,6 +87,33 @@ default is documented:
 It reads what the server accepts, not who can reach it: a firewall rule that closes a port does not
 turn a protocol off.
 
+## Seen from one site
+
+```powershell
+wpshield audit --site "<name>"
+```
+
+`--site` runs the same checks over the same reading and keeps what concerns the site you name, as IIS
+names it: the pool of its root application (`AUDIT-002`, `AUDIT-003`, `AUDIT-011`), its folder
+(`AUDIT-005`), whether PHP runs there (`AUDIT-004`), every site that answers any host name and contains
+its folder - or the sites it contains, when it is one (`AUDIT-006`) - and the FTP folders it overlaps
+(`AUDIT-007`). The server's own settings stay in, because they apply to the site too: a PHP mapping for
+the whole server, and the Windows settings of `AUDIT-008` to `AUDIT-010`.
+
+- **One set of rules.** There is no second copy of any check, so the view from a site and the server's
+  audit cannot disagree about it; a test compares them site by site.
+- **Unknown stays unknown.** A root application whose pool IIS does not list is a warning for every
+  check that needs the pool, never a pass.
+- **It records nothing.** One site is not the server's posture: recorded, a clean site would make a
+  critical server read clear. `--store` is refused with `--site`, and the last line of the report says
+  the summary was not recorded and why. `--output` names the site in every line, as `SeenFrom`: a
+  finding's own `site` can be another one, such as the catch-all site over it.
+- **The same exit codes.** A name IIS does not have is an argument error, `1`.
+
+`wpshield setup --site` ends with this report once its five steps pass, a dry run included, because it
+only reads. It is a verification and never a sixth step: whatever it finds, the result of setup is the
+result of the five steps.
+
 ## It never repairs
 
 Every remedy it prints is a change made **by hand**, one pool or one site at a time, with a person
@@ -99,7 +131,8 @@ severities and counts, never site, pool or account names - as a posture snapshot
 evidence store ([ADR 0013](adr/0013-host-facts-and-the-command-center.md)), so `wpshield host posture`
 can show "pools as an administrator: N of M" moving. That is not a change to the server, and the last
 line of the report says whether the summary was recorded. A run that could not look (not elevated, IIS
-unreadable) is never recorded, so it cannot replace a real reading. `--store` names the store.
+unreadable) is never recorded, so it cannot replace a real reading, and neither is a run seen from one
+site. `--store` names the store.
 
 ## It never reads a password
 
@@ -133,7 +166,8 @@ password, PHP and FTP reporting changes. The FTP check compares configured paths
 verification of actual FTP access and user isolation to the operator. The Windows checks are tested on
 synthetic registry values; the reader itself runs against the registry of the computer that runs the
 tests, which it only reads. Its reading of the Schannel defaults was checked on a live Windows Server
-2022 host against TLS handshakes that offered one version at a time.
+2022 host against TLS handshakes that offered one version at a time. The view from one site was run
+read-only on the same host, for the sites behind WPShield.
 
 ## What it does not check yet
 
@@ -149,6 +183,10 @@ Stated rather than discovered later:
 - **TLS per binding and on the client side.** IIS can turn TLS 1.0 and 1.1 off for a single https
   binding; `AUDIT-009` reads what Windows allows for all of them. What the server's own applications
   use when they connect elsewhere is not read either.
+- **Certificates.** Whether the certificate of each https binding is there, valid and unexpired, and
+  names the host names the binding answers.
+- **The site's own WordPress.** The audit reads IIS and Windows, not the site's files: who can read
+  `wp-config.php`, whether PHP runs in the uploads folder, and the settings WordPress itself keeps.
 - **What runs now, as opposed to what starts.** The audit reads the registry, not the running LSASS
   process or the live Schannel state, so a change waiting for a restart reads as already made.
 - **Listening ports and Remote Desktop sign-ins.** Both have their own tools now, outside the audit,

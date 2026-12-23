@@ -705,6 +705,49 @@ hecho; el informe lo dice.
 - SMB 1 se lee de la clave de servicio de su controlador y del valor `SMB1` del servicio servidor; `Get-SmbServerConfiguration`
   es lo que una persona comprueba a mano.
 
+## Enmienda 6 - la auditoría vista desde un sitio, y un pool para varios sitios (2026-12-23, a petición de Pedro Hernández)
+
+**Contexto.** El operador pidió una sola auditoría que pasar cuando se instala un sitio. La auditoría responde por todo el
+servidor, y en un servidor con decenas de sitios la línea de uno nuevo se pierde entre las de los demás. Tampoco estaba en la lista
+lo que un sitio nuevo hace mal más a menudo: un sitio creado dentro de un pool de aplicaciones que ya existe corre con la misma
+identidad que los sitios que ya estaban allí.
+
+**`wpshield audit --site <nombre>`.** Las mismas comprobaciones corren sobre la misma lectura y se quedan con lo que concierne a
+ese sitio: el pool de su aplicación raíz, su carpeta, si PHP se ejecuta en él, cada sitio que responde a cualquier nombre de
+host y contiene su carpeta (o los sitios que contiene, cuando es uno de ellos) y las carpetas FTP con las que se solapa. Los
+ajustes del propio servidor se quedan, porque también se aplican al sitio: una asignación de PHP para todo el servidor y de
+`AUDIT-008` a `AUDIT-010`.
+
+- **Ninguna regla tiene una segunda copia.** `AuditRunner` recibe el sitio y estrecha lo que mira cada comprobación, así que las
+  dos vistas no pueden contradecirse sobre un sitio; un test las compara sitio a sitio sobre el peor caso.
+- **Lo desconocido sigue siendo desconocido.** Una aplicación raíz cuyo pool IIS no lista es una advertencia en cada
+  comprobación que necesita el pool.
+- **No registra nada.** Una vista desde un sitio miró una parte del servidor. Registrada como la postura, un sitio limpio haría
+  que un servidor crítico se leyera como despejado, así que nunca llega al almacén, `--store` se rechaza con ella y la última
+  línea del informe dice por qué. Un test la ejecuta sobre un almacén real y no encuentra ninguna lectura.
+- **`wpshield setup` termina con ella**, cuando los cinco pasos se cumplen, y también en una ejecución de prueba, porque solo
+  lee. Es una verificación y nunca un sexto paso: encuentre lo que encuentre, el código de salida de setup es el de los cinco
+  pasos.
+
+**`AUDIT-011`, un pool que sirve a más de un sitio.** Una advertencia, según el pool de la aplicación raíz de cada sitio. Un sitio
+detenido cuenta, porque vuelve a compartir el pool cuando arranca; un sitio FTP no, porque no ejecuta código en su pool. Entra en
+la postura como las demás, así que el veredicto necesita once comprobaciones, y llega al analista por `iis_posture`, la
+respuesta que ya tiene.
+
+**Consecuencias.**
+
+- Una lectura registrada antes de esta enmienda no tiene resultado para `AUDIT-011`, así que su veredicto es `unknown` hasta
+  que un `wpshield audit` de un administrador registre una completa.
+- La foto conserva su forma: el conteo de `AUDIT-011` es el número de pools compartidos, nunca sus nombres.
+- Al proveedor del analista no sale nada nuevo aparte de ese conteo.
+
+**Límites conocidos.**
+
+- Solo la aplicación raíz decide el pool de un sitio. Un sitio cuyas otras aplicaciones corren en el pool de otro sitio no se
+  lee como si lo compartiera.
+- La vista desde un sitio lee todo el servidor y se queda con una parte, así que tarda lo mismo que la auditoría.
+- Los bindings https de un sitio, sus certificados y su WordPress siguen fuera de la auditoría; la guía los enumera.
+
 ## Cuándo revisar esta decisión
 
 - Tras dos semanas en el servidor del incidente: la CPU y el tiempo del recolector por instantánea,

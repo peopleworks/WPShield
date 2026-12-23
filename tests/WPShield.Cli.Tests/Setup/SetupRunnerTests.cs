@@ -1,3 +1,4 @@
+using WPShield.Cli.Audit;
 using WPShield.Cli.Enable;
 using WPShield.Cli.Preflight;
 using WPShield.Cli.Setup;
@@ -40,7 +41,7 @@ public sealed class SetupRunnerTests : IDisposable
         }
     }
 
-    private sealed record RunResult(int Exit, string Output, int EnableCalls, int Restarts);
+    private sealed record RunResult(int Exit, string Output, int EnableCalls, int Restarts, int AuditCalls = 0);
 
     private RunResult Run(
         IHostFacts? host = null,
@@ -49,11 +50,13 @@ public sealed class SetupRunnerTests : IDisposable
         Func<SetupOptions, SetupOptions>? adjust = null,
         PreflightReport? preflight = null,
         InstallationReport? installation = null,
-        RestartResult? restart = null)
+        RestartResult? restart = null,
+        Func<AuditReport?>? audit = null)
     {
         var output = new StringWriter();
         var enableCalls = 0;
         var restarts = 0;
+        var audits = 0;
 
         var options = new SetupOptions { SiteName = SiteName, GatewayPort = 10000 };
         options = adjust is null ? options : adjust(options);
@@ -67,9 +70,26 @@ public sealed class SetupRunnerTests : IDisposable
             () => installation ?? Installed(),
             _ => { enableCalls++; return enableExit; },
             () => { restarts++; return restart ?? new RestartResult(RestartOutcome.Restarted); },
+            _ =>
+            {
+                audits++;
+                output.WriteLine("THE SITE AUDIT PRINTED HERE");
+                return audit is null ? new AuditReport() : audit();
+            },
             output).Run();
 
-        return new RunResult(exit, output.ToString(), enableCalls, restarts);
+        return new RunResult(exit, output.ToString(), enableCalls, restarts, audits);
+    }
+
+    private static AuditReport Audit(params AuditFinding[] findings)
+    {
+        var report = new AuditReport();
+        foreach (var finding in findings)
+        {
+            report.Add(finding);
+        }
+
+        return report;
     }
 
     /// <summary>A preflight that found nothing wrong, which is the uninteresting case for this class.</summary>
@@ -351,6 +371,80 @@ public sealed class SetupRunnerTests : IDisposable
         Assert.Contains("DRY RUN", result.Output);
         Assert.Contains("would write", result.Output);
         Assert.Empty(new SiteConfiguration(_dir).Read());
+    }
+
+    // =============================================================================================
+    //  The site's audit, after the five steps (ADR 0013, amendment 6).
+    // =============================================================================================
+
+    /// <summary>
+    /// The audit verifies; it is not a step. What it finds is the operator's to fix by hand, and a setup whose five steps
+    /// passed has still passed - so a critical finding is printed and the exit code is still the one of the five steps.
+    /// </summary>
+    [Fact]
+    public void The_site_audit_follows_the_five_steps_and_never_changes_the_result()
+    {
+        WriteWpConfig(Translating);
+
+        var result = Run(audit: () => Audit(
+            new AuditFinding("AUDIT-005", AuditSeverity.Critical, "The folder of 'example-site' is writable by every account on this server", Remedy: "By hand."),
+            new AuditFinding("AUDIT-011", AuditSeverity.Warn, "'example-site' shares its application pool with 1 other site(s)", Remedy: "By hand.")));
+
+        Assert.Equal(SetupRunner.ExitComplete, result.Exit);
+        Assert.Equal(1, result.AuditCalls);
+        Assert.True(result.Output.IndexOf("[5/5]", StringComparison.Ordinal) < result.Output.IndexOf("THE SITE AUDIT PRINTED HERE", StringComparison.Ordinal));
+        Assert.Contains($"the same as 'wpshield audit --site \"{SiteName}\"'", result.Output, StringComparison.Ordinal);
+        Assert.Contains("found 1 critical finding(s) and 1 warning(s). They do not change this setup", result.Output, StringComparison.Ordinal);
+        Assert.Contains("Setup complete.", result.Output, StringComparison.Ordinal);
+    }
+
+    /// <summary>The audit only reads, so a dry run shows it too: that is the moment an operator most wants to see it.</summary>
+    [Fact]
+    public void A_dry_run_shows_the_site_audit_too()
+    {
+        WriteWpConfig(Translating);
+
+        var result = Run(adjust: options => options with { DryRun = true });
+
+        Assert.Equal((SetupRunner.ExitComplete, 0, 1), (result.Exit, result.EnableCalls, result.AuditCalls));
+        Assert.Contains("The site's audit found no critical finding, and 0 warning(s).", result.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_blocked_step_is_not_followed_by_the_site_audit()
+    {
+        var result = Run(preflight: Blocked("PRE-003", "URL Rewrite is not installed"));
+
+        Assert.Equal((SetupRunner.ExitBlocked, 0), (result.Exit, result.AuditCalls));
+        Assert.DoesNotContain("site's audit", result.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_site_audit_that_could_not_run_says_so_and_setup_still_completes()
+    {
+        WriteWpConfig(Translating);
+
+        var result = Run(audit: () => null);
+
+        Assert.Equal(SetupRunner.ExitComplete, result.Exit);
+        Assert.Contains($"The site's audit could not run. Run 'wpshield audit --site \"{SiteName}\"' to see why.", result.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_incomplete_site_audit_says_it_could_not_look_rather_than_counting()
+    {
+        WriteWpConfig(Translating);
+
+        var result = Run(audit: () =>
+        {
+            var report = Audit(new AuditFinding("AUDIT-001", AuditSeverity.Critical, "Not running as administrator", Remedy: "Run elevated."));
+            report.Complete = false;
+            return report;
+        });
+
+        Assert.Equal(SetupRunner.ExitComplete, result.Exit);
+        Assert.Contains("The site's audit could not look at everything", result.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("critical finding(s)", result.Output, StringComparison.Ordinal);
     }
 
     [Fact]

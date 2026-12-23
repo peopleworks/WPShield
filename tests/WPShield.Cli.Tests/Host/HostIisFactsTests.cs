@@ -155,6 +155,26 @@ public sealed class HostIisFactsTests : IDisposable
         Assert.Null(new HostFactsQueries(reader).Latest(HostFacts.Posture));
     }
 
+    /// <summary>
+    /// A run seen from one site looked at a fraction of the server. Recorded, it would become the server's posture, and a
+    /// clean site would make a critical server read clear (ADR 0013, amendment 6). It writes nothing to the store.
+    /// </summary>
+    [Fact]
+    public void AnAuditSeenFromOneSiteIsNeverRecorded()
+    {
+        store.Write(_ => { });
+        using var output = new StringWriter();
+
+        var exit = AuditCommand.Run(CliOptions.Parse(["--site", "blog.example"]), output, () => Facts(),
+            (report, facts, path) => AuditCommand.RecordPosture(report, facts, path, elevated: true), store.Path);
+
+        Assert.Equal(AuditCommand.ExitCritical, exit);
+        Assert.Contains("Site: blog.example", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("one site is not a reading of the server's posture", output.ToString(), StringComparison.Ordinal);
+        using var reader = EvidenceStore.OpenReadOnly(store.Path);
+        Assert.Null(new HostFactsQueries(reader).Latest(HostFacts.Posture));
+    }
+
     [Theory]
     [InlineData(@"C:\Windows\System32\cmd.exe", false, true)]
     [InlineData(@"C:\Windows\System32\svchost.exe", false, false)]

@@ -17,13 +17,24 @@ namespace WPShield.Cli.Audit;
 /// one site at a time, with a person looking at the site while it happens. On a host running other
 /// people's applications, a posture tool that "fixed" identities or permissions would take them down.
 /// </para>
+/// <para>
+/// <b>Seen from one site</b> (ADR 0013, amendment 6), the same checks run over the same facts and keep
+/// what concerns that site: its pool, its folder, its PHP, the sites that serve its files and the FTP
+/// folders it overlaps. The server's own settings stay in, because they apply to it too. There is no
+/// second copy of any rule, so the two views cannot disagree about a site.
+/// </para>
 /// </remarks>
-internal sealed class AuditRunner(AuditFacts facts)
+/// <param name="site">The one site to look from, or <see langword="null"/> for the whole server.</param>
+internal sealed class AuditRunner(AuditFacts facts, AuditSite? site = null)
 {
     /// <summary>How many entries a list prints before it summarises the rest.</summary>
     internal const int ListLimit = 25;
 
     private readonly AuditFacts _facts = facts ?? throw new ArgumentNullException(nameof(facts));
+
+    private readonly AuditSite? _site = site is null || !facts.IisReadable || facts.Sites.Any(candidate => SameName(candidate.Name, site.Name))
+        ? site
+        : throw new ArgumentException("The site must be one of the sites the facts were read from.", nameof(site));
 
     public AuditReport Run()
     {
@@ -43,9 +54,39 @@ internal sealed class AuditRunner(AuditFacts facts)
         CheckPasswordForms(report);
         CheckOldProtocols(report);
         CheckLsaProtection(report);
+        CheckSharedPools(report);
 
         return report;
     }
+
+    /// <summary>The sites a check reports on: every site, or the one this run is seen from.</summary>
+    private IReadOnlyList<AuditSite> Subjects => _site is null ? _facts.Sites : [_site];
+
+    /// <summary>The pools a check reports on: every pool, or the one the site's root application runs in.</summary>
+    private IReadOnlyList<AuditPool> SubjectPools => _site is null
+        ? _facts.Pools
+        : [.. _facts.Pools.Where(pool => SameName(pool.Name, _site.ApplicationPool))];
+
+    /// <summary>
+    /// Seen from one site whose root application names a pool IIS does not list, or none. What that pool
+    /// runs as is then unknown, and unknown is never reported as a pass.
+    /// </summary>
+    private bool SitePoolMissing => _site is not null && SubjectPools.Count == 0;
+
+    private AuditFinding PoolNotFound(string id, string question) => new(
+        id, AuditSeverity.Warn,
+        $"The application pool of '{_site!.Name}' could not be found, so {question} is unknown",
+        string.IsNullOrWhiteSpace(_site.ApplicationPool)
+            ? "The site's root application names no application pool that could be read."
+            : $"The site's root application runs in '{_site.ApplicationPool}', which is not among the pools IIS lists.",
+        "Check by hand which application pool the site's root application uses, then run the audit again.",
+        Data: AuditReport.Fields(("site", _site.Name), ("applicationPool", _site.ApplicationPool)));
+
+    private bool IsTheSite(AuditSite candidate) => _site is not null && SameName(candidate.Name, _site.Name);
+
+    /// <summary>IIS site and pool names are unique without regard to case.</summary>
+    private static bool SameName(string? first, string? second) =>
+        string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
 
     // =============================================================================================
     //  AUDIT-001 - could the audit look at all
@@ -79,11 +120,12 @@ internal sealed class AuditRunner(AuditFacts facts)
         {
             report.Add(new AuditFinding(
                 "AUDIT-001", AuditSeverity.Pass, "Running elevated; IIS is readable",
-                $"{_facts.Sites.Count} site(s), {_facts.Pools.Count} application pool(s).",
-                Data: AuditReport.Fields(
-                    ("elevated", true),
-                    ("sites", _facts.Sites.Count),
-                    ("pools", _facts.Pools.Count))));
+                _site is null
+                    ? $"{_facts.Sites.Count} site(s), {_facts.Pools.Count} application pool(s)."
+                    : $"Seen from '{_site.Name}', one of {_facts.Sites.Count} site(s). The server's own settings are included, because they apply to this site too.",
+                Data: _site is null
+                    ? AuditReport.Fields(("elevated", true), ("sites", _facts.Sites.Count), ("pools", _facts.Pools.Count))
+                    : AuditReport.Fields(("elevated", true), ("sites", _facts.Sites.Count), ("pools", _facts.Pools.Count), ("site", _site.Name))));
         }
 
         return true;
@@ -95,20 +137,29 @@ internal sealed class AuditRunner(AuditFacts facts)
 
     private void CheckAdministratorPools(AuditReport report)
     {
-        var privileged = _facts.Pools
+        if (SitePoolMissing)
+        {
+            report.Add(PoolNotFound("AUDIT-002", "whether it runs with administrator rights"));
+            return;
+        }
+
+        var privileged = SubjectPools
             .Where(pool =>
                 IsIdentity(pool, "LocalSystem") ||
                 (IsIdentity(pool, "SpecificUser") && pool.RunsAsLocalAdministrator == true))
             .ToArray();
 
-        var unresolved = _facts.Pools
+        var unresolved = SubjectPools
             .Where(pool => IsIdentity(pool, "SpecificUser") && pool.RunsAsLocalAdministrator is null)
             .ToArray();
 
         if (privileged.Length == 0 && unresolved.Length == 0)
         {
             report.Add(new AuditFinding(
-                "AUDIT-002", AuditSeverity.Pass, "No application pool runs with administrator rights",
+                "AUDIT-002", AuditSeverity.Pass,
+                _site is null
+                    ? "No application pool runs with administrator rights"
+                    : $"The application pool of '{_site.Name}' does not run with administrator rights",
                 Data: AuditReport.Fields(("privilegedPools", 0))));
             return;
         }
@@ -122,9 +173,13 @@ internal sealed class AuditRunner(AuditFacts facts)
         report.Add(new AuditFinding(
             "AUDIT-002",
             privileged.Length > 0 ? AuditSeverity.Critical : AuditSeverity.Warn,
-            privileged.Length > 0
-                ? $"{privileged.Length} application pool(s) run with administrator rights"
-                : $"{unresolved.Length} application pool(s) run as an account that could not be resolved",
+            (privileged.Length > 0, _site) switch
+            {
+                (true, null) => $"{privileged.Length} application pool(s) run with administrator rights",
+                (true, { } one) => $"The application pool of '{one.Name}' runs with administrator rights",
+                (false, null) => $"{unresolved.Length} application pool(s) run as an account that could not be resolved",
+                (false, { } one) => $"The application pool of '{one.Name}' runs as an account that could not be resolved"
+            },
             "Code that runs in one of these pools - a web shell dropped into any site they serve - runs as an administrator of this server: it can read every other site's secrets, write into every folder, create accounts and install services. A pool that runs as a named account also keeps that account's password in the IIS configuration, where any administrator can read it back in plain text.",
             "Change the password last. Changing it while any pool still uses the account stops those pools at their next start, and their sites return HTTP 503. " +
             "For an unresolved account, check by hand whether it is a member of the local Administrators group. " +
@@ -143,20 +198,32 @@ internal sealed class AuditRunner(AuditFacts facts)
 
     private void CheckSharedIdentities(AuditReport report)
     {
-        var shared = _facts.Pools
+        if (SitePoolMissing)
+        {
+            report.Add(PoolNotFound("AUDIT-003", "whether it shares a built-in account"));
+            return;
+        }
+
+        var shared = SubjectPools
             .Where(pool => IsIdentity(pool, "NetworkService") || IsIdentity(pool, "LocalService"))
             .ToArray();
 
         if (shared.Length == 0)
         {
             report.Add(new AuditFinding(
-                "AUDIT-003", AuditSeverity.Pass, "No application pool shares a built-in account",
+                "AUDIT-003", AuditSeverity.Pass,
+                _site is null
+                    ? "No application pool shares a built-in account"
+                    : $"The application pool of '{_site.Name}' does not share a built-in account",
                 Data: AuditReport.Fields(("sharedPools", 0))));
             return;
         }
 
         report.Add(new AuditFinding(
-            "AUDIT-003", AuditSeverity.Warn, $"{shared.Length} application pool(s) share a built-in account",
+            "AUDIT-003", AuditSeverity.Warn,
+            _site is null
+                ? $"{shared.Length} application pool(s) share a built-in account"
+                : $"The application pool of '{_site.Name}' shares a built-in account with every pool that runs as it",
             "Every pool running as NetworkService, or as LocalService, runs as the same identity, so no folder permission can keep one of those sites out of another's files.",
             "Move each pool to ApplicationPoolIdentity, by hand, one pool at a time, and check the site after each change.",
             [.. shared.Select(pool => $"{pool.Name}  runs as {pool.IdentityType}  serves {SitesOf(pool.Name)}")],
@@ -171,8 +238,8 @@ internal sealed class AuditRunner(AuditFacts facts)
     {
         var php = _facts.ServerHandlers?.Where(AuditPrimitives.IsPhpHandler).ToArray();
         var serverLevelPhp = php?.Length > 0;
-        var webSites = _facts.Sites.Where(site => site.HasWebBinding).ToArray();
-        var nonWebSites = _facts.Sites.Where(site => !site.HasWebBinding).Select(site => site.Name).ToArray();
+        var webSites = Subjects.Where(site => site.HasWebBinding).ToArray();
+        var nonWebSites = Subjects.Where(site => !site.HasWebBinding).Select(site => site.Name).ToArray();
         var running = webSites.Where(site => site.ExecutesPhp == true).ToArray();
         var withWordPress = running.Where(site => site.LooksLikeWordPress).ToArray();
         var withoutWordPress = running.Where(site => !site.LooksLikeWordPress).ToArray();
@@ -194,6 +261,7 @@ internal sealed class AuditRunner(AuditFacts facts)
             : serverLevelPhp ? AuditSeverity.Info : AuditSeverity.Pass;
         var title = php is null ? "Server-level handler mappings could not be read"
             : serverLevelPhp ? "PHP is mapped for the whole server"
+            : _site is not null ? OneSitePhpTitle(_site, webSites.Length > 0, withoutWordPress.Length > 0, unknown.Length > 0, withWordPress.Length > 0)
             : withoutWordPress.Length > 0 ? "PHP is mapped on sites without WordPress"
             : unknown.Length > 0 ? "PHP mappings could not be checked on every web site"
             : "PHP is not mapped at the server level and no web site without WordPress runs PHP";
@@ -211,7 +279,10 @@ internal sealed class AuditRunner(AuditFacts facts)
             "AUDIT-004",
             severity,
             title,
-            $"PHP is mapped on {running.Length} HTTP/HTTPS site(s), including {withoutWordPress.Length} with no WordPress detected. Handler configuration is unknown on {unknown.Length} HTTP/HTTPS site(s). An effective PHP mapping can execute PHP files in the site's folder.",
+            _site is null
+                ? $"PHP is mapped on {running.Length} HTTP/HTTPS site(s), including {withoutWordPress.Length} with no WordPress detected. Handler configuration is unknown on {unknown.Length} HTTP/HTTPS site(s). An effective PHP mapping can execute PHP files in the site's folder."
+                : "An effective PHP mapping can execute any PHP file in the site's folder, including one somebody else put there." +
+                  (serverLevelPhp ? " PHP is mapped at the server level, so this site inherits it unless its own configuration removes it." : string.Empty),
             severity == AuditSeverity.Pass ? string.Empty : remedy,
             items,
             AuditReport.Fields(
@@ -223,24 +294,33 @@ internal sealed class AuditRunner(AuditFacts facts)
                 ("sitesWithoutWebBindings", nonWebSites))));
     }
 
+    /// <summary>The title of AUDIT-004 seen from one site, when PHP is not mapped at the server level.</summary>
+    private static string OneSitePhpTitle(AuditSite site, bool web, bool withoutWordPress, bool unknown, bool wordPress) =>
+        !web ? $"'{site.Name}' has no HTTP or HTTPS binding, and PHP is not mapped at the server level"
+        : withoutWordPress ? $"PHP runs on '{site.Name}', and there is no WordPress"
+        : unknown ? $"Whether PHP runs on '{site.Name}' could not be read"
+        : wordPress ? $"PHP runs on '{site.Name}' for WordPress, and is not mapped at the server level"
+        : $"PHP does not run on '{site.Name}', and is not mapped at the server level";
+
     // =============================================================================================
     //  AUDIT-005 - site folders every account can write into
     // =============================================================================================
 
     private void CheckWritableFolders(AuditReport report)
     {
-        var writable = _facts.Sites
+        var writable = Subjects
             .Where(site => site.Root.Exists && site.Root.BroadWriters.Count > 0)
             .ToArray();
 
-        var unreadable = _facts.Sites
+        var unreadable = Subjects
             .Where(site => site.Root.Exists && site.Root.Problem is not null)
             .ToArray();
 
         if (writable.Length == 0 && unreadable.Length == 0)
         {
             report.Add(new AuditFinding(
-                "AUDIT-005", AuditSeverity.Pass, "No site folder is writable by every account",
+                "AUDIT-005", AuditSeverity.Pass,
+                _site is null ? "No site folder is writable by every account" : $"The folder of '{_site.Name}' is not writable by every account",
                 Data: AuditReport.Fields(("writableSiteFolders", 0))));
             return;
         }
@@ -253,9 +333,13 @@ internal sealed class AuditRunner(AuditFacts facts)
         report.Add(new AuditFinding(
             "AUDIT-005",
             writable.Length > 0 ? AuditSeverity.Critical : AuditSeverity.Warn,
-            writable.Length > 0
-                ? $"{writable.Length} site folder(s) are writable by every account on this server"
-                : $"The permissions on {unreadable.Length} site folder(s) could not be read",
+            (writable.Length > 0, _site) switch
+            {
+                (true, null) => $"{writable.Length} site folder(s) are writable by every account on this server",
+                (true, { } one) => $"The folder of '{one.Name}' is writable by every account on this server",
+                (false, null) => $"The permissions on {unreadable.Length} site folder(s) could not be read",
+                (false, { } one) => $"The permissions on the folder of '{one.Name}' could not be read"
+            },
             "Every application pool identity is a member of Users and IIS_IUSRS while it runs. A folder those groups can write into is a folder every other site's code can write into - which is how a shell in one site becomes a shell in another.",
             "Replace the permissions on each site folder, by hand: remove write for Everyone, Users, Authenticated Users and IIS_IUSRS, give the site's own pool identity read, and give it write only on the folders its application writes to. Check the site after each folder.",
             items,
@@ -283,6 +367,14 @@ internal sealed class AuditRunner(AuditFacts facts)
                 .Where(other => !ReferenceEquals(other, site) && AuditPrimitives.IsInside(site.PhysicalPath, other.PhysicalPath))
                 .ToArray();
 
+            // Seen from one site: every site it contains when it is the one that answers any host name, and only
+            // itself when another such site contains it.
+            var aboutAnother = _site is not null && !IsTheSite(site);
+            if (aboutAnother)
+            {
+                contained = [.. contained.Where(IsTheSite)];
+            }
+
             if (contained.Length == 0)
             {
                 continue;
@@ -294,7 +386,9 @@ internal sealed class AuditRunner(AuditFacts facts)
             report.Add(new AuditFinding(
                 $"AUDIT-006.{site.Name}",
                 running ? AuditSeverity.Critical : AuditSeverity.Warn,
-                $"'{site.Name}' answers any host name, and its folder contains {contained.Length} other site(s)",
+                aboutAnother
+                    ? $"'{site.Name}' answers any host name, and its folder contains the folder of '{_site!.Name}'"
+                    : $"'{site.Name}' answers any host name, and its folder contains {contained.Length} other site(s)",
                 (running
                     ? "Any request to this server's address reaches this site, and every file below its folder is reachable through it - including the folders of the sites listed. Stopping one of those sites does not take its files off the internet while this one runs."
                     : "This site is stopped, so nothing is reachable through it today. The moment it starts, every file below its folder - including the folders of the sites listed - is reachable at this server's address.") +
@@ -310,7 +404,10 @@ internal sealed class AuditRunner(AuditFacts facts)
         if (!found)
         {
             report.Add(new AuditFinding(
-                "AUDIT-006", AuditSeverity.Pass, "No site that answers any host name contains another site's folder"));
+                "AUDIT-006", AuditSeverity.Pass,
+                _site is null ? "No site that answers any host name contains another site's folder"
+                : AnswersAnyHostName(_site) ? $"'{_site.Name}' answers any host name, but its folder contains no other site, and no such site contains it"
+                : $"No site that answers any host name contains the folder of '{_site.Name}'"));
         }
     }
 
@@ -337,6 +434,12 @@ internal sealed class AuditRunner(AuditFacts facts)
         {
             foreach (var (ftpSite, ftpPath) in ftpPaths)
             {
+                // Seen from one site, a pair counts when the site is on either side of it.
+                if (_site is not null && !IsTheSite(web) && !SameName(ftpSite, _site.Name))
+                {
+                    continue;
+                }
+
                 if (AuditPrimitives.IsInside(ftpPath, web.PhysicalPath))
                 {
                     items.Add($"Web root for {web.Name}  ({web.PhysicalPath})  is inside an FTP folder for {ftpSite}  ({ftpPath})");
@@ -358,21 +461,36 @@ internal sealed class AuditRunner(AuditFacts facts)
                                               string.IsNullOrWhiteSpace(site.PhysicalPath));
         if (webSites.Length > 0)
         {
-            items.AddRange(unreadable.Select(site => $"could not determine every FTP folder for {site.Name}"));
+            // An FTP site whose folders are unknown may overlap any web root, and a web root that is unknown may overlap
+            // any FTP folder: seen from one site, either concerns it when it is on the other side, or is the site.
+            items.AddRange(unreadable
+                .Where(site => _site is null || _site.HasWebBinding || IsTheSite(site))
+                .Select(site => $"could not determine every FTP folder for {site.Name}"));
             items.AddRange(webSites.Where(site => string.IsNullOrWhiteSpace(site.PhysicalPath))
+                .Where(site => _site is null || _site.HasFtpBinding || IsTheSite(site))
                 .Select(site => $"could not determine the web root for {site.Name}"));
         }
 
         if (items.Count == 0)
         {
-            report.Add(new AuditFinding("AUDIT-007", AuditSeverity.Pass, "No HTTP/HTTPS site root overlaps an FTP folder"));
+            report.Add(new AuditFinding(
+                "AUDIT-007", AuditSeverity.Pass,
+                _site is null ? "No HTTP/HTTPS site root overlaps an FTP folder"
+                : _site.HasWebBinding || !_site.HasFtpBinding ? $"The folder of '{_site.Name}' overlaps no FTP folder"
+                : $"The FTP folders of '{_site.Name}' overlap no web root"));
             return;
         }
 
         report.Add(new AuditFinding(
             "AUDIT-007",
             AuditSeverity.Warn,
-            hasOverlap ? "HTTP/HTTPS site roots overlap FTP folders" : "FTP and web folders could not all be checked for overlap",
+            (hasOverlap, _site) switch
+            {
+                (true, null) => "HTTP/HTTPS site roots overlap FTP folders",
+                (true, { } one) => $"Web and FTP folders overlap at '{one.Name}'",
+                (false, null) => "FTP and web folders could not all be checked for overlap",
+                (false, { } one) => $"Whether '{one.Name}' overlaps web or FTP folders could not all be checked"
+            },
             "An FTP account may be able to write files that IIS serves or executes. IIS can execute them as the site's application pool identity, which may have administrator rights.",
             "Separate the web and FTP folders so they do not overlap, or confirm by hand that FTP user isolation keeps every FTP account out of the served folder. Check any unknown paths by hand.",
             items));
@@ -608,6 +726,81 @@ internal sealed class AuditRunner(AuditFacts facts)
             data));
     }
 
+    // =============================================================================================
+    //  AUDIT-011 - one application pool for several sites (ADR 0013, amendment 6)
+    // =============================================================================================
+
+    /// <remarks>
+    /// The pool of a site is the pool of its root application, the one <see cref="AuditSite.ApplicationPool"/>
+    /// names. Only sites with an HTTP or HTTPS binding count, because an FTP site runs no code in its pool; a
+    /// stopped site counts, because it shares the pool again the moment it starts.
+    /// </remarks>
+    private void CheckSharedPools(AuditReport report)
+    {
+        if (SitePoolMissing)
+        {
+            report.Add(PoolNotFound("AUDIT-011", "whether other sites share it"));
+            return;
+        }
+
+        const string Detail =
+            "Sites in one application pool run as one identity, in the same worker processes. Code that runs in one of them - a web shell dropped into any of them - can read and change the files of the others, and no folder permission can keep them apart.";
+        const string Remedy =
+            "Give each site an application pool of its own, by hand, one site at a time: create a pool that runs as ApplicationPoolIdentity, give the new pool's identity read on the site's folder and write only where the application writes, move the site's root application into the pool, and check the site after each move.";
+
+        var shared = _facts.Sites
+            .Where(site => site.HasWebBinding && !string.IsNullOrWhiteSpace(site.ApplicationPool))
+            .GroupBy(site => site.ApplicationPool, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .ToArray();
+
+        if (_site is not null)
+        {
+            var others = _site.HasWebBinding
+                ? shared.FirstOrDefault(group => SameName(group.Key, _site.ApplicationPool))?.Where(other => !IsTheSite(other)).ToArray() ?? []
+                : [];
+
+            report.Add(others.Length == 0
+                ? new AuditFinding(
+                    "AUDIT-011", AuditSeverity.Pass,
+                    _site.HasWebBinding
+                        ? $"'{_site.Name}' has an application pool of its own"
+                        : $"'{_site.Name}' has no HTTP or HTTPS binding, so no code of it runs in a pool",
+                    Data: AuditReport.Fields(("site", _site.Name), ("sharesPoolWith", Array.Empty<string>())))
+                : new AuditFinding(
+                    "AUDIT-011", AuditSeverity.Warn,
+                    $"'{_site.Name}' shares its application pool with {others.Length} other site(s)",
+                    $"{Detail} Its pool is '{_site.ApplicationPool}'.",
+                    Remedy,
+                    [.. others.Select(other => $"{other.Name}  ({other.PhysicalPath})")],
+                    AuditReport.Fields(("site", _site.Name), ("sharesPoolWith", others.Select(other => other.Name).ToArray()))));
+            return;
+        }
+
+        if (shared.Length == 0)
+        {
+            report.Add(new AuditFinding(
+                "AUDIT-011", AuditSeverity.Pass, "Every web site has an application pool of its own",
+                Data: AuditReport.Fields(("sharedPools", 0))));
+            return;
+        }
+
+        report.Add(new AuditFinding(
+            "AUDIT-011", AuditSeverity.Warn,
+            $"{shared.Length} application pool(s) serve more than one site",
+            Detail,
+            Remedy,
+            [.. shared.Select(group => $"{group.Key}  serves {group.Count()} sites: {Names([.. group.Select(site => site.Name)])}")],
+            AuditReport.Fields(("sharedPools", shared.Select(group => group.Key).ToArray()))));
+    }
+
+    /// <summary>A short list of names for one line: three, and how many more.</summary>
+    private static string Names(IReadOnlyList<string> names) => names.Count switch
+    {
+        <= 3 => string.Join(", ", names),
+        _ => $"{string.Join(", ", names.Take(3))} and {names.Count - 3} more"
+    };
+
     /// <summary>
     /// An HTTP or HTTPS binding with no host name: the site that answers requests addressed to the
     /// server's IP, or to any name that no other binding claims.
@@ -631,11 +824,6 @@ internal sealed class AuditRunner(AuditFacts facts)
             .Select(site => site.Name)
             .ToArray();
 
-        return names.Length switch
-        {
-            0 => "no site's root application",
-            <= 3 => string.Join(", ", names),
-            _ => $"{string.Join(", ", names.Take(3))} and {names.Length - 3} more"
-        };
+        return names.Length == 0 ? "no site's root application" : Names(names);
     }
 }

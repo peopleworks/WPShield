@@ -42,7 +42,8 @@ public sealed record PostureVerdict(string State, string? Reason, IReadOnlyList<
     public const string CountsNotClear = "counts-not-clear";
 
     private static readonly string[] Checks =
-        ["AUDIT-001", "AUDIT-002", "AUDIT-003", "AUDIT-004", "AUDIT-005", "AUDIT-006", "AUDIT-007", "AUDIT-008", "AUDIT-009", "AUDIT-010"];
+        ["AUDIT-001", "AUDIT-002", "AUDIT-003", "AUDIT-004", "AUDIT-005", "AUDIT-006", "AUDIT-007", "AUDIT-008", "AUDIT-009", "AUDIT-010",
+         "AUDIT-011"];
 
     public static PostureVerdict Of(HostFactReading? reading, DateTimeOffset now)
     {
@@ -150,6 +151,8 @@ public static class PostureFindings
             ("AUDIT-010", "pass") => L("LSA protection is set to start with Windows", "La protección de LSA está configurada para arrancar con Windows"),
             ("AUDIT-010", "info") => L("LSA protection is not set to start with Windows", "La protección de LSA no está configurada para arrancar con Windows"),
             ("AUDIT-010", _) => L("Whether LSA protection is set could not be read", "No se pudo leer si la protección de LSA está configurada"),
+            ("AUDIT-011", "pass") => L("Every web site has an application pool of its own", "Cada sitio web tiene su propio pool de aplicaciones"),
+            ("AUDIT-011", _) => L($"Application pools that serve more than one site: {n}", $"Pools de aplicaciones que sirven a más de un sitio: {n}"),
             _ => L("A check this version does not know", "Una comprobación que esta versión no conoce")
         };
     }

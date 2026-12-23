@@ -1,3 +1,4 @@
+using WPShield.Cli.Audit;
 using WPShield.Cli.Enable;
 using WPShield.Cli.Preflight;
 using WPShield.Cli.Sites;
@@ -59,7 +60,14 @@ internal sealed record SetupOptions
 /// run after a fix continues from where the last one stopped rather than repeating work or failing
 /// on something already done.
 /// </para>
+/// <para>
+/// <b>It ends with the site's audit</b> (ADR 0013, amendment 6), the same report as
+/// <c>wpshield audit --site</c>, once every step has passed - in a dry run too, because it only reads. It is a
+/// verification and never a sixth step: it changes nothing, records nothing, and whatever it finds, setup's
+/// result is the result of the five steps.
+/// </para>
 /// </remarks>
+/// <param name="audit">Prints the site's audit and returns it, or <see langword="null"/> when it could not run.</param>
 internal sealed class SetupRunner(
     IHostFacts host,
     IIisFacts iis,
@@ -69,6 +77,7 @@ internal sealed class SetupRunner(
     Func<InstallationReport> installation,
     Func<IisSite, int> enable,
     Func<RestartResult> restart,
+    Func<IisSite, AuditReport?> audit,
     TextWriter output)
 {
     private readonly IHostFacts _host = host ?? throw new ArgumentNullException(nameof(host));
@@ -79,6 +88,7 @@ internal sealed class SetupRunner(
     private readonly SiteConfiguration _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
     private readonly Func<IisSite, int> _enable = enable ?? throw new ArgumentNullException(nameof(enable));
     private readonly Func<RestartResult> _restart = restart ?? throw new ArgumentNullException(nameof(restart));
+    private readonly Func<IisSite, AuditReport?> _audit = audit ?? throw new ArgumentNullException(nameof(audit));
     private readonly TextWriter _output = output ?? throw new ArgumentNullException(nameof(output));
 
     private const int TotalSteps = 5;
@@ -111,6 +121,8 @@ internal sealed class SetupRunner(
                 return Stop(result);
             }
         }
+
+        Audit(site);
 
         _output.WriteLine();
         _output.WriteLine(_options.DryRun
@@ -334,6 +346,28 @@ internal sealed class SetupRunner(
                 Detail = ["The refusal is printed above by 'enable'."]
             }
         };
+    }
+
+    /// <summary>
+    /// The site's audit, after the five steps. Read-only, and its findings never change setup's exit code: they are
+    /// for the operator to fix by hand, and a setup that worked has still worked.
+    /// </summary>
+    private void Audit(IisSite site)
+    {
+        _output.WriteLine();
+        _output.WriteLine($"  The site's audit, read-only - the same as 'wpshield audit --site \"{site.Name}\"':");
+
+        var report = _audit(site);
+
+        _output.WriteLine();
+        _output.WriteLine(report switch
+        {
+            null => $"  The site's audit could not run. Run 'wpshield audit --site \"{site.Name}\"' to see why.",
+            { Complete: false } => "  The site's audit could not look at everything; the findings above say what it could not read.",
+            { Criticals.Count: > 0 } found => $"  The site's audit found {found.Criticals.Count} critical finding(s) and {found.Warnings.Count} warning(s). " +
+                                              "They do not change this setup: each remedy above is a change you make by hand.",
+            { } clean => $"  The site's audit found no critical finding, and {clean.Warnings.Count} warning(s)."
+        });
     }
 
     // =============================================================================================

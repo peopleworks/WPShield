@@ -79,7 +79,7 @@ public sealed class PostureVerdictTests
     public void EveryCheckHasAnExplanationForEverySeverity(bool spanish)
     {
         var unknown = PostureFindings.Text(new("AUDIT-999", "warn", 1), null, spanish);
-        Assert.Equal(10, PostureVerdict.RequiredChecks.Count);
+        Assert.Equal(11, PostureVerdict.RequiredChecks.Count);
         foreach (var check in PostureVerdict.RequiredChecks)
             foreach (var severity in new[] { "critical", "warn", "info", "pass" })
                 Assert.NotEqual(unknown, PostureFindings.Text(new(check, severity, 1), null, spanish));
@@ -99,5 +99,20 @@ public sealed class PostureVerdictTests
         Assert.Equal((PostureStates.Unknown, PostureVerdict.ChecksMissing), (Verdict(older).State, Verdict(older).Reason));
         Assert.Equal(PostureStates.Warning, Verdict(Posture(new HostPostureFinding("AUDIT-009", "warn", 2))).State);
         Assert.Equal(PostureStates.Clear, Verdict(Posture(new HostPostureFinding("AUDIT-010", "info", 1))).State);
+    }
+
+    /// <summary>
+    /// The same holds for the check of pools shared by several sites (ADR 0013, amendment 6): a reading recorded before it
+    /// existed has no result for it, which is not a server where every site has a pool of its own.
+    /// </summary>
+    [Fact]
+    public void AReadingFromBeforeTheSharedPoolCheckIsNotClear()
+    {
+        var clear = Posture();
+        var older = clear with { Findings = [.. clear.Findings.Where(f => f.Id != "AUDIT-011")] };
+
+        Assert.Equal(10, older.Findings.Count);
+        Assert.Equal((PostureStates.Unknown, PostureVerdict.ChecksMissing), (Verdict(older).State, Verdict(older).Reason));
+        Assert.Equal(PostureStates.Warning, Verdict(Posture(new HostPostureFinding("AUDIT-011", "warn", 2))).State);
     }
 }

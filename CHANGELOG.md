@@ -14,6 +14,15 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Added
 
+- **The audit seen from one site, and setup ends with it** (ADR 0013, amendment 6). `wpshield audit --site <name>` runs
+  the same checks over the same reading and keeps what concerns that site: the pool of its root application, its folder,
+  whether PHP runs there, any site that answers any host name and contains its folder, and the FTP folders it overlaps,
+  with the server settings it runs under. It records nothing, because one site is not the server's posture, and refuses
+  `--store`. `wpshield setup` prints it once its five steps pass, a dry run included; it only reads, and its findings never
+  change setup's result. A new check, `AUDIT-011`, warns about application pools that serve more than one web site: they
+  run as one identity, so no folder permission keeps those sites out of each other's files. It joins the posture and reaches
+  the analyst through `iis_posture`, as a count. **Upgrade:** a posture recorded by an earlier build has no result for
+  `AUDIT-011`, so the verdict reads unknown until an administrator runs `wpshield audit` once.
 - **The audit reads the Windows settings that decide what one compromised site hands over** (ADR 0013, amendment 5).
   `AUDIT-008` says how Windows keeps and sends passwords: WDigest keeping clear-text passwords in memory is critical, LM
   hashes and LM or NTLMv1 responses are warnings. `AUDIT-009` warns about the old protocols the server accepts: SMB 1, and

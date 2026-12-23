@@ -36,7 +36,7 @@ decisions WPShield made. The decision behind it, and everything this page summar
 | "Which addresses qualify for my web block list? Is `WPShield web` on? Which ones does it not hold yet?" | `web_summary` (counts), `web_top_sources` and `address_report` (each address) |
 | "How is the server? How many unexpected restarts this month, with which bugcheck code? When was the last cumulative update?" | `host_health` |
 | "Which sites run in a pool with administrator rights? Which binding answers every host name?" | `iis_sites` |
-| "How many pools still run as an administrator? Is PHP mapped for the whole server? Does Windows still accept TLS 1.0?" | `iis_posture` |
+| "How many pools still run as an administrator? Do several sites share one pool? Is PHP mapped for the whole server? Does Windows still accept TLS 1.0?" | `iis_posture` |
 | "Which ports are open to any address by the firewall rules? Is SMB or MySQL exposed?" | `listening_ports` |
 | "Who is logged on? Who connected over RDP this week, from how many addresses?" | `rdp_sessions` |
 | "Which accounts are administrators? Do attackers try a real account's full name? Which unsigned services or tasks run here?" | `host_inventory` |
