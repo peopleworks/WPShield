@@ -211,6 +211,10 @@ wpshield host ... --live                       lee ahora, no escribe nada (ejec�
 postura en el propio almacén de WPShield. Es una escritura en WPShield, no en el servidor, y el audit lo dice
 en su última línea. Una corrida incompleta (sin elevación, IIS ilegible) no se registra.
 
+`wpshield host posture` empieza con un veredicto: `critical`, `warning`, `clear` o `unknown` con su motivo. Lo decide el peor
+hallazgo de una lectura vigente y completa, nunca el avance de los pools
+([ADR 0013, enmienda 4](adr/0013-datos-del-host-y-centro-de-mando.md#enmienda-4---decide-el-peor-hallazgo-y-una-foto-no-nombra-a-nadie-2026-12-23-a-petición-de-pedro-hernández)).
+
 ## Almacén
 
 El esquema 3 añade `host_snapshots` (JSON acotado, máximo 256 KB por foto, o 2 MB para `firewall_blocks`) y `host_health_hourly`. Los

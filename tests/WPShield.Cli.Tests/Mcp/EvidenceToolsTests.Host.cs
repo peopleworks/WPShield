@@ -205,8 +205,53 @@ public sealed partial class EvidenceToolsTests
         Assert.Equal(9, (long)result["pools_as_administrator"]!);
         Assert.True((bool)result["php_mapped_at_server_level"]!);
         Assert.Equal("AUDIT-002", (string)result["findings"]![0]!["id"]!);
+        Assert.Equal(("critical", null), ((string)result["state"]!, (string?)result["state_reason"]));
+        Assert.Equal("Pools with administrator rights: 9", (string)result["findings"]![0]!["title"]!);
+        Assert.False((bool)result["history_truncated"]!);
         Assert.Equal(2, (long)result["history_points"]!);
         Assert.Equal(10, (long)result["history"]![0]!["pools_as_administrator"]!);
+    }
+
+    [Fact]
+    public void AnIncompletePostureReadingDoesNotHideTheLastCompleteOne()
+    {
+        Seed(extra: store =>
+        {
+            SeedHost(store);
+            new HostFactsWriter(store).Write(HostFactReading.Of(HostFacts.Posture, null, Now,
+                new HostPosture("collector", false, [new("AUDIT-001", "critical", 0)], null, null, null, null, null),
+                HostFactStatus.NeedsElevation, "not-elevated", "Run the audit elevated."));
+        });
+
+        var answer = Ok(Tools().IisPosture());
+
+        Assert.Equal("critical", (string)answer["result"]!["state"]!);
+        Assert.Equal(9, (long)answer["result"]!["pools_as_administrator"]!);
+        Assert.Equal("needs-elevation", (string)answer["coverage"]!["snapshots"]![0]!["status"]!);
+        Assert.Contains(Notes(answer), n => n.Contains("the last complete one", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// ADR 0013, amendment 4: an earlier build stored the audit's own ID and title, and AUDIT-006 has the site's name in both.
+    /// Those rows are kept for 400 days, so no reader may hand them on, whatever mcp.host_details says.
+    /// </summary>
+    [Fact]
+    public void ThePostureNeverNamesASiteAnEarlierBuildStored()
+    {
+        Seed(extra: store => new HostFactsWriter(store).Write(new HostFactReading(HostFacts.Posture, null, Now.AddHours(-1), HostFactStatus.Ok, null, null,
+            (JsonObject)JsonNode.Parse("""
+                {"source":"collector","complete":true,"findings":[
+                 {"id":"AUDIT-006.MARK-ONE","severity":"critical","title":"'MARK-ONE' answers any host name, and its folder contains 4 other site(s)","items":4},
+                 {"id":"AUDIT-006.MARK-TWO","severity":"critical","title":"'MARK-TWO' answers any host name, and its folder contains 2 other site(s)","items":2},
+                 {"id":"MARK-CHECK","severity":"MARK-SEVERITY","title":"MARK-TITLE","items":1}],
+                 "poolsTotal":3,"poolsAdministrator":0,"phpServerLevel":false,"writableSiteFolders":0,"ftpOverlaps":0}
+                """)!)));
+
+        var answer = Ok(Tools().IisPosture());
+
+        Assert.DoesNotContain("MARK", answer.ToJsonString(), StringComparison.Ordinal);
+        var finding = Assert.Single(answer["result"]!["findings"]!.AsArray(), f => (string)f!["id"]! == "AUDIT-006")!;
+        Assert.Equal(2, (long)finding["items"]!);
     }
 
     /// <summary>
@@ -470,7 +515,7 @@ public sealed partial class EvidenceToolsTests
             [new HostSite(1, "MARK-SITE" + Evil, "Started", [new HostBinding("https", 443, "MARK-HOST" + Evil, false)], "MARK-POOL" + Evil,
                 "MARK-IDENTITY" + Evil, true)]));
         Insert(HostFacts.Posture, null, HostFactStatus.Ok, null, null, new HostPosture("collector", true,
-            [new HostPostureFinding("AUDIT-002", "critical", "MARK-TITLE" + Evil, 1)], 1, 1, false, 0, 0));
+            [new HostPostureFinding("AUDIT-002", "critical", 1)], 1, 1, false, 0, 0));
         Insert(HostFacts.Ports, null, HostFactStatus.Partial, "MARK-REASON" + Evil, "MARK-REMEDY" + Evil, new HostPorts(
             [new HostListener("tcp", 8080, "specific", "MARK-ADDRESS" + Evil, "MARK-PROCESS" + Evil + ".exe", @"C:\MARK-PATH" + Evil + @"\x.exe",
                 ExposureVerdicts.Restricted, false),
@@ -509,7 +554,7 @@ public sealed partial class EvidenceToolsTests
         Assert.Equal(
             ["MARK-ADDRESS", "MARK-DISPLAY", "MARK-FLAG", "MARK-HOST", "MARK-HOTFIX", "MARK-IDENTITY", "MARK-ITEM", "MARK-KB", "MARK-PATH",
              "MARK-POOL", "MARK-PROCESS", "MARK-PROVIDER", "MARK-RDP", "MARK-REASON", "MARK-REMEDY", "MARK-RULE", "MARK-RUNAS", "MARK-SERVICE",
-             "MARK-SIGNER", "MARK-SITE", "MARK-TASK", "MARK-TITLE", "MARK-USER", "MARK-VOLUME"],
+             "MARK-SIGNER", "MARK-SITE", "MARK-TASK", "MARK-USER", "MARK-VOLUME"],
             seen.Order(StringComparer.Ordinal));
     }
 
@@ -553,9 +598,9 @@ public sealed partial class EvidenceToolsTests
         ])));
 
         writer.Write(HostFactReading.Of(HostFacts.Posture, null, Now.AddDays(-10), new HostPosture("audit", true,
-            [new HostPostureFinding("AUDIT-002", "critical", "10 application pool(s) run with administrator rights", 10)], 10, 10, true, 12, 1)));
+            [new HostPostureFinding("AUDIT-002", "critical", 10)], 10, 10, true, 12, 1)));
         writer.Write(HostFactReading.Of(HostFacts.Posture, null, Now.AddHours(-1), new HostPosture("collector", true,
-            [new HostPostureFinding("AUDIT-002", "critical", "9 application pool(s) run with administrator rights", 9)], 10, 9, true, 12, 1)));
+            [new HostPostureFinding("AUDIT-002", "critical", 9)], 10, 9, true, 12, 1)));
 
         writer.Write(HostFactReading.Of(HostFacts.Ports, null, Now.AddMinutes(-3), new HostPorts(
         [

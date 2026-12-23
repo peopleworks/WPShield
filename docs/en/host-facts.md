@@ -198,6 +198,10 @@ wpshield host ... --live                       read now, write nothing (run it e
 snapshot in WPShield's own evidence store. That is a write to WPShield, not to the server, and the audit
 says so in its last line. An incomplete run (not elevated, IIS unreadable) is not recorded.
 
+`wpshield host posture` starts with a verdict: `critical`, `warning`, `clear`, or `unknown` with the reason. The worst finding of
+a current, complete reading decides it, never the progress of the pools
+([ADR 0013, amendment 4](adr/0013-host-facts-and-the-command-center.md#amendment-4---the-worst-finding-decides-and-a-snapshot-names-nobody-2026-12-23-requested-by-pedro-hernández)).
+
 ## Store
 
 Schema 3 adds `host_snapshots` (bounded JSON, at most 256 KB per snapshot, or 2 MB for `firewall_blocks`) and `host_health_hourly`.

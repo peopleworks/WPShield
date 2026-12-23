@@ -149,7 +149,7 @@ internal sealed class WPShieldMcpTools(EvidenceTools tools)
     public CallToolResult IisSites() => Result("iis_sites", tools.IisSites);
 
     [McpServerTool(Name = "iis_posture", Title = "Host: IIS posture", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("The latest IIS posture summary of 'wpshield audit': each finding's ID, severity and item count, pools running as an administrator out of all pools, PHP mapped at the server level, writable site folders, FTP overlaps, and the history of pools running as an administrator. IDs and counts only, never names; the remedies are changes an operator makes by hand." + HostSnapshot + Safety)]
+    [Description("The latest IIS posture summary of 'wpshield audit': its verdict (critical, warning, clear or unknown, with the reason), each finding's ID, severity and item count, pools running as an administrator out of all pools, PHP mapped at the server level, writable site folders, FTP overlaps, and the history of pools running as an administrator. IDs and counts only, never names; the remedies are changes an operator makes by hand." + HostSnapshot + Safety)]
     public CallToolResult IisPosture() => Result("iis_posture", tools.IisPosture);
 
     [McpServerTool(Name = "listening_ports", Title = "Host: listening ports and exposure", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
