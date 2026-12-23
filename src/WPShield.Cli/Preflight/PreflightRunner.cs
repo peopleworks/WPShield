@@ -334,7 +334,6 @@ internal sealed class PreflightRunner(IHostFacts host, IIisFacts iis, PreflightO
         }
 
         var planned = new List<IisSite>();
-        var proxyingRules = new List<string>();
         var catchAllRules = new List<string>();
         var catchAllStops = false;
 
@@ -367,6 +366,11 @@ internal sealed class PreflightRunner(IHostFacts host, IIisFacts iis, PreflightO
                     ("state", site.State),
                     ("wordPress", looksLikeWordPress),
                     ("physicalPath", site.PhysicalPath)));
+
+            if (looksLikeWordPress || _options.SiteNames.Count > 0)
+            {
+                ReportAddressRules(report, site);
+            }
 
             if (site.RewriteRules.Count == 0)
             {
@@ -404,13 +408,6 @@ internal sealed class PreflightRunner(IHostFacts host, IIisFacts iis, PreflightO
             foreach (var rule in site.RewriteRules)
             {
                 if (rule.ActionType.Equals("Rewrite", StringComparison.OrdinalIgnoreCase) &&
-                    (rule.ActionUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-                     rule.ActionUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
-                {
-                    proxyingRules.Add($"{site.Name}/{rule.Name}");
-                }
-
-                if (rule.ActionType.Equals("Rewrite", StringComparison.OrdinalIgnoreCase) &&
                     CatchAllPatterns.Contains(rule.MatchUrl, StringComparer.Ordinal))
                 {
                     catchAllRules.Add(
@@ -422,7 +419,7 @@ internal sealed class PreflightRunner(IHostFacts host, IIisFacts iis, PreflightO
             }
         }
 
-        ReportProxyingRules(report, proxyingRules);
+        ReportProxyingRules(report);
         ReportCatchAllRules(report, catchAllRules, catchAllStops);
 
         PlannedSites = planned;
@@ -440,18 +437,74 @@ internal sealed class PreflightRunner(IHostFacts host, IIisFacts iis, PreflightO
     /// </remarks>
     private static readonly string[] CatchAllPatterns = [".*", "^(.*)$", "^.*$", "(.*)", ".", "*"];
 
-    private static void ReportProxyingRules(PreflightReport report, List<string> proxyingRules)
+    /// <summary>
+    /// What IIS decides by a visitor's address, which is 127.0.0.1 for everything WPShield forwards. A blocker for the site
+    /// that was asked about, and a warning in a look at the whole server: that site may never go behind WPShield.
+    /// </summary>
+    private void ReportAddressRules(PreflightReport report, IisSite site)
     {
+        var status = _options.SiteNames.Count > 0 ? PreflightStatus.Blocker : PreflightStatus.Warn;
+
+        if (AddressRestrictions.ClosedToWPShield(site) is { Count: > 0 } closed)
+        {
+            report.Add(
+                $"PRE-023.{site.Name}", status,
+                $"An IP restriction would lock out the addresses it allows: {string.Join(", ", closed)}",
+                AddressRestrictions.ClosedDetail,
+                AddressRestrictions.ClosedRemedy(closed),
+                PreflightReport.Fields(("site", site.Name), ("locations", closed)));
+        }
+
+        if (AddressRestrictions.SharedLimits(site) is { Count: > 0 } limited)
+        {
+            report.Add(
+                $"PRE-024.{site.Name}", status,
+                $"A limit per address would count every visitor as one: {string.Join(", ", limited)}",
+                AddressRestrictions.LimitDetail,
+                AddressRestrictions.LimitRemedy,
+                PreflightReport.Fields(("site", site.Name), ("locations", limited)));
+        }
+
+        var byAddress = site.RewriteRules.Where(rule => rule.ReadsTheAddress).Select(rule => rule.Name).ToArray();
+        if (byAddress.Length > 0)
+        {
+            report.Add(
+                $"PRE-025.{site.Name}", PreflightStatus.Warn,
+                $"Rewrite rules of {site.Name} decide by the visitor's address",
+                $"rules: {string.Join(", ", byAddress)}. Behind WPShield they run only on what it forwards, so they see 127.0.0.1 for everybody: one that " +
+                "blocks an address stops blocking it, and one that allows an address stops allowing it.",
+                "Move that decision to IP Address and Domain Restrictions, which IIS also checks at the public address, before putting the site behind WPShield.",
+                PreflightReport.Fields(("site", site.Name), ("rules", byAddress)));
+        }
+    }
+
+    /// <summary>
+    /// Of every site, whichever one was asked about: the settings it is about belong to the whole server, and this is the
+    /// list of who else notices.
+    /// </summary>
+    private void ReportProxyingRules(PreflightReport report)
+    {
+        var proxyingRules = _iis.Sites
+            .SelectMany(site => site.RewriteRules.Where(rule => rule.Proxies).Select(rule => (Site: site.Name, rule.Name)))
+            .Where(rule => !rule.Name.Equals(Enable.IisSiteWriter.RuleName, StringComparison.OrdinalIgnoreCase))
+            .Select(rule => $"{rule.Site}/{rule.Name}")
+            .Concat(_iis.OtherProxyRules)
+            .ToList();
+
         if (proxyingRules.Count == 0)
         {
+            report.Add(
+                "PRE-017", PreflightStatus.Info, "No other rewrite rule on this server sends requests through ARR",
+                "Every site, every application under one and the server-wide rules were looked at. A site whose configuration could not be read shows none.",
+                data: PreflightReport.Fields(("proxyingRules", proxyingRules)));
             return;
         }
 
         report.Add(
             "PRE-017", PreflightStatus.Warn,
             "Other applications on this server are proxied through ARR",
-            $"These rules proxy to another host, so they are the ones the server-wide preserveHostHeader setting affects: {string.Join(", ", proxyingRules)}.",
-            "Re-test those applications after changing preserveHostHeader. Most reverse-proxied applications want the original Host and improve when they get it; some are configured around not getting it.",
+            $"These rules proxy to another host, so they are the ones the server-wide settings of PRE-008 and PRE-022 affect: {string.Join(", ", proxyingRules)}.",
+            "Re-test those applications after changing either setting. Most reverse-proxied applications want the original Host and improve when they get it; some are configured around not getting it.",
             PreflightReport.Fields(("proxyingRules", proxyingRules)));
     }
 

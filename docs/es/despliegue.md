@@ -377,6 +377,13 @@ La segunda condición toma el esquema que usó el visitante y debe quedar la úl
 
 ### Conviene saberlo antes del primer sitio
 
+- **El sitio ve 127.0.0.1 como la dirección de todos.** La del visitante va en `X-Forwarded-For`, que escribe el propio WPShield
+  y un visitante no puede falsificar. A un plugin de seguridad o de estadísticas hay que decirle que la lea, o **puede bloquear
+  127.0.0.1, y con ella a todos los visitantes**. Hágalo antes de `setup`: busque en sus ajustes cómo obtiene la IP o "detrás de
+  un proxy".
+- **Una restricción de IP en IIS necesita también 127.0.0.1,** o se cierra para las direcciones que permite. `PRE-023` imprime la
+  línea, y `setup` se niega hasta que esté
+  ([por qué](verificacion-previa.md#pre-023-pre-024-y-pre-025--lo-que-iis-decide-por-la-dirección-del-visitante)).
 - **Una subida mayor que `Gateway:MaximumRequestBytes` (6 MiB) recibe un 413, también en modo Monitor.** Pruebe la subida más
   grande del sitio.
 - **El sitio debe conocer sus nombres.** WPShield responde 421 a un nombre que no está en su configuración; `setup` añade

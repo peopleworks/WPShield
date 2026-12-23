@@ -63,12 +63,15 @@ Every one of those is a five-minute fix and a very bad twenty minutes if you fin
 | `PRE-014` | Does a WPShield service already exist? Then this is an upgrade, not an install. |
 | `PRE-015` | The installation directory and its permissions. |
 | `PRE-016` | The log directory: **can unprivileged accounts read it?** |
-| `PRE-017` | **Which other applications ARR already proxies** — the blast radius of the `PRE-008` fix. |
+| `PRE-017` | **Which other applications ARR already proxies** — the blast radius of the `PRE-008` and `PRE-022` fixes. |
 | `PRE-018` | Catch-all rewrite rules the WPShield rule must be ordered before. |
 | `PRE-019` | **Would any part of WPShield sit inside a directory IIS serves?** |
 | `PRE-020` | **Can the service account read the Security log?** Membership of Event Log Readers, for the evidence collector. |
 | `PRE-021` | **A WPShield rule that any visitor can skip**, because it trusts a header. `wpshield enable` replaces it. |
 | `PRE-022` | **Does ARR rewrite redirects?** One from http to https, or from `www` to the plain name, would go round in circles. |
+| `PRE-023` | **Would an IP restriction lock out the addresses it allows?** See [below](#pre-023-pre-024-and-pre-025--what-iis-decides-by-the-visitors-address). |
+| `PRE-024` | **Would a limit per address count every visitor as one?** |
+| `PRE-025` | Rewrite rules that decide by the visitor's address, which will be 127.0.0.1 for everybody. |
 
 `PRE-016` is a blocker rather than a warning. `C:\ProgramData` is the conventional place for a log
 directory and its default ACL grants `BUILTIN\Users` read — so a WPShield log holding request paths,
@@ -88,12 +91,30 @@ header that *every* ARR proxy on the machine sends downstream — not only the o
 On a server hosting one application that is a fair trade. On a server hosting sixty, some of which
 are reverse proxies to other processes, it is a change that has to be made deliberately and verified
 immediately. `PRE-017` finds those other proxies by looking for rewrite rules whose action is a
-`Rewrite` to an absolute `http://` or `https://` URL, and names them — **before** the switch is
+`Rewrite` to an absolute `http://` or `https://` URL, in every site, in the applications under one and in the server-wide
+rules where ARR writes a server farm, also when you ask about one site with `--site`, and names them — **before** the switch is
 flipped rather than after something stops working.
 
 Most reverse-proxied applications want the original `Host` and improve when they get it. Some are
 configured around not getting it. Either way it is not a WPShield-only change, and the operator
 should know which applications to re-test.
+
+## `PRE-023`, `PRE-024` and `PRE-025` — what IIS decides by the visitor's address
+
+For a site behind WPShield, IIS sees each request twice: from the visitor at the public address, and then from WPShield at the
+private one, where it comes from 127.0.0.1. **IP Address and Domain Restrictions** are checked both times.
+
+- **`PRE-023`:** a folder open only to some addresses, `wp-admin` for example, would be closed to those as well. The remedy is to
+  allow 127.0.0.1 there too, and keep the rest of the list; the check prints the line to paste. It lets nobody else in, because
+  a visitor is still refused at the public address.
+- **`PRE-024`:** a dynamic restriction, which limits how much one address may ask for, would count every visitor as one and
+  refuse ordinary ones. Turn it off for that site.
+- **`PRE-025`:** a rewrite rule that reads `{REMOTE_ADDR}` would see 127.0.0.1 for everybody. Move that decision to the
+  restrictions, which are also checked at the public address.
+
+The first two are blockers when you name the site with `--site`, and warnings when you look at the whole server, because that site
+may never go behind WPShield. `setup` and `enable` refuse them. The check reads the site, `wp-admin` and every folder that IIS or
+the site's `web.config` has settings for; it does not look for a `web.config` in a deeper folder.
 
 ## `PRE-018` — ordering against a catch-all
 
@@ -117,7 +138,8 @@ that never happened that way.
 > `patternSyntax="Wildcard"` with `match url="*"` and no `stopProcessing` attribute at all. On a
 > server with three WordPress sites, `PRE-018` reported nothing — the one rule it exists to find was
 > the one it could not see. The wildcard is now a catch-all pattern and `stopProcessing` is reported
-> rather than required.
+> rather than required. There was a second cause: IIS gives a rule's action as a number, and this check and `PRE-017` compared it
+> with the word `Rewrite`, so on a real IIS neither ever named a rule. Both are now proved on one, on every pull request.
 
 Catch-all **Redirects** are deliberately excluded. A redirect sends the client away and the follow-up
 request is inspected normally, so ordering the WPShield rule after one costs nothing — and flagging

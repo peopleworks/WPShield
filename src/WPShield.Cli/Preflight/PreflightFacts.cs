@@ -82,6 +82,12 @@ internal interface IIisFacts
     /// <summary>Whether ARR rewrites the address a site redirects to. Null when it could not be read.</summary>
     bool? ArrRewritesRedirects => null;
     IReadOnlyList<IisSite> Sites { get; }
+
+    /// <summary>
+    /// Rules that send requests to another address from outside a site's own list: the server-wide ones, which is where ARR
+    /// writes a server farm's, and those of an application under a site.
+    /// </summary>
+    IReadOnlyList<string> OtherProxyRules => [];
 }
 
 internal sealed record IisSite(
@@ -89,7 +95,11 @@ internal sealed record IisSite(
     string State,
     string PhysicalPath,
     IReadOnlyList<IisBinding> Bindings,
-    IReadOnlyList<IisRewriteRule> RewriteRules);
+    IReadOnlyList<IisRewriteRule> RewriteRules)
+{
+    /// <summary>What IIS decides by address, for the site and for each folder with settings of its own.</summary>
+    public IReadOnlyList<IisAddressRule> AddressRules { get; init; } = [];
+}
 
 internal sealed record IisRewriteRule(
     string Name,
@@ -100,6 +110,15 @@ internal sealed record IisRewriteRule(
 {
     /// <summary>What its conditions read, such as <c>{HTTP_HOST}</c>.</summary>
     public IReadOnlyList<string> Conditions { get; init; } = [];
+
+    /// <summary>Whether it sends the request to another address, which is ARR's work.</summary>
+    public bool Proxies =>
+        ActionType.Equals("Rewrite", StringComparison.OrdinalIgnoreCase) &&
+        (ActionUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || ActionUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Whether it decides by the address the request came from.</summary>
+    public bool ReadsTheAddress => Conditions.Any(input =>
+        input.Contains("REMOTE_ADDR", StringComparison.OrdinalIgnoreCase) || input.Contains("REMOTE_HOST", StringComparison.OrdinalIgnoreCase));
 }
 
 // =================================================================================================
@@ -334,6 +353,7 @@ internal sealed class IisFacts : IIisFacts
     public bool? ArrPreserveHostHeader { get; private init; }
     public bool? ArrRewritesRedirects { get; private init; }
     public IReadOnlyList<IisSite> Sites { get; private init; } = [];
+    public IReadOnlyList<string> OtherProxyRules { get; private init; } = [];
 
     public static IisFacts Read()
     {
@@ -365,7 +385,8 @@ internal sealed class IisFacts : IIisFacts
                 ArrProxyEnabled = proxyEnabled,
                 ArrPreserveHostHeader = preserveHost,
                 ArrRewritesRedirects = rewritesRedirects,
-                Sites = [.. manager.Sites.Select(ReadSite)]
+                Sites = [.. manager.Sites.Select(site => ReadSite(manager, site))],
+                OtherProxyRules = ReadOtherProxyRules(manager)
             };
         }
         catch (Exception exception) when (
@@ -376,7 +397,7 @@ internal sealed class IisFacts : IIisFacts
         }
     }
 
-    private static IisSite ReadSite(Site site)
+    private static IisSite ReadSite(ServerManager manager, Site site)
     {
         var physicalPath = string.Empty;
         try
@@ -406,22 +427,119 @@ internal sealed class IisFacts : IIisFacts
             state,
             physicalPath,
             [.. site.Bindings.Select(binding => new IisBinding(binding.Protocol, binding.BindingInformation))],
-            ReadRules(site));
+            ReadRules(() => site.GetWebConfiguration().GetSection("system.webServer/rewrite/rules")))
+        {
+            AddressRules = ReadAddressRules(manager, site)
+        };
     }
 
-    private static IReadOnlyList<IisRewriteRule> ReadRules(Site site)
+    /// <summary>
+    /// The address rules of the site, of every folder IIS has settings for, and of <c>wp-admin</c>, which is the one people
+    /// close. Asked folder by folder, so that what a folder inherits counts. A web.config deeper in the site is not looked for.
+    /// </summary>
+    private static IReadOnlyList<IisAddressRule> ReadAddressRules(ServerManager manager, Site site)
+    {
+        var folders = new SortedSet<string>(StringComparer.OrdinalIgnoreCase) { "", "/wp-admin" };
+        try
+        {
+            folders.UnionWith(manager.GetApplicationHostConfiguration().GetLocationPaths()
+                .Where(path => path.StartsWith(site.Name + "/", StringComparison.OrdinalIgnoreCase))
+                .Select(path => path[site.Name.Length..].TrimEnd('/')));
+            folders.UnionWith(site.GetWebConfiguration().GetLocationPaths()
+                .Select(path => path.Trim('/')).Where(path => path.Length > 0 && path != ".").Select(path => "/" + path));
+        }
+        catch (Exception exception) when (IsUnreadable(exception))
+        {
+            // The site and wp-admin are still asked for below.
+        }
+
+        var rules = new List<IisAddressRule>();
+        foreach (var folder in folders)
+        {
+            try
+            {
+                var config = folder.Length == 0 ? manager.GetWebConfiguration(site.Name) : manager.GetWebConfiguration(site.Name, folder);
+                var fixedList = config.GetSection("system.webServer/security/ipSecurity");
+                rules.Add(new IisAddressRule(
+                    site.Name + folder,
+                    fixedList["allowUnlisted"] as bool? ?? true,
+                    [
+                        .. fixedList.GetCollection().Select(entry => new IisAddressEntry(
+                            entry["ipAddress"] as string ?? string.Empty,
+                            entry["subnetMask"] as string ?? string.Empty,
+                            entry["allowed"] as bool? ?? false))
+                    ],
+                    LimitsRequests(config)));
+            }
+            catch (Exception exception) when (IsUnreadable(exception))
+            {
+                // A folder that is not there, or whose settings IIS itself refuses.
+            }
+        }
+
+        // A folder with nothing of its own repeats what its site says.
+        var own = rules.Find(rule => rule.Location == site.Name);
+        return [.. rules.Where(rule => own is null || ReferenceEquals(rule, own) || !SameAs(rule, own))];
+
+        static bool SameAs(IisAddressRule one, IisAddressRule other) =>
+            one.AllowUnlisted == other.AllowUnlisted && one.LimitsRequests == other.LimitsRequests && one.Entries.SequenceEqual(other.Entries);
+    }
+
+    private static bool LimitsRequests(Configuration config)
     {
         try
         {
-            var config = site.GetWebConfiguration();
-            var rules = config.GetSection("system.webServer/rewrite/rules").GetCollection();
+            var limits = config.GetSection("system.webServer/security/dynamicIpSecurity");
+            return limits["enableLoggingOnlyMode"] is not true &&
+                (limits.GetChildElement("denyByConcurrentRequests")["enabled"] is true || limits.GetChildElement("denyByRequestRate")["enabled"] is true);
+        }
+        catch (Exception exception) when (IsUnreadable(exception))
+        {
+            // The feature is not installed, so nothing applies it.
+            return false;
+        }
+    }
+
+    private static IReadOnlyList<string> ReadOtherProxyRules(ServerManager manager)
+    {
+        var names = ReadRules(() => manager.GetApplicationHostConfiguration().GetSection("system.webServer/rewrite/globalRules"))
+            .Where(rule => rule.Proxies).Select(rule => $"every site/{rule.Name}").ToList();
+
+        foreach (var site in manager.Sites)
+        {
+            foreach (var path in site.Applications.Select(application => application.Path).Where(path => path != "/"))
+            {
+                // An application repeats the rules of its site: only those that are its own are new.
+                var inherited = ReadRules(() => site.GetWebConfiguration().GetSection("system.webServer/rewrite/rules")).Select(rule => rule.Name).ToHashSet();
+                names.AddRange(ReadRules(() => manager.GetWebConfiguration(site.Name, path).GetSection("system.webServer/rewrite/rules"))
+                    .Where(rule => rule.Proxies && !inherited.Contains(rule.Name)).Select(rule => $"{site.Name}{path}/{rule.Name}"));
+            }
+        }
+
+        return names;
+    }
+
+    private static bool IsUnreadable(Exception exception) =>
+        exception is COMException or InvalidOperationException or UnauthorizedAccessException or FileNotFoundException or DirectoryNotFoundException;
+
+    /// <summary>IIS hands out the number of a named value, <c>1</c> for <c>Rewrite</c>: only its schema has the word.</summary>
+    private static string EnumName(ConfigurationAttribute attribute) =>
+        attribute.Value is int or long
+            ? attribute.Schema.GetEnumValues().FirstOrDefault(known => known.Value == Convert.ToInt64(attribute.Value, System.Globalization.CultureInfo.InvariantCulture))?.Name ?? string.Empty
+            : attribute.Value as string ?? string.Empty;
+
+    private static IReadOnlyList<IisRewriteRule> ReadRules(Func<ConfigurationSection> section)
+    {
+        try
+        {
+            var rules = section().GetCollection();
 
             return
             [
                 .. rules.Select(rule => new IisRewriteRule(
                     rule["name"] as string ?? string.Empty,
                     rule.GetChildElement("match")["url"] as string ?? string.Empty,
-                    rule.GetChildElement("action")["type"]?.ToString() ?? string.Empty,
+                    EnumName(rule.GetChildElement("action").GetAttribute("type")),
                     rule.GetChildElement("action")["url"] as string ?? string.Empty,
                     rule["stopProcessing"] as bool? ?? false)
                 {
@@ -429,9 +547,7 @@ internal sealed class IisFacts : IIisFacts
                 })
             ];
         }
-        catch (Exception exception) when (
-            exception is COMException or InvalidOperationException or UnauthorizedAccessException
-                or FileNotFoundException)
+        catch (Exception exception) when (IsUnreadable(exception))
         {
             // A site whose web.config cannot be read reports no rules rather than failing the run.
             // PRE-013 says how many it found, so zero here reads as "none visible".

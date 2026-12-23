@@ -147,6 +147,8 @@ public sealed class SetupRunnerTests : IDisposable
         Assert.Equal(0, result.EnableCalls);
         Assert.Contains("[1/5]", result.Output);
         Assert.Contains("PRE-003", result.Output);
+        // Without the site, what blocks this one is only a warning in the list of every site.
+        Assert.Contains($"wpshield preflight --site \"{SiteName}\"", result.Output);
         Assert.Contains("Stopped at step 1 of 5", result.Output);
         Assert.DoesNotContain("[2/5]", result.Output);
         Assert.Empty(new SiteConfiguration(_dir).Read());
