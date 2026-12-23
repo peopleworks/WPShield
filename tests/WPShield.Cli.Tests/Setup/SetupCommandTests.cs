@@ -1,3 +1,7 @@
+using WPShield.Cli.Audit;
+using WPShield.Cli.Preflight;
+using WPShield.Cli.Tests.Audit;
+
 namespace WPShield.Cli.Tests.Setup;
 
 /// <summary>
@@ -49,4 +53,45 @@ public sealed class SetupCommandTests
     {
         Assert.Equal(Install.Installer.DefaultInstallPath, new Install.InstallOptions { SourcePath = "x" }.InstallPath);
     }
+
+    // =============================================================================================
+    //  The site's audit setup ends with (ADR 0013, amendment 6).
+    // =============================================================================================
+
+    [Fact]
+    public void The_site_audit_is_the_view_from_that_site_and_is_never_recorded()
+    {
+        using var output = new StringWriter();
+
+        var report = SetupCommand.RunAudit(SetupSite(), () => FactsWith("example-site", "other-site"), output);
+
+        Assert.NotNull(report);
+        Assert.Contains("Site: example-site", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("one site is not a reading of the server's posture", output.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("'other-site'", output.ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Setup found the site through its own reader. When the audit's reader cannot find it, a report about the whole server
+    /// would be read as one about this site: it reports nothing rather than the wrong thing.
+    /// </summary>
+    [Fact]
+    public void A_site_the_audit_cannot_find_gets_no_report_rather_than_the_servers()
+    {
+        using var output = new StringWriter();
+
+        Assert.Null(SetupCommand.RunAudit(SetupSite(), () => FactsWith("other-site"), output));
+        Assert.Equal(string.Empty, output.ToString());
+    }
+
+    private static IisSite SetupSite() =>
+        new("example-site", "Started", @"C:\sites\example-site", [new IisBinding("https", "*:443:example.test")], []);
+
+    private static AuditFacts FactsWith(params string[] sites) => new(
+        true, true, null,
+        [.. sites.Select(name => new AuditPool(name, "Started", "ApplicationPoolIdentity", null, null))],
+        [.. sites.Select(name => new AuditSite(name, "Started", $@"C:\sites\{name}", name,
+            [new IisBinding("https", $"*:443:{name}.example")], LooksLikeWordPress: true, ExecutesPhp: true,
+            new FolderAccess(true, []), []))],
+        [], TestWindows.Hardened);
 }

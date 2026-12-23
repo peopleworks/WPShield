@@ -664,6 +664,45 @@ restart reads as made; the report says so.
 - SMB 1 is read from its driver's service key and the server service's `SMB1` value; `Get-SmbServerConfiguration` is what a
   person checks by hand.
 
+## Amendment 6 - the audit seen from one site, and one pool for several sites (2026-12-23, requested by Pedro Hernández)
+
+**Context.** The operator asked for one audit to pass when a site is installed. The audit answers for the whole server, and
+on a host with dozens of sites the line about a new one is lost among the others'. What a new site gets wrong most often is not
+on the list either: a site created inside an existing application pool runs as the same identity as the sites already there.
+
+**`wpshield audit --site <name>`.** The same checks run over the same reading, and keep what concerns that site: the pool
+of its root application, its folder, whether PHP runs there, every site that answers any host name and contains its folder
+(or the sites it contains, when it is one), and the FTP folders it overlaps. The server's own settings stay in, because they
+apply to the site too: a PHP mapping for the whole server, and `AUDIT-008` to `AUDIT-010`.
+
+- **No second copy of any rule.** `AuditRunner` takes the site and narrows what each check looks at, so the two views cannot
+  disagree about a site; a test compares them site by site on the worst case.
+- **Unknown stays unknown.** A root application whose pool IIS does not list is a warning in every check that needs the pool.
+- **It records nothing.** A run seen from one site looked at a fraction of the server. Recorded as the posture, a clean site
+  would make a critical server read clear, so it never reaches the store, `--store` is refused with it, and the report's last
+  line says why. A test runs it over a real store and finds no reading.
+- **`wpshield setup` ends with it**, once the five steps pass, and in a dry run too, because it only reads. It is a
+  verification and never a sixth step: whatever it finds, setup's exit code is the one of the five steps.
+
+**`AUDIT-011`, a pool that serves more than one site.** A warning, by the pool of each site's root application. A stopped
+site counts, because it shares the pool again when it starts; an FTP site does not, because it runs no code in its pool. It
+joins the posture like the others, so the verdict needs eleven checks, and it reaches the analyst through `iis_posture`,
+the answer it already has.
+
+**Consequences.**
+
+- A reading recorded before this amendment has no result for `AUDIT-011`, so its verdict is `unknown` until an
+  administrator's `wpshield audit` records a complete one.
+- The snapshot keeps its shape: the item count of `AUDIT-011` is the number of shared pools, never their names.
+- Nothing new leaves for the analyst's provider beyond that count.
+
+**Known limits.**
+
+- Only the root application decides a site's pool. A site whose other applications run in another site's pool is not read
+  as sharing it.
+- The view from one site reads the whole server and keeps part of it, so it takes as long as the audit.
+- A site's https bindings, its certificates and its WordPress are still outside the audit; the guide lists them.
+
 ## Revisiting this decision
 
 - After two weeks on the incident host: the collector's CPU and time per snapshot, the store's

@@ -98,6 +98,77 @@ public sealed class AuditCommandTests
         }
     }
 
+    // =============================================================================================
+    //  --site (ADR 0013, amendment 6)
+    // =============================================================================================
+
+    [Fact]
+    public void OneSite_NamesTheSiteAndNeverAsksToRecord()
+    {
+        using var output = new StringWriter();
+
+        var exit = AuditCommand.Run(CliOptions.Parse(["--site", "SHOP"]), output, () => Facts(),
+            (_, _, _) => throw new InvalidOperationException("A run for one site asked to record the server's posture."), "unused.db");
+
+        Assert.Equal(AuditCommand.ExitClean, exit);
+        Assert.Contains("Site: shop ", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("'shop'", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("The summary was not recorded in WPShield's evidence store: it looked at one site", output.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("--site elsewhere", "No IIS site named 'elsewhere'")]
+    [InlineData("--site", "--site needs the name of one IIS site")]
+    [InlineData("--site shop --store evidence.db", "--store has no use with --site")]
+    public void OneSite_ThatCannotBeLookedAt_IsAnArgumentError(string arguments, string expected)
+    {
+        var exception = Assert.Throws<CliArgumentException>(() => AuditCommand.Run(CliOptions.Parse(arguments.Split(' ')), TextWriter.Null,
+            () => Facts(), (_, _, _) => throw new InvalidOperationException("recorded"), "unused.db"));
+
+        Assert.Contains(expected, exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>With IIS unreadable there is no list to find the site in: the audit says it could not look, not that the name is wrong.</summary>
+    [Fact]
+    public void OneSite_WhenIisCannotBeRead_IsIncompleteRatherThanAnUnknownName()
+    {
+        using var output = new StringWriter();
+
+        var exit = AuditCommand.Run(CliOptions.Parse(["--site", "shop"]), output, () => Facts(readable: false),
+            (_, _, _) => throw new InvalidOperationException("recorded"), "unused.db");
+
+        Assert.Equal(AuditCommand.ExitIncomplete, exit);
+        Assert.Contains("INCOMPLETE", output.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OneSite_TheJsonLinesReportSaysWhichSite()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"wpshield-audit-site-{Guid.NewGuid():N}.jsonl");
+
+        try
+        {
+            AuditCommand.WriteJsonLines(ReportWith(new AuditFinding("AUDIT-005", AuditSeverity.Pass, "The folder of 'shop' is not writable by every account")),
+                path, TextWriter.Null, "shop");
+
+            using var document = JsonDocument.Parse(File.ReadAllLines(path).Single());
+            Assert.Equal("shop", document.RootElement.GetProperty("state").GetProperty("SeenFrom").GetString());
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static AuditFacts Facts(bool readable = true) => new(
+        true, readable, readable ? null : "Access is denied.",
+        readable ? [new AuditPool("shop", "Started", "ApplicationPoolIdentity", null, null)] : [],
+        readable
+            ? [new AuditSite("shop", "Started", @"C:\sites\shop", "shop", [new Preflight.IisBinding("https", "*:443:shop.example")],
+                LooksLikeWordPress: true, ExecutesPhp: true, new FolderAccess(true, []), [])]
+            : [],
+        [], TestWindows.Hardened);
+
     private static AuditReport ReportWith(params AuditFinding[] findings)
     {
         var report = new AuditReport();

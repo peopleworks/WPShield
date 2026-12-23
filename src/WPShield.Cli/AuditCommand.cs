@@ -21,12 +21,16 @@ internal static class AuditCommand
         wpshield audit - read-only posture audit of this IIS server. Reports the configuration that
         lets one compromised site take over the rest. Changes nothing.
 
-        Usage: wpshield audit [--output report.jsonl] [--store <file>]
+        Usage: wpshield audit [--site <name>] [--output report.jsonl] [--store <file>]
 
+          --site <name>     Look from one IIS site, as IIS names it: its pool, its folder, its PHP,
+                            the sites that serve its files and the FTP folders it overlaps, with the
+                            server settings it runs under. 'wpshield setup' ends with this. It
+                            records nothing: one site is not the server's posture.
           --output <file>   Optional JSON Lines report, in the same envelope the gateway log, the
                             preflight and the triage tool use.
           --store <file>    The evidence store the summary is recorded in. Default
-                            %ProgramData%\WPShield\evidence\wpshield-evidence.db.
+                            %ProgramData%\WPShield\evidence\wpshield-evidence.db. Not with --site.
 
         What it checks:
           AUDIT-001   It could look: running elevated, and IIS readable. When it could not, it says
@@ -48,6 +52,8 @@ internal static class AuditCommand
           AUDIT-009   Old protocols the server still accepts: SMB 1, SSL 3.0, TLS 1.0 and TLS 1.1.
           AUDIT-010   Whether the process that holds the passwords is protected (LSA protection).
                       A value that is not set is judged by the default of this Windows build.
+          AUDIT-011   Application pools that serve more than one web site: those sites run as one
+                      identity, and no folder permission can keep them out of each other's files.
 
         It never repairs. Every remedy it prints is a change you make by hand, one pool or one site
         at a time, looking at the site while it happens. It reads the account a pool runs as, never
@@ -68,7 +74,14 @@ internal static class AuditCommand
           2   at least one critical finding
         """;
 
-    private static readonly string[] KnownOptions = ["--output", "--store"];
+    private static readonly string[] KnownOptions = ["--output", "--store", "--site"];
+
+    /// <summary>
+    /// Why a run seen from one site is never recorded: it would replace the server's posture with a reading that
+    /// looked at a fraction of it.
+    /// </summary>
+    internal static readonly PostureRecord OneSite =
+        new(false, "it looked at one site, and one site is not a reading of the server's posture. 'wpshield audit' without --site records one.");
 
     public static int Run(CliOptions arguments, TextWriter output) =>
         Run(arguments, output, AuditFactsReader.Read,
@@ -82,20 +95,65 @@ internal static class AuditCommand
         ArgumentNullException.ThrowIfNull(output);
 
         arguments.RejectUnknown(KnownOptions);
+        var siteName = SiteName(arguments);
         var store = AttacksCommand.StorePath(arguments, defaultStore);
 
         var facts = read();
-        var report = new AuditRunner(facts).Run();
+        var site = siteName is null ? null : Resolve(facts, siteName);
+        var report = new AuditRunner(facts, site).Run();
 
-        Render(report, output, record(report, facts, store) is { } notRecorded ? new PostureRecord(false, notRecorded) : new PostureRecord(true, null));
+        // The site as IIS names it once it was found, and as it was asked for when IIS could not be read.
+        var shown = site?.Name ?? siteName;
+
+        // A run seen from one site never reaches the store, whatever it found.
+        Render(report, output,
+            siteName is not null ? OneSite
+            : record(report, facts, store) is { } notRecorded ? new PostureRecord(false, notRecorded) : new PostureRecord(true, null),
+            shown);
 
         var reportPath = arguments.Get("--output");
         if (!string.IsNullOrWhiteSpace(reportPath))
         {
-            WriteJsonLines(report, reportPath, output);
+            WriteJsonLines(report, reportPath, output, shown);
         }
 
         return ExitCode(report);
+    }
+
+    /// <summary>The site named by <c>--site</c>, or <see langword="null"/> for the whole server.</summary>
+    private static string? SiteName(CliOptions arguments)
+    {
+        if (!arguments.Has("--site"))
+        {
+            return null;
+        }
+
+        var name = arguments.Get("--site")?.Trim();
+        if (string.IsNullOrEmpty(name))
+        {
+            throw new CliArgumentException("--site needs the name of one IIS site, as IIS names it. 'wpshield preflight' lists them.");
+        }
+
+        return arguments.Has("--store")
+            ? throw new CliArgumentException("--store has no use with --site: a run for one site records nothing.")
+            : name;
+    }
+
+    /// <summary>
+    /// The named site among those the audit read. When IIS could not be read there is nothing to find it in, and the
+    /// audit says so as AUDIT-001 rather than as a name it does not know.
+    /// </summary>
+    internal static AuditSite? Resolve(AuditFacts facts, string siteName)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+
+        if (!facts.IisReadable)
+        {
+            return null;
+        }
+
+        return facts.Sites.FirstOrDefault(candidate => string.Equals(candidate.Name, siteName, StringComparison.OrdinalIgnoreCase))
+            ?? throw new CliArgumentException($"No IIS site named '{Printable(siteName)}'. Run 'wpshield preflight' to list them.");
     }
 
     internal static int ExitCode(AuditReport report)
@@ -137,7 +195,8 @@ internal static class AuditCommand
         }
     }
 
-    internal static void Render(AuditReport report, TextWriter output, PostureRecord? recorded = null)
+    /// <param name="site">The site the run was seen from, or <see langword="null"/> for the whole server.</param>
+    internal static void Render(AuditReport report, TextWriter output, PostureRecord? recorded = null, string? site = null)
     {
         ArgumentNullException.ThrowIfNull(report);
         ArgumentNullException.ThrowIfNull(output);
@@ -145,6 +204,11 @@ internal static class AuditCommand
         output.WriteLine();
         output.WriteLine("WPShield audit - read-only. No IIS setting, pool, permission, service or firewall rule is changed.");
         output.WriteLine($"Host: {Environment.MachineName}    {DateTimeOffset.UtcNow.ToString("u", CultureInfo.InvariantCulture)}");
+        if (site is not null)
+        {
+            output.WriteLine($"Site: {Printable(site)}    what concerns this site, and the server settings it runs under");
+        }
+
         output.WriteLine();
 
         foreach (var finding in report.Findings)
@@ -225,7 +289,8 @@ internal static class AuditCommand
     /// <summary>
     /// The JSON Lines report, in the envelope the gateway log, the preflight and the triage tool share.
     /// </summary>
-    internal static void WriteJsonLines(AuditReport report, string path, TextWriter console)
+    /// <param name="site">The site the run was seen from: every line carries it, so a report read later says which view it is.</param>
+    internal static void WriteJsonLines(AuditReport report, string path, TextWriter console, string? site = null)
     {
         try
         {
@@ -247,6 +312,10 @@ internal static class AuditCommand
                     ["Title"] = finding.Title
                 };
 
+                // Not "Site": a finding's data has a "site" of its own, which seen from one site can be another
+                // one - the catch-all site over it - and PowerShell's ConvertFrom-Json refuses keys that differ
+                // only by case.
+                if (site is not null) { state["SeenFrom"] = site; }
                 if (!string.IsNullOrWhiteSpace(finding.Detail)) { state["Detail"] = finding.Detail; }
                 if (!string.IsNullOrWhiteSpace(finding.Remedy)) { state["Remedy"] = finding.Remedy; }
                 if (finding.Items is { Count: > 0 }) { state["Items"] = finding.Items; }

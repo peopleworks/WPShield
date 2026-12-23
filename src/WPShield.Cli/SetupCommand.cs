@@ -1,3 +1,4 @@
+using WPShield.Cli.Audit;
 using WPShield.Cli.Enable;
 using WPShield.Cli.Preflight;
 using WPShield.Cli.Setup;
@@ -42,6 +43,10 @@ internal static class SetupCommand
 
         It stops at the first blocker, says exactly what to fix, and is safe to run again - every
         step checks before it acts, so a second run continues from where the first stopped.
+
+        Once the five steps pass, a dry run included, it prints the site's audit - the same report as
+        'wpshield audit --site <name>'. It only reads, and whatever it finds, the result is the
+        result of the five steps.
 
         Most of the time --site is the only flag you need: the hosts and the destination port are
         read from the IIS site itself.
@@ -97,7 +102,34 @@ internal static class SetupCommand
             InstallationReport.Gather,
             site => RunEnable(site, options, output),
             GatewayRestart.Run,
+            site => RunAudit(site, AuditFactsReader.Read, output),
             output).Run();
+    }
+
+    /// <summary>
+    /// The site's audit, printed as <c>wpshield audit --site</c> prints it. Read afresh, after step 5 has changed the
+    /// site, and never recorded: one site is not the server's posture.
+    /// </summary>
+    internal static AuditReport? RunAudit(IisSite site, Func<AuditFacts> read, TextWriter output)
+    {
+        ArgumentNullException.ThrowIfNull(site);
+        ArgumentNullException.ThrowIfNull(read);
+        ArgumentNullException.ThrowIfNull(output);
+
+        var facts = read();
+        var auditSite = facts.Sites.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, site.Name, StringComparison.OrdinalIgnoreCase));
+
+        // Setup found the site through its own reader. If the audit's reader cannot, the two disagree, and a report about
+        // the whole server would be mistaken for one about this site.
+        if (facts.IisReadable && auditSite is null)
+        {
+            return null;
+        }
+
+        var report = new AuditRunner(facts, auditSite).Run();
+        AuditCommand.Render(report, output, AuditCommand.OneSite, site.Name);
+        return report;
     }
 
     /// <summary>

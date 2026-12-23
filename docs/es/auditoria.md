@@ -8,6 +8,7 @@ del registro, ni un servicio, ni una regla de firewall.
 ```powershell
 wpshield audit
 wpshield audit --output auditoria.jsonl
+wpshield audit --site "<nombre>"
 ```
 
 Ejecútelo elevado. Sin elevación, las identidades de los pools, las asignaciones de controladores y los
@@ -39,6 +40,9 @@ ninguna de ellas:
    NTLMv1 se descifran en minutos; y sin la protección de LSA nada impide que ese código lea el proceso
    que guarda las contraseñas. Los protocolos antiguos que el servidor aún acepta (SMB 1, SSL 3.0,
    TLS 1.0, TLS 1.1) completan la lista.
+7. **Varios sitios en un mismo pool de aplicaciones.** Corren con una sola identidad, en los mismos
+   procesos de trabajo, así que un shell en uno de ellos lee y cambia los archivos de los demás, y
+   ningún permiso de carpeta puede separarlos.
 
 Ninguna de estas es un problema de WordPress, y ninguna se ve desde fuera. Juntas son la diferencia
 entre un sitio comprometido y un servidor comprometido.
@@ -57,6 +61,7 @@ entre un sitio comprometido y un servidor comprometido.
 | `AUDIT-008` | Crítico con WDigest encendido; si no, advertencia | Cómo guarda y envía Windows las contraseñas. `UseLogonCredential` de WDigest distinto de `0` guarda contraseñas en claro en memoria: es crítico, y el remedio pide cambiar cada contraseña guardada mientras estuvo encendido. `NoLMHash = 0` (se guardan hashes LM) y `LmCompatibilityLevel` menor que `3` (se envían respuestas LM o NTLMv1) son advertencias. |
 | `AUDIT-009` | Advertencia | Protocolos antiguos que el servidor acepta: el servidor SMB 1 (su controlador instalado y encendido), y SSL 3.0, TLS 1.0 y TLS 1.1 del lado servidor de Schannel, que es lo que ofrece cada binding https salvo que los apague él mismo. El remedio empieza por averiguar quién los usa todavía (la variable de servidor `CRYPT_PROTOCOL` en el log de IIS, la auditoría propia de SMB 1) y después apagarlos a mano. |
 | `AUDIT-010` | Informativo si está apagada | Si la protección de LSA (`RunAsPPL`) está configurada para arrancar con Windows. Encenderla puede impedir que cargue un complemento o controlador de LSA sin firmar, así que es informativo y nunca decide el veredicto; el remedio empieza por el modo de auditoría que documenta Microsoft. |
+| `AUDIT-011` | Advertencia | Pools de aplicaciones que sirven a más de un sitio con un binding HTTP o HTTPS, según el pool de la aplicación raíz de cada sitio. Un sitio detenido cuenta, porque vuelve a compartir el pool cuando arranca; un sitio FTP no, porque no ejecuta código en su pool. El remedio da a cada sitio un pool propio, un sitio cada vez. |
 
 De `AUDIT-008` a `AUDIT-010` leen el registro; véase [los ajustes de Windows](#los-ajustes-de-windows).
 Un ajuste que no se pudo leer es una advertencia, nunca un aprobado.
@@ -84,6 +89,35 @@ solo donde ese valor está documentado:
 Lee lo que el servidor acepta, no quién puede llegar a él: una regla de firewall que cierra un puerto no
 apaga un protocolo.
 
+## Visto desde un sitio
+
+```powershell
+wpshield audit --site "<nombre>"
+```
+
+`--site` hace las mismas comprobaciones sobre la misma lectura y se queda con lo que concierne al sitio
+que usted nombra, tal como lo llama IIS: el pool de su aplicación raíz (`AUDIT-002`, `AUDIT-003`,
+`AUDIT-011`), su carpeta (`AUDIT-005`), si PHP se ejecuta en él (`AUDIT-004`), cada sitio que responde a
+cualquier nombre de host y contiene su carpeta (o los sitios que contiene, cuando es uno de ellos,
+`AUDIT-006`) y las carpetas FTP con las que se solapa (`AUDIT-007`). Los ajustes del propio servidor se
+quedan, porque también se aplican al sitio: una asignación de PHP para todo el servidor y los ajustes de
+Windows de `AUDIT-008` a `AUDIT-010`.
+
+- **Un solo juego de reglas.** No hay una segunda copia de ninguna comprobación, así que la vista desde
+  un sitio y la auditoría del servidor no pueden contradecirse sobre él; un test las compara sitio a
+  sitio.
+- **Lo desconocido sigue siendo desconocido.** Una aplicación raíz cuyo pool IIS no lista es una
+  advertencia en cada comprobación que necesita el pool, nunca un aprobado.
+- **No registra nada.** Un sitio no es la postura del servidor: registrado, un sitio limpio haría que un
+  servidor crítico se leyera como despejado. `--store` se rechaza junto con `--site`, y la última línea
+  del informe dice que el resumen no se registró y por qué. `--output` nombra el sitio en cada línea, como
+  `SeenFrom`: el `site` propio de un hallazgo puede ser otro, como el sitio atrapa-todo que está sobre él.
+- **Los mismos códigos de salida.** Un nombre que IIS no tiene es un error de argumentos, `1`.
+
+`wpshield setup --site` termina con este informe cuando sus cinco pasos se cumplen, también en una
+ejecución de prueba, porque solo lee. Es una verificación y nunca un sexto paso: encuentre lo que
+encuentre, el resultado de setup es el de los cinco pasos.
+
 ## Nunca repara
 
 Cada remedio que imprime es un cambio que se hace **a mano**, un pool o un sitio cada vez, con una
@@ -102,8 +136,8 @@ hallazgo, severidades y recuentos, nunca nombres de sitios, pools ni cuentas) co
 el almacén de evidencias de WPShield ([ADR 0013](adr/0013-datos-del-host-y-centro-de-mando.md)), para que
 `wpshield host posture` muestre cómo avanza "grupos como administrador: N de M". No es un cambio en el
 servidor, y la última línea del informe dice si el resumen se registró. Una corrida que no pudo mirar
-(sin elevación, IIS ilegible) nunca se registra, para que no reemplace una lectura real. `--store` indica
-el almacén.
+(sin elevación, IIS ilegible) nunca se registra, para que no reemplace una lectura real, y tampoco una
+vista desde un sitio. `--store` indica el almacén.
 
 ## Nunca lee una contraseña
 
@@ -139,7 +173,8 @@ comprobación de FTP compara las rutas configuradas. El operador comprueba el ac
 aislamiento de los usuarios FTP. Las comprobaciones de Windows se prueban con valores sintéticos del
 registro; el lector en sí corre contra el registro del equipo que ejecuta los tests, que solo lee. Su
 lectura de los valores por defecto de Schannel se contrastó en un servidor Windows Server 2022 real con
-handshakes TLS que ofrecían una sola versión cada vez.
+handshakes TLS que ofrecían una sola versión cada vez. La vista desde un sitio se ejecutó en solo
+lectura en ese mismo servidor, para los sitios que están detrás de WPShield.
 
 ## Qué no comprueba todavía
 
@@ -157,6 +192,11 @@ Dicho ahora en lugar de descubierto después:
 - **TLS por binding y del lado cliente.** IIS puede apagar TLS 1.0 y 1.1 en un solo binding https;
   `AUDIT-009` lee lo que Windows permite para todos. Tampoco se lee qué usan las aplicaciones del
   propio servidor cuando se conectan a otros.
+- **Certificados.** Si el certificado de cada binding https está presente, es válido y no ha caducado,
+  y nombra los nombres de host a los que responde el binding.
+- **El propio WordPress del sitio.** La auditoría lee IIS y Windows, no los archivos del sitio: quién
+  puede leer `wp-config.php`, si PHP se ejecuta en la carpeta de subidas, y los ajustes que guarda el
+  propio WordPress.
 - **Lo que corre ahora frente a lo que arranca.** La auditoría lee el registro, no el proceso LSASS en
   marcha ni el estado vivo de Schannel, así que un cambio que espera un reinicio se lee como ya hecho.
 - **Los puertos a la escucha y los inicios de sesión por Escritorio Remoto.** Ambos tienen ya su

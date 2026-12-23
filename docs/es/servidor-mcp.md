@@ -36,7 +36,7 @@ esta página, es la [ADR 0008](adr/0008-servidor-mcp-de-solo-lectura.md).
 | "¿Qué direcciones califican para mi lista de bloqueo web? ¿Está encendida `WPShield web`? ¿Cuáles no tiene aún?" | `web_summary` (conteos), `web_top_sources` y `address_report` (cada dirección) |
 | "¿Cómo está el servidor? ¿Cuántos reinicios inesperados este mes, y con qué código de pantallazo? ¿Cuándo fue la última actualización acumulativa?" | `host_health` |
 | "¿Qué sitios corren en un grupo con derechos de administrador? ¿Qué binding responde a cualquier nombre de host?" | `iis_sites` |
-| "¿Cuántos grupos siguen corriendo como administrador? ¿PHP está asignado para todo el servidor? ¿Windows sigue aceptando TLS 1.0?" | `iis_posture` |
+| "¿Cuántos grupos siguen corriendo como administrador? ¿Varios sitios comparten un pool? ¿PHP está asignado para todo el servidor? ¿Windows sigue aceptando TLS 1.0?" | `iis_posture` |
 | "¿Qué puertos están abiertos a cualquier dirección según las reglas del firewall? ¿Está expuesto SMB o MySQL?" | `listening_ports` |
 | "¿Quién tiene sesión abierta? ¿Quién entró por RDP esta semana, desde cuántas direcciones?" | `rdp_sessions` |
 | "¿Qué cuentas son administradoras? ¿Los atacantes prueban el nombre completo de una cuenta real? ¿Qué servicios o tareas sin firmar corren aquí?" | `host_inventory` |

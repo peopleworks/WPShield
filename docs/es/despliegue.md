@@ -312,6 +312,11 @@ siguen entrando directo a IIS**. Solo si eso funciona añade la regla de reescri
 sitio, comprueba que la respuesta pasó por WPShield y que una cabecera falsificada no lo esquiva, y lo revierte todo si una
 falla.
 
+Cuando los cinco pasos se cumplen, también en una ejecución de prueba, `setup` imprime la auditoría del sitio: el mismo informe
+que `wpshield audit --site "<nombre>"` ([Auditoría](auditoria.md#visto-desde-un-sitio)), sobre el pool, la carpeta y el PHP del
+sitio y los ajustes del servidor bajo los que corre. Solo lee, no registra nada, y encuentre lo que encuentre, el resultado de
+`setup` es el de los cinco pasos. Cada remedio que trae es un cambio que usted hace a mano.
+
 Tres ajustes de ARR son de todo el servidor, así que los cambia usted: el proxy activado, **Preserve client Host header**
 activado y **Reverse rewrite host in response headers** desactivado.
 `preflight` dice cuál falta, y `setup` se detiene. Lo mismo con la traducción en `wp-config.php`, que es código del sitio.
