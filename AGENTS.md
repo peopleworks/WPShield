@@ -246,6 +246,9 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
   summary - finding IDs, severities and counts, never names - as one `iis_posture` snapshot, through
   `EvidenceAccess.OpenForSettings`. An incomplete run is never recorded: it would replace a real reading
   with "nobody could look".
+  The audit puts a site's name in some IDs and titles, so findings reach a snapshot only through `PostureFindings.Nameless`, and
+  the reader cleans older rows with it. `PostureVerdict` is the one answer to "how is IIS": no surface colors or sums up the
+  posture by itself (ADR 0013, amendment 4).
 - **New kinds of evidence go to `events`** with a lowercase kind and a bounded JSON detail. A dedicated
   table is added only when a query needs it, with a migration that bumps `EvidenceStore.SchemaVersion`.
   **A migration is additive:** a store written by an earlier build keeps every row, and a test builds the

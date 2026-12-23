@@ -129,6 +129,15 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Fixed
 
+- **The IIS posture tile is no longer green over a critical finding** (ADR 0013, amendment 4). Its color followed only the share
+  of pools without administrator rights. The worst finding of a current, complete reading now decides, the tile says it in words,
+  and green needs every check to have run and left no warning. A reading by the service's account, which cannot look at everything,
+  no longer hides the last complete one. `wpshield host posture` and the MCP tool `iis_posture`, and so
+  the analyst, give the same verdict.
+- **The posture never names a site.** One audit check, `AUDIT-006`, has the site's name in its ID and title, and both reached the
+  stored summary and the MCP answer even with `mcp.host_details` off. Only the check, its severity and a count are stored now,
+  and rows stored earlier are cleaned when they are read.
+- **The posture history keeps its newest readings.** It returned the oldest 500, about 125 days of them, and then stopped moving.
 - **A visitor could skip WPShield by sending a header** (ADR 0001, amendment 1). The IIS rule let past what carried
   `X-WPShield-Request-ID`, and IIS reads it before the gateway can strip it. The rule now looks at the connection, the
   gateway refuses such a request with a 508, and `PRE-021` names a rule of the old kind: run `wpshield enable --site "<name>"`
@@ -486,6 +495,11 @@ what tells two builds of 0.3.0 apart.
 
 ### Changed
 
+- **Settings are grouped, in order and searchable.** The desktop listed its settings by key and showed a title for only seven of
+  them, so the list looked unsorted. Every setting now has a title in both languages, sits under a heading for what it is
+  about, and is in alphabetical order inside it. A search box (**Ctrl+F**) matches the title, the key, the description, the
+  heading and the value shown, ignoring capitals and accents, and never discards an unsaved change. `wpshield settings` is
+  unchanged.
 - **A connection to Remote Desktop is no longer enough to protect an address** (ADR 0009, amendment 2; ADR 0014, amendment 2). The decision engine and `wpshield proposals` now also need a logon or reconnection from that address, recorded by Windows since it started. On a real host, 10 of 34 decisions in 7 days had been stopped by a connection from an address with no recorded logon. When the logons cannot be checked, or an open session matches no connection, every connection still counts as a session, and the reason says why. This widens what the engine may decide against, still in Monitor only: put your own address on the allow-list before any block is enforced.
 - Refreshed the README and bilingual landing page to distinguish recorded evidence, Monitor-only
   decisions and proposals in development. Added an English and Spanish first-week operator guide.

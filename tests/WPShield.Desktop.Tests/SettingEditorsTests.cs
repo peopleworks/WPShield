@@ -52,9 +52,22 @@ public sealed class SettingEditorsTests
         Assert.False(SettingNames.IsKnown(key));
         Assert.Equal(key, SettingNames.Name(key, spanish: true));
         Assert.Equal("Etiquetas de direcciones", SettingNames.Name(AddressLabels.SettingKey, spanish: true));
-        foreach (var known in new[] { "retention.raw_days", "retention.aggregate_days", "retention.event_days", "retention.max_megabytes",
-                     "attacks.default_range", AddressLabels.SettingKey, "mcp.detailed_records" })
-            Assert.True(SettingNames.IsKnown(known), known);
+        Assert.False(SettingGroups.IsKnown(key));
+        Assert.Equal("Otros", SettingGroups.Name(key, spanish: true));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EveryShippedSettingHasATitleOfItsOwnAndAGroup(bool spanish)
+    {
+        foreach (var key in SettingCatalog.All.Keys)
+        {
+            Assert.True(SettingNames.IsKnown(key), key);
+            Assert.True(SettingGroups.IsKnown(key), key);
+        }
+        var titles = SettingCatalog.All.Keys.Select(key => SettingNames.Name(key, spanish)).ToArray();
+        Assert.Equal(titles.Length, titles.Distinct(StringComparer.OrdinalIgnoreCase).Count());
     }
 
     [Fact]

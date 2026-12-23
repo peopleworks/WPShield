@@ -7,6 +7,8 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
 using Microsoft.Data.Sqlite;
 using WPShield.Cli;
 using WPShield.Cli.Analyst;
@@ -16,17 +18,26 @@ namespace WPShield.Desktop;
 
 /// <summary>One entry of the settings list: a catalog key and, when the store was read, its value.</summary>
 /// <remarks>A class, not a record: the list selects by reference, and two reads of the same unread key are equal records.</remarks>
-internal sealed class SettingRow(string key, string name, string summary, SettingDefinition definition, SettingValue? value)
+internal sealed class SettingRow(string key, string name, string group, string summary, string description, SettingDefinition definition, SettingValue? value)
 {
     public string Key { get; } = key;
 
     public string Name { get; } = name;
 
+    /// <summary>The heading the row is listed under.</summary>
+    public string Group { get; } = group;
+
     public string Summary { get; } = summary;
+
+    /// <summary>What the setting does, in the window's language.</summary>
+    public string Description { get; } = description;
 
     public SettingDefinition Definition { get; } = definition;
 
     public SettingValue? Value { get; } = value;
+
+    /// <summary>What a screen reader announces and what typing in the list jumps to.</summary>
+    public override string ToString() => Name;
 }
 
 /// <summary>One change from <c>settings_history</c>, cleaned for display.</summary>
@@ -58,17 +69,20 @@ public partial class SettingsWindow : Window
 
     private readonly bool spanish;
     private readonly SettingPresentation presentation;
+    private readonly SettingList order;
     private readonly ISettingsStore store;
     private readonly Func<OwnConnection> remote;
     private readonly TimeProvider clock;
     private readonly string? initialKey;
     private SettingsSnapshot? snapshot;
+    private SettingRow[] settings = [];
     private SettingRow? shown;
     private SettingEdit? edit;
     private OwnConnection connection = OwnConnection.None(OwnConnection.Unknown, "not-read");
     private Task? loading;
     private Task? historyRead;
     private bool filling;
+    private bool listing;
     private bool busy;
     private bool closed;
 
@@ -88,6 +102,7 @@ public partial class SettingsWindow : Window
     {
         this.spanish = spanish;
         presentation = new(spanish);
+        order = new(spanish);
         this.store = store;
         this.remote = remote;
         this.initialKey = initialKey;
@@ -103,6 +118,10 @@ public partial class SettingsWindow : Window
         Subtitle.Text = L("Store: ", "Almacén: ") + DisplayText.Clean(store.Path, 200);
         RefreshButton.Content = L("Refresh", "Actualizar");
         ElevateButton.Content = L("Reopen as administrator", "Abrir como administrador");
+        SearchLabel.Content = L("_Find a setting (Ctrl+F)", "_Buscar un ajuste (Ctrl+F)");
+        SearchBox.ToolTip = L("Matches the title, the key, the description, the group and the value shown. Accents and capitals do not matter.",
+            "Busca en el título, la clave, la descripción, el grupo y el valor que se muestra. No importan los acentos ni las mayúsculas.");
+        ClearSearchButton.Content = L("Clear", "Limpiar");
         CurrentLabel.Text = L("Current value", "Valor actual");
         ChangedLabel.Text = L("Last changed", "Último cambio");
         DefaultLabel.Text = L("Default", "Por defecto");
@@ -167,16 +186,12 @@ public partial class SettingsWindow : Window
             var values = read.Values.ToDictionary(v => v.Key, StringComparer.Ordinal);
             AnalystKey.UseConfiguredProvider(values.GetValueOrDefault(AnalystSettings.Provider)?.Value is JsonValue value &&
                 value.TryGetValue<string>(out var provider) ? provider : null);
-            var rows = store.Catalog.Values.OrderBy(d => d.Key, StringComparer.Ordinal)
-                .Select(d => Row(d, values.GetValueOrDefault(d.Key))).ToArray();
-            var keep = shown?.Key ?? initialKey;
-            Keys.ItemsSource = rows;
-            Keys.SelectedItem = rows.FirstOrDefault(r => r.Key == keep) ?? rows.FirstOrDefault();
+            ShowRows(order.Order(store.Catalog.Values.Select(d => Row(d, values.GetValueOrDefault(d.Key)))));
             var readAt = clock.GetUtcNow();
             Footer.Text = read.Read
-                ? L($"{rows.Length} settings, read {readAt:HH:mm:ss} UTC.", $"{rows.Length} ajustes, leídos a las {readAt:HH:mm:ss} UTC.")
-                : L($"{rows.Length} settings this version knows. Their values were not read.",
-                    $"{rows.Length} ajustes que conoce esta versión. Sus valores no se leyeron.");
+                ? L($"{settings.Length} settings, read {readAt:HH:mm:ss} UTC.", $"{settings.Length} ajustes, leídos a las {readAt:HH:mm:ss} UTC.")
+                : L($"{settings.Length} settings this version knows. Their values were not read.",
+                    $"{settings.Length} ajustes que conoce esta versión. Sus valores no se leyeron.");
             if (historyRead is not null) await historyRead;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -209,7 +224,86 @@ public partial class SettingsWindow : Window
         var summary = value is null
             ? "—"
             : value.IsDefault ? Short(value.Value) + "  ·  " + L("default", "por defecto") : Short(value.Value) + "  ·  " + L("changed", "cambiado");
-        return new(definition.Key, SettingNames.Name(definition.Key, spanish), summary, definition, value);
+        var description = DisplayText.Clean(spanish ? definition.Editor?.DescriptionEs ?? definition.Description : definition.Description, 600);
+        return new(definition.Key, SettingNames.Name(definition.Key, spanish), SettingGroups.Name(definition.Key, spanish), summary, description,
+            definition, value);
+    }
+
+    /// <summary>Lists the rows just read and shows the one that was open, even when the search hides it from the list.</summary>
+    private void ShowRows(SettingRow[] read)
+    {
+        settings = read;
+        var keep = shown?.Key ?? initialKey;
+        var open = settings.FirstOrDefault(r => r.Key == keep) ?? settings.FirstOrDefault();
+        var view = new ListCollectionView(settings);
+        view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(SettingRow.Group)));
+        listing = true;
+        try
+        {
+            Keys.ItemsSource = view;
+        }
+        finally
+        {
+            listing = false;
+        }
+        if (open is null) ShowNothingSelected();
+        else Show(open);
+        Search();
+    }
+
+    /// <summary>
+    /// Narrows the list to the search. Only the operator choosing a row changes what the right side shows: a search
+    /// that hides the open setting must not discard the value and the reason being typed there.
+    /// </summary>
+    private void Search()
+    {
+        if (Keys.ItemsSource is not ListCollectionView view) return;
+        var query = SearchBox.Text;
+        var searching = SettingList.Words(query).Length > 0;
+        listing = true;
+        try
+        {
+            view.Filter = searching ? item => order.Matches((SettingRow)item, query) : null;
+            Keys.SelectedItem = shown is not null && view.Contains(shown) ? shown : null;
+        }
+        finally
+        {
+            listing = false;
+        }
+        SearchStatus.Text = !searching ? L($"{settings.Length} settings", $"{settings.Length} ajustes")
+            : view.Count == 0 ? L("No setting matches. Try fewer words or part of one.", "Ningún ajuste coincide. Pruebe con menos palabras o con una parte.")
+            : L($"{view.Count} of {settings.Length} settings", $"{view.Count} de {settings.Length} ajustes");
+        if (Keys.SelectedItem is not { } selected) return;
+        Keys.UpdateLayout();
+        Keys.ScrollIntoView(selected);
+    }
+
+    private void OnSearchText(object sender, TextChangedEventArgs e)
+    {
+        ClearSearchButton.IsEnabled = SearchBox.Text.Length > 0;
+        Search();
+    }
+
+    private void OnClearSearch(object sender, RoutedEventArgs e)
+    {
+        SearchBox.Clear();
+        SearchBox.Focus();
+    }
+
+    private void OnSearchKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || SearchBox.Text.Length == 0) return;
+        SearchBox.Clear();
+        e.Handled = true;
+    }
+
+    /// <summary>Ctrl+F searches the settings, except from the history table, which keeps its own filter.</summary>
+    private void OnFindKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.F || Keyboard.Modifiers != ModifierKeys.Control || HistoryPanel.IsKeyboardFocusWithin) return;
+        SearchBox.Focus();
+        SearchBox.SelectAll();
+        e.Handled = true;
     }
 
     /// <summary>Says what this window may do, and why not when it may not. Never shows a default as a value nobody read.</summary>
@@ -254,12 +348,15 @@ public partial class SettingsWindow : Window
     /// <summary>Selects a key as a click would, and returns the read of its history.</summary>
     internal Task Select(string key)
     {
-        Keys.SelectedItem = Keys.Items.OfType<SettingRow>().FirstOrDefault(r => r.Key == key);
+        var row = settings.FirstOrDefault(r => r.Key == key);
+        if (row is not null && !Keys.Items.Contains(row)) SearchBox.Clear();
+        Keys.SelectedItem = row;
         return historyRead ?? Task.CompletedTask;
     }
 
     private void OnSelected(object sender, SelectionChangedEventArgs e)
     {
+        if (listing) return;
         if (Keys.SelectedItem is SettingRow row) Show(row);
         else ShowNothingSelected();
     }
@@ -281,7 +378,7 @@ public partial class SettingsWindow : Window
         AnalystKey.SetShown(row.Key.StartsWith("analyst.", StringComparison.Ordinal));
         DetailName.Text = row.Name;
         DetailKey.Text = DisplayText.Clean(row.Key, 80);
-        DetailDescription.Text = DisplayText.Clean(spanish ? row.Definition.Editor?.DescriptionEs ?? row.Definition.Description : row.Definition.Description, 600);
+        DetailDescription.Text = row.Description;
         DefaultValue.Text = Pretty(row.Definition.Default);
         EffectValue.Text = SettingNames.Effect(row.Definition.Effect, spanish);
         var value = row.Value;

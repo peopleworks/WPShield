@@ -314,7 +314,8 @@ internal static class HostCommand
                     output.WriteLine($"  {label} no snapshot yet - the collector has not read it. Check that the WPShield service is running with evidence collection enabled, or use --live.");
                     continue;
                 }
-                output.WriteLine($"  {label} {Status(snapshot, at, live)}  {Summary(snapshot, restarts, at)}");
+                var complete = fact == HostFacts.Posture && queries?.Posture() is { Unfinished: not null, Reading: { } earlier } ? earlier : null;
+                output.WriteLine($"  {label} {Status(snapshot, at, live)}  {(complete is null ? "" : $"last complete reading {Age(at - complete.TakenAt)} ago: ")}{Summary(complete ?? snapshot, restarts, at)}");
                 if (snapshot.Status != HostFactStatus.Ok) output.WriteLine($"  {"",-16} {Problem(snapshot)}");
             }
             output.WriteLine();
@@ -341,7 +342,7 @@ internal static class HostCommand
                 Sites(output, reading.Value<HostSites>());
                 break;
             case "posture":
-                Posture(output, reading.Value<HostPosture>(), queries?.PostureHistory(at.AddDays(-400), at.AddSeconds(1)));
+                Posture(output, queries?.Posture() ?? new(reading, null), at, queries?.PostureHistory(at.AddDays(-400), at.AddSeconds(1)));
                 break;
             case "ports":
                 Ports(output, reading.Value<HostPorts>(), all);
@@ -401,7 +402,7 @@ internal static class HostCommand
                 return $"{s.Sites.Count} sites, {s.Sites.Count(x => x.State.Equals("Started", StringComparison.OrdinalIgnoreCase))} started; " +
                        $"{admin} run in a pool with administrator rights";
             case HostFacts.Posture when snapshot.Value<HostPosture>() is { } p:
-                return $"pools as an administrator: {Count(p.PoolsAdministrator)} of {Count(p.PoolsTotal)}; PHP at server level: " +
+                return $"{PostureVerdict.Of(snapshot, now).State}; pools as an administrator: {Count(p.PoolsAdministrator)} of {Count(p.PoolsTotal)}; PHP at server level: " +
                        $"{(p.PhpServerLevel is null ? "unknown" : p.PhpServerLevel.Value ? "yes" : "no")}; writable site folders: {Count(p.WritableSiteFolders)}; " +
                        $"critical {p.Findings.Count(f => f.Severity == "critical")}, warnings {p.Findings.Count(f => f.Severity == "warn")} ({p.Source})";
             case HostFacts.Ports when snapshot.Value<HostPorts>() is { } ports:
@@ -537,12 +538,16 @@ internal static class HostCommand
             output.WriteLine($"  {site.Id,-6} {Text(site.State),-9} {Flag(site.IdentityIsAdministrator),-6} {Text(site.IdentityType),-24} {Text(site.Pool),-24} {Text(site.Name)}");
     }
 
-    private static void Posture(TextWriter output, HostPosture? posture, IReadOnlyList<PosturePoint>? history)
+    private static void Posture(TextWriter output, PostureReadings readings, DateTimeOffset at, IReadOnlyList<PosturePoint>? history)
     {
-        if (posture is null) return;
+        if (readings.Reading is not { } reading || reading.Value<HostPosture>() is not { } posture) return;
+        if (readings.Unfinished is not null)
+            output.WriteLine($"  The newest reading could not look at everything. This is the last one that could: {Time(reading.TakenAt)}, {Age(at - reading.TakenAt)} ago.");
+        var verdict = PostureVerdict.Of(reading, at);
+        output.WriteLine($"  Verdict: {verdict.State}{(verdict.Reason is { } reason ? $" ({reason}); the findings below are what that reading saw" : "")}");
         output.WriteLine($"  Pools as an administrator: {Count(posture.PoolsAdministrator)} of {Count(posture.PoolsTotal)}   (source: {posture.Source})");
-        foreach (var finding in posture.Findings)
-            output.WriteLine($"  {finding.Severity.ToUpperInvariant(),-9} {finding.Id,-9} {Text(finding.Title)}{(finding.Items > 0 ? $"  [{finding.Items} items]" : "")}");
+        foreach (var finding in verdict.Findings)
+            output.WriteLine($"  {finding.Severity.ToUpperInvariant(),-9} {finding.Id,-9} {PostureFindings.Text(finding, posture, spanish: false)}");
         if (history is { Count: > 1 })
         {
             output.WriteLine();
@@ -861,6 +866,11 @@ internal static class HostCommand
         };
         if (queries is not null && (section is null or "health"))
             document["restarts"] = Restarts(queries.Restarts(at - HostFacts.RestartWindow, at.AddSeconds(1)));
+        if (section is null or "posture" && (queries?.Posture().Reading ?? snapshots.FirstOrDefault(s => s.Fact == HostFacts.Posture)) is { } posture)
+        {
+            var verdict = PostureVerdict.Of(posture, at);
+            document["posture"] = new JsonObject { ["state"] = verdict.State, ["reason"] = verdict.Reason, ["takenAt"] = posture.TakenAt };
+        }
         if (queries is not null && section == "blocks")
             document["seenAgain"] = SeenAgainJson(queries.BlocksFollowUp(at));
         if (queries is not null && section == "sessions")

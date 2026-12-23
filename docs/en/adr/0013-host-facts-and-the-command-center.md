@@ -284,7 +284,7 @@ time and turns grey when its data is missing or stale. **Grey is never green.**
 | RDP/SMB attacks | Attempts per minute against the 7-day hourly median; decisions in force (Monitor); the most active network; **"attackers try your accounts' full names: yes (N)"** | Evidence, `decisions`, the `full_name_targeted` indicator | Gaps drawn as "no data", as in Attacks; the indicator shows `unknown` when the full names could not be read |
 | Web | Requests per minute, rule findings, login and xmlrpc POSTs. **`WEB-OBS-001`**: red when above zero; green only when every site was read for the whole range | Web evidence (ADR 0011) | Incomplete coverage turns the `WEB-OBS-001` light grey, never green |
 | Server health | Uptime; **unexpected restarts in 30 days, with their bugcheck codes**; CPU, memory and disk, with trends | `host_health`, `host_health_hourly`, restart events | Stale or unreadable snapshot: grey, with age and reason |
-| Posture | **Pools moved: N of M**, with a progress bar and its history; PHP mapped at the server level; writable site folders; FTP overlaps; time of the last posture snapshot | `iis_posture` | "No posture snapshot yet" in grey, with the remedy (start the collector elevated, or run `wpshield audit`) |
+| Posture | The verdict first (amendment 4), then **Pools moved: N of M**, with a progress bar and its history; PHP mapped at the server level; writable site folders; FTP overlaps; time of the last posture snapshot | `iis_posture` | "No posture snapshot yet" in grey, with the remedy (start the collector elevated, or run `wpshield audit`) |
 | Exposure | Each listener open to any address, with its verdict. Red for SMB (139, 445), RPC (135), SQL Server (1433), MySQL (3306, 33060), PostgreSQL (5432), VNC (5900) and WinRM (5985, 5986) when open to any. A port restricted to specific addresses is not red. The remedy shown is to restrict the rule to the addresses that need it, never to hide the port | `listening_ports` | `unknown` verdicts are listed as unknown, never as closed |
 | Analyst | Enabled or off; runs and input tokens today against `analyst.daily_runs` and `analyst.daily_input_tokens`; time of the last report | Analyst store (ADR 0010) | Off is shown as off, not as an error |
 | Outbound | — | Deferred (section 1.4) | Always "not measured yet: needs its own sensor" |
@@ -581,6 +581,39 @@ but its readers names it.
 - It sees the 7 days of logons the snapshot holds and the failures `retention.raw_days` keeps (14 days by default). Once
   a logon's failures are pruned, a red logon turns unknown.
 - It uses LocalSessionManager's events, not a type 10 event 4624, which WPShield does not store.
+
+## Amendment 4 - the worst finding decides, and a snapshot names nobody (2026-12-23, requested by Pedro Hernández)
+
+**Context.** The posture tile took its color from one number, the share of pools that no longer run as an administrator. With
+every pool moved it was green, even when the same reading held a critical finding such as site folders any account can write
+to. Two more defects were in the same path. `AUDIT-006` reports one finding per site and has the site's name in its ID and its
+title, and the snapshot copied both, although this ADR says a snapshot holds IDs, severities and counts and never names; the
+MCP server handed them on whatever `mcp.host_details` said. And the history kept the oldest 500 readings, so after about 125
+days it stopped showing new ones.
+
+**One verdict, read everywhere.** `PostureVerdict` is what the tile, `wpshield host posture` and `iis_posture` show:
+
+1. **The quality of the reading first.** With no reading, or one that is not `ok`, is older than three cadences (18 hours) or
+   could not look at everything, the verdict is `unknown` with a reason. What it found is still shown, as what it saw then.
+   The service's account is not an administrator, so its own readings are often incomplete: the last complete one answers for
+   its 18 hours, and every surface says that a later one could not look. An administrator's `wpshield audit` renews it.
+2. **The worst finding second.** One critical finding makes it `critical`, whatever the progress bar says. A warning, which
+   includes an account or a folder that could not be checked, makes it `warning`.
+3. **`clear` is earned, and means no warnings**, not that nothing can be improved: PHP mapped for the whole server is
+   information, and is still listed. Every check from `AUDIT-001` to `AUDIT-007` has a result, none is above information, and the counts
+   agree. A check with no result is `unknown`, never passed.
+
+The tile says the verdict in words before its color, and keeps the bar as progress. Beside a count it says how many more could
+not be read.
+
+**A snapshot holds no text from the audit.** Findings are stored as the check's ID, its severity and a count, one per check:
+several `AUDIT-006` findings become the number of sites at the worst severity. The explanation is written by the reader, in its
+own language. Rows an earlier build stored are cleaned each time they are read, because they are kept for 400 days; the names
+stay in the file until then, behind the store's own permissions. `wpshield audit` still names the sites, on the console where a
+person needs them.
+
+**Known limits.** The verdict covers what the audit checks and nothing else. The history shows the newest 500 readings, and
+`iis_posture` says when it reached that limit. It does not say what changed between two readings; that is left for later.
 
 ## Revisiting this decision
 
