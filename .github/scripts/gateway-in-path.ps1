@@ -222,61 +222,82 @@ Check 'a 3 MB upload arrives' ($posted.Status -eq '200' -and [int]$posted.Saw.by
 $allowed = (& $appcmd list config neighbour -section:system.webServer/rewrite/allowedServerVariables) -join ' '
 Check 'the variable is allowed for this site only' ($allowed -notmatch 'FORWARDED_PROTO') $allowed
 
-Write-Host '--- FACTS: an IP restriction on a folder, with WPShield in front and without it'
+Write-Host '--- An IP restriction on a folder, and a limit per address'
 # IIS does not tell one 127.x.x.x from another, so the second visitor has an address that is not loopback.
 $second = '198.51.100.7'
 & netsh interface ipv4 add address 'Loopback Pseudo-Interface 1' $second 255.255.255.255 store=active | Out-Host
 foreach ($try in 1..20) { if (Get-NetIPAddress -IPAddress $second -AddressState Preferred -ErrorAction SilentlyContinue) { break }; Start-Sleep 1 }
 New-Item -ItemType Directory -Force "$root\wp-admin" | Out-Null; Set-Content "$root\wp-admin\index.aspx" ((Get-Content "$root\index.aspx" -Raw) -replace '"url="', '"panel=open\nurl="')
 $asSecond = '--resolve', "lab.example:443:$second"
-$fact = Ask 'https://lab.example/' $asSecond; Write-Host "fact: the second visitor is $(Show $fact)"
-function Restrict([string]$Unlisted, [string]$Proxy, [string[]]$Listed, [string]$As) {
+$panel = 'https://lab.example/wp-admin/'
+function Restrict([string]$Unlisted, [string[]]$Listed, [string]$As) {
     & $appcmd clear config 'lab/wp-admin' -section:system.webServer/security/ipSecurity /commit:apphost | Out-Null
     $more = @($Listed | ForEach-Object { "/+[ipAddress='$_',allowed='$As']" })
-    & $appcmd set config 'lab/wp-admin' -section:system.webServer/security/ipSecurity "/allowUnlisted:$Unlisted" "/enableProxyMode:$Proxy" @more /commit:apphost | Out-Null
+    & $appcmd set config 'lab/wp-admin' -section:system.webServer/security/ipSecurity "/allowUnlisted:$Unlisted" @more /commit:apphost | Out-Null
     Start-Sleep 3
 }
 $spellings = '/wp-admin/', '/wp-admin', '/WP-ADMIN/index.aspx', '//wp-admin/index.aspx', '/./wp-admin/index.aspx', '/x/../wp-admin/index.aspx', '/%77p-admin/index.aspx', '/wp-admin%2Findex.aspx',
     '/x%2F..%2Fwp-admin/index.aspx', '/%2Fwp-admin/index.aspx', '/%2E/wp-admin/index.aspx', '/x/%2e%2e/wp-admin/index.aspx', '/x/%252e%252e/wp-admin/index.aspx', '/x%252F..%252Fwp-admin/index.aspx', '/%2577p-admin/index.aspx',
     '/wp-admin%252Findex.aspx', '/wp-admin./index.aspx', '/wp-admin%2e/index.aspx', '/wp-admin%20/index.aspx', '/wp-admin%2520/index.aspx', '/wp-admin\index.aspx', '/wp-admin%5Cindex.aspx', '/%5Cwp-admin/index.aspx', '/wp-admin%255Cindex.aspx',
     '/wp-admin::$INDEX_ALLOCATION/index.aspx', '/wp-admin;x/index.aspx', '/(S(x))/wp-admin/index.aspx', '/wp-admin/index.aspx/x', '/wp-admin/index.aspx%00', '/WP-ADM~1/index.aspx', '/index.aspx/../wp-admin/index.aspx', '/x/..%2Fwp-admin/index.aspx', '/x/..%5Cwp-admin/index.aspx', '/?/../wp-admin/index.aspx', '/%3F/../wp-admin/index.aspx', '/wp-admin%3Fx/index.aspx'
-function Facts([string]$When) {
-    foreach ($who in @{ N = 'first'; A = @() }, @{ N = 'second'; A = $asSecond }, @{ N = 'first+forged second'; A = @('-H', "X-Forwarded-For: $second") }, @{ N = 'first+forged loopback'; A = @('-H', 'X-Forwarded-For: 127.0.0.1') }, @{ N = 'second+forged first'; A = $asSecond + @('-H', "X-Forwarded-For: $address") }) {
-        $answer = Ask 'https://lab.example/wp-admin/' $who.A
-        Write-Host "fact: $When | $($who.N) = $($answer.Status) stamped=$($answer.Stamped) panel=$($answer.Saw.panel) client=$($answer.Saw.client)"
-    }
-}
-function Spell([string]$When) {
+function Assert-Closed([string]$When) {
     foreach ($path in $spellings) {
         $answer = Ask "https://lab.example$path"
-        Write-Host "spell: $When | $($answer.Status) stamped=$($answer.Stamped) panel=$($answer.Saw.panel) | $path | url=$($answer.Saw.url)$(if ($answer.Saw.panel) { ' <<<<<< OPEN' })"
+        Check "$When`: a stranger does not open the folder as $path" (-not $answer.Saw.panel) (Show $answer)
     }
-}
-foreach ($inPath in $true, $false) {
-    if (-not $inPath) { Run-Shield disable --site lab; Start-Sleep 3 }
-    $where = if ($inPath) { 'BEHIND' } else { 'DIRECT' }
-    foreach ($proxy in 'false', 'true') {
-        Restrict 'false' $proxy @($second) 'true'; Facts "$where allow=second proxyMode=$proxy"
-        if (-not $inPath -and $proxy -eq 'false') { Spell "$where allow=second" }
-        Restrict 'false' $proxy @($second, '127.0.0.1') 'true'; Facts "$where allow=second,loopback proxyMode=$proxy"
-        if ($inPath) { Spell "$where allow=second,loopback proxyMode=$proxy" }
-        Restrict 'true' $proxy @($address) 'false'; Facts "$where deny=first proxyMode=$proxy"
-        if ($inPath) { Spell "$where deny=first proxyMode=$proxy" }
+    foreach ($forged in $second, '127.0.0.1') {
+        $answer = Ask $panel @('-H', "X-Forwarded-For: $forged")
+        Check "$When`: nor by saying they are $forged" ($answer.Status -eq '403') (Show $answer)
     }
+    $answer = Ask $panel $asSecond
+    Check "$When`: and the allowed visitor enters, through WPShield" ($answer.Status -eq '200' -and $answer.Stamped -and $answer.Saw.panel -eq 'open' -and $answer.Saw.client -eq $second) (Show $answer)
 }
-& $appcmd clear config 'lab/wp-admin' -section:system.webServer/security/ipSecurity /commit:apphost | Out-Null
-Write-Host '--- FACTS: a limit per address'
-foreach ($inPath in $false, $true) {
-    if ($inPath) { Run-Shield enable --site lab }
-    foreach ($proxy in 'false', 'true') {
-        & $appcmd set config lab -section:system.webServer/security/dynamicIpSecurity "/enableProxyMode:$proxy" /denyByRequestRate.enabled:true /denyByRequestRate.maxRequests:6 /denyByRequestRate.requestIntervalInMilliseconds:20000 /commit:apphost | Out-Host
-        Start-Sleep 25
-        $first = foreach ($n in 1..5) { (Ask 'https://lab.example/plain.txt').Status }; $other = foreach ($n in 1..5) { (Ask 'https://lab.example/plain.txt' $asSecond).Status }
-        Write-Host "fact: limit 6, behind=$inPath proxyMode=$proxy | first $($first -join ',') | second $($other -join ',')"
-    }
-    & $appcmd clear config lab -section:system.webServer/security/dynamicIpSecurity /commit:apphost | Out-Null; Start-Sleep 3
+$answer = Ask $panel; $other = Ask $panel $asSecond
+Check 'with no restriction both visitors enter' ($answer.Saw.panel -eq 'open' -and $other.Saw.panel -eq 'open' -and $other.Saw.client -eq $second) "$(Show $answer) / $(Show $other)"
+Check 'and the site sees 127.0.0.1 as the address of both' ($answer.Saw.remote -eq '127.0.0.1' -and $other.Saw.remote -eq '127.0.0.1') "$(Show $answer) / $(Show $other)"
+Restrict 'true' $address 'false'
+Assert-Closed 'one address denied'
+
+# Why the two are refused, measured: behind WPShield the allowed visitor is locked out too, and visitors share one limit.
+Restrict 'false' $second 'true'
+$answer = Ask $panel $asSecond
+Check 'a folder open to one address is closed to that one too' ($answer.Status -eq '403') (Show $answer)
+function Limit([string]$On) {
+    & $appcmd set config lab -section:system.webServer/security/dynamicIpSecurity "/denyByRequestRate.enabled:$On" /denyByRequestRate.maxRequests:6 /denyByRequestRate.requestIntervalInMilliseconds:20000 /commit:apphost | Out-Null
+    Start-Sleep 3
 }
-exit 1
+function Ask-Both { $null = foreach ($n in 1..5) { Ask 'https://lab.example/plain.txt' }; @(foreach ($n in 1..5) { (Ask 'https://lab.example/plain.txt' $asSecond).Status }) }
+Limit 'true'; $shared = Ask-Both
+Check 'and a limit of six is used up by another visitor' ($shared -contains '403') ($shared -join ',')
+Run-Shield disable --site lab
+Start-Sleep 22; $own = Ask-Both
+Check 'while without WPShield each visitor has their own' (($own -join ',') -eq '200,200,200,200,200') ($own -join ',')
+Limit 'false'
+$answer = Ask $panel $asSecond; $stranger = Ask $panel
+Check 'and the allowed visitor enters again, alone' ($answer.Saw.panel -eq 'open' -and $stranger.Status -eq '403') "$(Show $answer) / $(Show $stranger)"
+
+$unchanged = (Get-FileHash $appHost).Hash + (Get-FileHash "$root\web.config").Hash
+Run-Shield preflight --site lab
+Check 'preflight blocks the site for it' ($script:code -eq 1 -and $script:said -match 'PRE-023' -and $script:said -notmatch 'PRE-024') $script:code
+Run-Shield enable --site lab
+Check 'enable refuses, and changes nothing' ($script:code -ne 0 -and $script:said -match 'lab/wp-admin' -and $unchanged -eq (Get-FileHash $appHost).Hash + (Get-FileHash "$root\web.config").Hash) $script:code
+$line = [regex]::Match($script:said, '(?m)^\s*(& "\$env:windir\\System32\\inetsrv\\appcmd\.exe" set config .+?)\s*$').Groups[1].Value
+Check 'it prints the line to paste' ($line -ne '') $script:said
+& ([scriptblock]::Create($line)) | Out-Host; Start-Sleep 3
+Limit 'true'
+Run-Shield enable --site lab
+Check 'enable refuses the limit as well' ($script:code -ne 0 -and $script:said -match 'how much one address may ask for') $script:code
+Limit 'false'
+# A server farm's rule belongs to the whole server, and the two ARR settings reach what it proxies.
+& $appcmd set config -section:system.webServer/rewrite/globalRules "/+[name='farm']" "/[name='farm'].match.url:^never-asked$" "/[name='farm'].action.type:Rewrite" "/[name='farm'].action.url:http://192.0.2.10/" /commit:apphost | Out-Host
+Run-Shield preflight --site lab
+Check 'with the line pasted preflight has nothing against the folder' ($script:said -notmatch 'PRE-023|PRE-024') $script:code
+Check 'and it names the server-wide rule that also uses ARR' ($script:said -match 'every site/farm') ''
+& $appcmd clear config -section:system.webServer/rewrite/globalRules /commit:apphost | Out-Null
+Run-Shield enable --site lab
+Check 'and enable puts it in the path' ($script:code -eq 0) $script:code
+Assert-Closed 'one address allowed, and 127.0.0.1'
+& $appcmd clear config 'lab/wp-admin' -section:system.webServer/security/ipSecurity /commit:apphost | Out-Null; Start-Sleep 3
 
 Write-Host '--- Out, and in again'
 Run-Shield disable --site lab

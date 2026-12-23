@@ -364,6 +364,11 @@ The second condition takes the scheme the visitor used and must stay last, becau
 
 ### Good to know before the first site
 
+- **The site sees 127.0.0.1 as everybody's address.** The visitor's is in `X-Forwarded-For`, which WPShield writes itself and a
+  visitor cannot forge. A security or statistics plugin has to be told to read it, or **it may block 127.0.0.1, and with it
+  every visitor**. Do this before `setup`: look for "how does the plugin get IPs" or "behind a proxy" in its settings.
+- **An IP restriction in IIS needs 127.0.0.1 too,** or it closes to the addresses it allows. `PRE-023` prints the line, and
+  `setup` refuses until it is there ([why](preflight.md#pre-023-pre-024-and-pre-025--what-iis-decides-by-the-visitors-address)).
 - **Uploads larger than `Gateway:MaximumRequestBytes` (6 MiB) get a 413, in Monitor mode too.** Try the site's largest upload.
 - **The site must know its names.** WPShield answers 421 to a name that is not in its configuration; `setup` adds every name
   the site has in IIS.

@@ -110,7 +110,9 @@ Before modifying code:
 - **The rewrite rule decides who is already inspected by the connection, never by a header** (ADR 0001, amendment 1). IIS
   evaluates it before the gateway sees the request, so whatever header it trusts, any visitor can send. The gateway refuses
   a request that arrives with its own header with a 508, in every mode: a fuse, not the guard. `wpshield enable` rehearses on
-  the private port before it writes the rule, asks every public address afterwards and tries a forged header; a change to the
+  the private port before it writes the rule, asks every public address afterwards and tries a forged header. It refuses a site
+  whose IP restriction would lock out the addresses it allows, or whose limit per address every visitor would share: behind
+  WPShield IIS sees 127.0.0.1 (amendment 2). A change to the
   rule, the writer or the probe is proved by `.github/scripts/gateway-in-path.ps1`, which runs on a disposable server only.
 - Never commit real hostnames, internal ports, or deployment topology. Use RFC 2606 `.example`
   placeholders; operator values belong in the gitignored `appsettings.Local.json`.

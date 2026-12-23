@@ -141,7 +141,7 @@ internal sealed class SetupRunner(
         {
             var warnings = report.Warnings.Count;
             return new SetupStep(1, "preflight", StepResult.Ok,
-                warnings == 0 ? "ok" : $"ok, {warnings} warning(s) - see 'wpshield preflight'");
+                warnings == 0 ? "ok" : $"ok, {warnings} warning(s) - see 'wpshield preflight --site \"{site.Name}\"'");
         }
 
         return new SetupStep(1, "preflight", StepResult.Blocked,
@@ -149,7 +149,7 @@ internal sealed class SetupRunner(
         {
             Detail = [.. report.Blockers.Select(blocker => $"{blocker.Id}  {blocker.Title}"),
                       string.Empty,
-                      "Run 'wpshield preflight' for the full detail and the remedy for each."]
+                      $"Run 'wpshield preflight --site \"{site.Name}\"' for the full detail and the remedy for each."]
         };
     }
 

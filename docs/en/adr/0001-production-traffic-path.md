@@ -209,3 +209,22 @@ anything: the visitor's own header is what it read. Proved on Windows Server 202
 
 `.github/scripts/gateway-in-path.ps1` builds this path on a disposable server with a real IIS, and tries to get past it, on
 every pull request.
+
+## Amendment 2: IIS checks the address twice
+
+**An IP restriction closed the folder to the people it was for.** IIS applies **IP Address and Domain Restrictions** to each
+request it receives, and behind WPShield it receives each one twice: from the visitor, and from 127.0.0.1. Measured on Windows
+Server 2022 and 2025 with a folder open to one address:
+
+- **That address got a 403 too**, from the second check. The rehearsal of `enable` did not see it, because it asks for the front
+  page.
+- **Allowing 127.0.0.1 in that folder as well restores it and opens nothing.** The visitor is still checked at the public address.
+  A stranger was refused with every other spelling of the path the test knows, and with a forged `X-Forwarded-For`.
+- **A dynamic restriction counts every visitor as one**, and IIS's proxy mode does not change that.
+
+So `preflight --site`, `setup` and `enable` refuse both and print the remedy, and WPShield does not write it: who may enter a
+folder is the operator's decision. A folder closed to everybody is left alone. The same is true above IIS: the application sees
+127.0.0.1 and has to read the visitor from `X-Forwarded-For`.
+
+**Known limit.** The check reads the site, `wp-admin` and every folder IIS or the site's `web.config` has settings for. A
+`web.config` in a deeper folder is not looked for, and neither is what an application decides by address in its own code.

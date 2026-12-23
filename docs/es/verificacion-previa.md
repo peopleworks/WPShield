@@ -66,12 +66,15 @@ producción.
 | `PRE-014` | ¿Ya existe un servicio WPShield? Entonces esto es una actualización, no una instalación. |
 | `PRE-015` | El directorio de instalación y sus permisos. |
 | `PRE-016` | El directorio de registros: **¿pueden leerlo cuentas sin privilegios?** |
-| `PRE-017` | **Qué otras aplicaciones ya pasan por ARR** — el radio de impacto del arreglo de `PRE-008`. |
+| `PRE-017` | **Qué otras aplicaciones ya pasan por ARR** — el radio de impacto de los arreglos de `PRE-008` y `PRE-022`. |
 | `PRE-018` | Reglas atrapa-todo antes de las cuales debe ir la de WPShield. |
 | `PRE-019` | **¿Alguna parte de WPShield quedaría dentro de un directorio que IIS sirve?** |
 | `PRE-020` | **¿Puede la cuenta del servicio leer el registro de Seguridad?** Pertenencia a Event Log Readers, para el recolector de evidencia. |
 | `PRE-021` | **Una regla de WPShield que cualquier visitante puede esquivar**, porque se fía de una cabecera. `wpshield enable` la reemplaza. |
 | `PRE-022` | **¿Reescribe ARR las redirecciones?** Una de http a https, o de `www` al nombre sin él, daría vueltas sin fin. |
+| `PRE-023` | **¿Dejaría fuera una restricción de IP a las direcciones que permite?** Vea [más abajo](#pre-023-pre-024-y-pre-025--lo-que-iis-decide-por-la-dirección-del-visitante). |
+| `PRE-024` | **¿Contaría un límite por dirección a todos los visitantes como uno solo?** |
+| `PRE-025` | Reglas de reescritura que deciden por la dirección del visitante, que será 127.0.0.1 para todos. |
 
 `PRE-016` es bloqueante y no advertencia. `C:\ProgramData` es el sitio convencional para un directorio
 de registros y su ACL por omisión concede lectura a `BUILTIN\Users` — así que un registro de WPShield
@@ -92,12 +95,30 @@ WPShield.
 En un servidor con una aplicación eso es un intercambio razonable. En uno con sesenta, algunas de
 ellas proxies inversos hacia otros procesos, es un cambio que hay que hacer a conciencia y verificar
 de inmediato. `PRE-017` encuentra esos otros proxies buscando reglas cuya acción sea un `Rewrite` a
-una URL absoluta `http://` o `https://`, y los nombra **antes** de accionar el interruptor, no después
+una URL absoluta `http://` o `https://`, en todos los sitios, en las aplicaciones de cada uno y en las reglas de todo el servidor,
+donde ARR escribe las granjas, también cuando pregunta por un solo sitio con `--site`, y los nombra **antes** de accionar el interruptor, no después
 de que algo deje de funcionar.
 
 La mayoría de las aplicaciones tras un proxy inverso quieren el `Host` original y mejoran al
 recibirlo. Algunas están configuradas asumiendo que no lo reciben. En cualquier caso no es un cambio
 que afecte solo a WPShield, y el operador debe saber qué aplicaciones volver a probar.
+
+## `PRE-023`, `PRE-024` y `PRE-025` — lo que IIS decide por la dirección del visitante
+
+En un sitio detrás de WPShield, IIS ve cada petición dos veces: la del visitante en la dirección pública, y después la de WPShield
+en la privada, donde llega desde 127.0.0.1. **Restricciones de dirección IP y dominio** se comprueban las dos veces.
+
+- **`PRE-023`:** una carpeta abierta solo a algunas direcciones, por ejemplo `wp-admin`, quedaría cerrada también para ellas. El
+  remedio es permitir ahí también 127.0.0.1 y conservar el resto de la lista; la comprobación imprime la línea para pegar. No
+  deja entrar a nadie más, porque a un visitante se le sigue rechazando en la dirección pública.
+- **`PRE-024`:** una restricción dinámica, que limita cuánto puede pedir una dirección, contaría a todos los visitantes como uno
+  y rechazaría a los normales. Desactívela en ese sitio.
+- **`PRE-025`:** una regla de reescritura que lee `{REMOTE_ADDR}` vería 127.0.0.1 para todos. Pase esa decisión a las
+  restricciones, que también se comprueban en la dirección pública.
+
+Las dos primeras son bloqueantes cuando nombra el sitio con `--site`, y advertencias cuando mira todo el servidor, porque ese
+sitio quizá nunca vaya detrás de WPShield. `setup` y `enable` las rechazan. La comprobación lee el sitio, `wp-admin` y toda carpeta
+para la que IIS o el `web.config` del sitio tengan ajustes; no busca un `web.config` en una carpeta más profunda.
 
 ## `PRE-018` — el orden frente a una regla atrapa-todo
 

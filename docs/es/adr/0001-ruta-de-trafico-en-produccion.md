@@ -221,3 +221,23 @@ vea nada: lo que leía era la cabecera del propio visitante. Probado en Windows 
 
 `.github/scripts/gateway-in-path.ps1` monta esta ruta en un servidor desechable con un IIS real, e intenta esquivarla, en cada
 pull request.
+
+## Enmienda 2: IIS comprueba la dirección dos veces
+
+**Una restricción de IP cerraba la carpeta a las personas para las que era.** IIS aplica **Restricciones de dirección IP y dominio** a
+cada petición que recibe, y detrás de WPShield recibe cada una dos veces: la del visitante y la de 127.0.0.1. Medido en Windows
+Server 2022 y 2025 con una carpeta abierta a una sola dirección:
+
+- **Esa dirección también recibía un 403**, de la segunda comprobación. El ensayo de `enable` no lo veía, porque pide la página
+  principal.
+- **Permitir también 127.0.0.1 en esa carpeta lo arregla y no abre nada.** Al visitante se le sigue comprobando en la dirección
+  pública. Un extraño fue rechazado con todas las otras formas de escribir la ruta que conoce la prueba, y con un
+  `X-Forwarded-For` falsificado.
+- **Una restricción dinámica cuenta a todos los visitantes como uno**, y el modo proxy de IIS no lo cambia.
+
+Así que `preflight --site`, `setup` y `enable` rechazan ambas e imprimen el remedio, y WPShield no lo escribe: quién entra en una
+carpeta lo decide el operador. Una carpeta cerrada a todos se deja como está. Lo mismo pasa por encima de IIS: la aplicación ve
+127.0.0.1 y tiene que leer al visitante en `X-Forwarded-For`.
+
+**Límite conocido.** La comprobación lee el sitio, `wp-admin` y toda carpeta para la que IIS o el `web.config` del sitio tengan
+ajustes. No busca un `web.config` en una carpeta más profunda, ni lo que una aplicación decida por dirección en su propio código.
