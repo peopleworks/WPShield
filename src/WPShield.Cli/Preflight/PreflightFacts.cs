@@ -522,6 +522,12 @@ internal sealed class IisFacts : IIisFacts
     private static bool IsUnreadable(Exception exception) =>
         exception is COMException or InvalidOperationException or UnauthorizedAccessException or FileNotFoundException or DirectoryNotFoundException;
 
+    /// <summary>IIS hands out the number of a named value, <c>1</c> for <c>Rewrite</c>: only its schema has the word.</summary>
+    private static string EnumName(ConfigurationAttribute attribute) =>
+        attribute.Value is int or long
+            ? attribute.Schema.GetEnumValues().FirstOrDefault(known => known.Value == Convert.ToInt64(attribute.Value, System.Globalization.CultureInfo.InvariantCulture))?.Name ?? string.Empty
+            : attribute.Value as string ?? string.Empty;
+
     private static IReadOnlyList<IisRewriteRule> ReadRules(Func<ConfigurationSection> section)
     {
         try
@@ -533,7 +539,7 @@ internal sealed class IisFacts : IIisFacts
                 .. rules.Select(rule => new IisRewriteRule(
                     rule["name"] as string ?? string.Empty,
                     rule.GetChildElement("match")["url"] as string ?? string.Empty,
-                    rule.GetChildElement("action")["type"]?.ToString() ?? string.Empty,
+                    EnumName(rule.GetChildElement("action").GetAttribute("type")),
                     rule.GetChildElement("action")["url"] as string ?? string.Empty,
                     rule["stopProcessing"] as bool? ?? false)
                 {

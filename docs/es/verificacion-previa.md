@@ -142,7 +142,9 @@ ocurrió así.
 > tiene.** WordPress escribe `patternSyntax="Wildcard"` con `match url="*"` y sin ningún atributo
 > `stopProcessing`. En un servidor con tres sitios WordPress, `PRE-018` no reportó nada — la única
 > regla para la cual existe era la que no podía ver. Ahora el comodín es un patrón atrapa-todo y
-> `stopProcessing` se reporta en vez de exigirse.
+> `stopProcessing` se reporta en vez de exigirse. Había una segunda causa: IIS entrega la acción de una regla como un número, y
+> esta comprobación y `PRE-017` la comparaban con la palabra `Rewrite`, así que en un IIS real ninguna nombró nunca una regla.
+> Ahora las dos se prueban en uno, en cada pull request.
 
 Los **Redirect** atrapa-todo se excluyen a propósito. Un redirect manda al cliente afuera y la
 petición siguiente se inspecciona normal, así que poner la regla de WPShield después de uno no cuesta

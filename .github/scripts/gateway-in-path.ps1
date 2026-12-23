@@ -32,7 +32,7 @@ function Ask([string]$Url, [string[]]$More = @()) {
     }
 }
 function Show($Answer) { "status $($Answer.Status), through WPShield $($Answer.Stamped), location '$($Answer.Location)', body $($Answer.Body.Substring(0, [Math]::Min(400, $Answer.Body.Length)))" }
-function Run-Shield { $ErrorActionPreference = 'Continue'; $script:said = (& $wpshield @args 2>&1 | Out-String); $script:code = $LASTEXITCODE; Write-Host $script:said }
+function Run-Shield { $ErrorActionPreference = 'Continue'; $script:said = (& $wpshield @args 2>&1 | Out-String -Width 4096); $script:code = $LASTEXITCODE; Write-Host $script:said }
 
 Write-Host '--- IIS with URL Rewrite and ARR'
 Install-WindowsFeature Web-Server, Web-Asp-Net45, Web-Http-Logging, Web-IP-Security -IncludeManagementTools | Out-Null
@@ -292,7 +292,8 @@ Limit 'false'
 & $appcmd set config -section:system.webServer/rewrite/globalRules "/+[name='farm']" "/[name='farm'].match.url:^never-asked$" "/[name='farm'].action.type:Rewrite" "/[name='farm'].action.url:http://192.0.2.10/" /commit:apphost | Out-Host
 Run-Shield preflight --site lab
 Check 'with the line pasted preflight has nothing against the folder' ($script:said -notmatch 'PRE-023|PRE-024') $script:code
-Check 'and it names the server-wide rule that also uses ARR' ($script:said -match 'every site/farm') ''
+Check 'and it names the server-wide rule that also uses ARR' ($script:said -match 'every site/farm') ((& $appcmd list config -section:system.webServer/rewrite/globalRules) -join ' ')
+Check 'and the rule of WordPress that takes every request' ($script:said -match 'PRE-018') ''
 & $appcmd clear config -section:system.webServer/rewrite/globalRules /commit:apphost | Out-Null
 Run-Shield enable --site lab
 Check 'and enable puts it in the path' ($script:code -eq 0) $script:code

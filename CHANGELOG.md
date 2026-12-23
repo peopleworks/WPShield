@@ -143,6 +143,9 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
   address counted every visitor as one. `PRE-023` and `PRE-024` report both, with the line that allows 127.0.0.1 in that folder,
   and `setup` and `enable` refuse until it is done. `PRE-025` names rewrite rules that decide by the address. `PRE-017` now looks
   at every site, its applications and the server-wide rules, also with `--site`.
+- **`PRE-017` and `PRE-018` work against a real IIS.** IIS gives the action of a rewrite rule as a number, and they compared it with
+  the word `Rewrite`, so neither ever named a rule. If you relied on their silence before changing a server-wide ARR setting,
+  run `wpshield preflight` again. `enable` was not affected: it always puts its rule first.
 - **A visitor could skip WPShield by sending a header** (ADR 0001, amendment 1). The IIS rule let past what carried
   `X-WPShield-Request-ID`, and IIS reads it before the gateway can strip it. The rule now looks at the connection, the
   gateway refuses such a request with a 508, and `PRE-021` names a rule of the old kind: run `wpshield enable --site "<name>"`

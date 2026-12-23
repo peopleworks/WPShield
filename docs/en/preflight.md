@@ -138,7 +138,8 @@ that never happened that way.
 > `patternSyntax="Wildcard"` with `match url="*"` and no `stopProcessing` attribute at all. On a
 > server with three WordPress sites, `PRE-018` reported nothing — the one rule it exists to find was
 > the one it could not see. The wildcard is now a catch-all pattern and `stopProcessing` is reported
-> rather than required.
+> rather than required. There was a second cause: IIS gives a rule's action as a number, and this check and `PRE-017` compared it
+> with the word `Rewrite`, so on a real IIS neither ever named a rule. Both are now proved on one, on every pull request.
 
 Catch-all **Redirects** are deliberately excluded. A redirect sends the client away and the follow-up
 request is inspected normally, so ordering the WPShield rule after one costs nothing — and flagging
