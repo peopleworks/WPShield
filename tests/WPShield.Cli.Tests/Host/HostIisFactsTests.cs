@@ -73,6 +73,23 @@ public sealed class HostIisFactsTests : IDisposable
         Assert.DoesNotContain("shop-secret-folder", posture.Payload!.ToJsonString(), StringComparison.Ordinal);
     }
 
+    /// <summary>The verdict's list of checks and the audit's own must be one list, or no server could ever be clear.</summary>
+    [Fact]
+    public void ACleanAuditIsClearAndEveryCheckItRunsIsOneTheVerdictKnows()
+    {
+        AuditSite Clean(params Preflight.IisBinding[] bindings) => new("shop.example", "Started", @"C:\sites\shop", "shop", bindings,
+            LooksLikeWordPress: true, ExecutesPhp: true, new FolderAccess(true, []), null);
+        AuditPool[] pools = [new("shop", "Started", "ApplicationPoolIdentity", null, null)];
+        var clean = new AuditFacts(true, true, null, pools, [Clean(new Preflight.IisBinding("https", "*:443:shop.example"))], []);
+
+        var reading = HostIisFacts.Posture(new AuditRunner(clean).Run(), clean, "collector", Now);
+        var verdict = PostureVerdict.Of(reading, Now);
+
+        Assert.Equal((PostureStates.Clear, null), (verdict.State, verdict.Reason));
+        Assert.Equal(PostureVerdict.RequiredChecks, reading.Value<HostPosture>()!.Findings.Select(f => f.Id));
+        Assert.All(new AuditRunner(Facts()).Run().Findings, f => Assert.Contains(f.Id[..9], PostureVerdict.RequiredChecks));
+    }
+
     /// <summary>
     /// The audit names the site in AUDIT-006's own ID and title, one finding per site. The snapshot, which the MCP server and
     /// the analyst read, holds one count for the check and no name (ADR 0013, amendment 4).

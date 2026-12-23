@@ -78,8 +78,8 @@ view reads the store every 30 seconds while visible and pauses when minimized. U
 - **Server health, IIS posture and Exposure** show the latest snapshots. Health includes 24-hour
   trends, recorded restarts with bugcheck codes and patch facts. Posture says its verdict first: red
   with the worst finding when one is critical, even if no pool runs as an administrator any more; green only when every check of
-  the audit ran in the last 18 hours and none found anything to fix; grey when the reading is old or could not look at
-  everything. The bar tracks the share of pools moved off administrator identities. Exposure reports the verdict **by the Windows Firewall rules**.
+  the audit ran in the last 18 hours and none left a warning; grey when no reading of the last 18 hours could look at
+  everything, which usually means running `wpshield audit` as administrator. The bar tracks the share of pools moved off administrator identities. Exposure reports the verdict **by the Windows Firewall rules**.
   Missing and unreadable facts show their status, and snapshots past their next scheduled read (for posture, past
   three of them) show **STALE** with their age.
 - **AI analyst** opens the same window as the main navigation. Its tile says when the last
@@ -547,7 +547,7 @@ dotnet build WPShield.slnx --configuration Release --no-restore
 dotnet test WPShield.slnx --configuration Release --no-build
 ```
 
-The suite is 4,395 tests across fourteen projects — 251 for the abstractions, 90 for the core, 250 for the Windows rules, 327 for the WordPress rules, 1,067 for the CLI (one creates a scheduled task and runs only in CI, and one needs administrator rights), 715 for the desktop monitor (three write to a real Windows Firewall and one creates a scheduled task; they run only in CI), 499 for the gateway, 58 for the network sensor, 14 for the network filter, 185 for the security monitor, 581 for the evidence store, 102 for the IIS log sensor, 251 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
+The suite is 4,400 tests across fourteen projects — 251 for the abstractions, 90 for the core, 250 for the Windows rules, 327 for the WordPress rules, 1,069 for the CLI (one creates a scheduled task and runs only in CI, and one needs administrator rights), 718 for the desktop monitor (three write to a real Windows Firewall and one creates a scheduled task; they run only in CI), 499 for the gateway, 58 for the network sensor, 14 for the network filter, 185 for the security monitor, 581 for the evidence store, 102 for the IIS log sensor, 251 for the analyst and 5 for integration. Runtime depends on the machine. The gateway suite includes timeout and cancellation scenarios.
 
 ### Build the release to carry to the server
 

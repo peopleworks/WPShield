@@ -219,8 +219,8 @@ internal sealed partial class EvidenceTools
 
     public ToolAnswer IisPosture() => Guard("iis_posture", () => HostAnswer("iis_posture", null, (store, host, body, notes) =>
     {
-        var reading = host.Latest(HostFacts.Posture);
-        body["coverage"] = new JsonObject { ["snapshots"] = new JsonArray(SnapshotNode(HostFacts.Posture, null, reading)) };
+        var (reading, unfinished) = host.Posture();
+        body["coverage"] = new JsonObject { ["snapshots"] = new JsonArray(SnapshotNode(HostFacts.Posture, null, unfinished ?? reading)) };
         body["detail"] = HostDetailStatement();
         var posture = reading?.Value<HostPosture>();
         var verdict = PostureVerdict.Of(reading, Now);
@@ -230,6 +230,7 @@ internal sealed partial class EvidenceTools
             ["read"] = posture is not null,
             ["state"] = verdict.State,
             ["state_reason"] = verdict.Reason,
+            ["reading_at"] = reading is null ? null : Iso(reading.TakenAt),
             ["source"] = posture is null ? null : Code(posture.Source),
             ["complete"] = posture?.Complete,
             ["pools_total"] = posture?.PoolsTotal,
@@ -258,6 +259,8 @@ internal sealed partial class EvidenceTools
         notes.Add("The posture is the audit's summary: finding IDs, severities and counts, never names. source says whether the collector or a manual 'wpshield audit' recorded it.");
         notes.Add("state is the verdict to report first: critical, warning, clear, or unknown with state_reason. Under unknown the findings are what that reading saw, not the state of the host now, and fewer pools as administrator never outweighs a critical finding.");
         notes.Add("The remedies are printed by 'wpshield audit', and every one is a change an operator makes by hand. This server cannot apply any.");
+        if (unfinished is not null)
+            notes.Add("The newest reading, in coverage, could not look at everything. This answer comes from the last complete one, at reading_at.");
         if (posture is { Complete: false })
             notes.Add("complete is false: the audit could not look at everything (not elevated, or IIS unreadable), so its counts are a floor, not the state of the host.");
     }));

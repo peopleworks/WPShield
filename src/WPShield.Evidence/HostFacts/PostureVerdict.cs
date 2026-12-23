@@ -17,6 +17,14 @@ public static class PostureStates
 }
 
 /// <summary>
+/// Which posture reading to answer from. The service's account is not an administrator, so its own reading often cannot look at
+/// everything; six hours after a complete one it would otherwise replace what an administrator's run found.
+/// </summary>
+/// <param name="Reading">The newest reading that could look at everything, or the newest of all when none ever could.</param>
+/// <param name="Unfinished">A later reading that could not look at everything, when there is one.</param>
+public sealed record PostureReadings(HostFactReading? Reading, HostFactReading? Unfinished);
+
+/// <summary>
 /// The verdict on an <c>iis_posture</c> reading (ADR 0013, amendment 4). The quality of the reading is asked first and the
 /// worst finding second, so an old or partial reading is never good news and a critical finding is never hidden by the
 /// progress of another check.
@@ -60,6 +68,9 @@ public sealed record PostureVerdict(string State, string? Reason, IReadOnlyList<
 
     /// <summary>The findings an operator has something to do about, worst first.</summary>
     public IEnumerable<HostPostureFinding> Actionable => Findings.Where(f => PostureFindings.Rank(f.Severity) >= PostureFindings.WarningRank);
+
+    /// <summary>The checks a complete audit reports. A test compares them with the ones the audit runs.</summary>
+    public static IReadOnlyList<string> RequiredChecks => Checks;
 }
 
 /// <summary>
@@ -104,7 +115,7 @@ public static class PostureFindings
         var n = N(finding.Items);
         return (finding.Id, finding.Severity) switch
         {
-            ("AUDIT-001", "critical") => L("The audit could not look at IIS", "La auditoría no pudo leer IIS"),
+            ("AUDIT-001", "critical") => L("The audit could not look at everything", "La auditoría no pudo verlo todo"),
             ("AUDIT-001", _) => L("IIS was read", "IIS se pudo leer"),
             ("AUDIT-002", "critical") => L($"Pools with administrator rights: {N(posture?.PoolsAdministrator ?? finding.Items)}",
                 $"Pools con derechos de administrador: {N(posture?.PoolsAdministrator ?? finding.Items)}"),

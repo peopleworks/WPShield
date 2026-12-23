@@ -212,6 +212,25 @@ public sealed partial class EvidenceToolsTests
         Assert.Equal(10, (long)result["history"]![0]!["pools_as_administrator"]!);
     }
 
+    [Fact]
+    public void AnIncompletePostureReadingDoesNotHideTheLastCompleteOne()
+    {
+        Seed(extra: store =>
+        {
+            SeedHost(store);
+            new HostFactsWriter(store).Write(HostFactReading.Of(HostFacts.Posture, null, Now,
+                new HostPosture("collector", false, [new("AUDIT-001", "critical", 0)], null, null, null, null, null),
+                HostFactStatus.NeedsElevation, "not-elevated", "Run the audit elevated."));
+        });
+
+        var answer = Ok(Tools().IisPosture());
+
+        Assert.Equal("critical", (string)answer["result"]!["state"]!);
+        Assert.Equal(9, (long)answer["result"]!["pools_as_administrator"]!);
+        Assert.Equal("needs-elevation", (string)answer["coverage"]!["snapshots"]![0]!["status"]!);
+        Assert.Contains(Notes(answer), n => n.Contains("the last complete one", StringComparison.Ordinal));
+    }
+
     /// <summary>
     /// ADR 0013, amendment 4: an earlier build stored the audit's own ID and title, and AUDIT-006 has the site's name in both.
     /// Those rows are kept for 400 days, so no reader may hand them on, whatever mcp.host_details says.

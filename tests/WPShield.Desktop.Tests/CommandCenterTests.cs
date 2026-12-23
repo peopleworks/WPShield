@@ -151,13 +151,45 @@ public sealed class CommandCenterTests
             Assert.DoesNotContain(tile.Details!, m => m.Tone == CommandTone.Red);
         });
 
+    /// <summary>The service is not an administrator: its own reading, every six hours, must not hide what a complete audit found.</summary>
+    [Theory]
+    [InlineData(2, true, "Critical · Site folders any account can write to: 2 · ")]
+    [InlineData(19, false, "Back then: Site folders any account can write to: 2 · STALE · 19 h")]
+    public Task AReadingThatCouldNotLookNeverHidesTheLastCompleteOne(int hoursOld, bool current, string status) =>
+        Verify(store =>
+        {
+            var writer = new HostFactsWriter(store);
+            writer.Write(HostFactReading.Of(HostFacts.Posture, null, Now.AddHours(-hoursOld), Checked(0, 2, new HostPostureFinding("AUDIT-005", "critical", 2))));
+            writer.Write(HostFactReading.Of(HostFacts.Posture, null, Now.AddMinutes(-5),
+                new HostPosture("collector", false, [new("AUDIT-001", "critical", 0)], null, null, null, null, null),
+                HostFactStatus.NeedsElevation, "not-elevated", "Run the audit elevated."));
+        }, (view, _) =>
+        {
+            var tile = Tile(view, CommandSection.Posture);
+            Assert.Equal(current ? CommandTone.Red : CommandTone.Grey, tile.Tone);
+            Assert.StartsWith(status, tile.Status, StringComparison.Ordinal);
+            Assert.EndsWith("could not look at everything", tile.Status, StringComparison.Ordinal);
+        });
+
+    [Fact]
+    public Task AReadingThatNeverCouldLookAtEverythingIsGreyAndSaysWhatItSaw() =>
+        Verify(store => new HostFactsWriter(store).Write(HostFactReading.Of(HostFacts.Posture, null, Now.AddMinutes(-5),
+            new HostPosture("collector", false, [new("AUDIT-001", "critical", 0), new("AUDIT-002", "critical", 3)], 12, 3, null, null, null),
+            HostFactStatus.NeedsElevation, "not-elevated", "Run the audit elevated.")), (view, _) =>
+        {
+            var tile = Tile(view, CommandSection.Posture);
+            Assert.Equal(CommandTone.Grey, tile.Tone);
+            Assert.StartsWith("What it could see: Pools with administrator rights: 3 · ", tile.Status, StringComparison.Ordinal);
+            Assert.Contains("Run the audit elevated.", tile.Status, StringComparison.Ordinal);
+        });
+
     [Fact]
     public Task PostureIsGreenOnlyWhenEveryCheckRanAndFoundNothing() =>
         Verify(store => new HostFactsWriter(store).Write(HostFactReading.Of(HostFacts.Posture, null, Now.AddMinutes(-5), Checked(0, 0))), (view, _) =>
         {
             var tile = Tile(view, CommandSection.Posture);
             Assert.Equal(CommandTone.Green, tile.Tone);
-            Assert.StartsWith("Nothing to fix · ", tile.Status, StringComparison.Ordinal);
+            Assert.StartsWith("No warnings · ", tile.Status, StringComparison.Ordinal);
         });
 
     [Fact]

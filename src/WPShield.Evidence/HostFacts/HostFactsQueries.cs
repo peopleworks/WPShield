@@ -47,6 +47,19 @@ public sealed class HostFactsQueries
         return reader.Read() ? Read(reader) : null;
     }
 
+    /// <summary>The posture reading to answer from, and a later one that could not look at everything (ADR 0013, amendment 4).</summary>
+    public PostureReadings Posture()
+    {
+        var latest = Latest(HostFacts.Posture);
+        if (latest is null or { Status: HostFactStatus.Ok }) return new(latest, null);
+        using var command = store.Command("""
+            SELECT fact, kind, ts, status, reason, remedy, payload FROM host_snapshots
+            WHERE fact = 'iis_posture' AND kind = '' AND status = 'ok' ORDER BY ts DESC, id DESC LIMIT 1;
+            """, null);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? new(Read(reader), latest) : new(latest, null);
+    }
+
     /// <summary>
     /// The newest snapshot of every fact, in a fixed order; a fact never read is absent, which every surface
     /// shows as "no snapshot yet", never as empty.

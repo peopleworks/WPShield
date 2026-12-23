@@ -219,7 +219,7 @@ internal sealed class CommandCenterTiles(bool spanish)
     private CommandTile Posture(CommandCenterRead? read)
     {
         var title = L("IIS posture", "Postura de IIS");
-        var reading = read?.Fact(HostFacts.Posture);
+        var reading = read?.Posture?.Reading;
         var now = read?.At ?? DateTimeOffset.UtcNow;
         var posture = reading?.Value<HostPosture>();
         var verdict = PostureVerdict.Of(reading, now);
@@ -258,24 +258,29 @@ internal sealed class CommandCenterTiles(bool spanish)
             PostureStates.Warning => CommandTone.Neutral,
             _ => CommandTone.Grey
         };
-        return new(CommandSection.Posture, title, Headline(verdict, posture) + Status(reading, now, verdict.Stale), tone, metrics, details, progress);
+        var later = read?.Posture?.Unfinished is { } unfinished
+            ? L($" · the reading at {Time(unfinished.TakenAt)} could not look at everything", $" · la lectura de {Time(unfinished.TakenAt)} no pudo verlo todo") : "";
+        return new(CommandSection.Posture, title, Headline(verdict, posture) + Status(reading, now, verdict.Stale) + later, tone, metrics, details, progress);
     }
 
     /// <summary>The verdict in words, so the card says it without its color. Empty when the reading's own status already says why it is unknown.</summary>
     private string Headline(PostureVerdict verdict, HostPosture? posture)
     {
-        var actionable = verdict.Actionable.ToArray();
+        // Under an unknown verdict AUDIT-001 only repeats that it could not look; what it did see is the news.
+        var actionable = verdict.Actionable.Where(f => verdict.State != PostureStates.Unknown || f.Id != "AUDIT-001").ToArray();
         var worst = actionable.Length == 0 ? "" : PostureFindings.Text(actionable[0], posture, spanish) +
             (actionable.Length > 1 ? L($" · and {actionable.Length - 1} more", $" · y {actionable.Length - 1} más") : "") + " · ";
         return verdict switch
         {
             { State: PostureStates.Critical } => L("Critical · ", "Crítico · ") + worst,
             { State: PostureStates.Warning } => L("To review · ", "Por revisar · ") + worst,
-            { State: PostureStates.Clear } => L("Nothing to fix · ", "Nada que corregir · "),
+            { State: PostureStates.Clear } => L("No warnings · ", "Sin avisos · "),
             { Reason: PostureVerdict.Incomplete } => Unknown + L(" · the audit could not look at everything · ", " · la auditoría no pudo ver todo · "),
             { Reason: PostureVerdict.ChecksMissing or PostureVerdict.CountsNotClear } =>
                 Unknown + L(" · not every check has a result · ", " · no todas las comprobaciones tienen resultado · "),
-            _ => worst.Length == 0 ? "" : L("Back then: ", "Entonces: ") + worst
+            _ when worst.Length == 0 => "",
+            { Stale: true } => L("Back then: ", "Entonces: ") + worst,
+            _ => L("What it could see: ", "Lo que pudo ver: ") + worst
         };
     }
 

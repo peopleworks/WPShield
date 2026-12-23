@@ -632,9 +632,13 @@ con las 500 lecturas más antiguas, así que tras unos 125 días dejaba de mostr
 
 1. **Primero, la calidad de la lectura.** Si no hay lectura, o no está `ok`, o tiene más de tres cadencias (18 horas), o no pudo
    verlo todo, el veredicto es `unknown` con su motivo. Lo que encontró se sigue mostrando, como lo que vio entonces.
+   La cuenta del servicio no es administradora, así que sus lecturas suelen quedar incompletas: responde la última completa
+   durante sus 18 horas, y en todas partes se dice que una posterior no pudo verlo todo. Un `wpshield audit` de un
+   administrador la renueva.
 2. **Después, el peor hallazgo.** Un hallazgo crítico lo hace `critical`, diga lo que diga la barra de progreso. Un aviso, que
    incluye una cuenta o una carpeta que no se pudo comprobar, lo hace `warning`.
-3. **`clear` hay que ganárselo.** Todas las comprobaciones, de `AUDIT-001` a `AUDIT-007`, tienen resultado, ninguna pasa de
+3. **`clear` hay que ganárselo, y significa que no hay avisos**, no que nada se pueda mejorar: PHP asignado para todo el
+   servidor es información, y se sigue mostrando. Todas las comprobaciones, de `AUDIT-001` a `AUDIT-007`, tienen resultado, ninguna pasa de
    informativa y los conteos coinciden. Una comprobación sin resultado es `unknown`, nunca superada.
 
 La tarjeta dice el veredicto con palabras antes que con su color, y conserva la barra como progreso. Junto a un conteo dice
@@ -646,8 +650,8 @@ su idioma. Las filas que guardó una versión anterior se limpian cada vez que s
 siguen en el archivo hasta entonces, tras los permisos del propio almacén. `wpshield audit` sigue nombrando los sitios, en la
 consola, donde una persona los necesita.
 
-**Límites conocidos.** El veredicto cubre lo que comprueba el audit y nada más. El historial muestra las 500 lecturas más nuevas
-y dice si hay más. No dice qué cambió entre dos lecturas; eso queda para después.
+**Límites conocidos.** El veredicto cubre lo que comprueba el audit y nada más. El historial muestra las 500 lecturas más nuevas,
+e `iis_posture` dice si llegó a ese límite. No dice qué cambió entre dos lecturas; eso queda para después.
 
 ## Cuándo revisar esta decisión
 
