@@ -69,13 +69,13 @@ public partial class SettingsWindow : Window
 
     private readonly bool spanish;
     private readonly SettingPresentation presentation;
-    private readonly SettingList list;
+    private readonly SettingList order;
     private readonly ISettingsStore store;
     private readonly Func<OwnConnection> remote;
     private readonly TimeProvider clock;
     private readonly string? initialKey;
     private SettingsSnapshot? snapshot;
-    private SettingRow[] rows = [];
+    private SettingRow[] settings = [];
     private SettingRow? shown;
     private SettingEdit? edit;
     private OwnConnection connection = OwnConnection.None(OwnConnection.Unknown, "not-read");
@@ -102,7 +102,7 @@ public partial class SettingsWindow : Window
     {
         this.spanish = spanish;
         presentation = new(spanish);
-        list = new(spanish);
+        order = new(spanish);
         this.store = store;
         this.remote = remote;
         this.initialKey = initialKey;
@@ -186,12 +186,12 @@ public partial class SettingsWindow : Window
             var values = read.Values.ToDictionary(v => v.Key, StringComparer.Ordinal);
             AnalystKey.UseConfiguredProvider(values.GetValueOrDefault(AnalystSettings.Provider)?.Value is JsonValue value &&
                 value.TryGetValue<string>(out var provider) ? provider : null);
-            ShowRows(list.Order(store.Catalog.Values.Select(d => Row(d, values.GetValueOrDefault(d.Key)))));
+            ShowRows(order.Order(store.Catalog.Values.Select(d => Row(d, values.GetValueOrDefault(d.Key)))));
             var readAt = clock.GetUtcNow();
             Footer.Text = read.Read
-                ? L($"{rows.Length} settings, read {readAt:HH:mm:ss} UTC.", $"{rows.Length} ajustes, leídos a las {readAt:HH:mm:ss} UTC.")
-                : L($"{rows.Length} settings this version knows. Their values were not read.",
-                    $"{rows.Length} ajustes que conoce esta versión. Sus valores no se leyeron.");
+                ? L($"{settings.Length} settings, read {readAt:HH:mm:ss} UTC.", $"{settings.Length} ajustes, leídos a las {readAt:HH:mm:ss} UTC.")
+                : L($"{settings.Length} settings this version knows. Their values were not read.",
+                    $"{settings.Length} ajustes que conoce esta versión. Sus valores no se leyeron.");
             if (historyRead is not null) await historyRead;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -232,10 +232,10 @@ public partial class SettingsWindow : Window
     /// <summary>Lists the rows just read and shows the one that was open, even when the search hides it from the list.</summary>
     private void ShowRows(SettingRow[] read)
     {
-        rows = read;
+        settings = read;
         var keep = shown?.Key ?? initialKey;
-        var open = rows.FirstOrDefault(r => r.Key == keep) ?? rows.FirstOrDefault();
-        var view = new ListCollectionView(rows);
+        var open = settings.FirstOrDefault(r => r.Key == keep) ?? settings.FirstOrDefault();
+        var view = new ListCollectionView(settings);
         view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(SettingRow.Group)));
         listing = true;
         try
@@ -263,16 +263,16 @@ public partial class SettingsWindow : Window
         listing = true;
         try
         {
-            view.Filter = searching ? item => list.Matches((SettingRow)item, query) : null;
+            view.Filter = searching ? item => order.Matches((SettingRow)item, query) : null;
             Keys.SelectedItem = shown is not null && view.Contains(shown) ? shown : null;
         }
         finally
         {
             listing = false;
         }
-        SearchStatus.Text = !searching ? L($"{rows.Length} settings", $"{rows.Length} ajustes")
+        SearchStatus.Text = !searching ? L($"{settings.Length} settings", $"{settings.Length} ajustes")
             : view.Count == 0 ? L("No setting matches. Try fewer words or part of one.", "Ningún ajuste coincide. Pruebe con menos palabras o con una parte.")
-            : L($"{view.Count} of {rows.Length} settings", $"{view.Count} de {rows.Length} ajustes");
+            : L($"{view.Count} of {settings.Length} settings", $"{view.Count} de {settings.Length} ajustes");
         if (Keys.SelectedItem is not { } selected) return;
         Keys.UpdateLayout();
         Keys.ScrollIntoView(selected);
@@ -348,7 +348,7 @@ public partial class SettingsWindow : Window
     /// <summary>Selects a key as a click would, and returns the read of its history.</summary>
     internal Task Select(string key)
     {
-        var row = rows.FirstOrDefault(r => r.Key == key);
+        var row = settings.FirstOrDefault(r => r.Key == key);
         if (row is not null && !Keys.Items.Contains(row)) SearchBox.Clear();
         Keys.SelectedItem = row;
         return historyRead ?? Task.CompletedTask;
