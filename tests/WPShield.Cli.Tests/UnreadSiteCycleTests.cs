@@ -9,6 +9,55 @@ using Xunit;
 namespace WPShield.Cli.Tests;
 
 /// <summary>
+/// The test needs Windows to refuse this process a folder. A token with SeBackupPrivilege enabled opens every folder past a
+/// Deny entry, as the sensor's listing does, so there the refusal never comes: the run says so instead of failing.
+/// </summary>
+internal sealed class FolderRefusalFactAttribute : FactAttribute
+{
+    public FolderRefusalFactAttribute()
+    {
+        if (!ADenyRefusesThisProcess())
+            Skip = "This process lists a folder past a Deny entry (an enabled SeBackupPrivilege does), so Windows cannot refuse it one here.";
+    }
+
+    private static bool ADenyRefusesThisProcess()
+    {
+        var folder = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "wpshield-unread-site-tests", "probe-" + Guid.NewGuid().ToString("N")));
+        folder.Create();
+        using var identity = WindowsIdentity.GetCurrent();
+        var rule = new FileSystemAccessRule(identity.User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+        try
+        {
+            var security = folder.GetAccessControl();
+            security.AddAccessRule(rule);
+            folder.SetAccessControl(security);
+            try
+            {
+                // Listed regardless: whatever it holds, the Deny entry did not stop this process.
+                _ = folder.EnumerateFiles("*.log").Any();
+                return false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return true;
+            }
+        }
+        finally
+        {
+            try
+            {
+                var security = folder.GetAccessControl();
+                security.RemoveAccessRule(rule);
+                folder.SetAccessControl(security);
+                folder.Delete();
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+}
+
+/// <summary>
 /// The whole way from a refused folder to the answer, with real permissions: the sensor learns of a site added later, Windows
 /// refuses its folder, and the count of unread sites goes up by itself; the grant clears it.
 /// </summary>
@@ -46,7 +95,7 @@ public sealed class UnreadSiteCycleTests : IDisposable
         folder.SetAccessControl(security);
     }
 
-    [Fact]
+    [FolderRefusalFact]
     public void ASiteAddedLaterIsUnreadWithinACycleAndReadSoonAfterItsGrant()
     {
         using var store = EvidenceStore.OpenForWriting(Path.Combine(directory, EvidenceStore.FileName));
