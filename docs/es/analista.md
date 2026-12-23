@@ -252,7 +252,7 @@ Los **Hallazgos** empiezan con una tabla que tiene las mismas ocho filas cada d�
 | Sitios web | Los sitios más atacados y, sobre todo, qué obtuvo respuesta |
 | Tus bloqueos | Los orígenes que siguen atacando y que sus reglas aún no bloquean |
 | Puertos abiertos | Qué dejan abierto a cualquier dirección las reglas del Firewall de Windows |
-| Configuración de IIS | Los hallazgos de `wpshield audit` |
+| Configuración de IIS y Windows | Los hallazgos de `wpshield audit`, incluidos los ajustes de Windows fuera de IIS |
 | Salud y actualizaciones | Disco, memoria, reinicios inesperados y qué dice Windows de sus actualizaciones |
 | Lo que WPShield registró | Dónde no se registró nada, y por eso no se puede afirmar nada |
 

@@ -44,8 +44,8 @@ public sealed class AnalystQuestionsTests
 
     /// <summary>Its readings must fit the default limit with one call unused, or WPShield would mark every daily review as partial.</summary>
     [Theory]
-    [InlineData(false, "CRITICAL", "UNKNOWN", "Signs of a break-in; Remote Desktop and SQL Server; Web sites; Your blocks; Open ports; IIS settings; Health and updates; What WPShield recorded")]
-    [InlineData(true, "CRÍTICO", "SIN DATOS", "Señales de intrusión; Escritorio remoto y SQL Server; Sitios web; Tus bloqueos; Puertos abiertos; Configuración de IIS; Salud y actualizaciones; Lo que WPShield registró")]
+    [InlineData(false, "CRITICAL", "UNKNOWN", "Signs of a break-in; Remote Desktop and SQL Server; Web sites; Your blocks; Open ports; IIS and Windows settings; Health and updates; What WPShield recorded")]
+    [InlineData(true, "CRÍTICO", "SIN DATOS", "Señales de intrusión; Escritorio remoto y SQL Server; Sitios web; Tus bloqueos; Puertos abiertos; Configuración de IIS y Windows; Salud y actualizaciones; Lo que WPShield registró")]
     public void TheDailyReviewFixesItsReadingsAreasAndStates(bool spanish, string critical, string unknown, string areas)
     {
         var prompt = AnalystPrompts.System(AnalystRole.Daily, spanish, AnalystSettings.DefaultMaxToolCalls);

@@ -149,6 +149,43 @@ public sealed partial class AuditPrimitivesTests
         });
     }
 
+    /// <summary>
+    /// The Windows checks read the registry (ADR 0013, amendment 5) and change nothing in it: every remedy they print is a
+    /// change a person makes, and most take a restart. Asserted on the source, with the reader as the positive control.
+    /// </summary>
+    [Fact]
+    public void TheAuditSourceWritesNoRegistryValue()
+    {
+        var code = AuditCode();
+
+        Assert.Contains(code, text => text.Contains("OpenSubKey(path, writable: false)", StringComparison.Ordinal));
+
+        Assert.All(code, text =>
+        {
+            foreach (var write in new[] { "SetValue", "CreateSubKey", "DeleteValue", "DeleteSubKey", "writable: true", "RegistryKeyPermissionCheck" })
+                Assert.DoesNotContain(write, text, StringComparison.Ordinal);
+        });
+    }
+
+    /// <summary>
+    /// The real reader on this computer: whatever its settings are, it answers for every one of them and never throws. A value
+    /// that is not set is a value, and an unreadable one says why.
+    /// </summary>
+    [Fact]
+    public void TheWindowsReaderAnswersForEverySetting()
+    {
+        var windows = WindowsSecurityReader.Read();
+
+        Assert.Equal(Environment.OSVersion.Version.Build, windows.Build);
+        RegistryNumber[] all =
+        [
+            windows.WDigestUseLogonCredential, windows.NoLmHash, windows.LmCompatibilityLevel, windows.RunAsPpl, windows.Smb1Driver,
+            windows.Smb1Server, windows.Ssl30.Enabled, windows.Ssl30.DisabledByDefault, windows.Tls10.Enabled,
+            windows.Tls10.DisabledByDefault, windows.Tls11.Enabled, windows.Tls11.DisabledByDefault
+        ];
+        Assert.All(all, number => Assert.True(number.Readable || !string.IsNullOrWhiteSpace(number.Problem)));
+    }
+
     private static IReadOnlyList<string> AuditCode() =>
         [.. AuditSourceFiles().Select(file => CommentLines().Replace(File.ReadAllText(file), string.Empty))];
 

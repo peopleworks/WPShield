@@ -174,8 +174,8 @@ internal static class AnalystPrompts
 
     /// <summary>The eight rows of the daily review's table, in order. <see cref="DailyReading.Areas"/> points into it.</summary>
     internal static IReadOnlyList<string> DailyAreas(bool spanish) => spanish
-        ? ["Señales de intrusión", "Escritorio remoto y SQL Server", "Sitios web", "Tus bloqueos", "Puertos abiertos", "Configuración de IIS", "Salud y actualizaciones", "Lo que WPShield registró"]
-        : ["Signs of a break-in", "Remote Desktop and SQL Server", "Web sites", "Your blocks", "Open ports", "IIS settings", "Health and updates", "What WPShield recorded"];
+        ? ["Señales de intrusión", "Escritorio remoto y SQL Server", "Sitios web", "Tus bloqueos", "Puertos abiertos", "Configuración de IIS y Windows", "Salud y actualizaciones", "Lo que WPShield registró"]
+        : ["Signs of a break-in", "Remote Desktop and SQL Server", "Web sites", "Your blocks", "Open ports", "IIS and Windows settings", "Health and updates", "What WPShield recorded"];
 
     /// <summary>The closer looks the daily review may add. With <see cref="DailyPlan"/> they leave one call of the default limit unused.</summary>
     internal const int DailyCloserLooks = 2;

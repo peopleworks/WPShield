@@ -1,6 +1,7 @@
 using WPShield.Cli;
 using WPShield.Cli.Audit;
 using WPShield.Cli.Host;
+using WPShield.Cli.Tests.Audit;
 using WPShield.Evidence;
 using WPShield.WebEvidence;
 
@@ -28,7 +29,7 @@ public sealed class HostIisFactsTests : IDisposable
             new AuditPool("legacy", "Started", "LocalSystem", null, null)
         ],
         [Site("shop.example", "shop", @"C:\sites\shop-secret-folder"), Site("blog.example", "blog", @"C:\sites\blog")],
-        []);
+        [], TestWindows.Hardened);
 
     [Fact]
     public void SitesCarryTheirIdAndPoolIdentityTypeAndNeverAPassword()
@@ -80,7 +81,8 @@ public sealed class HostIisFactsTests : IDisposable
         AuditSite Clean(params Preflight.IisBinding[] bindings) => new("shop.example", "Started", @"C:\sites\shop", "shop", bindings,
             LooksLikeWordPress: true, ExecutesPhp: true, new FolderAccess(true, []), null);
         AuditPool[] pools = [new("shop", "Started", "ApplicationPoolIdentity", null, null)];
-        var clean = new AuditFacts(true, true, null, pools, [Clean(new Preflight.IisBinding("https", "*:443:shop.example"))], []);
+        var clean = new AuditFacts(true, true, null, pools, [Clean(new Preflight.IisBinding("https", "*:443:shop.example"))], [],
+            TestWindows.Hardened);
 
         var reading = HostIisFacts.Posture(new AuditRunner(clean).Run(), clean, "collector", Now);
         var verdict = PostureVerdict.Of(reading, Now);
@@ -103,7 +105,7 @@ public sealed class HostIisFactsTests : IDisposable
         [
             CatchAll("MARK-FIRST", "Started", @"C:\MARK-ROOT"), CatchAll("MARK-SECOND", "Stopped", @"C:\MARK-ROOT\a"),
             Site("MARK-THIRD", "MARK-POOL", @"C:\MARK-ROOT\a\b")
-        ], []);
+        ], [], TestWindows.Hardened);
 
         var posture = HostIisFacts.Posture(new AuditRunner(facts).Run(), facts, "collector", Now);
 

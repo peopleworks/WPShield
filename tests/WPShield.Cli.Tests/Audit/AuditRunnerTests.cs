@@ -478,6 +478,230 @@ public sealed class AuditRunnerTests
     }
 
     // =============================================================================================
+    //  AUDIT-008 - passwords kept or sent in a form that gives them away
+    // =============================================================================================
+
+    /// <summary>
+    /// What attackers turn on after a compromise, to collect clear-text passwords at the next sign-in. Critical, and the
+    /// remedy says that turning it off is not enough: every password kept while it was on is already exposed.
+    /// </summary>
+    [Fact]
+    public void WDigestTurnedOn_IsCriticalAndTellsToChangeThePasswords()
+    {
+        var report = Run(Facts(windows: TestWindows.Hardened with { WDigestUseLogonCredential = RegistryNumber.Of(1) }));
+
+        var finding = Find(report, "AUDIT-008");
+        Assert.Equal(AuditSeverity.Critical, finding.Severity);
+        Assert.Equal("WDigest UseLogonCredential = 1: clear-text passwords are kept in memory", Assert.Single(finding.Items!));
+        Assert.Contains("change the password of every account", finding.Remedy, StringComparison.Ordinal);
+        Assert.True(Assert.IsType<bool>(finding.Data!["clearTextPasswords"]));
+        Assert.Equal(AuditCommand.ExitCritical, AuditCommand.ExitCode(report));
+    }
+
+    /// <summary>From Windows 8.1 and Server 2012 R2 a value that is not set keeps no clear-text password; before them it does.</summary>
+    [Theory]
+    [InlineData(9200, "Critical")]
+    [InlineData(9600, "Pass")]
+    [InlineData(TestWindows.Build, "Pass")]
+    public void WDigestNotSet_FollowsTheDefaultOfTheBuild(int build, string expected)
+    {
+        var report = Run(Facts(windows: TestWindows.Hardened with { Build = build, WDigestUseLogonCredential = RegistryNumber.NotSet }));
+
+        Assert.Equal(Enum.Parse<AuditSeverity>(expected), Find(report, "AUDIT-008").Severity);
+    }
+
+    [Theory]
+    [InlineData(0, 3, "NoLMHash = 0: Windows stores the LM hash of every new password")]
+    [InlineData(1, 2, "LmCompatibilityLevel = 2: Windows sends LM or NTLMv1 responses when it signs in to another computer")]
+    [InlineData(null, 0, "LmCompatibilityLevel = 0: Windows sends LM or NTLMv1 responses when it signs in to another computer")]
+    public void LmHashesAndNtlmV1_AreAWarning(int? noLmHash, int? level, string expected)
+    {
+        var report = Run(Facts(windows: TestWindows.Hardened with { NoLmHash = Number(noLmHash), LmCompatibilityLevel = Number(level) }));
+
+        var finding = Find(report, "AUDIT-008");
+        Assert.Equal(AuditSeverity.Warn, finding.Severity);
+        Assert.Equal(expected, Assert.Single(finding.Items!));
+        Assert.Contains("by hand", finding.Remedy, StringComparison.Ordinal);
+    }
+
+    /// <summary>Windows' own defaults are the strong forms: NoLMHash 1 and LmCompatibilityLevel 3 when they are not set.</summary>
+    [Fact]
+    public void PasswordSettingsAsInstalled_Pass()
+    {
+        var report = Run(Facts(windows: TestWindows.AsInstalled));
+
+        Assert.Equal(AuditSeverity.Pass, Find(report, "AUDIT-008").Severity);
+    }
+
+    [Fact]
+    public void AnUnreadablePasswordSetting_IsAWarningRatherThanAPass()
+    {
+        var report = Run(Facts(windows: TestWindows.Hardened with { NoLmHash = RegistryNumber.Unreadable("Access is denied.") }));
+
+        var finding = Find(report, "AUDIT-008");
+        Assert.Equal(AuditSeverity.Warn, finding.Severity);
+        Assert.Equal("NoLMHash could not be read: Access is denied.", Assert.Single(finding.Items!));
+        Assert.Null(finding.Data!["lmHashesStored"]);
+    }
+
+    /// <summary>Windows reads these settings as DWORDs. A string in their place is not a 0, and it is not guessed.</summary>
+    [Fact]
+    public void AValueThatIsNotADword_IsUnknown()
+    {
+        Assert.Equal(RegistryNumber.Of(1), RegistryNumber.From(1));
+        Assert.Equal(RegistryNumber.NotSet, RegistryNumber.From(null));
+        Assert.False(RegistryNumber.From("0").Readable);
+        Assert.False(RegistryNumber.From(0L).Readable);
+    }
+
+    // =============================================================================================
+    //  AUDIT-009 - old protocols the server still accepts
+    // =============================================================================================
+
+    /// <summary>
+    /// Windows Server 2016 to 2025 accept TLS 1.0 and 1.1 on the server side unless told otherwise, and refuse SSL 3.0. So a
+    /// server nobody configured is a warning that names both, and says the default is why.
+    /// </summary>
+    [Fact]
+    public void ADefaultServer_AcceptsTlsOneZeroAndOneOne()
+    {
+        var report = Run(Facts(windows: TestWindows.AsInstalled));
+
+        var finding = Find(report, "AUDIT-009");
+        Assert.Equal(AuditSeverity.Warn, finding.Severity);
+        Assert.Equal(
+        [
+            "TLS 1.0: Windows accepts it for https - nothing is set, so the default of this Windows applies",
+            "TLS 1.1: Windows accepts it for https - nothing is set, so the default of this Windows applies"
+        ], finding.Items);
+        Assert.Contains("CRYPT_PROTOCOL", finding.Remedy, StringComparison.Ordinal);
+        Assert.DoesNotContain("SMB", finding.Remedy, StringComparison.Ordinal);
+        Assert.False(Assert.IsType<bool>(finding.Data!["ssl30"]));
+    }
+
+    [Fact]
+    public void OldProtocolsTurnedOff_Pass()
+    {
+        var report = Run(Facts(windows: TestWindows.Hardened));
+
+        Assert.Equal(AuditSeverity.Pass, Find(report, "AUDIT-009").Severity);
+    }
+
+    /// <summary>
+    /// <c>Enabled = 0</c> turns a version off; <c>DisabledByDefault</c> other than 0 leaves it to applications that ask for it,
+    /// which IIS does not. 0xFFFFFFFF, which reads as -1, is how many guides write "on".
+    /// </summary>
+    [Theory]
+    [InlineData(0, null, true, false)]
+    [InlineData(null, 1, true, false)]
+    [InlineData(1, 1, true, false)]
+    [InlineData(1, 0, false, true)]
+    [InlineData(-1, 0, false, true)]
+    [InlineData(1, null, true, true)]
+    [InlineData(null, 0, true, true)]
+    [InlineData(null, null, true, true)]
+    [InlineData(null, null, false, false)]
+    public void SchannelValues_DecideWhetherAVersionIsAccepted(int? enabled, int? disabledByDefault, bool onByDefault, bool accepted)
+    {
+        Assert.Equal(accepted, WindowsSecurityRules.Accepts(new(Number(enabled), Number(disabledByDefault)), onByDefault));
+    }
+
+    /// <summary>
+    /// A version off by default and one value saying "on" may still be off through the value that is not set, and a build
+    /// outside Microsoft's table has defaults the audit does not know. Neither is guessed.
+    /// </summary>
+    [Fact]
+    public void ASchannelAnswerTheAuditCannotGive_IsUnknownAndAWarning()
+    {
+        Assert.Null(WindowsSecurityRules.Accepts(new(RegistryNumber.Of(1), RegistryNumber.NotSet), byDefault: false));
+        Assert.Null(WindowsSecurityRules.Accepts(new(RegistryNumber.Unreadable("Access is denied."), RegistryNumber.NotSet), byDefault: true));
+
+        var report = Run(Facts(windows: TestWindows.AsInstalled with { Build = WindowsSecurityRules.NewestKnownSchannelBuild + 100 }));
+
+        var finding = Find(report, "AUDIT-009");
+        Assert.Equal(AuditSeverity.Warn, finding.Severity);
+        Assert.Equal("Whether the server accepts old protocols could not all be checked", finding.Title);
+        Assert.Equal(3, finding.Items!.Count);
+        Assert.All(finding.Items!, item => Assert.Contains("does not cover Windows build 26200", item, StringComparison.Ordinal));
+        Assert.Contains("Check by hand", finding.Remedy, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The SMB 1 server is on when its driver is installed and not disabled, and the server service does not say SMB1 = 0.
+    /// On Windows Server 2019 and later the driver is not installed unless someone adds it.
+    /// </summary>
+    [Theory]
+    [InlineData(null, null, false)]
+    [InlineData(3, null, true)]
+    [InlineData(3, 1, true)]
+    [InlineData(3, 0, false)]
+    [InlineData(4, null, false)]
+    public void Smb1_IsOnWhenItsDriverIsInstalledAndTheServerAllowsIt(int? driverStart, int? smb1, bool on)
+    {
+        var windows = TestWindows.Hardened with { Smb1Driver = Number(driverStart), Smb1Server = Number(smb1) };
+
+        Assert.Equal(on, WindowsSecurityRules.Smb1ServerOn(windows));
+        var finding = Find(Run(Facts(windows: windows)), "AUDIT-009");
+        Assert.Equal(on ? AuditSeverity.Warn : AuditSeverity.Pass, finding.Severity);
+        if (on)
+        {
+            Assert.Equal("SMB 1: the server is installed and on", Assert.Single(finding.Items!));
+            Assert.Contains("AuditSmb1Access", finding.Remedy, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void AnUnreadableSmb1Driver_IsUnknownRatherThanNotInstalled()
+    {
+        var windows = TestWindows.Hardened with { Smb1Driver = RegistryNumber.Unreadable("the driver is registered without a Start value") };
+
+        Assert.Null(WindowsSecurityRules.Smb1ServerOn(windows));
+        var finding = Find(Run(Facts(windows: windows)), "AUDIT-009");
+        Assert.Equal(AuditSeverity.Warn, finding.Severity);
+        Assert.Equal("SMB 1: the SMB 1 server's driver could not be read: the driver is registered without a Start value", Assert.Single(finding.Items!));
+    }
+
+    // =============================================================================================
+    //  AUDIT-010 - LSA protection
+    // =============================================================================================
+
+    [Theory]
+    [InlineData(1, TestWindows.Build, true)]
+    [InlineData(2, WindowsSecurityRules.PplWithoutFirmware, true)]
+    [InlineData(null, TestWindows.Build, false)]
+    [InlineData(0, TestWindows.Build, false)]
+    public void LsaProtection_IsReportedAndNeverAWarningWhenItCouldBeRead(int? runAsPpl, int build, bool set)
+    {
+        var report = Run(Facts(windows: TestWindows.Hardened with { Build = build, RunAsPpl = Number(runAsPpl) }));
+
+        var finding = Find(report, "AUDIT-010");
+        Assert.Equal(set ? AuditSeverity.Pass : AuditSeverity.Info, finding.Severity);
+        Assert.Contains("event 12 from Wininit", finding.Detail, StringComparison.Ordinal);
+        Assert.Equal(set ? "LSA protection is set to start with Windows" : "LSA protection is not set to start with Windows", finding.Title);
+    }
+
+    /// <summary>Microsoft enforces RunAsPPL = 2 only from Windows 11 22H2. On Windows Server 2022 it protects nothing.</summary>
+    [Fact]
+    public void RunAsPplTwo_OnABuildThatDoesNotEnforceIt_IsNotProtection()
+    {
+        var report = Run(Facts(windows: TestWindows.Hardened with { RunAsPpl = RegistryNumber.Of(2) }));
+
+        var finding = Find(report, "AUDIT-010");
+        Assert.Equal(AuditSeverity.Info, finding.Severity);
+        Assert.Equal("LSA protection is set with a value this Windows does not enforce", finding.Title);
+        Assert.Equal("RunAsPPL = 2, which Windows enforces only from Windows 11 22H2 (build 22621); this is build 20348", Assert.Single(finding.Items!));
+        Assert.Contains("AuditLevel to 8", finding.Remedy, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnUnreadableLsaSetting_IsAWarning()
+    {
+        var report = Run(Facts(windows: TestWindows.Hardened with { RunAsPpl = RegistryNumber.Unreadable("Access is denied.") }));
+
+        Assert.Equal(AuditSeverity.Warn, Find(report, "AUDIT-010").Severity);
+    }
+
+    // =============================================================================================
     //  Contracts
     // =============================================================================================
 
@@ -530,7 +754,8 @@ public sealed class AuditRunnerTests
             Site("blog", $@"{WebRoot}\blog", pool: "blog", wordPress: true, php: true, writers: ["BUILTIN\\IIS_IUSRS (S-1-5-32-568)"]),
             Site("help", $@"{WebRoot}\help", pool: "legacy", php: true),
             Site("files", @"C:\example\ftp") with { Bindings = [Ftp()], FtpVirtualDirectoryPaths = [WebRoot] }
-        ]);
+        ],
+        windows: TestWindows.AsInstalled with { WDigestUseLogonCredential = RegistryNumber.Of(1), Smb1Driver = RegistryNumber.Of(3) });
 
     private static AuditReport Run(AuditFacts facts) => new AuditRunner(facts).Run();
 
@@ -542,8 +767,12 @@ public sealed class AuditRunnerTests
         IReadOnlyList<AuditSite>? sites = null,
         IReadOnlyList<AuditHandler>? handlers = null,
         bool elevated = true,
-        bool iisReadable = true) =>
-        new(elevated, iisReadable, iisReadable ? null : "Access is denied.", pools ?? [], sites ?? [], handlers ?? []);
+        bool iisReadable = true,
+        WindowsSecurity? windows = null) =>
+        new(elevated, iisReadable, iisReadable ? null : "Access is denied.", pools ?? [], sites ?? [], handlers ?? [],
+            windows ?? TestWindows.Hardened);
+
+    private static RegistryNumber Number(int? value) => value is { } number ? RegistryNumber.Of(number) : RegistryNumber.NotSet;
 
     private static AuditPool Pool(
         string name,

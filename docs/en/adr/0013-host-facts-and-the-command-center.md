@@ -615,6 +615,55 @@ person needs them.
 **Known limits.** The verdict covers what the audit checks and nothing else. The history shows the newest 500 readings, and
 `iis_posture` says when it reached that limit. It does not say what changed between two readings; that is left for later.
 
+## Amendment 5 - the Windows settings that decide what one site hands over (2026-12-23, requested by Pedro Hernández)
+
+**Context.** The audit measured what lets one compromised site reach the others, and stopped at IIS. What the same code
+finds once it runs as an administrator was outside it: whether Windows keeps the clear-text password of everyone who signs
+in (WDigest), stores or sends forms that are cracked in minutes (LM hashes, LM and NTLMv1 responses), and protects the
+process that holds the passwords (LSA protection); and which old protocols the server still accepts. The operator asked for
+one audit to pass when a site is installed, and these are part of the answer.
+
+**Three more checks in the same posture.**
+
+- `AUDIT-008`, passwords kept or sent in a weak form. WDigest on is critical, because attackers turn it on after a
+  compromise and every password kept while it is on is already exposed. LM hashes and LM or NTLMv1 responses are warnings.
+- `AUDIT-009`, old protocols the server accepts: the SMB 1 server, and SSL 3.0, TLS 1.0 and TLS 1.1 on the server side of
+  Schannel. A warning, whose remedy starts with finding out who still uses them.
+- `AUDIT-010`, LSA protection. Information when it is off: turning it on can stop an unsigned LSA plug-in or driver from
+  loading, so it is advice and never decides the verdict.
+
+The verdict needs ten checks instead of seven. The posture now means IIS and the Windows settings around it, and
+`PostureVerdict` stays the one answer for both; the daily review's row becomes **IIS and Windows settings**.
+
+**Read from the registry, judged by documented defaults.** The reader opens every key of the 64-bit view for reading only,
+and a test scans its source for any registry write. By default any user may read these keys, so the service's own readings
+carry them too; a key it cannot read is unknown. A value that is not set is judged by the default of the running build, and
+only where Microsoft documents it: its table of Schannel defaults (Protocols in TLS/SSL, March 2025) covers Windows Server
+2016 to 2025, and its page on LSA protection says `RunAsPPL = 2` is enforced only from Windows 11 22H2 and that only
+Windows 11 clients turn the protection on by themselves. Outside what is documented, or when a value cannot be read, the
+answer is unknown, which is a warning. The registry says what Windows applies when it starts, so a change waiting for a
+restart reads as made; the report says so.
+
+**Consequences.**
+
+- A reading an earlier build recorded has no result for `AUDIT-008` to `AUDIT-010`, so its verdict is `unknown` until an
+  administrator's `wpshield audit` records a complete one. The service's readings are incomplete, because its account is not
+  an administrator, so they do not renew it by themselves.
+- A Windows Server as installed, from 2016 to 2025, is a warning: it accepts TLS 1.0 and 1.1. That is deliberate. No current
+  browser needs them, and the remedy begins by logging `CRYPT_PROTOCOL` to find the clients that do.
+- The snapshot keeps its shape: IDs, severities and counts. The registry values stay in the console report and the
+  `--output` file.
+
+**Known limits.**
+
+- It reads the registry, not the running LSASS process or the live Schannel state. Event 12 from Wininit says whether LSASS
+  runs protected now.
+- IIS can turn TLS 1.0 and 1.1 off for a single https binding; the check reads what Windows allows for all of them. What the
+  server's own applications use as clients is not read.
+- `RunAsPPL = 2` is counted from build 22621, the build Microsoft names; Windows Server 2025 shares a later one.
+- SMB 1 is read from its driver's service key and the server service's `SMB1` value; `Get-SmbServerConfiguration` is what a
+  person checks by hand.
+
 ## Revisiting this decision
 
 - After two weeks on the incident host: the collector's CPU and time per snapshot, the store's

@@ -1,8 +1,9 @@
 # Auditoría
 
 `wpshield audit` lee cómo está montado un servidor IIS e informa de la configuración que permite que un
-sitio comprometido se apodere del resto. **No cambia nada**: ni un pool, ni un permiso, ni una
-asignación de controlador, ni un binding, ni un servicio, ni una regla de firewall.
+sitio comprometido se apodere del resto, y de los ajustes de Windows que deciden qué entrega. **No
+cambia nada**: ni un pool, ni un permiso, ni una asignación de controlador, ni un binding, ni un valor
+del registro, ni un servicio, ni una regla de firewall.
 
 ```powershell
 wpshield audit
@@ -32,6 +33,12 @@ ninguna de ellas:
    internet: siguen accesibles por la dirección del servidor a través del sitio atrapa-todo.
 5. **Una raíz web que se solapa con una carpeta FTP.** Una cuenta FTP podría escribir archivos que IIS sirva
    o ejecute con la identidad del pool de aplicaciones del sitio web.
+6. **Ajustes de Windows que entregan las contraseñas.** El código que corre como administrador lee lo
+   que Windows guarda en memoria. Con WDigest encendido, eso incluye la contraseña en claro de quien
+   inicia sesión, y los atacantes lo encienden tras una intrusión; los hashes LM y las respuestas LM o
+   NTLMv1 se descifran en minutos; y sin la protección de LSA nada impide que ese código lea el proceso
+   que guarda las contraseñas. Los protocolos antiguos que el servidor aún acepta (SMB 1, SSL 3.0,
+   TLS 1.0, TLS 1.1) completan la lista.
 
 Ninguna de estas es un problema de WordPress, y ninguna se ve desde fuera. Juntas son la diferencia
 entre un sitio comprometido y un servidor comprometido.
@@ -47,11 +54,43 @@ entre un sitio comprometido y un servidor comprometido.
 | `AUDIT-005` | Crítico | Carpetas de sitio en las que `Everyone`, `Users`, `Authenticated Users` o `IIS_IUSRS` pueden escribir, comprobado por SID. Cuentan las entradas que solo se heredan, porque dan escritura sobre todo lo que hay debajo de la carpeta, que es donde cae un archivo dejado por un atacante. Una carpeta cuyos permisos no se pueden leer es una advertencia, nunca un aprobado. |
 | `AUDIT-006.<sitio>` | Crítico si está iniciado | Un sitio con un binding HTTP o HTTPS sin nombre de host, cuya carpeta contiene las carpetas de otros sitios. Detenido es una advertencia: hoy no se llega a nada a través de él, y en cuanto arranque se llega a todo. |
 | `AUDIT-007` | Advertencia | La raíz configurada de un sitio HTTP/HTTPS y una raíz o un directorio virtual FTP comparten ruta o una carpeta contiene a la otra. Esto incluye un solo sitio con bindings FTP y HTTP/HTTPS. Separa las carpetas o comprueba a mano que el aislamiento de usuarios FTP impide a todas las cuentas FTP acceder a la carpeta que sirve IIS. También advierte si faltan rutas necesarias para la comprobación. Pasa si las carpetas no se solapan y es informativo si IIS no tiene enlaces FTP. |
+| `AUDIT-008` | Crítico con WDigest encendido; si no, advertencia | Cómo guarda y envía Windows las contraseñas. `UseLogonCredential` de WDigest distinto de `0` guarda contraseñas en claro en memoria: es crítico, y el remedio pide cambiar cada contraseña guardada mientras estuvo encendido. `NoLMHash = 0` (se guardan hashes LM) y `LmCompatibilityLevel` menor que `3` (se envían respuestas LM o NTLMv1) son advertencias. |
+| `AUDIT-009` | Advertencia | Protocolos antiguos que el servidor acepta: el servidor SMB 1 (su controlador instalado y encendido), y SSL 3.0, TLS 1.0 y TLS 1.1 del lado servidor de Schannel, que es lo que ofrece cada binding https salvo que los apague él mismo. El remedio empieza por averiguar quién los usa todavía (la variable de servidor `CRYPT_PROTOCOL` en el log de IIS, la auditoría propia de SMB 1) y después apagarlos a mano. |
+| `AUDIT-010` | Informativo si está apagada | Si la protección de LSA (`RunAsPPL`) está configurada para arrancar con Windows. Encenderla puede impedir que cargue un complemento o controlador de LSA sin firmar, así que es informativo y nunca decide el veredicto; el remedio empieza por el modo de auditoría que documenta Microsoft. |
+
+De `AUDIT-008` a `AUDIT-010` leen el registro; véase [los ajustes de Windows](#los-ajustes-de-windows).
+Un ajuste que no se pudo leer es una advertencia, nunca un aprobado.
+
+## Los ajustes de Windows
+
+El registro dice lo que Windows aplica **cuando arranca**. Un valor cambiado desde el último reinicio
+aún no está en vigor, así que la auditoría informa de la configuración y lo dice; para la protección de
+LSA, el evento 12 de Wininit en el registro System dice si corre protegida ahora.
+
+Un valor que no está puesto se juzga por el valor por defecto de la compilación de Windows que corre, y
+solo donde ese valor está documentado:
+
+- WDigest no guarda contraseñas en claro por defecto desde Windows 8.1 y Windows Server 2012 R2. Sin
+  valor, `NoLMHash` vale `1` y `LmCompatibilityLevel` vale `3`.
+- La tabla de valores por defecto de Schannel de Microsoft (Protocols in TLS/SSL, marzo de 2025) cubre
+  de Windows Server 2016 a 2025: del lado servidor, TLS 1.0 y 1.1 están encendidos y SSL 3.0 apagado
+  salvo que el registro diga otra cosa. En una compilación fuera de la tabla, un protocolo que nadie
+  configuró es desconocido, y una advertencia. También lo es uno apagado por defecto cuando solo uno de
+  sus dos valores dice encendido.
+- `RunAsPPL = 1` enciende la protección de LSA desde el siguiente arranque; `2`, que no guarda variable
+  en el firmware, solo se aplica desde Windows 11 22H2 (compilación 22621), así que en Windows Server
+  2022 no protege nada. Sin valor, en un servidor está apagada.
+
+Lee lo que el servidor acepta, no quién puede llegar a él: una regla de firewall que cierra un puerto no
+apaga un protocolo.
 
 ## Nunca repara
 
 Cada remedio que imprime es un cambio que se hace **a mano**, un pool o un sitio cada vez, con una
-persona mirando el sitio mientras ocurre. Los tests lo comprueban.
+persona mirando el sitio mientras ocurre. Los tests lo comprueban. Los ajustes de Windows afectan a
+todo el servidor y casi todos piden un reinicio, así que sus remedios empiezan por averiguar quién
+depende todavía del comportamiento antiguo; un test comprueba que el código de la auditoría no escribe
+ningún valor del registro.
 
 La razón es la misma que la de la [ADR 0005](adr/0005-poner-wpshield-en-la-ruta.md) y la verificación
 previa: en un servidor con aplicaciones de otras personas, cambiar la identidad de un pool o reemplazar
@@ -97,7 +136,10 @@ El informe lleva nombres reales de sitios, rutas de carpetas y nombres de cuenta
 Las comprobaciones se prueban con instantáneas sintéticas de IIS. Una ejecución con elevación en un
 servidor IIS real sirvió de base para los cambios del informe sobre contraseñas, PHP y FTP. La
 comprobación de FTP compara las rutas configuradas. El operador comprueba el acceso efectivo y el
-aislamiento de los usuarios FTP.
+aislamiento de los usuarios FTP. Las comprobaciones de Windows se prueban con valores sintéticos del
+registro; el lector en sí corre contra el registro del equipo que ejecuta los tests, que solo lee. Su
+lectura de los valores por defecto de Schannel se contrastó en un servidor Windows Server 2022 real con
+handshakes TLS que ofrecían una sola versión cada vez.
 
 ## Qué no comprueba todavía
 
@@ -107,9 +149,16 @@ Dicho ahora en lugar de descubierto después:
   firmados válidamente por Microsoft. La mayoría de los binarios de Windows están firmados por
   catálogo, y .NET no tiene una API para verificarlo, así que necesita su propia pieza de interop
   hecha con cuidado.
-- **El host más allá de IIS.** Suscripciones de eventos WMI, registros de eventos borrados, el tamaño
-  del registro de seguridad, reglas de firewall abiertas a cualquier dirección y el historial de
-  Microsoft Defender. La [herramienta de triage](herramienta-de-triage.md) cubre parte de esto hoy.
+- **El resto del host más allá de IIS.** De `AUDIT-008` a `AUDIT-010` leen los ajustes de
+  contraseñas, protocolos y LSA; las suscripciones de eventos WMI, los registros de eventos borrados, el
+  tamaño del registro de seguridad, las reglas de firewall abiertas a cualquier dirección y el historial
+  de Microsoft Defender siguen fuera de la auditoría. La
+  [herramienta de triage](herramienta-de-triage.md) cubre parte de esto hoy.
+- **TLS por binding y del lado cliente.** IIS puede apagar TLS 1.0 y 1.1 en un solo binding https;
+  `AUDIT-009` lee lo que Windows permite para todos. Tampoco se lee qué usan las aplicaciones del
+  propio servidor cuando se conectan a otros.
+- **Lo que corre ahora frente a lo que arranca.** La auditoría lee el registro, no el proceso LSASS en
+  marcha ni el estado vivo de Schannel, así que un cambio que espera un reinicio se lee como ya hecho.
 - **Los puertos a la escucha y los inicios de sesión por Escritorio Remoto.** Ambos tienen ya su
   propia herramienta, fuera de la auditoría, y la auditoría no lee ninguna de las dos:
   - `wpshield network-monitor --listeners --owners` lista los sockets TCP en escucha y los sockets

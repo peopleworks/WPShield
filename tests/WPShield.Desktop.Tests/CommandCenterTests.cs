@@ -118,7 +118,7 @@ public sealed class CommandCenterTests
         });
 
     private static readonly (string Id, string Severity)[] NoFindings =
-        [.. Enumerable.Range(1, 7).Select(n => ($"AUDIT-00{n}", "pass"))];
+        [.. PostureVerdict.RequiredChecks.Select(id => (id, "pass"))];
 
     /// <summary>A complete reading with every check, in which the ones named found something.</summary>
     private static HostPosture Checked(int administrators, int writable, params HostPostureFinding[] found) => new("collector", true,

@@ -346,7 +346,10 @@ there.
   has no field for one, and a test scans its source for any read of the attribute. Its documentation describes these weaknesses in general
   terms and never as the state of a named server: a public repository must not publish the open
   weaknesses of a host that still has them. Its one write is to WPShield, never to the server: a posture
-  summary in WPShield's own evidence store (ADR 0013), which its last line reports.
+  summary in WPShield's own evidence store (ADR 0013), which its last line reports. The Windows settings
+  it judges (ADR 0013, amendment 5) come from the registry opened for reading only, and a test scans its
+  source for any registry write; a value that is not set is judged only by a documented default of the
+  running build, and anything else is unknown, never a pass.
 - **A preflight blocker carries a remedy, and the absence of a finding is never rendered as a
   finding.** When IIS cannot be read, say so as a blocker rather than printing an empty site list:
   on a readiness check "there are no sites" and "nobody could look" must not look alike, because the
