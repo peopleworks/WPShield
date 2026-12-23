@@ -40,6 +40,9 @@ internal sealed class AuditRunner(AuditFacts facts)
         CheckWritableFolders(report);
         CheckCatchAllSites(report);
         CheckFtpRoots(report);
+        CheckPasswordForms(report);
+        CheckOldProtocols(report);
+        CheckLsaProtection(report);
 
         return report;
     }
@@ -373,6 +376,236 @@ internal sealed class AuditRunner(AuditFacts facts)
             "An FTP account may be able to write files that IIS serves or executes. IIS can execute them as the site's application pool identity, which may have administrator rights.",
             "Separate the web and FTP folders so they do not overlap, or confirm by hand that FTP user isolation keeps every FTP account out of the served folder. Check any unknown paths by hand.",
             items));
+    }
+
+    // =============================================================================================
+    //  AUDIT-008 - passwords kept or sent in a form that gives them away (ADR 0013, amendment 5)
+    // =============================================================================================
+
+    private void CheckPasswordForms(AuditReport report)
+    {
+        var windows = _facts.Windows;
+        var clearText = WindowsSecurityRules.ClearTextPasswords(windows);
+        var lmHashes = WindowsSecurityRules.StoresLmHashes(windows);
+        var ntlmV1 = WindowsSecurityRules.SendsLmOrNtlmV1(windows);
+        var data = AuditReport.Fields(
+            ("build", windows.Build),
+            ("wdigestUseLogonCredential", windows.WDigestUseLogonCredential.Value),
+            ("noLmHash", windows.NoLmHash.Value),
+            ("lmCompatibilityLevel", windows.LmCompatibilityLevel.Value),
+            ("clearTextPasswords", clearText),
+            ("lmHashesStored", lmHashes),
+            ("sendsLmOrNtlmV1", ntlmV1));
+
+        var items = new List<string>();
+        var remedies = new List<string>();
+        if (clearText == true)
+        {
+            items.Add(windows.WDigestUseLogonCredential.Value is null
+                ? $"WDigest UseLogonCredential is not set, and on Windows build {windows.Build} that keeps clear-text passwords in memory"
+                : $"{windows.WDigestUseLogonCredential.Describe("WDigest UseLogonCredential")}: clear-text passwords are kept in memory");
+            remedies.Add(@"Set UseLogonCredential to 0 under HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest, by hand. Few applications still need it and attackers turn it on after a compromise, so find out who did, and change the password of every account that signed in to this server while it was on: each one was kept in clear text.");
+        }
+
+        if (lmHashes == true)
+        {
+            items.Add($"{windows.NoLmHash.Describe("NoLMHash")}: Windows stores the LM hash of every new password");
+            remedies.Add(@"Set NoLMHash to 1 under HKLM\SYSTEM\CurrentControlSet\Control\Lsa, by hand. An LM hash already stored goes away only when its password is changed.");
+        }
+
+        if (ntlmV1 == true)
+        {
+            items.Add($"{windows.LmCompatibilityLevel.Describe("LmCompatibilityLevel")}: Windows sends LM or NTLMv1 responses when it signs in to another computer");
+            remedies.Add(@"Set LmCompatibilityLevel to 5 under HKLM\SYSTEM\CurrentControlSet\Control\Lsa, by hand, after checking that no old device or application still needs LM or NTLMv1. 5 is what Microsoft's security baselines set; 3, the default, is the least that sends NTLMv2 only.");
+        }
+
+        var unknown = new[]
+        {
+            (clearText, windows.WDigestUseLogonCredential, "WDigest UseLogonCredential"),
+            (lmHashes, windows.NoLmHash, "NoLMHash"),
+            (ntlmV1, windows.LmCompatibilityLevel, "LmCompatibilityLevel")
+        }.Where(setting => setting.Item1 is null).Select(setting => setting.Item2.Describe(setting.Item3)).ToArray();
+        items.AddRange(unknown);
+        if (unknown.Length > 0)
+        {
+            remedies.Add("Check by hand, in an administrator's regedit, the settings the audit could not read, and rerun it.");
+        }
+
+        if (items.Count == 0)
+        {
+            report.Add(new AuditFinding(
+                "AUDIT-008", AuditSeverity.Pass, "Windows keeps and sends passwords only in their strong forms",
+                "WDigest keeps no clear-text password, no LM hash is stored, and Windows sends NTLMv2 only.",
+                Data: data));
+            return;
+        }
+
+        var weak = clearText == true || lmHashes == true || ntlmV1 == true;
+        var detail = new List<string>();
+        if (clearText == true)
+        {
+            detail.Add("Code that runs as an administrator - a web shell in a pool with administrator rights, for one - reads what Windows keeps in memory, and with WDigest on that includes the clear-text password of every account that signs in while it is on. Attackers turn it on after a compromise to collect them at the next sign-in.");
+        }
+
+        if (lmHashes == true || ntlmV1 == true)
+        {
+            detail.Add("An LM hash, or an LM or NTLMv1 response taken off the network, is cracked in minutes.");
+        }
+
+        if (unknown.Length > 0)
+        {
+            detail.Add("A setting that could not be read is not a strong one: the audit cannot say what Windows does with it.");
+        }
+
+        report.Add(new AuditFinding(
+            "AUDIT-008",
+            clearText == true ? AuditSeverity.Critical : AuditSeverity.Warn,
+            clearText == true ? "Windows keeps the password of everyone who signs in, in clear text in memory"
+                : weak ? "Windows keeps or sends passwords in a form that can be cracked"
+                : "Some of the settings that decide how Windows keeps passwords could not be read",
+            string.Join(" ", detail),
+            string.Join(" ", remedies),
+            items,
+            data));
+    }
+
+    // =============================================================================================
+    //  AUDIT-009 - old protocols the server still accepts (ADR 0013, amendment 5)
+    // =============================================================================================
+
+    private void CheckOldProtocols(AuditReport report)
+    {
+        var windows = _facts.Windows;
+        var smb1 = WindowsSecurityRules.Smb1ServerOn(windows);
+        var ssl30 = WindowsSecurityRules.AcceptsSsl30(windows);
+        var tls10 = WindowsSecurityRules.AcceptsTls10(windows);
+        var tls11 = WindowsSecurityRules.AcceptsTls11(windows);
+        var data = AuditReport.Fields(
+            ("build", windows.Build),
+            ("smb1Server", smb1),
+            ("ssl30", ssl30),
+            ("tls10", tls10),
+            ("tls11", tls11));
+
+        var items = new List<string>();
+        if (smb1 == true)
+        {
+            items.Add("SMB 1: the server is installed and on");
+        }
+        else if (smb1 is null)
+        {
+            items.Add("SMB 1: " + (windows.Smb1Driver.Readable
+                ? windows.Smb1Server.Describe("the SMB1 value of the server service")
+                : windows.Smb1Driver.Describe("the SMB 1 server's driver")));
+        }
+
+        foreach (var (name, protocol, accepted) in new[]
+                 {
+                     ("SSL 3.0", windows.Ssl30, ssl30),
+                     ("TLS 1.0", windows.Tls10, tls10),
+                     ("TLS 1.1", windows.Tls11, tls11)
+                 })
+        {
+            if (accepted == false)
+            {
+                continue;
+            }
+
+            items.Add(accepted == true
+                ? protocol.Enabled.Value is null && protocol.DisabledByDefault.Value is null
+                    ? $"{name}: Windows accepts it for https - nothing is set, so the default of this Windows applies"
+                    : $"{name}: Windows accepts it for https ({protocol.Enabled.Describe("Enabled")}, {protocol.DisabledByDefault.Describe("DisabledByDefault")})"
+                : !protocol.Enabled.Readable || !protocol.DisabledByDefault.Readable
+                    ? $"{name}: {(protocol.Enabled.Readable ? protocol.DisabledByDefault.Describe("DisabledByDefault") : protocol.Enabled.Describe("Enabled"))}"
+                : protocol.Enabled.Value is null && protocol.DisabledByDefault.Value is null
+                    ? $"{name}: nothing is set, and Microsoft's table of defaults does not cover Windows build {windows.Build}"
+                    : $"{name}: {protocol.Enabled.Describe("Enabled")}, {protocol.DisabledByDefault.Describe("DisabledByDefault")} - whether Windows accepts it depends on the value that is not set");
+        }
+
+        if (items.Count == 0)
+        {
+            report.Add(new AuditFinding(
+                "AUDIT-009", AuditSeverity.Pass, "The server accepts none of SMB 1, SSL 3.0, TLS 1.0 and TLS 1.1",
+                Data: data));
+            return;
+        }
+
+        var accepts = smb1 == true || ssl30 == true || tls10 == true || tls11 == true;
+        var remedies = new List<string>();
+        if (smb1 == true)
+        {
+            remedies.Add("Find out who still uses SMB 1 before removing it: old printers, scanners and storage often do. Set-SmbServerConfiguration -AuditSmb1Access $true makes Windows write event 3000 in Microsoft-Windows-SMBServer/Audit for each client that uses it. Then remove it by hand - the FS-SMB1 feature - and restart Windows.");
+        }
+
+        if (ssl30 == true || tls10 == true || tls11 == true)
+        {
+            remedies.Add(@"Find out who still uses the old versions before turning them off: for a week, log the CRYPT_PROTOCOL server variable as a custom field of each site's IIS log. Then, by hand, set Enabled to 0 under HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL\Protocols\<version>\Server and restart Windows, which reads these keys only when it starts.");
+        }
+
+        if (smb1 is null || ssl30 is null || tls10 is null || tls11 is null)
+        {
+            remedies.Add("Check by hand what the audit could not tell - Get-SmbServerConfiguration shows SMB 1 - and rerun the audit.");
+        }
+
+        var detail = new List<string>();
+        if (smb1 is not false)
+        {
+            detail.Add("SMB 1 is the protocol the worms of 2017 spread through, and Microsoft has deprecated it.");
+        }
+
+        if (ssl30 is not false || tls10 is not false || tls11 is not false)
+        {
+            detail.Add("SSL 3.0, TLS 1.0 and TLS 1.1 have known attacks and no current browser needs them: what still uses them is an old client, and that is what turning them off can break. " +
+                       "This reads what Windows allows when it starts; IIS can also turn TLS 1.0 and 1.1 off for a single https binding.");
+        }
+
+        detail.Add("It reads what the server accepts, not who can reach it: a firewall rule that closes a port does not turn a protocol off.");
+
+        report.Add(new AuditFinding(
+            "AUDIT-009",
+            AuditSeverity.Warn,
+            accepts ? "The server still accepts old protocols" : "Whether the server accepts old protocols could not all be checked",
+            string.Join(" ", detail),
+            string.Join(" ", remedies),
+            items,
+            data));
+    }
+
+    // =============================================================================================
+    //  AUDIT-010 - whether the process that holds the passwords is protected (ADR 0013, amendment 5)
+    // =============================================================================================
+
+    private void CheckLsaProtection(AuditReport report)
+    {
+        var windows = _facts.Windows;
+        var protectedLsa = WindowsSecurityRules.LsaProtected(windows);
+        var data = AuditReport.Fields(("build", windows.Build), ("runAsPpl", windows.RunAsPpl.Value), ("lsaProtected", protectedLsa));
+        var unenforced = windows.RunAsPpl is { Value: 2 } && protectedLsa == false;
+        var item = unenforced
+            ? $"RunAsPPL = 2, which Windows enforces only from Windows 11 22H2 (build {WindowsSecurityRules.PplWithoutFirmware}); this is build {windows.Build}"
+            : windows.RunAsPpl.Describe("RunAsPPL");
+        const string Detail =
+            "With LSA protection, code that runs as an administrator cannot read the memory of the process that holds the passwords unless it is signed for it, which stops the commonest way passwords are taken from a compromised server. Without it, any code with administrator rights can. " +
+            "This reads the setting Windows applies when it starts: one made since the last restart is not in force yet, and event 12 from Wininit in the System log says whether LSASS runs protected now.";
+
+        if (protectedLsa == true)
+        {
+            report.Add(new AuditFinding(
+                "AUDIT-010", AuditSeverity.Pass, "LSA protection is set to start with Windows", Detail, Items: [item], Data: data));
+            return;
+        }
+
+        report.Add(new AuditFinding(
+            "AUDIT-010",
+            protectedLsa is null ? AuditSeverity.Warn : AuditSeverity.Info,
+            protectedLsa is null ? "Whether LSA protection is set could not be read"
+                : unenforced ? "LSA protection is set with a value this Windows does not enforce"
+                : "LSA protection is not set to start with Windows",
+            Detail,
+            "Test it first in audit mode: set AuditLevel to 8 under HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\LSASS.exe, restart, and read events 3065 and 3066 in Microsoft-Windows-CodeIntegrity/Operational, which name each plug-in or driver that would stop loading. " +
+            @"Then, by hand, set RunAsPPL to 1 under HKLM\SYSTEM\CurrentControlSet\Control\Lsa and restart Windows. On a computer with UEFI and Secure Boot, 1 also keeps the setting in a firmware variable, so turning it off later takes more than the registry.",
+            [item],
+            data));
     }
 
     /// <summary>

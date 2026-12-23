@@ -241,7 +241,7 @@ press **Send**. The **AI analyst** tile says when the last one was made, and whe
 | Web sites | The most attacked sites, and above all what got an answer |
 | Your blocks | The sources that still attack and that your rules do not block yet |
 | Open ports | What the Windows Firewall rules leave open to any address |
-| IIS settings | The findings of `wpshield audit` |
+| IIS and Windows settings | The findings of `wpshield audit`, the Windows settings outside IIS included |
 | Health and updates | Disk, memory, unexpected restarts and what Windows says about its updates |
 | What WPShield recorded | Where nothing was recorded, so nothing can be said |
 

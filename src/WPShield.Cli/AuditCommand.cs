@@ -43,6 +43,11 @@ internal static class AuditCommand
           AUDIT-006   A site that answers any host name while its folder contains other sites'
                       folders: stopping one of those sites does not take its files offline.
           AUDIT-007   Web roots that share a folder with FTP, contain an FTP folder, or sit inside one.
+          AUDIT-008   How Windows keeps and sends passwords: WDigest clear-text passwords in memory,
+                      LM hashes, LM and NTLMv1 responses. Read from the registry.
+          AUDIT-009   Old protocols the server still accepts: SMB 1, SSL 3.0, TLS 1.0 and TLS 1.1.
+          AUDIT-010   Whether the process that holds the passwords is protected (LSA protection).
+                      A value that is not set is judged by the default of this Windows build.
 
         It never repairs. Every remedy it prints is a change you make by hand, one pool or one site
         at a time, looking at the site while it happens. It reads the account a pool runs as, never

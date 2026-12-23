@@ -1,8 +1,9 @@
 # Audit
 
 `wpshield audit` reads how an IIS server is put together and reports the configuration that lets one
-compromised site take over the rest. **It changes nothing** — no pool, no permission, no handler
-mapping, no binding, no service, no firewall rule.
+compromised site take over the rest, and the Windows settings that decide what it hands over. **It
+changes nothing** — no pool, no permission, no handler mapping, no binding, no registry value, no
+service, no firewall rule.
 
 ```powershell
 wpshield audit
@@ -31,6 +32,12 @@ compromised server, and no scan of the sites themselves reports any of them:
    at the server's address through the catch-all site.
 5. **A web root that overlaps an FTP folder.** An FTP account may be able to write files in a folder where
    IIS serves them or executes them as the web site's application pool identity.
+6. **Windows settings that hand over passwords.** Code running as an administrator reads what Windows
+   keeps in memory. With WDigest on, that includes the clear-text password of everyone who signs in,
+   and attackers turn it on after a compromise; LM hashes and LM or NTLMv1 responses are cracked in
+   minutes; and without LSA protection nothing stops administrator code from reading the process that
+   holds the passwords. Old protocols the server still accepts - SMB 1, SSL 3.0, TLS 1.0, TLS 1.1 - are
+   the rest of that list.
 
 None of these is a WordPress problem, and none of them is visible from outside. Together they are the
 difference between one compromised site and a compromised server.
@@ -46,11 +53,41 @@ difference between one compromised site and a compromised server.
 | `AUDIT-005` | Critical | Site folders that `Everyone`, `Users`, `Authenticated Users` or `IIS_IUSRS` can write into, by SID. Inherit-only entries count, because they grant write on everything below the folder, which is where a dropped file lands. A folder whose permissions cannot be read is a warning, never a pass. |
 | `AUDIT-006.<site>` | Critical when started | A site with an HTTP or HTTPS binding that has no host name, whose folder contains other sites' folders. Stopped, it is a warning: nothing is reachable through it today, and everything is the moment it starts. |
 | `AUDIT-007` | Warning | The configured root of an HTTP/HTTPS site and an FTP root or virtual directory share a path or one contains the other. This includes a single site bound to both FTP and HTTP/HTTPS. Separate the folders or verify by hand that FTP user isolation keeps every FTP account out of the served folder. The check also warns when it cannot determine the paths it needs. It passes when the folders do not overlap and is informational when IIS has no FTP binding. |
+| `AUDIT-008` | Critical with WDigest on, otherwise a warning | How Windows keeps and sends passwords. WDigest `UseLogonCredential` other than `0` keeps clear-text passwords in memory: critical, and the remedy says to change every password kept while it was on. `NoLMHash = 0` (LM hashes stored) and `LmCompatibilityLevel` below `3` (LM or NTLMv1 sent) are warnings. |
+| `AUDIT-009` | Warning | Old protocols the server accepts: the SMB 1 server (its driver installed and on), and SSL 3.0, TLS 1.0 and TLS 1.1 on the server side of Schannel, which is what every https binding offers unless it turns them off itself. The remedy is to find who still uses them first - the `CRYPT_PROTOCOL` server variable in the IIS log, SMB 1's own audit - and then turn them off by hand. |
+| `AUDIT-010` | Information when off | Whether LSA protection (`RunAsPPL`) is set to start with Windows. Turning it on can stop an unsigned LSA plug-in or driver from loading, so it is information and never decides the verdict; the remedy starts with Microsoft's audit mode. |
+
+`AUDIT-008` to `AUDIT-010` read the registry; see [the Windows settings](#the-windows-settings). A
+setting that could not be read is a warning, never a pass.
+
+## The Windows settings
+
+The registry says what Windows applies **when it starts**. A value changed since the last restart is
+not in force yet, so the audit reports the configuration and says so; for LSA protection, event 12
+from Wininit in the System log says whether it runs protected now.
+
+A value that is not set is judged by the default of the Windows build that runs, and only where the
+default is documented:
+
+- WDigest keeps no clear-text password by default from Windows 8.1 and Windows Server 2012 R2. Not set
+  means `NoLMHash = 1` and `LmCompatibilityLevel = 3`.
+- Microsoft's table of Schannel defaults (Protocols in TLS/SSL, March 2025) covers Windows Server 2016
+  to 2025: on the server side TLS 1.0 and 1.1 are on and SSL 3.0 is off unless the registry says
+  otherwise. On a build outside the table, a protocol nothing configures is unknown, and a warning.
+  So is one that is off by default when only one of its two values says on.
+- `RunAsPPL = 1` turns LSA protection on from the next start; `2`, which keeps no firmware variable,
+  is enforced only from Windows 11 22H2 (build 22621), so on Windows Server 2022 it protects nothing.
+  Not set means off on a server.
+
+It reads what the server accepts, not who can reach it: a firewall rule that closes a port does not
+turn a protocol off.
 
 ## It never repairs
 
 Every remedy it prints is a change made **by hand**, one pool or one site at a time, with a person
-looking at the site while it happens. That is asserted in the tests.
+looking at the site while it happens. That is asserted in the tests. The Windows settings are
+server-wide and most of them take a restart, so their remedies start with finding out who still
+depends on the old behaviour; a test asserts the audit's source writes no registry value.
 
 The reason is the same one behind [ADR 0005](adr/0005-putting-wpshield-in-the-path.md) and the
 preflight: on a host running other people's applications, moving a pool's identity or replacing a
@@ -93,7 +130,10 @@ The report carries real site names, folder paths and account names. It is covere
 
 The checks are tested on synthetic IIS snapshots. An elevated run on a live IIS host informed the
 password, PHP and FTP reporting changes. The FTP check compares configured paths and leaves
-verification of actual FTP access and user isolation to the operator.
+verification of actual FTP access and user isolation to the operator. The Windows checks are tested on
+synthetic registry values; the reader itself runs against the registry of the computer that runs the
+tests, which it only reads. Its reading of the Schannel defaults was checked on a live Windows Server
+2022 host against TLS handshakes that offered one version at a time.
 
 ## What it does not check yet
 
@@ -102,9 +142,15 @@ Stated rather than discovered later:
 - **Signatures.** Whether every IIS global module, and binaries such as `sethc.exe` and `utilman.exe`,
   are validly signed by Microsoft. Most Windows binaries are catalog-signed, which .NET has no API to
   verify, so this needs its own careful piece of interop.
-- **The host beyond IIS.** WMI event subscriptions, cleared event logs, the size of the Security log,
-  firewall rules open to any address, and Microsoft Defender's history. The
+- **The rest of the host beyond IIS.** `AUDIT-008` to `AUDIT-010` read the password, protocol and LSA
+  settings; WMI event subscriptions, cleared event logs, the size of the Security log, firewall rules
+  open to any address, and Microsoft Defender's history are still outside the audit. The
   [triage tool](triage-tool.md) covers part of this today.
+- **TLS per binding and on the client side.** IIS can turn TLS 1.0 and 1.1 off for a single https
+  binding; `AUDIT-009` reads what Windows allows for all of them. What the server's own applications
+  use when they connect elsewhere is not read either.
+- **What runs now, as opposed to what starts.** The audit reads the registry, not the running LSASS
+  process or the live Schannel state, so a change waiting for a restart reads as already made.
 - **Listening ports and Remote Desktop sign-ins.** Both have their own tools now, outside the audit,
   and the audit reads neither:
   - `wpshield network-monitor --listeners --owners` lists the local TCP listeners and UDP bindings

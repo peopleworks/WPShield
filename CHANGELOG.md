@@ -14,6 +14,17 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Added
 
+- **The audit reads the Windows settings that decide what one compromised site hands over** (ADR 0013, amendment 5).
+  `AUDIT-008` says how Windows keeps and sends passwords: WDigest keeping clear-text passwords in memory is critical, LM
+  hashes and LM or NTLMv1 responses are warnings. `AUDIT-009` warns about the old protocols the server accepts: SMB 1, and
+  SSL 3.0, TLS 1.0 and TLS 1.1 on the server side, which every https binding offers unless it turns them off itself.
+  `AUDIT-010` says whether LSA protection is set to start with Windows, as information. They are read from the registry, for
+  reading only, and a value that is not set is judged by the documented default of the running Windows build; outside
+  Microsoft's table, or unreadable, it is a warning, never a pass. Every remedy is a change made by hand, and starts with
+  finding out who still depends on the old behaviour. A Windows Server 2016 to 2025 nobody changed gets the `AUDIT-009`
+  warning, because it accepts TLS 1.0 and 1.1. The analyst's daily review calls its row **IIS and Windows settings**.
+  **Upgrade:** a posture recorded by an earlier build has no result for the new checks, so the verdict reads unknown ("not
+  every check has a result") until an administrator runs `wpshield audit` once.
 - **Cloudflare is never on the web block list, and code in a path is** (ADR 0014, amendment 11). Every visitor of a site behind
   Cloudflare shares its addresses, so the list now refuses them and says why; one already in your rule leaves it the next time
   the list is applied. The new rule `IIS-PATH-003` scores 100 for source code in an ASP.NET cookieless path, the shape of the

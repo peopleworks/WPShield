@@ -653,6 +653,58 @@ consola, donde una persona los necesita.
 **Límites conocidos.** El veredicto cubre lo que comprueba el audit y nada más. El historial muestra las 500 lecturas más nuevas,
 e `iis_posture` dice si llegó a ese límite. No dice qué cambió entre dos lecturas; eso queda para después.
 
+## Enmienda 5 - los ajustes de Windows que deciden qué entrega un sitio (2026-12-23, a petición de Pedro Hernández)
+
+**Contexto.** El audit medía lo que permite a un sitio comprometido llegar a los demás, y se detenía en IIS. Quedaba fuera lo que
+ese mismo código encuentra cuando corre como administrador: si Windows guarda la contraseña en claro de quien inicia sesión
+(WDigest), si guarda o envía formas que se descifran en minutos (hashes LM, respuestas LM y NTLMv1), si protege el proceso que
+guarda las contraseñas (protección de LSA), y qué protocolos antiguos acepta todavía el servidor. El operador pidió una sola
+auditoría que pasar cuando se instala un sitio, y esto es parte de la respuesta.
+
+**Tres comprobaciones más en la misma postura.**
+
+- `AUDIT-008`, contraseñas guardadas o enviadas en forma débil. WDigest encendido es crítico, porque los atacantes lo encienden
+  tras una intrusión y cada contraseña guardada mientras está encendido ya está expuesta. Los hashes LM y las respuestas LM o
+  NTLMv1 son advertencias.
+- `AUDIT-009`, protocolos antiguos que acepta el servidor: el servidor SMB 1, y SSL 3.0, TLS 1.0 y TLS 1.1 del lado servidor de
+  Schannel. Es una advertencia, y su remedio empieza por averiguar quién los usa todavía.
+- `AUDIT-010`, la protección de LSA. Es informativa cuando está apagada: encenderla puede impedir que cargue un complemento o un
+  controlador de LSA sin firmar, así que es un consejo y nunca decide el veredicto.
+
+El veredicto necesita diez comprobaciones en lugar de siete. La postura pasa a ser IIS y los ajustes de Windows que lo rodean, y
+`PostureVerdict` sigue siendo la única respuesta para ambos; la fila de la revisión diaria pasa a llamarse **Configuración de IIS y
+Windows**.
+
+**Leído del registro, juzgado por los valores por defecto documentados.** El lector abre cada clave de la vista de 64 bits solo
+para leer, y un test revisa su código buscando cualquier escritura en el registro. Por defecto cualquier usuario puede leer estas
+claves, así que las lecturas del propio servicio también las traen; una clave que no puede leer es desconocida. Un valor que no
+está puesto se juzga por el valor por defecto de la compilación que corre, y solo donde Microsoft lo documenta: su tabla de
+valores por defecto de Schannel (Protocols in TLS/SSL, marzo de 2025) cubre de Windows Server 2016 a 2025, y su página sobre la
+protección de LSA dice que `RunAsPPL = 2` solo se aplica desde Windows 11 22H2 y que solo los equipos cliente con Windows 11
+encienden la protección por sí mismos. Fuera de lo documentado, o cuando un valor no se puede leer, la respuesta es desconocida,
+y eso es una advertencia. El registro dice lo que Windows aplica al arrancar, así que un cambio que espera un reinicio se lee como
+hecho; el informe lo dice.
+
+**Consecuencias.**
+
+- Una lectura que guardó una versión anterior no tiene resultado para `AUDIT-008` a `AUDIT-010`, así que su veredicto es
+  `unknown` hasta que un `wpshield audit` de un administrador guarde una completa. Las lecturas del servicio quedan incompletas,
+  porque su cuenta no es administradora, así que no la renuevan por sí solas.
+- Un Windows Server recién instalado, de 2016 a 2025, recibe una advertencia: acepta TLS 1.0 y 1.1. Es a propósito. Ningún
+  navegador actual los necesita, y el remedio empieza por registrar `CRYPT_PROTOCOL` para encontrar a los clientes que sí.
+- La foto conserva su forma: ID, severidades y conteos. Los valores del registro se quedan en el informe de la consola y en el
+  archivo de `--output`.
+
+**Límites conocidos.**
+
+- Lee el registro, no el proceso LSASS en marcha ni el estado vivo de Schannel. El evento 12 de Wininit dice si LSASS corre
+  protegido ahora.
+- IIS puede apagar TLS 1.0 y 1.1 en un solo binding https; la comprobación lee lo que Windows permite para todos. Tampoco se lee
+  qué usan las aplicaciones del propio servidor como clientes.
+- `RunAsPPL = 2` cuenta desde la compilación 22621, la que nombra Microsoft; Windows Server 2025 comparte una posterior.
+- SMB 1 se lee de la clave de servicio de su controlador y del valor `SMB1` del servicio servidor; `Get-SmbServerConfiguration`
+  es lo que una persona comprueba a mano.
+
 ## Cuándo revisar esta decisión
 
 - Tras dos semanas en el servidor del incidente: la CPU y el tiempo del recolector por instantánea,

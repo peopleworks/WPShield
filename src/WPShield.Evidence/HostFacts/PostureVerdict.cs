@@ -42,7 +42,7 @@ public sealed record PostureVerdict(string State, string? Reason, IReadOnlyList<
     public const string CountsNotClear = "counts-not-clear";
 
     private static readonly string[] Checks =
-        ["AUDIT-001", "AUDIT-002", "AUDIT-003", "AUDIT-004", "AUDIT-005", "AUDIT-006", "AUDIT-007"];
+        ["AUDIT-001", "AUDIT-002", "AUDIT-003", "AUDIT-004", "AUDIT-005", "AUDIT-006", "AUDIT-007", "AUDIT-008", "AUDIT-009", "AUDIT-010"];
 
     public static PostureVerdict Of(HostFactReading? reading, DateTimeOffset now)
     {
@@ -137,6 +137,19 @@ public static class PostureFindings
                 $"Sitios detenidos que responden a cualquier nombre y contienen otros: {n}"),
             ("AUDIT-007", "pass" or "info") => L("No web folder overlaps an FTP folder", "Ninguna carpeta web se solapa con una de FTP"),
             ("AUDIT-007", _) => L("FTP and web folders overlap, or could not all be checked", "Carpetas de FTP y web se solapan o no se pudieron comprobar todas"),
+            ("AUDIT-008", "critical") => L("Windows keeps sign-in passwords in clear text in memory (WDigest)",
+                "Windows guarda en memoria, en claro, las contraseñas de quien inicia sesión (WDigest)"),
+            ("AUDIT-008", "pass" or "info") => L("Passwords are kept and sent only in their strong forms",
+                "Las contraseñas se guardan y se envían solo en su forma fuerte"),
+            ("AUDIT-008", _) => L($"Password settings that are weak or could not be read: {n}",
+                $"Ajustes de contraseñas débiles o que no se pudieron leer: {n}"),
+            ("AUDIT-009", "pass" or "info") => L("The server accepts no old protocol (SMB 1, SSL 3.0, TLS 1.0, TLS 1.1)",
+                "El servidor no acepta ningún protocolo antiguo (SMB 1, SSL 3.0, TLS 1.0, TLS 1.1)"),
+            ("AUDIT-009", _) => L($"Old protocols the server accepts, or that could not be checked: {n}",
+                $"Protocolos antiguos que el servidor acepta o que no se pudieron comprobar: {n}"),
+            ("AUDIT-010", "pass") => L("LSA protection is set to start with Windows", "La protección de LSA está configurada para arrancar con Windows"),
+            ("AUDIT-010", "info") => L("LSA protection is not set to start with Windows", "La protección de LSA no está configurada para arrancar con Windows"),
+            ("AUDIT-010", _) => L("Whether LSA protection is set could not be read", "No se pudo leer si la protección de LSA está configurada"),
             _ => L("A check this version does not know", "Una comprobación que esta versión no conoce")
         };
     }

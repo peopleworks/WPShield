@@ -16,13 +16,15 @@ namespace WPShield.Cli.Audit;
 /// and the password stored beside it in the IIS configuration is not.
 /// </remarks>
 /// <param name="ServerHandlers">Server-level handlers, or <see langword="null"/> if unreadable.</param>
+/// <param name="Windows">The Windows settings outside IIS that the audit judges too, read from the registry.</param>
 internal sealed record AuditFacts(
     bool IsElevated,
     bool IisReadable,
     string? IisUnreadableReason,
     IReadOnlyList<AuditPool> Pools,
     IReadOnlyList<AuditSite> Sites,
-    IReadOnlyList<AuditHandler>? ServerHandlers);
+    IReadOnlyList<AuditHandler>? ServerHandlers,
+    WindowsSecurity Windows);
 
 /// <param name="IdentityType">
 /// As IIS names it: <c>ApplicationPoolIdentity</c>, <c>LocalSystem</c>, <c>LocalService</c>,
@@ -169,8 +171,9 @@ internal static class AuditFactsReader
     public static AuditFacts Read()
     {
         var elevated = ReadElevation();
+        var windows = WindowsSecurityReader.Read();
         if (Web.IisConfigurationFolder.IsRefused())
-            return new AuditFacts(elevated, false, "This account may not read the folder IIS keeps its configuration in.", [], [], null);
+            return new AuditFacts(elevated, false, "This account may not read the folder IIS keeps its configuration in.", [], [], null, windows);
 
         try
         {
@@ -184,13 +187,14 @@ internal static class AuditFactsReader
                 IisUnreadableReason: null,
                 Pools: [.. manager.ApplicationPools.Select(pool => ReadPool(pool, administrators))],
                 Sites: [.. manager.Sites.Select(site => ReadSite(manager, site))],
-                ServerHandlers: ReadServerHandlers(manager));
+                ServerHandlers: ReadServerHandlers(manager),
+                Windows: windows);
         }
         catch (Exception exception) when (
             exception is UnauthorizedAccessException or COMException or FileNotFoundException
                 or InvalidOperationException or TypeInitializationException or DllNotFoundException)
         {
-            return new AuditFacts(elevated, false, exception.Message, [], [], null);
+            return new AuditFacts(elevated, false, exception.Message, [], [], null, windows);
         }
     }
 

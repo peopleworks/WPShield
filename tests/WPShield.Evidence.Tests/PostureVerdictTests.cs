@@ -8,7 +8,7 @@ public sealed class PostureVerdictTests
     private static readonly DateTimeOffset Now = new(2026, 12, 23, 12, 0, 0, TimeSpan.Zero);
 
     private static HostPosture Posture(params HostPostureFinding[] found) => new("collector", true,
-        [.. Enumerable.Range(1, 7).Select(n => $"AUDIT-00{n}").Select(id => found.FirstOrDefault(f => f.Id == id) ?? new(id, "pass", 0))], 12, 0, false, 0, 0);
+        [.. PostureVerdict.RequiredChecks.Select(id => found.FirstOrDefault(f => f.Id == id) ?? new(id, "pass", 0))], 12, 0, false, 0, 0);
 
     private static PostureVerdict Verdict(HostPosture posture, int hoursOld = 1, string status = HostFactStatus.Ok) => PostureVerdict.Of(
         HostFactReading.Of(HostFacts.Posture, null, Now.AddHours(-hoursOld), posture, status, status == HostFactStatus.Ok ? null : "x", "y"), Now);
@@ -79,8 +79,25 @@ public sealed class PostureVerdictTests
     public void EveryCheckHasAnExplanationForEverySeverity(bool spanish)
     {
         var unknown = PostureFindings.Text(new("AUDIT-999", "warn", 1), null, spanish);
-        for (var check = 1; check <= 7; check++)
+        Assert.Equal(10, PostureVerdict.RequiredChecks.Count);
+        foreach (var check in PostureVerdict.RequiredChecks)
             foreach (var severity in new[] { "critical", "warn", "info", "pass" })
-                Assert.NotEqual(unknown, PostureFindings.Text(new($"AUDIT-00{check}", severity, 1), null, spanish));
+                Assert.NotEqual(unknown, PostureFindings.Text(new(check, severity, 1), null, spanish));
+    }
+
+    /// <summary>
+    /// A reading an earlier build recorded has no result for the Windows checks (ADR 0013, amendment 5). It is not a server
+    /// that passed them: the verdict stays unknown until an administrator's 'wpshield audit' records one.
+    /// </summary>
+    [Fact]
+    public void AReadingFromBeforeTheWindowsChecksIsNotClear()
+    {
+        var clear = Posture();
+        var older = clear with { Findings = [.. clear.Findings.Where(f => string.CompareOrdinal(f.Id, "AUDIT-008") < 0)] };
+
+        Assert.Equal(7, older.Findings.Count);
+        Assert.Equal((PostureStates.Unknown, PostureVerdict.ChecksMissing), (Verdict(older).State, Verdict(older).Reason));
+        Assert.Equal(PostureStates.Warning, Verdict(Posture(new HostPostureFinding("AUDIT-009", "warn", 2))).State);
+        Assert.Equal(PostureStates.Clear, Verdict(Posture(new HostPostureFinding("AUDIT-010", "info", 1))).State);
     }
 }
