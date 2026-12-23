@@ -73,6 +73,28 @@ public sealed class HostIisFactsTests : IDisposable
         Assert.DoesNotContain("shop-secret-folder", posture.Payload!.ToJsonString(), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The audit names the site in AUDIT-006's own ID and title, one finding per site. The snapshot, which the MCP server and
+    /// the analyst read, holds one count for the check and no name (ADR 0013, amendment 4).
+    /// </summary>
+    [Fact]
+    public void ASiteThatAnswersAnyHostNameIsCountedAndNeverNamedInThePosture()
+    {
+        AuditSite CatchAll(string name, string state, string path) => new(name, state, path, "MARK-POOL",
+            [new Preflight.IisBinding("http", "*:80:")], LooksLikeWordPress: false, ExecutesPhp: true, new FolderAccess(true, []), null);
+        var facts = new AuditFacts(true, true, null, [new AuditPool("MARK-POOL", "Started", "SpecificUser", "MARK-ACCOUNT", null)],
+        [
+            CatchAll("MARK-FIRST", "Started", @"C:\MARK-ROOT"), CatchAll("MARK-SECOND", "Stopped", @"C:\MARK-ROOT\a"),
+            Site("MARK-THIRD", "MARK-POOL", @"C:\MARK-ROOT\a\b")
+        ], []);
+
+        var posture = HostIisFacts.Posture(new AuditRunner(facts).Run(), facts, "collector", Now);
+
+        Assert.DoesNotContain("MARK", posture.Payload!.ToJsonString(), StringComparison.Ordinal);
+        var finding = Assert.Single(posture.Value<HostPosture>()!.Findings, f => f.Id.StartsWith("AUDIT-006", StringComparison.Ordinal));
+        Assert.Equal(("AUDIT-006", "critical", 1), (finding.Id, finding.Severity, finding.Items));
+    }
+
     [Fact]
     public void TheAuditRecordsItsSummaryInWPShieldsStoreAndSaysSo()
     {

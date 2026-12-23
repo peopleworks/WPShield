@@ -99,13 +99,19 @@ public sealed class HostFactsQueries
         return ms is null ? null : EvidenceStore.FromMs(ms.Value);
     }
 
-    /// <summary>The posture snapshots in a range, oldest first: the history behind "pools moved: N of M".</summary>
-    public IReadOnlyList<PosturePoint> PostureHistory(DateTimeOffset from, DateTimeOffset to, int limit = 500)
+    /// <summary>The posture snapshots one history reads: at four a day, about 125 days.</summary>
+    public const int PostureHistoryLimit = 500;
+
+    /// <summary>
+    /// The posture snapshots in a range, oldest first: the history behind "pools moved: N of M". When there are more than
+    /// <paramref name="limit"/>, the newest ones.
+    /// </summary>
+    public IReadOnlyList<PosturePoint> PostureHistory(DateTimeOffset from, DateTimeOffset to, int limit = PostureHistoryLimit)
     {
         if (to <= from) throw new ArgumentException("The range must end after it starts.");
         using var command = store.Command("""
             SELECT ts, payload FROM host_snapshots WHERE fact = 'iis_posture' AND ts >= $f AND ts < $t AND payload IS NOT NULL
-            ORDER BY ts LIMIT $n;
+            ORDER BY ts DESC, id DESC LIMIT $n;
             """, null, ("$f", EvidenceStore.ToMs(from)), ("$t", EvidenceStore.ToMs(to)), ("$n", Math.Clamp(limit, 1, MaxRows)));
         using var reader = command.ExecuteReader();
         var result = new List<PosturePoint>();
@@ -115,6 +121,7 @@ public sealed class HostFactsQueries
             if (posture is null) continue;
             result.Add(new(EvidenceStore.FromMs(reader.GetInt64(0)), posture.Source, posture.Complete, posture.PoolsTotal, posture.PoolsAdministrator));
         }
+        result.Reverse();
         return result;
     }
 
@@ -200,14 +207,14 @@ public sealed class HostFactsQueries
         return result;
     }
 
-    private static HostFactReading Read(Microsoft.Data.Sqlite.SqliteDataReader reader) => new(
-        reader.GetString(0),
-        reader.GetString(1) is { Length: > 0 } kind ? kind : null,
-        EvidenceStore.FromMs(reader.GetInt64(2)),
-        reader.GetString(3),
-        reader.IsDBNull(4) ? null : reader.GetString(4),
-        reader.IsDBNull(5) ? null : reader.GetString(5),
-        reader.IsDBNull(6) ? null : JsonNode.Parse(reader.GetString(6)) as JsonObject);
+    private static HostFactReading Read(Microsoft.Data.Sqlite.SqliteDataReader reader)
+    {
+        var fact = reader.GetString(0);
+        var payload = reader.IsDBNull(6) ? null : JsonNode.Parse(reader.GetString(6)) as JsonObject;
+        if (fact == HostFacts.Posture && payload is not null) PostureFindings.Clean(payload);
+        return new(fact, reader.GetString(1) is { Length: > 0 } kind ? kind : null, EvidenceStore.FromMs(reader.GetInt64(2)), reader.GetString(3),
+            reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5), payload);
+    }
 
     private static string Text(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
 }

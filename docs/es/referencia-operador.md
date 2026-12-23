@@ -79,9 +79,12 @@ y con el servicio detenido. [Modo de solo recolección y permisos](despliegue.md
   ([¿Entró alguien con una contraseña adivinada?](datos-del-host.md#entró-alguien-con-una-contraseña-adivinada)).
 - **Salud del servidor, Postura de IIS y Exposición** muestran las últimas instantáneas. Salud
   incluye tendencias de 24 horas, reinicios registrados con sus códigos y datos de actualizaciones.
-  Postura sigue la proporción de pools que dejaron de usar una identidad administradora. Exposición
+  Postura dice primero su veredicto: rojo con el peor hallazgo cuando alguno es crítico, aunque ya ningún pool corra como
+  administrador; verde solo si todas las comprobaciones del audit se hicieron en las últimas 18 horas y ninguna encontró nada que
+  corregir; gris si la lectura es antigua o no pudo verlo todo. La barra sigue la proporción de pools que dejaron de usar una
+  identidad administradora. Exposición
   muestra el resultado **según las reglas del Firewall de Windows**. Las lecturas ausentes o
-  ilegibles indican su estado. Si pasó la hora prevista de la próxima lectura, la instantánea se
+  ilegibles indican su estado. Si pasó la hora prevista de la próxima lectura (en Postura, la de tres lecturas), la instantánea se
   marca **CADUCADA** y muestra su antigüedad.
 - **Analista de IA** abre la misma ventana que la navegación principal. Su tarjeta dice cuándo se hizo la última
   [revisión diaria](analista.md#la-revisión-diaria), y **Revisión diaria**, encima de las tarjetas, abre el

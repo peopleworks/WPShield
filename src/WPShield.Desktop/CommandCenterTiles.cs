@@ -222,29 +222,71 @@ internal sealed class CommandCenterTiles(bool spanish)
         var reading = read?.Fact(HostFacts.Posture);
         var now = read?.At ?? DateTimeOffset.UtcNow;
         var posture = reading?.Value<HostPosture>();
+        var verdict = PostureVerdict.Of(reading, now);
         var valid = posture is { Complete: true, PoolsTotal: > 0, PoolsAdministrator: >= 0 } && posture.PoolsAdministrator <= posture.PoolsTotal;
         var progress = valid ? 1 - (double)posture!.PoolsAdministrator!.Value / posture.PoolsTotal!.Value : (double?)null;
+        CommandMetric Counted(string label, string value, int? found, string check, string? tooltip = null, Geometry? trend = null)
+        {
+            // The audit lists what it could not read beside what it found: a zero with failed reads is not a zero.
+            var unread = verdict.Findings.FirstOrDefault(f => f.Id == check) is { } f && found is { } known ? Math.Max(0, f.Items - known) : 0;
+            var text = unread > 0 ? value + L($" · {unread:N0} not read", $" · {unread:N0} sin leer") : value;
+            return new(label, text, verdict.State == PostureStates.Critical && found > 0 ? CommandTone.Red : CommandTone.Neutral, tooltip, trend);
+        }
         var count = valid ? L($"{posture!.PoolsAdministrator:N0} of {posture.PoolsTotal:N0}", $"{posture!.PoolsAdministrator:N0} de {posture.PoolsTotal:N0}") : Unknown;
         var points = read?.PostureHistory ?? [];
         var history = points.Select(p => (p.TakenAt,
             p.Complete && p.PoolsTotal > 0 ? Ratio(p.PoolsAdministrator, p.PoolsTotal) : null)).ToArray();
         var metrics = new CommandMetric[]
         {
-            new(L("Pools as administrator", "Pools como administrador"), count,
-                Tooltip: L("Progress measures the share of pools without administrator rights. Trend shows the administrator share over 30 days.",
+            Counted(L("Pools as administrator", "Pools como administrador"), count, posture?.PoolsAdministrator, "AUDIT-002",
+                L("Progress measures the share of pools without administrator rights. Trend shows the administrator share over 30 days.",
                     "El avance mide la proporción de pools sin derechos de administrador. La tendencia muestra la proporción con esos derechos en 30 días."),
-                Trend: Plot(history, now.AddDays(-30), now)),
+                Plot(history, now.AddDays(-30), now)),
             new(L("Server-wide PHP", "PHP a nivel de servidor"), Flag(posture?.PhpServerLevel)),
-            new(L("Writable site folders", "Carpetas de sitio escribibles"), Count(posture?.WritableSiteFolders)),
+            Counted(L("Writable site folders", "Carpetas de sitio escribibles"), Count(posture?.WritableSiteFolders), posture?.WritableSiteFolders, "AUDIT-005"),
             new(L("FTP overlaps", "Solapamientos con FTP"), Count(posture?.FtpOverlaps)),
             new(L("Last reading", "Última lectura"), reading is null ? NoData : Time(reading.TakenAt))
         };
-        var details = metrics.Concat((posture?.Findings ?? []).Select(f => new CommandMetric(Safe(f.Id), Safe(f.Title))))
+        var details = metrics.Concat(verdict.Findings.Select(f => new CommandMetric($"{f.Id} · {Severity(f.Severity)}", PostureFindings.Text(f, posture, spanish),
+                verdict.State == PostureStates.Critical && f.Severity == PostureStates.Critical ? CommandTone.Red : CommandTone.Neutral)))
             .Concat(points.Select(p => new CommandMetric(Time(p.TakenAt),
                 p.Complete ? $"{Count(p.PoolsAdministrator)} / {Count(p.PoolsTotal)}" : Unknown))).ToArray();
-        var tone = !IsFresh(reading, now) || !valid ? CommandTone.Grey : progress == 1 ? CommandTone.Green : CommandTone.Neutral;
-        return new(CommandSection.Posture, title, Status(reading, now), tone, metrics, details, progress);
+        var tone = verdict.State switch
+        {
+            PostureStates.Critical => CommandTone.Red,
+            PostureStates.Clear => CommandTone.Green,
+            PostureStates.Warning => CommandTone.Neutral,
+            _ => CommandTone.Grey
+        };
+        return new(CommandSection.Posture, title, Headline(verdict, posture) + Status(reading, now, verdict.Stale), tone, metrics, details, progress);
     }
+
+    /// <summary>The verdict in words, so the card says it without its color. Empty when the reading's own status already says why it is unknown.</summary>
+    private string Headline(PostureVerdict verdict, HostPosture? posture)
+    {
+        var actionable = verdict.Actionable.ToArray();
+        var worst = actionable.Length == 0 ? "" : PostureFindings.Text(actionable[0], posture, spanish) +
+            (actionable.Length > 1 ? L($" · and {actionable.Length - 1} more", $" · y {actionable.Length - 1} más") : "") + " · ";
+        return verdict switch
+        {
+            { State: PostureStates.Critical } => L("Critical · ", "Crítico · ") + worst,
+            { State: PostureStates.Warning } => L("To review · ", "Por revisar · ") + worst,
+            { State: PostureStates.Clear } => L("Nothing to fix · ", "Nada que corregir · "),
+            { Reason: PostureVerdict.Incomplete } => Unknown + L(" · the audit could not look at everything · ", " · la auditoría no pudo ver todo · "),
+            { Reason: PostureVerdict.ChecksMissing or PostureVerdict.CountsNotClear } =>
+                Unknown + L(" · not every check has a result · ", " · no todas las comprobaciones tienen resultado · "),
+            _ => worst.Length == 0 ? "" : L("Back then: ", "Entonces: ") + worst
+        };
+    }
+
+    private string Severity(string severity) => severity switch
+    {
+        "critical" => L("critical", "crítico"),
+        "warn" => L("to review", "por revisar"),
+        "info" => L("for information", "informativo"),
+        "pass" => L("passed", "correcto"),
+        _ => Unknown
+    };
 
     private CommandTile Exposure(CommandCenterRead? read)
     {
@@ -306,7 +348,7 @@ internal sealed class CommandCenterTiles(bool spanish)
         L("Not measured yet", "Aún sin medición"), CommandTone.Grey,
         [new(L("Sensor", "Sensor"), L("Deferred to its own ADR", "Pendiente de su propio ADR"))]);
 
-    private string Status(HostFactReading? reading, DateTimeOffset now)
+    private string Status(HostFactReading? reading, DateTimeOffset now, bool? stale = null)
     {
         if (reading is null) return L("No snapshot yet", "Aún sin instantánea") + " · " + StartCollector;
         var status = reading.Status switch
@@ -315,7 +357,7 @@ internal sealed class CommandCenterTiles(bool spanish)
             HostFactStatus.Partial => L("Partial · ", "Parcial · "),
             _ => Unknown + " · "
         };
-        if (IsStale(reading, now))
+        if (stale ?? IsStale(reading, now))
             status += L("STALE · ", "CADUCADA · ") + Age(now - reading.TakenAt) + " · ";
         status += Time(reading.TakenAt);
         if (reading.Status != HostFactStatus.Ok)

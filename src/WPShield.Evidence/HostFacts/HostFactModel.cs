@@ -468,7 +468,8 @@ public sealed record HostPosture(
     int? WritableSiteFolders,
     int? FtpOverlaps);
 
-public sealed record HostPostureFinding(string Id, string Severity, string Title, int Items);
+/// <summary>One check of the audit: its ID, how serious what it found is, and how many. <see cref="PostureFindings"/> keeps names out.</summary>
+public sealed record HostPostureFinding(string Id, string Severity, int Items);
 
 /// <summary><c>listening_ports</c>. Verdicts are "by the Windows Firewall rules", never "reachable".</summary>
 public sealed record HostPorts(IReadOnlyList<HostListener> Listeners, bool FirewallRead);

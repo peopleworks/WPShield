@@ -249,7 +249,8 @@ internal static class DemoData
         {
             var taken = i == 3 ? Now.AddHours(-1) : Now.AddDays(-21 + i * 7d);
             writer.Write(HostFactReading.Of(HostFacts.Posture, null, taken, new HostPosture("collector", true,
-                [new("AUDIT-002", "critical", "Demo pools running as administrator", 9 - i)], 10, 9 - i, i < 2, 4 - i, 1)));
+                [new("AUDIT-001", "pass", 0), new("AUDIT-002", "critical", 9 - i), new("AUDIT-003", "pass", 0), new("AUDIT-004", i < 2 ? "info" : "pass", 0),
+                 new("AUDIT-005", "critical", 4 - i), new("AUDIT-006", "pass", 0), new("AUDIT-007", "warn", 1)], 10, 9 - i, i < 2, 4 - i, 1)));
         }
         writer.Write(HostFactReading.Of(HostFacts.Ports, null, Now.AddMinutes(-4), new HostPorts(
         [

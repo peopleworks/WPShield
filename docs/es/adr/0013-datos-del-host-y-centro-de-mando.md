@@ -304,7 +304,7 @@ nunca es verde.**
 | Ataques RDP/SMB | Intentos por minuto frente a la mediana horaria de 7 días; decisiones en vigor (Monitor); la red más activa; **"los atacantes prueban los nombres completos de tus cuentas: sí (N)"** | Evidencia, `decisions`, el indicador `full_name_targeted` | Los huecos se dibujan como "sin datos", como en Ataques; el indicador muestra `unknown` si no se pudieron leer los nombres completos |
 | Web | Peticiones por minuto, hallazgos de reglas, POST a login y a xmlrpc. **`WEB-OBS-001`**: rojo si es mayor que cero; verde solo si se leyeron todos los sitios durante todo el rango | Evidencia web (ADR 0011) | Con cobertura incompleta, la luz de `WEB-OBS-001` se pone gris, nunca verde |
 | Salud del servidor | Tiempo encendido; **reinicios inesperados en 30 días, con sus códigos de parada**; CPU, memoria y disco, con tendencias | `host_health`, `host_health_hourly`, eventos de reinicio | Instantánea desactualizada o ilegible: gris, con antigüedad y razón |
-| Postura | **Grupos movidos: N de M**, con barra de progreso y su historia; PHP mapeado a nivel servidor; carpetas de sitios escribibles; solapes con FTP; hora de la última instantánea de postura | `iis_posture` | "Todavía no hay instantánea de postura" en gris, con el remedio (arrancar el recolector elevado o correr `wpshield audit`) |
+| Postura | Primero el veredicto (enmienda 4) y después **Grupos movidos: N de M**, con barra de progreso y su historia; PHP mapeado a nivel servidor; carpetas de sitios escribibles; solapes con FTP; hora de la última instantánea de postura | `iis_posture` | "Todavía no hay instantánea de postura" en gris, con el remedio (arrancar el recolector elevado o correr `wpshield audit`) |
 | Exposición | Cada escucha abierta a cualquier dirección, con su veredicto. En rojo SMB (139, 445), RPC (135), SQL Server (1433), MySQL (3306, 33060), PostgreSQL (5432), VNC (5900) y WinRM (5985, 5986) cuando están abiertos a cualquiera. Un puerto restringido a direcciones concretas no va en rojo. El remedio que se muestra es restringir la regla a las direcciones que lo necesitan, nunca ocultar el puerto | `listening_ports` | Los veredictos `unknown` se listan como desconocidos, nunca como cerrados |
 | Analista | Activado o apagado; ejecuciones y tokens de entrada de hoy frente a `analyst.daily_runs` y `analyst.daily_input_tokens`; hora del último informe | Almacén del analista (ADR 0010) | Apagado se muestra como apagado, no como error |
 | Salientes | — | Aplazado (sección 1.4) | Siempre "todavía no se mide: necesita un sensor propio" |
@@ -618,6 +618,36 @@ si la nombra algún archivo que no sea uno de sus lectores.
 - Ve los 7 días de inicios que guarda la foto y los fallos que guarda `retention.raw_days` (14 días por defecto). Cuando
   se podan los fallos de un inicio, un inicio en rojo pasa a desconocido.
 - Usa los eventos de LocalSessionManager, no un evento 4624 de tipo 10, que WPShield no guarda.
+
+## Enmienda 4 - decide el peor hallazgo, y una foto no nombra a nadie (2026-12-23, a petición de Pedro Hernández)
+
+**Contexto.** La tarjeta de postura tomaba su color de un solo número: la proporción de pools que ya no corren como
+administrador. Con todos los pools movidos quedaba en verde, aunque la misma lectura tuviera un hallazgo crítico, como carpetas
+de sitios que cualquier cuenta puede modificar. En el mismo camino había otros dos defectos. `AUDIT-006` da un hallazgo por
+sitio y lleva el nombre del sitio en su ID y en su título, y la foto copiaba los dos, aunque este ADR dice que una foto guarda
+ID, severidades y conteos y nunca nombres; el servidor MCP los entregaba sin mirar `mcp.host_details`. Y el historial se quedaba
+con las 500 lecturas más antiguas, así que tras unos 125 días dejaba de mostrar las nuevas.
+
+**Un solo veredicto en todas partes.** `PostureVerdict` es lo que muestran la tarjeta, `wpshield host posture` e `iis_posture`:
+
+1. **Primero, la calidad de la lectura.** Si no hay lectura, o no está `ok`, o tiene más de tres cadencias (18 horas), o no pudo
+   verlo todo, el veredicto es `unknown` con su motivo. Lo que encontró se sigue mostrando, como lo que vio entonces.
+2. **Después, el peor hallazgo.** Un hallazgo crítico lo hace `critical`, diga lo que diga la barra de progreso. Un aviso, que
+   incluye una cuenta o una carpeta que no se pudo comprobar, lo hace `warning`.
+3. **`clear` hay que ganárselo.** Todas las comprobaciones, de `AUDIT-001` a `AUDIT-007`, tienen resultado, ninguna pasa de
+   informativa y los conteos coinciden. Una comprobación sin resultado es `unknown`, nunca superada.
+
+La tarjeta dice el veredicto con palabras antes que con su color, y conserva la barra como progreso. Junto a un conteo dice
+cuántos más no se pudieron leer.
+
+**Una foto no guarda texto del audit.** Los hallazgos se guardan como el ID de la comprobación, su severidad y un conteo, uno por
+comprobación: varios `AUDIT-006` pasan a ser el número de sitios con la peor severidad. La explicación la escribe quien lee, en
+su idioma. Las filas que guardó una versión anterior se limpian cada vez que se leen, porque se conservan 400 días; los nombres
+siguen en el archivo hasta entonces, tras los permisos del propio almacén. `wpshield audit` sigue nombrando los sitios, en la
+consola, donde una persona los necesita.
+
+**Límites conocidos.** El veredicto cubre lo que comprueba el audit y nada más. El historial muestra las 500 lecturas más nuevas
+y dice si hay más. No dice qué cambió entre dos lecturas; eso queda para después.
 
 ## Cuándo revisar esta decisión
 

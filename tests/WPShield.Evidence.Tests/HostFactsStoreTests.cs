@@ -297,6 +297,21 @@ public sealed class HostFactsStoreTests : IDisposable
     }
 
     [Fact]
+    public void ALongPostureHistoryKeepsItsNewestReadingsInOrder()
+    {
+        using var store = EvidenceStore.OpenForWriting(DbPath);
+        var writer = new HostFactsWriter(store);
+        for (var i = 0; i < 520; i++)
+            writer.Write(HostFactReading.Of(HostFacts.Posture, null, Now.AddHours(-6 * i), new HostPosture("collector", true, [], 600, i, true, 0, 0)));
+
+        var history = new HostFactsQueries(store).PostureHistory(Now.AddDays(-400), Now.AddSeconds(1));
+
+        Assert.Equal(500, history.Count);
+        Assert.Equal((499, 0), (history[0].PoolsAdministrator, history[^1].PoolsAdministrator));
+        Assert.Equal(Now, history[^1].TakenAt);
+    }
+
+    [Fact]
     public void TheHostDetailsSettingExistsAndIsOffByDefault()
     {
         var definition = SettingCatalog.All["mcp.host_details"];

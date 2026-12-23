@@ -51,8 +51,8 @@ internal static class HostIisFacts
     /// <summary>The posture snapshot of one audit run: finding IDs, severities and counts - never the items' names.</summary>
     public static HostFactReading Posture(AuditReport report, AuditFacts facts, string source, DateTimeOffset at)
     {
-        var findings = report.Findings.Select(f => new HostPostureFinding(f.Id, f.Severity.ToString().ToLowerInvariant(),
-            HostFacts.Clean(AuditText.Printable(f.Title)), f.Items?.Count ?? 0)).Take(100).ToArray();
+        var findings = PostureFindings.Nameless(report.Findings.Select(f =>
+            new HostPostureFinding(f.Id, f.Severity.ToString().ToLowerInvariant(), f.Items?.Count ?? 0)));
         int? CountOf(string id, string key)
         {
             var finding = report.Findings.FirstOrDefault(f => f.Id == id);

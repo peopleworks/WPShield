@@ -129,6 +129,14 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Fixed
 
+- **The IIS posture tile is no longer green over a critical finding** (ADR 0013, amendment 4). Its color followed only the share
+  of pools without administrator rights. The worst finding of a current, complete reading now decides, the tile says it in words,
+  and green needs every check to have run and found nothing to fix. `wpshield host posture` and the MCP tool `iis_posture`, and so
+  the analyst, give the same verdict.
+- **The posture never names a site.** One audit check, `AUDIT-006`, has the site's name in its ID and title, and both reached the
+  stored summary and the MCP answer even with `mcp.host_details` off. Only the check, its severity and a count are stored now,
+  and rows stored earlier are cleaned when they are read.
+- **The posture history keeps its newest readings.** It returned the oldest 500, about 125 days of them, and then stopped moving.
 - **A visitor could skip WPShield by sending a header** (ADR 0001, amendment 1). The IIS rule let past what carried
   `X-WPShield-Request-ID`, and IIS reads it before the gateway can strip it. The rule now looks at the connection, the
   gateway refuses such a request with a 508, and `PRE-021` names a rule of the old kind: run `wpshield enable --site "<name>"`

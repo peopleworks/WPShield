@@ -341,7 +341,7 @@ internal static class HostCommand
                 Sites(output, reading.Value<HostSites>());
                 break;
             case "posture":
-                Posture(output, reading.Value<HostPosture>(), queries?.PostureHistory(at.AddDays(-400), at.AddSeconds(1)));
+                Posture(output, reading, at, queries?.PostureHistory(at.AddDays(-400), at.AddSeconds(1)));
                 break;
             case "ports":
                 Ports(output, reading.Value<HostPorts>(), all);
@@ -401,7 +401,7 @@ internal static class HostCommand
                 return $"{s.Sites.Count} sites, {s.Sites.Count(x => x.State.Equals("Started", StringComparison.OrdinalIgnoreCase))} started; " +
                        $"{admin} run in a pool with administrator rights";
             case HostFacts.Posture when snapshot.Value<HostPosture>() is { } p:
-                return $"pools as an administrator: {Count(p.PoolsAdministrator)} of {Count(p.PoolsTotal)}; PHP at server level: " +
+                return $"{PostureVerdict.Of(snapshot, now).State}; pools as an administrator: {Count(p.PoolsAdministrator)} of {Count(p.PoolsTotal)}; PHP at server level: " +
                        $"{(p.PhpServerLevel is null ? "unknown" : p.PhpServerLevel.Value ? "yes" : "no")}; writable site folders: {Count(p.WritableSiteFolders)}; " +
                        $"critical {p.Findings.Count(f => f.Severity == "critical")}, warnings {p.Findings.Count(f => f.Severity == "warn")} ({p.Source})";
             case HostFacts.Ports when snapshot.Value<HostPorts>() is { } ports:
@@ -537,12 +537,14 @@ internal static class HostCommand
             output.WriteLine($"  {site.Id,-6} {Text(site.State),-9} {Flag(site.IdentityIsAdministrator),-6} {Text(site.IdentityType),-24} {Text(site.Pool),-24} {Text(site.Name)}");
     }
 
-    private static void Posture(TextWriter output, HostPosture? posture, IReadOnlyList<PosturePoint>? history)
+    private static void Posture(TextWriter output, HostFactReading reading, DateTimeOffset at, IReadOnlyList<PosturePoint>? history)
     {
-        if (posture is null) return;
+        if (reading.Value<HostPosture>() is not { } posture) return;
+        var verdict = PostureVerdict.Of(reading, at);
+        output.WriteLine($"  Verdict: {verdict.State}{(verdict.Reason is { } reason ? $" ({reason}); the findings below are what that reading saw" : "")}");
         output.WriteLine($"  Pools as an administrator: {Count(posture.PoolsAdministrator)} of {Count(posture.PoolsTotal)}   (source: {posture.Source})");
-        foreach (var finding in posture.Findings)
-            output.WriteLine($"  {finding.Severity.ToUpperInvariant(),-9} {finding.Id,-9} {Text(finding.Title)}{(finding.Items > 0 ? $"  [{finding.Items} items]" : "")}");
+        foreach (var finding in verdict.Findings)
+            output.WriteLine($"  {finding.Severity.ToUpperInvariant(),-9} {finding.Id,-9} {PostureFindings.Text(finding, posture, spanish: false)}");
         if (history is { Count: > 1 })
         {
             output.WriteLine();

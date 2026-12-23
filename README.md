@@ -15,7 +15,7 @@ The desktop opens on the **Command center**, with collector coverage, logon and 
 health, posture and firewall exposure on one screen. The captures below use a synthetic evidence
 store. [Desktop guide](docs/en/operator-reference.md#desktop-command-center) · [Regenerate the captures](docs/en/operator-reference.md#regenerate-desktop-screenshots)
 
-![The command center highlights an IIS PHP observation and an open SMB port while showing the collector, health and posture readings beside them.](docs/assets/screenshots/command-center-en.png)
+![The command center highlights an IIS PHP observation, a critical IIS posture finding and an open SMB port while showing the collector and health readings beside them.](docs/assets/screenshots/command-center-en.png)
 
 ## Attacks on the host
 

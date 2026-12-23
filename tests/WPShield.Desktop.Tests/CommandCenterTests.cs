@@ -117,6 +117,49 @@ public sealed class CommandCenterTests
             Assert.Equal(0.4, progress.Value, 3);
         });
 
+    private static readonly (string Id, string Severity)[] NoFindings =
+        [.. Enumerable.Range(1, 7).Select(n => ($"AUDIT-00{n}", "pass"))];
+
+    /// <summary>A complete reading with every check, in which the ones named found something.</summary>
+    private static HostPosture Checked(int administrators, int writable, params HostPostureFinding[] found) => new("collector", true,
+        [.. NoFindings.Select(c => found.FirstOrDefault(f => f.Id == c.Id) ?? new(c.Id, c.Severity, 0))], 12, administrators, false, writable, 0);
+
+    /// <summary>The card used to be green here: the color followed the share of pools alone.</summary>
+    [Theory]
+    [InlineData(false, "Critical · Site folders any account can write to: 2 · ", "2 · 1 not read")]
+    [InlineData(true, "Crítico · Carpetas de sitios que cualquier cuenta puede modificar: 2 · ", "2 · 1 sin leer")]
+    public Task ACriticalFindingIsShownAlthoughNoPoolIsAnAdministrator(bool spanish, string headline, string folders) =>
+        Verify(store => new HostFactsWriter(store).Write(HostFactReading.Of(HostFacts.Posture, null, Now.AddMinutes(-5),
+            Checked(0, 2, new HostPostureFinding("AUDIT-005", "critical", 3)))), (view, _) =>
+        {
+            var tile = Tile(view, CommandSection.Posture);
+            Assert.Equal(CommandTone.Red, tile.Tone);
+            Assert.StartsWith(headline, tile.Status, StringComparison.Ordinal);
+            Assert.Equal(1, tile.Progress);
+            var metric = Metric(tile, spanish ? "Carpetas de sitio escribibles" : "Writable site folders");
+            Assert.Equal((folders, CommandTone.Red), (metric.Value, metric.Tone));
+        }, spanish);
+
+    [Fact]
+    public Task AnOldCriticalFindingIsGreyAndSaidToBeFromThen() =>
+        Verify(store => new HostFactsWriter(store).Write(HostFactReading.Of(HostFacts.Posture, null, Now.AddHours(-19),
+            Checked(0, 2, new HostPostureFinding("AUDIT-005", "critical", 2)))), (view, _) =>
+        {
+            var tile = Tile(view, CommandSection.Posture);
+            Assert.Equal(CommandTone.Grey, tile.Tone);
+            Assert.StartsWith("Back then: Site folders any account can write to: 2 · STALE · 19 h", tile.Status, StringComparison.Ordinal);
+            Assert.DoesNotContain(tile.Details!, m => m.Tone == CommandTone.Red);
+        });
+
+    [Fact]
+    public Task PostureIsGreenOnlyWhenEveryCheckRanAndFoundNothing() =>
+        Verify(store => new HostFactsWriter(store).Write(HostFactReading.Of(HostFacts.Posture, null, Now.AddMinutes(-5), Checked(0, 0))), (view, _) =>
+        {
+            var tile = Tile(view, CommandSection.Posture);
+            Assert.Equal(CommandTone.Green, tile.Tone);
+            Assert.StartsWith("Nothing to fix · ", tile.Status, StringComparison.Ordinal);
+        });
+
     [Fact]
     public Task ExposureRedRequiresAnOpenSensitivePortAndCleansNamesForDisplayAndTooltip() =>
         Verify(store => new HostFactsWriter(store).Write(HostFactReading.Of(HostFacts.Ports, null, Now,

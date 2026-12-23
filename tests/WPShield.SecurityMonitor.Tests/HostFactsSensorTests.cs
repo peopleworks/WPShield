@@ -300,7 +300,7 @@ internal sealed class FakeHostFactSource : IHostFactSource
     {
         Count(HostFacts.Posture);
         return HostFactReading.Of(HostFacts.Posture, null, TakenAt,
-            new HostPosture("collector", true, [new HostPostureFinding("AUDIT-002", "critical", "2 application pool(s) run with administrator rights", 2)],
+            new HostPosture("collector", true, [new HostPostureFinding("AUDIT-002", "critical", 2)],
                 3, 2, true, 1, 0));
     }
 
