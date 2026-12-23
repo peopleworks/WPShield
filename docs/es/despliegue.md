@@ -392,6 +392,12 @@ La segunda condición toma el esquema que usó el visitante y debe quedar la úl
   detrás responden un error: elija un momento tranquilo, o ejecute antes `wpshield disable` en cada uno.
 - **Una barra codificada llega como barra.** IIS decodifica la ruta antes de reenviarla, así que `/a%2Fb` llega al sitio como
   `/a/b`.
+- **Una carpeta pedida sin su barra sigue en https.** IIS responde a `/wp-admin` con una redirección a `/wp-admin/` que escribe
+  con el esquema de la conexión por la que se la pidieron, y detrás de WPShield esa es la privada, `http://`. El gateway le
+  devuelve el https del visitante a esa redirección, la misma dirección con la barra añadida, y a ninguna otra: una redirección
+  que escribe el sitio sale como la escribió, también a `http://`. Una regla de reescritura o un programa que construye sus
+  propias direcciones con `{HTTPS}`, `{CACHE_URL}` o la conexión ve `http` detrás de WPShield, y tiene que tomar el esquema de
+  `X-Forwarded-Proto`, como hace `wp-config.php`.
 - **Cada petición aparece dos veces en el registro de IIS del sitio,** la segunda desde 127.0.0.1. Esa dirección nunca entra
   en la lista de bloqueo web, pero los conteos de `wpshield web` de ese sitio incluyen ambas.
 

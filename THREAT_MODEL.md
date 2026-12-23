@@ -326,6 +326,13 @@ the rightmost address wins without skipping trusted entries, and the scheme reso
 The client is resolved once and reused for forwarding, logs and rate limits. Multi-hop trust chains
 are unsupported; the operator must configure only the intended single proxy hop.
 
+**The way back.** The gateway changes one header of one kind of answer. IIS writes the redirect that
+adds a folder's slash with the scheme of the connection it was asked on, the private plain HTTP one,
+so it would send an https visitor to `http://`. The gateway puts the resolved scheme back on that
+redirect alone, recognized by its shape — the request's own host and path with the slash added — and
+leaves every redirect the site writes as it was written (ADR 0001, amendment 3). Because the scheme
+is the resolved one, a peer that is not trusted cannot make it rewrite anything.
+
 ### T9 — Unbounded or oversized request bodies
 
 **The attack.** Exhaust memory or inspection time with a very large body, or with a chunked body of

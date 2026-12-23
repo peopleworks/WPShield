@@ -375,6 +375,12 @@ The second condition takes the scheme the visitor used and must stay last, becau
 - **Adding a site restarts WPShield, and an upgrade stops it for the copy.** The sites already behind it answer an error
   meanwhile, so choose a quiet moment, or `wpshield disable` each one first.
 - **An encoded slash arrives as a slash.** IIS decodes the path before proxying it, so `/a%2Fb` reaches the site as `/a/b`.
+- **A folder asked for without its slash keeps https.** IIS answers `/wp-admin` with a redirect to `/wp-admin/` that it writes
+  with the scheme of the connection it was asked on, which behind WPShield is the private `http://`. The gateway gives the
+  visitor's https back to that redirect, the same address with the slash added, and to no other: a redirect the site writes
+  leaves as it was written, to `http://` included. A rewrite rule or a program that builds its own addresses from `{HTTPS}`,
+  `{CACHE_URL}` or the connection sees `http` behind WPShield, and has to take the scheme from `X-Forwarded-Proto`, as
+  `wp-config.php` does.
 - **Each request appears twice in the site's IIS log,** the second time from 127.0.0.1. That address never enters the web
   block list, but the counts of `wpshield web` for that site include both.
 
