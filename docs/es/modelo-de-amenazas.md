@@ -349,6 +349,14 @@ sobrescritura de ruta se eliminan para todos los pares. El cliente se resuelve u
 reutiliza en reenvío, registros y límites de tasa. Las cadenas de varios proxies no están soportadas;
 el operador debe configurar únicamente el salto de proxy previsto.
 
+**El camino de vuelta.** El gateway cambia una cabecera de un tipo de respuesta. IIS escribe la
+redirección que añade la barra a una carpeta con el esquema de la conexión por la que se la pidieron,
+la privada en HTTP plano, así que mandaría a `http://` a un visitante de https. El gateway le devuelve
+el esquema resuelto a esa redirección y a ninguna otra, reconocida por su forma —el propio host y la
+propia ruta de la petición con la barra añadida—, y deja cada redirección que escribe el sitio como la
+escribió (ADR 0001, enmienda 3). Como el esquema es el resuelto, un par que no es de confianza no puede
+hacer que reescriba nada.
+
 ### T9 — Cuerpos de solicitud sin límite o de tamaño excesivo
 
 **El ataque.** Agotar memoria o tiempo de inspección con un cuerpo muy grande, o con un cuerpo por

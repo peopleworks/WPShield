@@ -230,6 +230,13 @@ foreach ($try in 1..20) { if (Get-NetIPAddress -IPAddress $second -AddressState 
 New-Item -ItemType Directory -Force "$root\wp-admin" | Out-Null; Set-Content "$root\wp-admin\index.aspx" ((Get-Content "$root\index.aspx" -Raw) -replace '"url="', '"panel=open\nurl="')
 $asSecond = '--resolve', "lab.example:443:$second"
 $panel = 'https://lab.example/wp-admin/'
+# IIS adds the slash to a folder with a redirect written with the scheme of the connection it was asked on, which behind
+# WPShield is the private http one. The gateway gives it the visitor's https back, and nothing else.
+$folder = Ask 'https://lab.example/wp-admin'
+Check 'a folder asked for without its slash stays on https' ($folder.Status -eq '301' -and $folder.Stamped -and $folder.Location -eq 'https://lab.example/wp-admin/') (Show $folder)
+$folder = Ask 'http://lab.example/wp-admin'
+Check 'and over http it is left as IIS wrote it' ($folder.Status -eq '301' -and $folder.Stamped -and $folder.Location -eq 'http://lab.example/wp-admin/') (Show $folder)
+Write-Host "fact: with a query the folder gives $(Show (Ask 'https://lab.example/wp-admin?a=b'))"
 function Restrict([string]$Unlisted, [string[]]$Listed, [string]$As) {
     & $appcmd clear config 'lab/wp-admin' -section:system.webServer/security/ipSecurity /commit:apphost | Out-Null
     $more = @($Listed | ForEach-Object { "/+[ipAddress='$_',allowed='$As']" })

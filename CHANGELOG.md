@@ -129,6 +129,10 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Fixed
 
+- **A folder asked for without its slash stays on https behind WPShield** (ADR 0001, amendment 3). IIS answers `/wp-admin` with
+  a redirect to `/wp-admin/` written with the scheme of the connection it was asked on, which behind WPShield is the private
+  http one: a visitor who came over https was sent to `http://`, where a site with no http binding answers 404. The gateway
+  gives that redirect the visitor's https back, and only that one; every redirect the site writes leaves as it was written.
 - **The IIS posture tile is no longer green over a critical finding** (ADR 0013, amendment 4). Its color followed only the share
   of pools without administrator rights. The worst finding of a current, complete reading now decides, the tile says it in words,
   and green needs every check to have run and left no warning. A reading by the service's account, which cannot look at everything,

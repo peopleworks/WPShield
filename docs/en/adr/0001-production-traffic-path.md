@@ -228,3 +228,26 @@ folder is the operator's decision. A folder closed to everybody is left alone. T
 
 **Known limit.** The check reads the site, `wp-admin` and every folder IIS or the site's `web.config` has settings for. A
 `web.config` in a deeper folder is not looked for, and neither is what an application decides by address in its own code.
+
+## Amendment 3: IIS writes the folder redirect with the private scheme
+
+**A folder asked for without its slash sent https visitors to http.** IIS answers `/wp-admin` with a 301 to `/wp-admin/`, and
+writes it as an absolute address with the scheme of the connection it was asked on and the `Host` it received. Behind WPShield
+that connection is the private loopback one, so the address came out with `http://` and the visitor's own name. Measured on
+Windows Server 2022 with IIS 10, on a site whose only public binding is https: that address answered 404.
+
+- **The gateway gives that redirect the visitor's https back**, and changes nothing else in it. It takes a redirect for IIS's
+  when it can be nothing else: a redirect status, one `Location` over `http://` that names the request's own `Host` and the
+  request's own path with a slash added, on a request the visitor made over https.
+- **The scheme is the resolved one.** Only a trusted proxy can say that the visitor came over https, so a peer that is not one
+  cannot make the gateway rewrite anything.
+- **Every other redirect leaves as the site wrote it**, one to `http://` included. That can be the site's decision, which is why
+  amendment 1 turned ARR's rewriting off; a gateway that sent every redirect to `http://` back to https would repeat that
+  mistake in the other direction.
+
+`.github/scripts/gateway-in-path.ps1` asks a real IIS for a folder without its slash, over https and over http, on every pull
+request.
+
+**Known limit.** A rewrite rule or a program that builds its own addresses from `{HTTPS}`, `{CACHE_URL}` or the connection sees
+`http` on the private binding. The gateway does not guess which of those redirects meant it: they have to take the scheme from
+`X-Forwarded-Proto`, as `wp-config.php` does.

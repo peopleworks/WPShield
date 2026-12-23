@@ -28,6 +28,12 @@ namespace WPShield.Gateway;
 /// including a trusted one — <c>X-Original-URL</c> and <c>X-Rewrite-URL</c> are authentication-bypass
 /// vectors regardless of which hop presents them.
 /// </para>
+/// <para>
+/// On the way back it changes one header of one answer: the redirect IIS adds a folder's slash with,
+/// which it writes with the scheme of the private connection, gets the visitor's https back. Which
+/// answer that is, <see cref="CourtesyRedirect"/> decides; every other response leaves as the site
+/// wrote it.
+/// </para>
 /// </remarks>
 public sealed class WPShieldTransformer : HttpTransformer
 {
@@ -77,14 +83,7 @@ public sealed class WPShieldTransformer : HttpTransformer
 
         RemoveUntrustedHeaders(proxyRequest);
 
-        // The fallback is not defensive noise. It covers a pipeline where the resolving middleware
-        // never ran - a transformer exercised directly by a test, or a future reordering - and it
-        // falls back to the connection itself, which is the answer that trusts nothing.
-        var client = httpContext.Features.Get<ResolvedClient>()
-            ?? new ResolvedClient(
-                httpContext.Connection.RemoteIpAddress,
-                httpContext.Request.Scheme,
-                ViaTrustedProxy: false);
+        var client = ResolveClient(httpContext);
 
         var remoteIp = client.Address?.ToString();
         if (!string.IsNullOrWhiteSpace(remoteIp))
@@ -96,6 +95,54 @@ public sealed class WPShieldTransformer : HttpTransformer
         proxyRequest.Headers.TryAddWithoutValidation("X-Forwarded-Host", httpContext.Request.Host.Value);
         proxyRequest.Headers.TryAddWithoutValidation(RequestIdHeaderName, httpContext.TraceIdentifier);
     }
+
+    /// <summary>
+    /// Copies the site's answer, and gives IIS's folder redirect the visitor's https back.
+    /// </summary>
+    /// <remarks>
+    /// The scheme comes from the same <see cref="ResolvedClient"/> the request was forwarded with, so
+    /// the redirect a visitor gets cannot disagree with the <c>X-Forwarded-Proto</c> the site was told.
+    /// A response that carries no single <c>Location</c> is not looked at.
+    /// </remarks>
+    public override async ValueTask<bool> TransformResponseAsync(
+        HttpContext httpContext,
+        HttpResponseMessage? proxyResponse,
+        CancellationToken cancellationToken)
+    {
+        var copyBody = await base.TransformResponseAsync(httpContext, proxyResponse, cancellationToken);
+
+        var location = httpContext.Response.Headers.Location;
+        if (proxyResponse is not null && location.Count == 1)
+        {
+            var restored = CourtesyRedirect.WithVisitorScheme(
+                httpContext.Response.StatusCode,
+                location[0],
+                httpContext.Request.Host.Value,
+                httpContext.Request.Path.Value,
+                ResolveClient(httpContext).Scheme);
+            if (restored is not null)
+            {
+                httpContext.Response.Headers.Location = restored;
+            }
+        }
+
+        return copyBody;
+    }
+
+    /// <summary>
+    /// The client this request was resolved to, read the same way on the way in and on the way back.
+    /// </summary>
+    /// <remarks>
+    /// The fallback is not defensive noise. It covers a pipeline where the resolving middleware never
+    /// ran - a transformer exercised directly by a test, or a future reordering - and it falls back to
+    /// the connection itself, which is the answer that trusts nothing.
+    /// </remarks>
+    private static ResolvedClient ResolveClient(HttpContext httpContext) =>
+        httpContext.Features.Get<ResolvedClient>()
+        ?? new ResolvedClient(
+            httpContext.Connection.RemoteIpAddress,
+            httpContext.Request.Scheme,
+            ViaTrustedProxy: false);
 
     /// <summary>
     /// Strips untrusted headers before WPShield adds its own, so the sweep cannot remove the trusted

@@ -294,6 +294,81 @@ public sealed class SyntheticGatewayIntegrationTests
     }
 
     // =================================================================================================
+    // The folder redirect, which IIS writes with the scheme of the private connection
+    // =================================================================================================
+
+    /// <summary>
+    /// IIS adds the slash to a folder with a redirect written with the scheme of the connection it was
+    /// asked on, and behind WPShield that is the private, plain HTTP one. A visitor who came over https
+    /// is sent on over https, with the rest of the address as IIS wrote it.
+    /// </summary>
+    [Theory]
+    [InlineData("/folder", "https://site-one.test/folder/")]
+    [InlineData("/folder/inner?a=b", "https://site-one.test/folder/inner/?a=b")]
+    public async Task TheFolderRedirect_KeepsTheVisitorsHttps(string path, string expected)
+    {
+        await using var harness = await SyntheticGatewayHarness.StartAsync(
+            trustedProxies: ["127.0.0.1", "::1"]);
+        using var request = harness.CreateRequest("site-one.test", HttpMethod.Get, path);
+        request.Headers.TryAddWithoutValidation("X-Forwarded-Proto", "https");
+
+        using var response = await harness.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.MovedPermanently, response.StatusCode);
+        Assert.Equal(expected, LocationOf(response));
+        Assert.Single(harness.SiteOne.Requests);
+    }
+
+    /// <summary>
+    /// Only a visitor a trusted proxy said came over https has https to keep. Over http, or from a peer
+    /// that is not trusted, the redirect leaves as IIS wrote it.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "http")]
+    [InlineData(false, "https")]
+    public async Task TheFolderRedirect_WithoutAnHttpsVisitor_LeavesAsIisWroteIt(bool trusted, string forwardedProto)
+    {
+        await using var harness = await SyntheticGatewayHarness.StartAsync(
+            trustedProxies: trusted ? new[] { "127.0.0.1", "::1" } : null);
+        using var request = harness.CreateRequest("site-one.test", HttpMethod.Get, "/folder");
+        request.Headers.TryAddWithoutValidation("X-Forwarded-Proto", forwardedProto);
+
+        using var response = await harness.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.MovedPermanently, response.StatusCode);
+        Assert.Equal("http://site-one.test/folder/", LocationOf(response));
+    }
+
+    /// <summary>
+    /// A redirect the site wrote leaves as the site wrote it, to http included. Sending a visitor from
+    /// https to http can be the site's decision, and a gateway that reversed it would send visitors
+    /// somewhere the site did not.
+    /// </summary>
+    [Theory]
+    [InlineData("http://site-one.test/elsewhere/")]
+    [InlineData("http://site-one.test/page")]
+    [InlineData("http://site-two.test/page/")]
+    [InlineData("http://site-one.test.example/page/")]
+    [InlineData("https://site-one.test/page/")]
+    [InlineData("/page/")]
+    public async Task ARedirectTheSiteWrote_LeavesAsItWasWritten(string target)
+    {
+        await using var harness = await SyntheticGatewayHarness.StartAsync(
+            trustedProxies: ["127.0.0.1", "::1"]);
+        using var request = harness.CreateRequest("site-one.test", HttpMethod.Get, "/page");
+        request.Headers.TryAddWithoutValidation("X-Forwarded-Proto", "https");
+        request.Headers.TryAddWithoutValidation(SyntheticBackend.RedirectHeaderName, target);
+
+        using var response = await harness.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Found, response.StatusCode);
+        Assert.Equal(target, LocationOf(response));
+    }
+
+    private static string? LocationOf(HttpResponseMessage response) =>
+        response.Headers.NonValidated.TryGetValues("Location", out var values) ? values.ToString() : null;
+
+    // =================================================================================================
     // Request-path inspection, on real traffic
     // =================================================================================================
 
@@ -545,7 +620,12 @@ public sealed class SyntheticGatewayIntegrationTests
                 gateway = GatewayApplication.Build(builder);
                 await gateway.StartAsync();
                 var address = GetBoundAddress(gateway);
-                var client = new HttpClient { BaseAddress = address };
+
+                // A test sees the gateway's answer, never the page a redirect leads to.
+                var client = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false })
+                {
+                    BaseAddress = address
+                };
                 return new SyntheticGatewayHarness(gateway, client, siteOne, siteTwo);
             }
             catch
@@ -588,6 +668,9 @@ public sealed class SyntheticGatewayIntegrationTests
 
     private sealed class SyntheticBackend : IAsyncDisposable
     {
+        /// <summary>A request header that makes the backend answer with a redirect to its value.</summary>
+        internal const string RedirectHeaderName = "X-Synthetic-Redirect";
+
         private readonly WebApplication _application;
         private readonly ConcurrentQueue<SyntheticRequest> _requests = new();
 
@@ -631,6 +714,25 @@ public sealed class SyntheticGatewayIntegrationTests
                         header => header.Value.ToString(),
                         StringComparer.OrdinalIgnoreCase));
                 backend!._requests.Enqueue(request);
+
+                // A redirect the site writes itself, to wherever the test says.
+                if (context.Request.Headers.TryGetValue(RedirectHeaderName, out var target))
+                {
+                    context.Response.StatusCode = StatusCodes.Status302Found;
+                    context.Response.Headers.Location = target.ToString();
+                    return;
+                }
+
+                // A folder without its slash, answered as IIS answers it: an absolute address with the
+                // scheme of the connection it was asked on, which behind the gateway is plain HTTP.
+                if (context.Request.Path.StartsWithSegments("/folder")
+                    && !context.Request.Path.Value!.EndsWith('/'))
+                {
+                    context.Response.StatusCode = StatusCodes.Status301MovedPermanently;
+                    context.Response.Headers.Location =
+                        $"{context.Request.Scheme}://{context.Request.Host}{context.Request.Path}/{context.Request.QueryString}";
+                    return;
+                }
 
                 if (context.Request.Path == "/slow")
                 {

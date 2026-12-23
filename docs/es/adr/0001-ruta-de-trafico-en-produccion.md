@@ -241,3 +241,26 @@ carpeta lo decide el operador. Una carpeta cerrada a todos se deja como está. L
 
 **Límite conocido.** La comprobación lee el sitio, `wp-admin` y toda carpeta para la que IIS o el `web.config` del sitio tengan
 ajustes. No busca un `web.config` en una carpeta más profunda, ni lo que una aplicación decida por dirección en su propio código.
+
+## Enmienda 3: IIS escribe la redirección de carpeta con el esquema privado
+
+**Una carpeta pedida sin su barra mandaba a http a los visitantes de https.** IIS responde a `/wp-admin` con un 301 a
+`/wp-admin/`, y lo escribe como una dirección absoluta con el esquema de la conexión por la que se lo pidieron y el `Host` que
+recibió. Detrás de WPShield esa conexión es la privada de loopback, así que la dirección salía con `http://` y el nombre del
+propio visitante. Medido en Windows Server 2022 con IIS 10, en un sitio cuyo único enlace público es https: esa dirección
+respondía 404.
+
+- **El gateway le devuelve el https del visitante a esa redirección**, y no cambia nada más en ella. Toma una redirección por la
+  de IIS cuando no puede ser otra cosa: un estado de redirección, un solo `Location` con `http://` que nombra el propio `Host`
+  de la petición y su propia ruta con una barra añadida, en una petición que el visitante hizo por https.
+- **El esquema es el resuelto.** Solo un proxy de confianza puede decir que el visitante llegó por https, así que un par que no
+  lo es no puede hacer que el gateway reescriba nada.
+- **Cualquier otra redirección sale como la escribió el sitio**, también una a `http://`. Puede ser decisión del sitio, y por
+  eso la enmienda 1 apagó la reescritura de ARR; un gateway que devolviera a https toda redirección a `http://` repetiría ese
+  error en el otro sentido.
+
+`.github/scripts/gateway-in-path.ps1` pide a un IIS real una carpeta sin su barra, por https y por http, en cada pull request.
+
+**Límite conocido.** Una regla de reescritura o un programa que construye sus propias direcciones con `{HTTPS}`, `{CACHE_URL}`
+o la conexión ve `http` en el enlace privado. El gateway no adivina cuál de esas redirecciones lo quería así: tienen que tomar
+el esquema de `X-Forwarded-Proto`, como hace `wp-config.php`.

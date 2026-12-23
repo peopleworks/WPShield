@@ -107,6 +107,12 @@ Before modifying code:
   resolves to exactly `http` or `https` or to nothing at all; echoing the client's text back into the
   header WordPress reads would forward attacker-controlled bytes into `$_SERVER` even after the
   comparison succeeded.
+- **On the way back the gateway changes one header of one answer** (ADR 0001, amendment 3). IIS writes
+  the redirect that adds a folder's slash with the private connection's scheme; `CourtesyRedirect`
+  gives it the resolved https back, and only when it is a 3xx whose single `Location` is `http://`, the
+  request's own `Host` and the request's own path with the slash added. Never widen it to every
+  redirect to `http://`: one the site writes may be deliberate, which is why ARR's rewriting is off,
+  and `gateway-in-path.ps1` checks that it leaves as written.
 - **The rewrite rule decides who is already inspected by the connection, never by a header** (ADR 0001, amendment 1). IIS
   evaluates it before the gateway sees the request, so whatever header it trusts, any visitor can send. The gateway refuses
   a request that arrives with its own header with a 508, in every mode: a fuse, not the guard. `wpshield enable` rehearses on
