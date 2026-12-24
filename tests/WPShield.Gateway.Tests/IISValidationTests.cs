@@ -12,6 +12,76 @@ using Microsoft.Web.Administration;
 namespace WPShield.Gateway.Tests;
 
 /// <summary>
+/// The two loopback sites the M1.3 tests need, and why a test that needs them is skipped where they are not.
+/// </summary>
+/// <remarks>
+/// A skipped test says so in the result. These used to return early instead, and were counted as passed on every run of
+/// CI without having asked IIS anything.
+/// </remarks>
+internal static class IisLaboratory
+{
+    internal const int SiteOnePort = 8081;
+    internal const int SiteTwoPort = 8082;
+
+    /// <summary>Set to <c>1</c> where the laboratory was prepared: from then on a missing site is a failure, never a skip.</summary>
+    internal const string Variable = "WPSHIELD_IIS_LABORATORY";
+
+    private static readonly Lazy<bool> SitesAnswer = new(() => Listens(SiteOnePort) && Listens(SiteTwoPort));
+    private static readonly Lazy<bool> AdministrationAnswers = new(ReadsSites);
+
+    private static bool Prepared => Environment.GetEnvironmentVariable(Variable) == "1";
+
+    internal static string? WhyNotSites => Prepared || SitesAnswer.Value
+        ? null
+        : $"Needs an IIS site on 127.0.0.1:{SiteOnePort} and another on 127.0.0.1:{SiteTwoPort}: docs/en/m1-iis-validation.md.";
+
+    internal static string? WhyNotAdministration => Prepared || AdministrationAnswers.Value
+        ? null
+        : "Needs an IIS whose configuration this account can read, with at least one site.";
+
+    private static bool Listens(int port)
+    {
+        try
+        {
+            using var client = new TcpClient();
+            return client.ConnectAsync(IPAddress.Loopback, port).Wait(TimeSpan.FromSeconds(1)) && client.Connected;
+        }
+        catch (Exception exception) when (exception is AggregateException or SocketException)
+        {
+            return false;
+        }
+    }
+
+    private static bool ReadsSites()
+    {
+        try
+        {
+            using var serverManager = new ServerManager();
+            return serverManager.Sites.Count > 0;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return false;
+        }
+    }
+}
+
+internal sealed class IisLaboratoryFactAttribute : FactAttribute
+{
+    public IisLaboratoryFactAttribute() => Skip = IisLaboratory.WhyNotSites;
+}
+
+internal sealed class IisLaboratoryTheoryAttribute : TheoryAttribute
+{
+    public IisLaboratoryTheoryAttribute() => Skip = IisLaboratory.WhyNotSites;
+}
+
+internal sealed class IisAdministrationFactAttribute : FactAttribute
+{
+    public IisAdministrationFactAttribute() => Skip = IisLaboratory.WhyNotAdministration;
+}
+
+/// <summary>
 /// M1.3 — validation against a real IIS installation on loopback.
 /// </summary>
 /// <remarks>
@@ -21,99 +91,30 @@ namespace WPShield.Gateway.Tests;
 /// and that the public bindings on 80 and 443 are untouched.
 /// </para>
 /// <para>
-/// <b>They skip when IIS is not available.</b> There is no IIS on the Linux CI leg, and there may
-/// be no IIS on a developer workstation. The detection below checks whether anything is listening
-/// on the laboratory ports; if nothing is, every test here returns without running rather than
-/// failing.
+/// <b>They are skipped, with the reason, where those two sites do not answer.</b> CI prepares two plain sites with
+/// <c>.github/scripts/iis-laboratory.ps1</c> and sets <see cref="IisLaboratory.Variable"/>, so there they always run.
+/// A 502 is a failure: it says the gateway did not reach IIS, which is what these tests exist to find.
 /// </para>
 /// <para>
-/// Before running these against your IIS, configure two WordPress sites on loopback ports 8081
-/// and 8082, and set <c>Gateway:Multipart:Enabled</c> to <c>true</c> in your test configuration.
-/// See <c>docs/en/m1-iis-validation.md</c> for the complete manual checklist this suite automates.
+/// To run them against WordPress, configure two sites on those ports. See <c>docs/en/m1-iis-validation.md</c> for the
+/// complete manual checklist this suite automates.
 /// </para>
 /// </remarks>
 public sealed class IISValidationTests
 {
-    private const int SiteOnePort = 8081;
-    private const int SiteTwoPort = 8082;
+    /// <summary>How the laboratory of CI names the site that answers. A WordPress laboratory sends no such header.</summary>
+    private const string SiteHeader = "X-Laboratory-Site";
 
-    /// <summary>
-    /// Whether anything is listening on either laboratory IIS port.
-    /// </summary>
-    private static bool IisLaboratoryPortsAvailable =>
-        PortIsListening(SiteOnePort) || PortIsListening(SiteTwoPort);
-
-    private static bool PortIsListening(int port)
-    {
-        try
-        {
-            using var client = new TcpClient();
-            var result = client.ConnectAsync(
-                new IPAddress(new byte[] { 127, 0, 0, 1 }), port)
-                .Wait(TimeSpan.FromSeconds(1));
-            return result && client.Connected;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// Whether IIS administration is accessible and reports at least one site.
-    /// </summary>
-    private static bool IisAdministrationAvailable
-    {
-        get
-        {
-            try
-            {
-                using var serverManager = new ServerManager();
-                return serverManager.Sites.Count > 0;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-    }
-
-    /// <summary>
-    /// Returns from the test when no IIS laboratory endpoint is available.
-    /// </summary>
-    private static bool ShouldSkipWhenNoIis()
-    {
-        return !IisLaboratoryPortsAvailable;
-    }
-
-    /// <summary>
-    /// Returns from the test when IIS administration is not accessible.
-    /// </summary>
-    private static bool ShouldSkipWhenNoIisAdministration()
-    {
-        return !IisAdministrationAvailable;
-    }
-
-    [Fact]
+    [IisAdministrationFact]
     public void IisAdministration_ReportsSitesWhenAvailable()
     {
-        if (ShouldSkipWhenNoIisAdministration())
-        {
-            return;
-        }
-
         using var serverManager = new ServerManager();
         Assert.True(serverManager.Sites.Count > 0, "IIS reports no sites.");
     }
 
-    [Fact]
+    [IisLaboratoryFact]
     public async Task UnknownHost_Returns421AgainstRealIIS()
     {
-        if (ShouldSkipWhenNoIis())
-        {
-            return;
-        }
-
         await using var harness = await IisGatewayHarness.StartAsync();
         using var response = await harness.SendAsync("iis-unknown.example", HttpMethod.Get, "/");
 
@@ -122,197 +123,92 @@ public sealed class IISValidationTests
         Assert.Contains("\"error\":\"unknown_host\"", content, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData(SiteOnePort, "wordpress-one.example")]
-    [InlineData(SiteTwoPort, "wordpress-two.example")]
-    public async Task ConfiguredHost_ReachesItsAssignedIISSite(int expectedPort, string host)
+    [IisLaboratoryTheory]
+    [InlineData(IisLaboratory.SiteOnePort, "wordpress-one.example")]
+    [InlineData(IisLaboratory.SiteTwoPort, "wordpress-two.example")]
+    public async Task ConfiguredHost_ReachesItsAssignedIISSite(int port, string host)
     {
-        if (ShouldSkipWhenNoIis())
-        {
-            return;
-        }
+        await using var harness = await IisGatewayHarness.StartAsync();
+        using var direct = await harness.SendDirectAsync(port, host, "/");
+        using var through = await harness.SendAsync(host, HttpMethod.Get, "/");
 
-        if (!PortIsListening(expectedPort))
-        {
-            return;
-        }
+        // What IIS answers by itself is what has to come out of the gateway, whatever the site does with its home page.
+        Assert.Equal(direct.StatusCode, through.StatusCode);
+        var site = SiteName(direct);
+        Assert.Equal(site, SiteName(through));
+        if (site is not null) Assert.Equal(host, site);
+    }
 
+    [IisLaboratoryTheory]
+    [InlineData("wordpress-one.example")]
+    [InlineData("wordpress-two.example")]
+    public async Task HomePage_RoutesToCorrectSite(string host)
+    {
         await using var harness = await IisGatewayHarness.StartAsync();
         using var response = await harness.SendAsync(host, HttpMethod.Get, "/");
 
-        Assert.True(
-            response.StatusCode == HttpStatusCode.OK ||
-            response.StatusCode == (HttpStatusCode)502,
-            $"Unexpected status for {host}: {response.StatusCode}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    [Fact]
-    public async Task HomePage_RoutesToCorrectSite()
+    [IisLaboratoryTheory]
+    [InlineData("wordpress-one.example")]
+    [InlineData("wordpress-two.example")]
+    public async Task LoginAndAdmin_RoutedWithoutCredentials(string host)
     {
-        if (ShouldSkipWhenNoIis())
-        {
-            return;
-        }
-
         await using var harness = await IisGatewayHarness.StartAsync();
 
-        if (PortIsListening(SiteOnePort))
-        {
-            using var response = await harness.SendAsync("wordpress-one.example", HttpMethod.Get, "/");
-            Assert.True(
-                response.StatusCode == HttpStatusCode.OK ||
-                response.StatusCode == (HttpStatusCode)502,
-                $"Site one home page: {response.StatusCode}");
-        }
+        using var login = await harness.SendAsync(host, HttpMethod.Get, "/wp-login.php");
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
 
-        if (PortIsListening(SiteTwoPort))
-        {
-            using var response = await harness.SendAsync("wordpress-two.example", HttpMethod.Get, "/");
-            Assert.True(
-                response.StatusCode == HttpStatusCode.OK ||
-                response.StatusCode == (HttpStatusCode)502,
-                $"Site two home page: {response.StatusCode}");
-        }
+        // WordPress sends a visitor without a session to the login page.
+        using var admin = await harness.SendAsync(host, HttpMethod.Get, "/wp-admin/");
+        Assert.Contains(admin.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Found });
     }
 
-    [Fact]
-    public async Task LoginAndAdmin_RoutedWithoutCredentials()
+    [IisLaboratoryTheory]
+    [InlineData("wordpress-one.example", "/wp-content/themes/example/style.css")]
+    [InlineData("wordpress-two.example", "/wp-content/plugins/elementor/assets/js/frontend.min.js")]
+    public async Task StaticAssets_RoutedCorrectly(string host, string path)
     {
-        if (ShouldSkipWhenNoIis())
-        {
-            return;
-        }
-
         await using var harness = await IisGatewayHarness.StartAsync();
+        using var response = await harness.SendAsync(host, HttpMethod.Get, path);
 
-        foreach (var (port, host) in new[] { (SiteOnePort, "wordpress-one.example"), (SiteTwoPort, "wordpress-two.example") })
-        {
-            if (!PortIsListening(port))
-            {
-                continue;
-            }
-
-            using var login = await harness.SendAsync(host, HttpMethod.Get, "/wp-login.php");
-            Assert.True(
-                login.StatusCode == HttpStatusCode.OK ||
-                login.StatusCode == (HttpStatusCode)502,
-                $"{host} /wp-login.php: {login.StatusCode}");
-
-            using var admin = await harness.SendAsync(host, HttpMethod.Get, "/wp-admin/");
-            Assert.True(
-                admin.StatusCode == HttpStatusCode.OK ||
-                admin.StatusCode == (HttpStatusCode)502,
-                $"{host} /wp-admin/: {admin.StatusCode}");
-        }
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    [Fact]
-    public async Task StaticAssets_RoutedCorrectly()
-    {
-        if (ShouldSkipWhenNoIis())
-        {
-            return;
-        }
-
-        await using var harness = await IisGatewayHarness.StartAsync();
-
-        if (PortIsListening(SiteOnePort))
-        {
-            using var css = await harness.SendAsync(
-                "wordpress-one.example", HttpMethod.Get, "/wp-content/themes/example/style.css");
-            Assert.True(
-                css.StatusCode == HttpStatusCode.OK ||
-                css.StatusCode == HttpStatusCode.NotModified ||
-                css.StatusCode == (HttpStatusCode)502,
-                $"Site one CSS: {css.StatusCode}");
-        }
-
-        if (PortIsListening(SiteTwoPort))
-        {
-            using var js = await harness.SendAsync(
-                "wordpress-two.example", HttpMethod.Get, "/wp-content/plugins/elementor/assets/js/frontend.min.js");
-            Assert.True(
-                js.StatusCode == HttpStatusCode.OK ||
-                js.StatusCode == HttpStatusCode.NotModified ||
-                js.StatusCode == (HttpStatusCode)502,
-                $"Site two JS: {js.StatusCode}");
-        }
-    }
-
-    [Fact]
+    [IisLaboratoryFact]
     public async Task RestApi_RoutedCorrectly()
     {
-        if (ShouldSkipWhenNoIis())
-        {
-            return;
-        }
-
         await using var harness = await IisGatewayHarness.StartAsync();
+        using var response = await harness.SendAsync("wordpress-one.example", HttpMethod.Get, "/wp-json/wp/v2/posts");
 
-        if (PortIsListening(SiteOnePort))
-        {
-            using var rest = await harness.SendAsync(
-                "wordpress-one.example", HttpMethod.Get, "/wp-json/wp/v2/posts");
-            Assert.True(
-                rest.StatusCode == HttpStatusCode.OK ||
-                rest.StatusCode == (HttpStatusCode)502 ||
-                rest.StatusCode == HttpStatusCode.Unauthorized,
-                $"Site one REST: {rest.StatusCode}");
-        }
+        Assert.Contains(response.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Unauthorized });
     }
 
-    [Fact]
+    [IisLaboratoryFact]
     public async Task NotFound_Returns404FromIIS()
     {
-        if (ShouldSkipWhenNoIis())
-        {
-            return;
-        }
-
         await using var harness = await IisGatewayHarness.StartAsync();
+        using var response = await harness.SendAsync("wordpress-one.example", HttpMethod.Get, "/this-path-does-not-exist-12345");
 
-        if (PortIsListening(SiteOnePort))
-        {
-            using var response = await harness.SendAsync(
-                "wordpress-one.example", HttpMethod.Get, "/this-path-does-not-exist-12345");
-            Assert.True(
-                response.StatusCode == HttpStatusCode.NotFound ||
-                response.StatusCode == (HttpStatusCode)502,
-                $"Site one 404: {response.StatusCode}");
-        }
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
-    [Fact]
-    public async Task Head_ReturnsSameStatusWithoutBody()
+    [IisLaboratoryFact]
+    public async Task Head_AnswersAsGetDoes()
     {
-        if (ShouldSkipWhenNoIis())
-        {
-            return;
-        }
-
         await using var harness = await IisGatewayHarness.StartAsync();
+        using var get = await harness.SendAsync("wordpress-one.example", HttpMethod.Get, "/");
+        using var head = await harness.SendAsync("wordpress-one.example", HttpMethod.Head, "/");
 
-        if (PortIsListening(SiteOnePort))
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Head, "/");
-            request.Headers.Host = "wordpress-one.example";
-            using var response = await harness.Client.SendAsync(request);
-            Assert.True(
-                response.StatusCode == HttpStatusCode.OK ||
-                response.StatusCode == (HttpStatusCode)502,
-                $"Site one HEAD: {response.StatusCode}");
-            Assert.True(response.Content.Headers.ContentLength is null or 0);
-        }
+        Assert.Equal(get.StatusCode, head.StatusCode);
+        // The length a HEAD announces is the one the GET has, not zero (RFC 9110, section 9.3.2).
+        Assert.Equal(get.Content.Headers.ContentLength, head.Content.Headers.ContentLength);
     }
 
-    [Fact]
-    public async Task PublicBindings_UnchangedOn80And443()
+    [IisAdministrationFact]
+    public void PublicBindings_UnchangedOn80And443()
     {
-        if (ShouldSkipWhenNoIisAdministration())
-        {
-            return;
-        }
-
         using var serverManager = new ServerManager();
         var bindings80 = serverManager.Sites
             .SelectMany(site => site.Bindings)
@@ -330,9 +226,12 @@ public sealed class IISValidationTests
         }
     }
 
+    private static string? SiteName(HttpResponseMessage response) =>
+        response.Headers.TryGetValues(SiteHeader, out var values) ? Assert.Single(values) : null;
+
     /// <summary>
     /// A gateway harness whose destinations are real IIS loopback ports instead of synthetic
-    /// backends. Used only when IIS is actually listening on 8081/8082.
+    /// backends. Used only where the laboratory of <see cref="IisLaboratory"/> answers.
     /// </summary>
     private sealed class IisGatewayHarness : IAsyncDisposable
     {
@@ -344,8 +243,6 @@ public sealed class IISValidationTests
             _gateway = gateway;
             _client = client;
         }
-
-        public HttpClient Client => _client;
 
         public static async Task<IisGatewayHarness> StartAsync()
         {
@@ -367,13 +264,13 @@ public sealed class IISValidationTests
                     ["Gateway:Multipart:Enabled"] = "true",
                     ["Sites:0:Id"] = "wordpress-one",
                     ["Sites:0:Hosts:0"] = "wordpress-one.example",
-                    ["Sites:0:Destination"] = $"http://127.0.0.1:{SiteOnePort}",
+                    ["Sites:0:Destination"] = $"http://127.0.0.1:{IisLaboratory.SiteOnePort}",
                     ["Sites:0:Mode"] = "Monitor",
                     ["Sites:0:ObserveThreshold"] = "30",
                     ["Sites:0:BlockThreshold"] = "80",
                     ["Sites:1:Id"] = "wordpress-two",
                     ["Sites:1:Hosts:0"] = "wordpress-two.example",
-                    ["Sites:1:Destination"] = $"http://127.0.0.1:{SiteTwoPort}",
+                    ["Sites:1:Destination"] = $"http://127.0.0.1:{IisLaboratory.SiteTwoPort}",
                     ["Sites:1:Mode"] = "Monitor",
                     ["Sites:1:ObserveThreshold"] = "30",
                     ["Sites:1:BlockThreshold"] = "80"
@@ -383,7 +280,8 @@ public sealed class IISValidationTests
                 gateway = GatewayApplication.Build(builder);
                 await gateway.StartAsync();
                 var address = GetBoundAddress(gateway);
-                var client = new HttpClient { BaseAddress = address };
+                // A redirect is an answer to look at, not a trip to a name that only exists in this laboratory.
+                var client = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }) { BaseAddress = address };
 
                 return new IisGatewayHarness(gateway, client);
             }
@@ -397,7 +295,7 @@ public sealed class IISValidationTests
             }
         }
 
-        public HttpRequestMessage CreateRequest(string host, HttpMethod method, string pathAndQuery)
+        private static HttpRequestMessage CreateRequest(string host, HttpMethod method, string pathAndQuery)
         {
             var request = new HttpRequestMessage(method, pathAndQuery);
             request.Headers.Host = host;
@@ -406,7 +304,13 @@ public sealed class IISValidationTests
 
         public Task<HttpResponseMessage> SendAsync(string host, HttpMethod method, string pathAndQuery)
         {
-            return Client.SendAsync(CreateRequest(host, method, pathAndQuery));
+            return _client.SendAsync(CreateRequest(host, method, pathAndQuery));
+        }
+
+        /// <summary>The same request, to IIS itself.</summary>
+        public Task<HttpResponseMessage> SendDirectAsync(int port, string host, string pathAndQuery)
+        {
+            return _client.SendAsync(CreateRequest(host, HttpMethod.Get, $"http://127.0.0.1:{port}{pathAndQuery}"));
         }
 
         public async ValueTask DisposeAsync()

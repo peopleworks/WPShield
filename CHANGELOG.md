@@ -158,6 +158,9 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
   and green needs every check to have run and left no warning. A reading by the service's account, which cannot look at everything,
   no longer hides the last complete one. `wpshield host posture` and the MCP tool `iis_posture`, and so
   the analyst, give the same verdict.
+- **The tests against a real IIS run, and say so when they do not** (M1.3). They ended early where no IIS site answered and were
+  counted as passed, on CI too, where nine of the eleven never asked IIS anything. They are now skipped with the reason. CI makes two
+  loopback sites and runs them there, and a missing site is a failure. A `502` no longer passes, and each request has to reach the site its host name names.
 - **The posture never names a site.** One audit check, `AUDIT-006`, has the site's name in its ID and title, and both reached the
   stored summary and the MCP answer even with `mcp.host_details` off. Only the check, its severity and a count are stored now,
   and rows stored earlier are cleaned when they are read.

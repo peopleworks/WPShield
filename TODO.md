@@ -10,8 +10,9 @@ Build: 0 warnings, 0 errores. Pruebas sin fallos.
 ### 1. Ejecutar pruebas M1.3 contra IIS real (tú tienes IIS)
 
 El usuario mencionó que tiene IIS en su máquina. Las pruebas en
-`tests/WPShield.Gateway.Tests/IISValidationTests.cs` están escritas pero **saltan
-si no detectan IIS escuchando en 127.0.0.1:8081 o :8082**.
+`tests/WPShield.Gateway.Tests/IISValidationTests.cs` ya corren en la integración continua, contra
+dos sitios de IIS con archivos. Falta correrlas contra WordPress: **salen omitidas si no hay un
+sitio en 127.0.0.1:8081 y otro en :8082**.
 
 **Qué hacer:**
 1. Configurar dos sitios WordPress en IIS en loopback puertos 8081 y 8082.
