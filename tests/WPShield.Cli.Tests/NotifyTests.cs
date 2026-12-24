@@ -372,6 +372,49 @@ public sealed class NotifyTests : IDisposable
         Assert.Contains("Latest: 2026-12-09 11:00 UTC", mail.Body, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Whether the mail is leaving is read from what the runs wrote. A server that refuses the password, a task that stopped and
+    /// one nobody created must each say so, because the mailbox shows the same nothing for all three.
+    /// </summary>
+    [Fact]
+    public void AMailThatStopsLeavingIsSeenFromTheServer()
+    {
+        MailSignalReading At(DateTimeOffset now, bool elevated = true, bool closed = true) => MailSignal.Read(vault, () => elevated, _ => closed, now);
+
+        Assert.Equal(MailSignalState.NotSetUp, At(Now).State);
+        SetUp();
+        Assert.Equal(new(MailSignalState.NeverRan), At(Now));
+
+        Seed();
+        NotifyCommand.RunOnce(Host(new FakeSender()), TextWriter.Null);
+        Assert.Equal(new(MailSignalState.Working, Now, Now), At(Now.AddMinutes(10)));
+
+        var refused = Now.AddHours(12);
+        Assert.Equal(NotifyExit.NotSent, NotifyCommand.RunOnce(Host(new FakeSender("auth"), now: refused), TextWriter.Null));
+        Assert.Equal(new(MailSignalState.NotSent, refused, Now, "auth"), At(refused.AddMinutes(10)));
+
+        // One run can be late. After three, nothing is running, whatever the last one said.
+        Assert.Equal(MailSignalState.NotSent, At(refused + MailSignal.Late).State);
+        Assert.Equal(MailSignalState.Stopped, At(refused + MailSignal.Late + TimeSpan.FromMinutes(1)).State);
+
+        // Somebody who can write in that folder can write that all is well; and without elevation it looks empty.
+        Assert.Equal(new(MailSignalState.FolderUnsafe), At(refused, closed: false));
+        Assert.Equal(new(MailSignalState.Unknown), At(refused, elevated: false));
+    }
+
+    /// <summary>The answer needs no password: with settings nobody can decrypt, the runs' memory still says how it is.</summary>
+    [Fact]
+    public void WhetherTheMailLeavesIsReadWithoutThePassword()
+    {
+        SetUp(state: new NotifyState { LastRun = Now, LastCode = 0 });
+        File.WriteAllBytes(vault.FilePath, [1, 2, 3]);
+
+        Assert.Equal(new(MailSignalState.Working, Now), MailSignal.Read(vault, () => true, _ => true, Now));
+
+        File.WriteAllBytes(vault.StatePath, new byte[MailVault.MaxBytes + 1]);
+        Assert.Equal(new(MailSignalState.Unknown), MailSignal.Read(vault, () => true, _ => true, Now));
+    }
+
     /// <summary>Each refusal reads nothing past the check that refused, and sends nothing.</summary>
     [Fact]
     public void ARunRefusesBeforeReadingWhatItMayNot()

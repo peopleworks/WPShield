@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
 using WPShield.Cli;
+using WPShield.Cli.Notify;
 using WPShield.Evidence;
 
 namespace WPShield.Desktop;
@@ -23,7 +24,7 @@ public partial class CommandCenterView : UserControl
     private string? grantCommand;
 
     public CommandCenterView() : this(App.Spanish(),
-        new CommandCenterStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated).Read, () => DateTimeOffset.UtcNow)
+        new CommandCenterStore(EvidenceStore.DefaultPath, EvidenceAccess.IsElevated, MailSignal.ReadThisHost).Read, () => DateTimeOffset.UtcNow)
     {
     }
 
@@ -81,6 +82,7 @@ public partial class CommandCenterView : UserControl
             Tiles.ItemsSource = presentation.Build(snapshot, automatic);
             AutomaticAlert.Text = automatic.Alert ?? "";
             AutomaticBox.Visibility = automatic.Alert is null ? Visibility.Collapsed : Visibility.Visible;
+            ShowMail(snapshot.Mail is { } mail ? new MailSignalText(spanish).For(mail).Alert : null);
             ShowSites(WebSiteText.For(snapshot.Web.Watch, spanish));
             ProblemBox.Visibility = Visibility.Collapsed;
             var time = at.UtcDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
@@ -102,6 +104,7 @@ public partial class CommandCenterView : UserControl
         if (!IsLoaded) return;
         Tiles.ItemsSource = presentation.Build(null);
         AutomaticBox.Visibility = Visibility.Collapsed;
+        ShowMail(null);
         ShowSites(null);
         ReadingTime.Text = L("No data", "Sin datos");
         Problem.Text = text;
@@ -145,6 +148,13 @@ public partial class CommandCenterView : UserControl
     private void OnDaily(object sender, RoutedEventArgs e) => OpenDaily?.Invoke();
 
     private void OnAutomaticOpen(object sender, RoutedEventArgs e) => OpenWebBlock?.Invoke();
+
+    /// <summary>The mail cannot say that it stopped, so this page does.</summary>
+    private void ShowMail(string? alert)
+    {
+        MailAlert.Text = alert ?? "";
+        MailBox.Visibility = alert is null ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     /// <summary>The sites nobody is reading, without choosing one: the Web page says it only of a site somebody looks at.</summary>
     private void ShowSites(WebSiteText.Notice? notice)

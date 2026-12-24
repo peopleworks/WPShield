@@ -58,8 +58,18 @@ internal sealed class CommandCenterTiles(bool spanish)
             new(L("Host facts", "Datos del host"), facts is null ? L("No snapshot yet", "Aún sin instantánea") : Status(facts, read.At),
                 freshFacts ? CommandTone.Green : CommandTone.Grey),
             new(L("Newest evidence", "Evidencia más reciente"), read.NewestRecord is { } at ? Age(read.At - at) : NoData,
-                Tooltip: read.NewestRecord is { } time ? Time(time) : NoData)
+                Tooltip: read.NewestRecord is { } time ? Time(time) : NoData),
+            .. Mail(read)
         ]);
+    }
+
+    /// <summary>A mail that stops looks like a quiet day in the mailbox, so this tile says whether it is leaving.</summary>
+    private IReadOnlyList<CommandMetric> Mail(CommandCenterRead read)
+    {
+        if (read.Mail is not { } reading) return [];
+        var text = new MailSignalText(spanish);
+        var line = text.For(reading);
+        return [new(text.Label, line.Value, line.Tone, line.Help)];
     }
 
     private CommandMetric Sensor(string name, string? problem, CollectorReading collector)

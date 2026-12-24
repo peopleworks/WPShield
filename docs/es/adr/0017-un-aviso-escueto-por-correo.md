@@ -206,6 +206,35 @@ preguntan el escritorio, `wpshield web`, este correo y el analista:
 identificadores de sitio: las carpetas salen de la configuración de IIS cuando el operador las ejecuta, así que un nombre o
 una ruta nunca puede pasar a formar parte de un comando.
 
+## Enmienda 2 — Si el correo está saliendo (2026-12-24)
+
+Fusionar el pull request que la construye la acepta.
+
+Una contraseña de buzón cambiada, una tarea que nadie creó y una tarea deshabilitada acaban con el correo, y en el buzón las
+tres se ven igual: nada. La ejecución dejaba escrito su último error, y solo lo mostraba `wpshield notify status`.
+
+**Lo dice el centro de mando.** La tarjeta **WPShield** tiene una línea, **Aviso por correo**, y lo que necesita a una persona
+se dice también encima de las tarjetas:
+
+| Línea | Significado | Necesita a una persona |
+| --- | --- | --- |
+| Funciona | Una ejecución de los últimos 45 minutos envió su correo, o no tenía nada que decir | No |
+| No salió | La última ejecución tenía algo que decir y el servidor de correo no lo aceptó; el motivo va en palabras | Sí |
+| Detenido | Ninguna ejecución en 45 minutos, que son tres de la tarea, o no solo los administradores pueden abrir la carpeta de los ajustes | Sí |
+| Nunca salió | Los ajustes están guardados y nunca hubo una ejecución | Sí |
+| Sin configurar | Nadie pidió el correo | No |
+| Desconocido | No se pudo leer | No |
+
+- **Lee la memoria de las ejecuciones y nada más.** La contraseña nunca se descifra para contestar esto. Antes se comprueban
+  los permisos de la carpeta, como hace cada ejecución: quien pueda escribir ahí podría escribir que todo va bien.
+- **No le pregunta al Programador de tareas.** Una tarea que falta, está deshabilitada o cambió, o a la que se rechaza antes de
+  que pueda escribir algo, tienen una cosa en común: no hay ninguna ejecución reciente anotada.
+- **Después de un reinicio puede decir Detenido hasta 15 minutos,** mientras la tarea vuelve a ejecutarse.
+- **El analista sigue sin poder verlo,** y no cambia ninguna herramienta ni respuesta MCP. Los ajustes del correo y su estado se
+  quedan fuera del almacén.
+- **No sustituye a los conteos del día.** Un servidor apagado no le enseña a nadie su centro de mando. Un día sin los conteos
+  sigue siendo un día para revisar.
+
 ## Alternativas consideradas
 
 - **Enviar por correo la revisión o los hallazgos.** Es lo que el ADR 0010 dejó fuera. Se rechaza por el mismo motivo:
