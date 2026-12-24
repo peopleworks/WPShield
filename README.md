@@ -91,7 +91,7 @@ Or ask from the desktop. The optional **AI analyst**, off by default, answers in
 Use an elevated PowerShell prompt on the IIS host. This sequence observes the host without putting
 the gateway in the traffic path.
 
-1. Get the research-preview ZIP and matching `.sha256` file from [Releases](https://github.com/peopleworks/WPShield/releases) when available. If there is no CLI artifact, [build it on a machine with the SDK](docs/en/operator-reference.md#build-the-release-to-carry-to-the-server). Replace `preview.zip` with the archive's filename and compare the hash with the `.sha256` file before extracting.
+1. Get the research-preview ZIP and matching `.sha256` file from [Releases](https://github.com/peopleworks/WPShield/releases) when available. If there is no CLI artifact, [build it on a machine with the SDK](docs/en/operator-reference.md#build-the-release-to-carry-to-the-server). Replace `preview.zip` with the archive's filename and compare the hash with the `.sha256` file before extracting. The desktop is a second ZIP, `wpshield-desktop-…`, with its own `.sha256`.
 
    ```powershell
    Get-FileHash -LiteralPath .\preview.zip -Algorithm SHA256
