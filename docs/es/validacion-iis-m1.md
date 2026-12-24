@@ -217,6 +217,11 @@ sitios resueltos línea por línea y ha confirmado que coincide con el enrutamie
 ## Automatización
 
 El conjunto de pruebas en `tests/WPShield.Gateway.Tests/IISValidationTests.cs` automatiza los
-elementos 2–10 y 15 contra una instalación local de IIS. Salta automáticamente cuando IIS no
-está disponible, por lo que es seguro ejecutarlo en cualquier máquina — incluida la pierna de CI
-de Linux — sin fallar.
+elementos 2–10 y 15 contra una instalación local de IIS. Donde los dos sitios no responden, cada una
+de esas pruebas sale **omitida, con la razón**. Una prueba omitida no demuestra nada: mire la cuenta
+antes de marcar un elemento.
+
+La integración continua las corre en cada cambio, contra dos sitios de IIS sencillos que
+`.github/scripts/iis-laboratory.ps1` crea en un equipo desechable. Esos sitios tienen archivos, no
+WordPress, así que la lista de arriba todavía hay que completarla contra sitios reales. Para que un
+sitio que falta sea un fallo en su propio laboratorio, defina `WPSHIELD_IIS_LABORATORY=1`.

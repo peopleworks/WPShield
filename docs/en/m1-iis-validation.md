@@ -213,5 +213,11 @@ site table line by line and confirmed it matches the intended routing.
 ## Automation
 
 The test suite in `tests/WPShield.Gateway.Tests/IISValidationTests.cs` automates items 2–10 and
-15 against a local IIS installation. It skips automatically when IIS is not available, so it is
-safe to run on any machine — including the Linux CI leg — without failing.
+15 against a local IIS installation. Where the two sites do not answer, every one of those tests is
+**reported as skipped, with the reason**. A skipped test proves nothing: look at the count before
+ticking an item.
+
+CI runs them on every change, against two plain IIS sites that
+`.github/scripts/iis-laboratory.ps1` makes on a disposable runner. Those sites hold files, not
+WordPress, so the checklist above still has to be completed against real ones. To turn a missing site
+into a failure on your own laboratory, set `WPSHIELD_IIS_LABORATORY=1`.
