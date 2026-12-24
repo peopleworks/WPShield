@@ -149,6 +149,11 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Fixed
 
+- **A release will carry the whole product.** The release workflow published only the gateway, the part that must not go in front
+  of a site yet, while the quick start asks for `wpshield.exe`. It now builds two archives, each with its `.sha256`: the service
+  with the command line, which is the package CI installs on every change, and the desktop. Both are extracted into empty folders
+  and started before anything is published, and a run by hand on a branch does the same without publishing. The release text no
+  longer lists as missing what has been done since. No release has been cut yet.
 - **A folder asked for without its slash stays on https behind WPShield** (ADR 0001, amendment 3). IIS answers `/wp-admin` with
   a redirect to `/wp-admin/` written with the scheme of the connection it was asked on, which behind WPShield is the private
   http one: a visitor who came over https was sent to `http://`, where a site with no http binding answers 404. The gateway
