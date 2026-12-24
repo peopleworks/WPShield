@@ -76,7 +76,9 @@ Before modifying code:
   it before reading, setup never takes over a link or a folder somebody else made, and it is never a setting, never in the
   store, never an argument and never logged. Only `Notify/MailSender.cs` names the mail client and only
   `Notify/MailVault.cs` names DPAPI, and a test says so. At most 4 mails an hour and 24 a day; a signal the limit holds back
-  is late, never lost. No test sends a mail: loopback fakes and `.example` addresses only.
+  is late, never lost. A mail that stops looks like a quiet day in the mailbox, so the command center says whether it is
+  leaving (amendment 2), from the runs' own memory: never decrypt the password to answer that, and never show "could not look"
+  as "not set up". No test sends a mail: loopback fakes and `.example` addresses only.
 - Never log credentials, cookies, authorization headers, nonces, tokens, full query strings, or complete request bodies.
 - Reject unknown hosts; do not configure a default backend.
 - Remove the whole untrusted forwarding set, not only `X-Forwarded-For`, `-Proto` and `-Host`. It

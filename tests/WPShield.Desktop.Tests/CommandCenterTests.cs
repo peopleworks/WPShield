@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using WPShield.Analyst;
+using WPShield.Cli.Notify;
 using WPShield.Evidence;
 using WPShield.Evidence.Decisions;
 using Xunit;
@@ -390,6 +391,65 @@ public sealed class CommandCenterTests
                 DesktopDispatcher.DeleteFixture(directory);
             }
         });
+
+    /// <summary>
+    /// A mail that stops looks like a quiet day in the mailbox, so this page says it: on the tile, and in a line over everything
+    /// else when it needs a person. A server where nobody set it up says so without asking for anything.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "Mail signal", "Not set up", "Working", "Not sent", "refused the account or the password", "Stopped", "has not run since 2026-11-26 11:00 UTC")]
+    [InlineData(true, "Aviso por correo", "Sin configurar", "Funciona", "No salió", "rechazó la cuenta o la contraseña", "Detenido", "no se ejecuta desde 2026-11-26 11:00 UTC")]
+    public Task AMailThatStoppedIsSaidHere(bool spanish, string label, string notSetUp, string working, string notSent, string why, string stopped, string since) =>
+        DesktopDispatcher.RunAsync(async () =>
+        {
+            var directory = Directory.CreateTempSubdirectory("wpshield-command-center-test-");
+            var path = Path.Combine(directory.FullName, EvidenceStore.FileName);
+            using (EvidenceStore.OpenForWriting(path)) { }
+            var mail = new MailSignalReading(MailSignalState.NotSetUp);
+            var view = new CommandCenterView(spanish, new CommandCenterStore(path, () => true, _ => mail).Read, () => Now);
+            var owner = new Window { Width = 1180, Height = 850, Content = view };
+            async Task Shows(MailSignalReading reading, string value, CommandTone tone, string? alert)
+            {
+                mail = reading;
+                await view.LoadAsync();
+                var metric = Metric(Tile(view, CommandSection.Protection), label);
+                Assert.Equal((value, tone), (metric.Value, metric.Tone));
+                Assert.Equal(alert is null ? Visibility.Collapsed : Visibility.Visible, view.MailBox.Visibility);
+                Assert.Contains(alert ?? "", view.MailAlert.Text, StringComparison.Ordinal);
+            }
+            try
+            {
+                owner.Show();
+                await view.LoadAsync();
+                await Shows(mail, notSetUp, CommandTone.Grey, null);
+                await Shows(new(MailSignalState.NotSent, Now, null, "auth"), notSent, CommandTone.Red, why);
+                await Shows(new(MailSignalState.Stopped, Now.AddMinutes(-90)), stopped, CommandTone.Red, since);
+                await Shows(new(MailSignalState.NeverRan), spanish ? "Nunca salió" : "Never sent", CommandTone.Red, "wpshield notify task");
+                await Shows(new(MailSignalState.FolderUnsafe), stopped, CommandTone.Red, "wpshield notify status");
+                await Shows(new(MailSignalState.Unknown), spanish ? "Desconocido" : "Unknown", CommandTone.Grey, null);
+                await Shows(new(MailSignalState.Working, Now, Now), working, CommandTone.Green, null);
+            }
+            finally
+            {
+                owner.Close();
+                await view.PendingReads;
+                DesktopDispatcher.DeleteFixture(directory);
+            }
+        });
+
+    /// <summary>Every reason the sender gives has its own words, and a code nobody knows is not repeated on the screen.</summary>
+    [Fact]
+    public void EveryReasonForAMailNotSentIsInWords()
+    {
+        string[] codes = ["no-tls", "certificate", "auth", "refused", "timeout", "connect", "address"];
+        foreach (var spanish in new[] { false, true })
+        {
+            var text = new MailSignalText(spanish);
+            var reasons = codes.Select(text.Why).Append(text.Why("<b>marker</b>")).ToArray();
+            Assert.Equal(reasons.Length, reasons.Distinct(StringComparer.Ordinal).Count());
+            Assert.All(reasons, reason => Assert.DoesNotContain("marker", reason, StringComparison.Ordinal));
+        }
+    }
 
     /// <summary>The operator sees whether today's review was made; reports that cannot be read are unknown, never "none yet".</summary>
     [Theory]

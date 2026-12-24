@@ -77,7 +77,9 @@ y con el servicio detenido. [Modo de solo recolección y permisos](despliegue.md
   Escritorio remoto tras fallos · 7 días** se pone rojo cuando un inicio vino de una dirección que falló al
   iniciar sesión en Windows 5 o más veces en las 24 horas anteriores; muestra 0 solo si se pudieron comprobar
   todos los inicios, y su ayuda nombra el más reciente con el remedio
-  ([¿Entró alguien con una contraseña adivinada?](datos-del-host.md#entró-alguien-con-una-contraseña-adivinada)).
+  ([¿Entró alguien con una contraseña adivinada?](datos-del-host.md#entró-alguien-con-una-contraseña-adivinada)). **Aviso por correo**, en la
+  tarjeta WPShield, dice si [el correo](aviso-por-correo.md) está saliendo; si dejó de salir, una línea encima de las
+  tarjetas dice por qué.
 - **Salud del servidor, Postura de IIS y Exposición** muestran las últimas instantáneas. Salud
   incluye tendencias de 24 horas, reinicios registrados con sus códigos y datos de actualizaciones.
   Postura dice primero su veredicto: rojo con el peor hallazgo cuando alguno es crítico, aunque ya ningún pool corra como

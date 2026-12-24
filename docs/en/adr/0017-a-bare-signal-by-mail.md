@@ -201,6 +201,34 @@ mail and the analyst all ask it:
 the folders come from the IIS configuration when the operator runs them, so a name or a path can never become part of a
 command.
 
+## Amendment 2 — Whether the mail is leaving (2026-12-24)
+
+Merging the pull request that builds it accepts it.
+
+A changed mailbox password, a task nobody created and a disabled task end the mail, and the mailbox shows the same nothing for
+the three. The run wrote its last error down, and only `wpshield notify status` showed it.
+
+**The command center says it.** The **WPShield** tile has a line, **Mail signal**, and what needs a person is also said above
+the tiles:
+
+| Line | Meaning | Needs a person |
+| --- | --- | --- |
+| Working | A run in the last 45 minutes sent its mail, or had nothing to say | No |
+| Not sent | The last run had something to say and the mail server did not take it; the reason is in words | Yes |
+| Stopped | No run in 45 minutes, which is three runs of the task, or not only administrators can open the settings' folder | Yes |
+| Never sent | The settings are saved and no run ever happened | Yes |
+| Not set up | Nobody asked for the mail | No |
+| Unknown | It could not be read | No |
+
+- **It reads the runs' memory and nothing else.** The password is never decrypted to answer this. The folder's permissions are
+  checked first, as every run does: whoever can write there could write that all is well.
+- **It does not ask Task Scheduler.** A task that is missing, disabled or changed, or that is refused before it can write
+  anything, has one thing in common: no run was written down lately.
+- **After a restart it can read Stopped for up to 15 minutes,** until the task runs again.
+- **The analyst still cannot see it,** and no MCP tool or answer changes. The mail's settings and its health stay out of the store.
+- **It does not replace the day's counts.** A server that is off shows nobody its command center. A day without the counts is
+  still a day to look.
+
 ## Alternatives considered
 
 - **Mail the review or the findings.** This is what ADR 0010 left out. Rejected for the same reason: a mailbox is not
