@@ -31,7 +31,7 @@
       signal through the operator's own SMTP server, with TLS on 465 or STARTTLS on 587. Never the gateway service.
       ProtectedData keeps that server's password encrypted for this machine (DPAPI).
     -->
-    <PackageVersion Include="MailKit" Version="5.1.0" />
+    <PackageVersion Include="MailKit" Version="5.2.0" />
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
     <PackageVersion Include="QuestPDF" Version="2024.12.3" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
