@@ -198,6 +198,7 @@ the day's runs and the same paid input-token budget as the CLI.
 | --- | --- |
 | Daily review | No inputs; what is most critical on the whole server in the last 24 hours, in the same eight areas every day. See [the daily review](#the-daily-review) |
 | Digest | Range; what happened, what changed, and what the operator should review |
+| Have we improved? | Range; the last range against the one of the same length just before it: failed Remote Desktop and SQL Server logons and each site's web attack signals, both numbers and the change, which comparisons coverage makes unreliable, and what the evidence shows behind each change ([ADR 0010, amendment 16](adr/0010-an-optional-ai-analyst.md)) |
 | Concentration by source | Range; which networks and addresses account for most failed logons and web attack signals, which appear in both, and what gaps affect the ranking |
 | Investigate a source | IP address, IPv4 `/24` or IPv6 `/64` network with no host bits; the source's history and recorded decisions |
 | Most attacked sites | Range; which IIS sites took most attack signals and which the most dangerous ones, what was tried, from how many addresses, whether the site answered, and what to check first |
@@ -209,6 +210,12 @@ the day's runs and the same paid input-token budget as the CLI.
 | Blind spots | Range; what Windows logons, SQL Server logins and the IIS logs recorded and where they recorded nothing, whether SQL Server is set to write its failed logins, and what to correct by hand ([ADR 0013, amendment 2](adr/0013-host-facts-and-the-command-center.md)) |
 | Review Monitor decisions | Range; which sources return after decisions expire and which protected sources deserve review |
 | Your own question | Free text up to 2,000 characters; do not include credentials or other secrets |
+
+To see whether something you did worked, ask **Have we improved?** once the range fits after it: a week after you
+blocked a network or fixed a site, `7d` compares the week since with the week before. The analyst compares a number
+only where both periods were recorded, and names your change as the cause only where the evidence shows it, such as
+sources of the week before that your firewall rules now block. You can also ask it in your own words: every analysis
+compares a period with the one of the same length just before it.
 
 Ranges are `1h`, `6h`, `24h`, `7d` and `30d`. Guided questions use the desktop's language, and answers use `analyst.language`, which the header shows. The desktop follows the Windows display language unless you start it with `--es` or `--en`. The site
 template includes the ID only, never the site name; the tools still apply both privacy settings to

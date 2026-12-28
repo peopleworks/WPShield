@@ -654,6 +654,39 @@ failed, and an empty answer, all stored as completed.
 read. The instructions still ask the model to say UNKNOWN there. No table, no migration, no new tool and nothing more
 leaves.
 
+## Amendment 16 - the analyst compares two periods (2026-12-28, requested by Pedro Hernández)
+
+Asked how much things had improved over the last days, to tell whether a measure had worked, the analyst could not compare
+like with like. The logon tools take `from` and `to`, but the web tools take only a named range, so it set the last 7 days
+beside the last 24 hours. Nothing in the instructions said that a gap in either period makes a change unknown.
+
+- **No new tool and no new parameter.** The budget is full. `web_summary` gains `previous_period`: the same counts for the
+  window of the same length that ends where its `counted_hours` start, with that window's own coverage.
+  - **No hour is counted twice.** Requests are counted per hour, so the window ends on the hour this range's counts
+    start in, and starts on the hour. The range also holds the hour still running, so it can count up to an hour more
+    than the window before. A small difference is therefore no change, and the margin favours "worse" over a false
+    improvement.
+  - **The sites in both periods.** Without `site`, `previous_period.attacked_sites` has every site `attacked_sites`
+    ranks now, attacked then or not, and the sites most attacked then, each with what was read of its log. A site that
+    went quiet is not left out, and one whose log was not read then is not compared with zero.
+  - **Pruned is no data.** Where `retention.aggregate_days` already deleted the hourly counts, `counts_pruned_before`
+    says so, and no coverage interval vouches for those hours. The attack map does the same for a range that ended
+    earlier: it counts the retention back from now, not from the end of the range.
+- **One rule for every role.** The operator asks this in their own words as often as through a guided question, so a new
+  paragraph outside the numbered rules, which stay as they were, asks for the window just before. For failed logons it
+  says to call `attacks_summary` again with `previous_period`'s `from` and `to`. A number is compared only where both
+  periods were recorded, in a table, and a measure is named as a cause only where the evidence shows it.
+- **A guided question,** **Have we improved?**, asks for it over a range. A week after a change, `7d` compares the week
+  since with the week before.
+- **The daily review gets the day before.** Its `web_summary` reading now carries it, so its instructions no longer say
+  that the web cannot be compared with earlier days. Its readings are the same nine.
+- **Nothing new leaves.** Counts, coverage and site IDs already did, from an earlier window now too. Site names still
+  need `mcp.detailed_records`.
+
+**What it cannot see.** A change says what happened, not why. Fewer attacks in a week may be a block that worked, or a
+scanner that moved on. The analyst says which one the evidence shows, and otherwise says that the counts alone cannot
+tell.
+
 ## Revisiting this decision
 
 - After phase 1 has run for two weeks on the incident host: compare the digests with what the

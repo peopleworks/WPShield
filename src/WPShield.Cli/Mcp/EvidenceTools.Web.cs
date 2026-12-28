@@ -64,6 +64,9 @@ internal sealed partial class EvidenceTools
     private const string KeptAddresses =
         "An address is kept per hour only when a rule or an observation flagged it, or it sent more than 50 client errors to one site; an ordinary visitor leaves counts and, for a request that failed, its route without the address, so an address missing here may still have sent requests.";
 
+    private const string PreviousPeriodNote =
+        "previous_period: the same counts over the window of the same length that ends where counted_hours starts, with its own coverage. It shows what changed, not why. Compare a count only where both periods were recorded whole, and a site only where its coverage is complete in both: a site whose log was not read then was not quiet then. counted_hours ends with the hour still running, so this range can hold up to an hour more than previous_period. previous_period.attacked_sites has every site attacked_sites lists, attacked then or not, and the sites most attacked then. Before counts_pruned_before the hourly counts were deleted (retention.aggregate_days): no data, not zero.";
+
     public ToolAnswer WebSummary(string? range = null, int? site = null) => Guard("web_summary", () =>
     {
         var period = ParseWebRange(range, Now);
@@ -97,9 +100,10 @@ internal sealed partial class EvidenceTools
                 ["web_block_list"] = WebBlockSummary(ReadWebBlock(store, Blocks(store)))
             };
             WebNotes(notes, sites);
+            JsonObject? attacked = null;
             if (siteId is null)
             {
-                body["result"]!["attacked_sites"] = AttackedSites(web, period);
+                body["result"]!["attacked_sites"] = attacked = AttackedSites(web, period);
                 notes.Add(AttackedSitesNote);
             }
             var files = web.AnsweredFiles(period.From, period.To, siteId, DefaultLimit + 1);
@@ -121,6 +125,8 @@ internal sealed partial class EvidenceTools
             }
             AddFailing(body["result"]!, web, period, siteId);
             notes.Add(FailingRoutesNote);
+            body["result"]!["previous_period"] = PreviousPeriod(store, web, period, summary.HoursFrom, siteId, attacked);
+            notes.Add(PreviousPeriodNote);
             notes.Add(WebObservations);
             notes.Add(WebBlockNote);
             if (summary.FindingsFrom is not null)
@@ -446,7 +452,7 @@ internal sealed partial class EvidenceTools
                     ["attacking_addresses"] = s.Addresses,
                     ["signals_from_protected_addresses"] = s.ProtectedSignals,
                     ["behind_proxy"] = s.Proxied,
-                    ["coverage"] = s.Coverage == WebCellCoverage.Full ? "complete" : s.Coverage == WebCellCoverage.Partial ? "partial" : "not-recorded",
+                    ["coverage"] = CoverageWord(s.Coverage),
                     ["peak"] = s.Peak is not { } peak ? null : new JsonObject
                     {
                         ["from"] = Iso(map.Periods[peak].Start),
@@ -458,6 +464,81 @@ internal sealed partial class EvidenceTools
                 return (JsonNode)node;
             }).ToArray()),
             ["truncated"] = listed.Length > shown.Length || map.Truncated
+        };
+    }
+
+    private static string CoverageWord(WebCellCoverage coverage) =>
+        coverage == WebCellCoverage.Full ? "complete" : coverage == WebCellCoverage.Partial ? "partial" : "not-recorded";
+
+    /// <summary>
+    /// The same counts over the window of the same length just before the hours this answer counts, so a reader can tell
+    /// what changed (ADR 0010, amendment 16). It ends where those hours start, so no hour is counted twice, and starts on
+    /// the hour, so it counts exactly its own length. Hours older than the hourly counts are kept are no data, whatever a
+    /// coverage interval that reaches into them says.
+    /// </summary>
+    private JsonObject PreviousPeriod(EvidenceStore store, WebEvidenceQueries web, TimeRange period, DateTimeOffset countedFrom,
+        long? siteId, JsonObject? attacked)
+    {
+        var length = period.To - (period.RequestedFrom ?? period.From);
+        var previous = new TimeRange(countedFrom - length, countedFrom, "previous");
+        var kept = Now - TimeSpan.FromDays(new EvidenceSettings(store).Get<int>("retention.aggregate_days"));
+        var read = web.Coverage(previous.From, previous.To).Where(c => c.To > kept)
+            .Select(c => c.From < kept ? c with { From = kept } : c).ToArray();
+        var source = siteId is { } id ? WebEvidenceWriter.SiteSource(id) : WebEvidenceWriter.SensorSource;
+        var counts = web.Summary(previous.From, previous.To, siteId);
+        var node = new JsonObject
+        {
+            ["from"] = Iso(previous.From),
+            ["to"] = Iso(previous.To),
+            ["coverage"] = CoverageStatement(read, previous, [source]),
+            ["counts_pruned_before"] = kept > previous.From ? Iso(kept) : null,
+            ["requests"] = counts.Requests,
+            ["client_errors"] = counts.ClientErrors,
+            ["server_errors"] = counts.ServerErrors,
+            ["findings"] = counts.Findings,
+            ["observations"] = counts.Observations,
+            ["wp_login_posts"] = counts.LoginPosts,
+            ["xmlrpc_posts"] = counts.XmlrpcPosts,
+            ["addresses_kept"] = counts.Sources
+        };
+        if (attacked is not null) node["attacked_sites"] = PreviousSites(web, previous, attacked);
+        return node;
+    }
+
+    /// <summary>
+    /// The sites of the period before: every site the answer ranks now, attacked then or not, and the most attacked then,
+    /// chosen as <see cref="AttackedSites"/> chooses. A site that went quiet is not missing, and one whose log was not read
+    /// then says so instead of reading as zero.
+    /// </summary>
+    private JsonObject PreviousSites(WebEvidenceQueries web, TimeRange previous, JsonObject attacked)
+    {
+        var ranked = attacked["sites"]!.AsArray().Select(site => (long)site!["site_id"]!).ToHashSet();
+        var map = web.SiteMap(previous.From, previous.To, daily: previous.To - previous.From > TimeSpan.FromHours(25), now: Now);
+        var listed = map.Sites.Where(s => s.Signals > 0 || s.Observations > 0).ToArray();
+        var then = listed.Where((s, i) => i < DefaultLimit || s.Observations > 0).Take(MaxSitesListed).Select(s => s.SiteId).ToHashSet();
+        var shown = map.Sites.Where(s => ranked.Contains(s.SiteId) || then.Contains(s.SiteId)).ToArray();
+        return new JsonObject
+        {
+            ["signals"] = map.Signals,
+            ["sites_with_signals"] = listed.Count(s => s.Signals > 0),
+            ["sites"] = new JsonArray(shown.Select(s =>
+            {
+                var node = new JsonObject
+                {
+                    ["site_id"] = s.SiteId,
+                    ["signals"] = s.Signals,
+                    ["findings"] = s.Findings,
+                    ["wp_login_posts"] = s.LoginPosts,
+                    ["xmlrpc_posts"] = s.XmlrpcPosts,
+                    ["observations"] = s.Observations,
+                    ["attacking_addresses"] = s.Addresses,
+                    ["behind_proxy"] = s.Proxied,
+                    ["coverage"] = CoverageWord(s.Coverage)
+                };
+                if (access.DetailedRecords && s.Name is { } name) node["name"] = Untrusted(name, WebEvidenceWriter.MaxSiteNameLength);
+                return (JsonNode)node;
+            }).ToArray()),
+            ["truncated"] = listed.Any(s => !ranked.Contains(s.SiteId) && !then.Contains(s.SiteId)) || map.Truncated
         };
     }
 

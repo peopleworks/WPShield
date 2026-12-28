@@ -208,6 +208,7 @@ presupuesto de tokens de entrada de pago que la CLI.
 | --- | --- |
 | Revisión diaria | Sin datos de entrada; qué es lo más crítico de todo el servidor en las últimas 24 horas, en las mismas ocho áreas cada día. Vea [la revisión diaria](#la-revisión-diaria) |
 | Resumen | Periodo; qué pasó, qué cambió y qué debería revisar el operador |
+| ¿Hemos mejorado? | Periodo; el último periodo frente al de la misma duración justo antes: inicios de sesión fallidos por Escritorio remoto y SQL Server y señales de ataque web de cada sitio, los dos números y el cambio, qué comparaciones no son fiables por la cobertura y qué muestra la evidencia detrás de cada cambio ([ADR 0010, enmienda 16](adr/0010-un-analista-de-ia-opcional.md)) |
 | Concentración por origen | Periodo; qué redes y direcciones concentran más inicios de sesión fallidos y señales de ataque web, cuáles aparecen en ambos grupos y qué huecos afectan la clasificación |
 | Investigar un origen | Dirección IP, red IPv4 `/24` o IPv6 `/64` sin bits de host; historial y decisiones registradas sobre el origen |
 | Sitios más atacados | Periodo; qué sitios de IIS recibieron más señales de ataque y cuáles las más peligrosas, qué intentaron, desde cuántas direcciones, si el sitio respondió y qué revisar primero |
@@ -219,6 +220,12 @@ presupuesto de tokens de entrada de pago que la CLI.
 | Puntos ciegos | Periodo; qué registraron los inicios de sesión de Windows, los de SQL Server y los registros de IIS y dónde no hay nada, si SQL Server está configurado para escribir sus inicios fallidos y qué corregir a mano ([ADR 0013, enmienda 2](adr/0013-datos-del-host-y-centro-de-mando.md)) |
 | Revisar decisiones en Monitor | Periodo; qué orígenes vuelven al caducar sus decisiones y cuáles de los protegidos merecen revisión |
 | Tu propia pregunta | Texto libre de hasta 2.000 caracteres; no incluya credenciales ni otros secretos |
+
+Para saber si algo que hizo funcionó, pregunte **¿Hemos mejorado?** cuando el periodo ya quepa después: una semana
+después de bloquear una red o arreglar un sitio, `7d` compara la semana desde entonces con la semana anterior. El
+analista compara un número solo donde los dos periodos se registraron, y nombra su cambio como causa solo donde la
+evidencia lo muestra, por ejemplo orígenes de la semana anterior que sus reglas del firewall ya bloquean. También puede
+preguntarlo con sus propias palabras: todo análisis compara un periodo con el de la misma duración justo antes.
 
 Los periodos son `1h`, `6h`, `24h`, `7d` y `30d`. Las preguntas guiadas usan el idioma del escritorio, y las respuestas usan `analyst.language`, que aparece en el encabezado. El escritorio sigue el idioma de Windows, salvo que lo inicies con `--es` o `--en`.
 La plantilla de sitio incluye solo el ID, nunca el nombre; las herramientas siguen aplicando los dos

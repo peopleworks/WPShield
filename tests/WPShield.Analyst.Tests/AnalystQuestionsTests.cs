@@ -7,7 +7,7 @@ public sealed class AnalystQuestionsTests
     [Fact]
     public void TheCatalogComposesEveryQuestionInBothLanguages()
     {
-        Assert.Equal(["daily", "digest", "who-concentrates", "investigate-target", "attacked-sites", "site-attacks", "failing-routes", "what-to-block", "web-block", "host-health", "blind-spots", "decisions-review", "free"],
+        Assert.Equal(["daily", "digest", "compare-periods", "who-concentrates", "investigate-target", "attacked-sites", "site-attacks", "failing-routes", "what-to-block", "web-block", "host-health", "blind-spots", "decisions-review", "free"],
             AnalystQuestions.Catalog.Select(template => template.Id));
         foreach (var template in AnalystQuestions.Catalog)
         {
@@ -63,8 +63,39 @@ public sealed class AnalystQuestionsTests
         Assert.DoesNotContain("daily review", AnalystPrompts.System(AnalystRole.Digest, spanish, AnalystSettings.DefaultMaxToolCalls), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The operator asks it in their own words as often as with the guided question, so every role gets the rule: the window
+    /// of the same length just before, compared only where both were recorded (ADR 0010, amendment 16).
+    /// </summary>
+    [Theory]
+    [InlineData(false, "Findings", "the 7d just before it")]
+    [InlineData(true, "Hallazgos", "las 7d anteriores")]
+    public void EveryRoleComparesAPeriodOnlyWithTheOneJustBeforeIt(bool spanish, string findings, string window)
+    {
+        foreach (var role in Enum.GetValues<AnalystRole>())
+        {
+            var prompt = AnalystPrompts.System(role, spanish, AnalystSettings.DefaultMaxToolCalls);
+            Assert.Contains("web_summary gives that window under previous_period, with its own coverage.", prompt, StringComparison.Ordinal);
+            Assert.Contains("call attacks_summary for the range and again with from and to set to the window before", prompt, StringComparison.Ordinal);
+            Assert.Contains("A gap in either period makes that change unknown, never an improvement", prompt, StringComparison.Ordinal);
+            Assert.Contains($"In {findings}, give both numbers and the change in a table.", prompt, StringComparison.Ordinal);
+        }
+        Assert.Contains("(web_summary gives it under previous_period; for failed logons, use explicit from and to times)",
+            AnalystPrompts.System(AnalystRole.Digest, spanish, AnalystSettings.DefaultMaxToolCalls), StringComparison.Ordinal);
+        // Its web_summary reading already carries the day before: no extra call, and the web is no longer "not comparable".
+        Assert.Contains("It says nothing about the web: for that, web_summary's previous_period is the day before, with its own coverage.",
+            AnalystPrompts.System(AnalystRole.Daily, spanish, AnalystSettings.DefaultMaxToolCalls), StringComparison.Ordinal);
+
+        var compare = Assert.Single(AnalystQuestions.Catalog, template => template.Id == "compare-periods");
+        var question = Assert.IsType<AnalystQuestion>(compare.Compose(new("7d", "", "", ""), spanish));
+        Assert.Equal(AnalystRole.Ask, question.Role);
+        Assert.Null(question.Subject);
+        Assert.Contains(window, question.Text, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("digest", "90d", "", "")]
+    [InlineData("compare-periods", "90d", "", "")]
     [InlineData("investigate-target", "", "203.0.113.1/24", "")]
     [InlineData("investigate-target", "", "203.0.113.0/25", "")]
     [InlineData("investigate-target", "", "2001:db8::/32", "")]

@@ -34,6 +34,7 @@ decisions WPShield made. The decision behind it, and everything this page summar
 | "What were the newest web findings on site 4?" "What did 203.0.113.7 request?" | `web_findings` |
 | "Tell me everything about 203.0.113.7: logons, web, decisions, allow-list." | `address_report` |
 | "Which addresses qualify for my web block list? Is `WPShield web` on? Which ones does it not hold yet?" | `web_summary` (counts), `web_top_sources` and `address_report` (each address) |
+| "Did this week get better than the week before? Did the block I made last Monday work?" | `web_summary` (its `previous_period`), and `attacks_summary` again with `from` and `to` for the logons |
 | "How is the server? How many unexpected restarts this month, with which bugcheck code? When was the last cumulative update?" | `host_health` |
 | "Which sites run in a pool with administrator rights? Which binding answers every host name?" | `iis_sites` |
 | "How many pools still run as an administrator? Do several sites share one pool? Is PHP mapped for the whole server? Does Windows still accept TLS 1.0?" | `iis_posture` |
@@ -68,6 +69,12 @@ its ID, the number of its `W3SVC` log folder; `web_summary` lists the IDs the se
 - `answered`, `error_codes` and `failing_routes` say what fails (ADR 0011, amendment 3): 2xx and 3xx apart, each IIS code
   with its meaning, and the busiest failing routes as a site ID, a code and a minimum count. The route itself needs
   `mcp.detailed_records`. With a `site`, they cover that site.
+- `previous_period` gives the same counts for the window of the same length that ends where `counted_hours` starts, so
+  no hour is counted twice, with that window's own coverage ([ADR 0010, amendment 16](adr/0010-an-optional-ai-analyst.md)).
+  Without `site`, its `attacked_sites` has every site ranked now, attacked then or not, and the sites most attacked then,
+  each with what was read of its log. `counts_pruned_before` says where `retention.aggregate_days` already deleted the
+  hourly counts: no data there, not zero. A change it shows says what happened, not why. For failed logons, ask
+  `attacks_summary` again with `previous_period`'s `from` and `to`.
 
 `address_report` answers one address from every source in one call: its failed logons, the decisions
 about it or its /24 or /64 and the one in force now, its web counts, newest findings and the errors it got, its label, and

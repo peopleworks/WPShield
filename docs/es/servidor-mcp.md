@@ -34,6 +34,7 @@ esta página, es la [ADR 0008](adr/0008-servidor-mcp-de-solo-lectura.md).
 | "¿Cuáles fueron los hallazgos web más recientes del sitio 4?" "¿Qué pidió 203.0.113.7?" | `web_findings` |
 | "Cuéntame todo sobre 203.0.113.7: inicios de sesión, web, decisiones, lista de permitidos." | `address_report` |
 | "¿Qué direcciones califican para mi lista de bloqueo web? ¿Está encendida `WPShield web`? ¿Cuáles no tiene aún?" | `web_summary` (conteos), `web_top_sources` y `address_report` (cada dirección) |
+| "¿Esta semana fue mejor que la anterior? ¿Funcionó el bloqueo que hice el lunes pasado?" | `web_summary` (su `previous_period`), y `attacks_summary` otra vez con `from` y `to` para los inicios de sesión |
 | "¿Cómo está el servidor? ¿Cuántos reinicios inesperados este mes, y con qué código de pantallazo? ¿Cuándo fue la última actualización acumulativa?" | `host_health` |
 | "¿Qué sitios corren en un grupo con derechos de administrador? ¿Qué binding responde a cualquier nombre de host?" | `iis_sites` |
 | "¿Cuántos grupos siguen corriendo como administrador? ¿Varios sitios comparten un pool? ¿PHP está asignado para todo el servidor? ¿Windows sigue aceptando TLS 1.0?" | `iis_posture` |
@@ -69,6 +70,13 @@ carpeta de log `W3SVC`; `web_summary` lista los ID que conoce el sensor.
 - `answered`, `error_codes` y `failing_routes` dicen qué falla (ADR 0011, enmienda 3): los 2xx y los 3xx por separado,
   cada código de IIS con su significado, y las rutas que más fallan como ID de sitio, código y recuento mínimo. La ruta
   en sí necesita `mcp.detailed_records`. Con un `site`, hablan solo de ese sitio.
+- `previous_period` da los mismos conteos de la ventana de la misma duración que termina donde empieza `counted_hours`,
+  así que ninguna hora se cuenta dos veces, con la cobertura propia de esa ventana
+  ([ADR 0010, enmienda 16](adr/0010-un-analista-de-ia-opcional.md)). Sin `site`, su `attacked_sites` tiene cada sitio
+  clasificado ahora, atacado entonces o no, y los sitios más atacados entonces, cada uno con lo que se leyó de su log.
+  `counts_pruned_before` dice desde dónde `retention.aggregate_days` ya borró los conteos por hora: ahí no hay datos, no
+  hay cero. Un cambio que muestre dice qué pasó, no por qué. Para los inicios de sesión fallidos, pida otra vez
+  `attacks_summary` con el `from` y el `to` de `previous_period`.
 
 `address_report` responde sobre una dirección desde todas las fuentes en una sola llamada: sus inicios
 de sesión fallidos, las decisiones sobre ella o su /24 o /64 y la que está en vigor ahora, sus conteos
