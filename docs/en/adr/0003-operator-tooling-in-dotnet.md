@@ -140,7 +140,7 @@ is not, and it is required on every verb that changes the machine. It is spelled
 
 `wpshield.exe` and `WPShield.Gateway.exe` publish into one directory. Their runtime files are
 identical, so the directory holds one copy of each and the archive does not double. This is asserted
-by the publish verb rather than assumed.
+by the publish verb rather than assumed. Amendment 1 says what that assertion has to compare.
 
 ### CI keeps running the PowerShell suite
 
@@ -171,3 +171,35 @@ run it.
 Revisit if the CLI ever needs to run somewhere PowerShell can and it cannot — a host with no way to
 receive a binary, or an environment where an unsigned executable is refused but a script is not.
 That is the one condition under which Option C was the wrong split.
+
+## Amendment 1 (2026-12-28): one copy of each library, at the release each program was built with
+
+The artifact section says the two programs' runtime files are identical and that the publish verb
+asserts it. What it asserted was less: that no file name appears twice. Both publishes write to one
+directory, so a name can never appear twice. Where both programs bring a file, the copy left behind
+is the one with the newer timestamp, and nothing makes it the one each program was built with.
+
+ModelContextProtocol 2.5.0 (Dependabot pull request #261) showed the difference. It brought
+Microsoft.Extensions 11 to `wpshield.exe` while the gateway, on ASP.NET Core 10, brought 10. The
+directory kept the gateway's copies, and `wpshield mcp` stopped at its first line: *Could not load
+file or assembly 'Microsoft.Extensions.Logging.Abstractions, Version=11.0.0.0'*. Every test passed,
+because the tests run each program from its own build. A release run would not have noticed either:
+it starts `wpshield.exe --version`, which never loads the MCP library.
+
+So the publish verb now reads each program's `deps.json`, which names the assembly version and the
+file version of every managed file the program was built with, and compares it with the copy in the
+directory:
+
+- **Another assembly version is refused, in either direction.** A lower one does not load. A higher
+  one loads, and is a release that program was never built or tested with. Which of the two a mixed
+  directory ends up with depends on timestamps, so the answer must not.
+- **An older patch of the same assembly version is refused.** The program would run without fixes it
+  was built with.
+- **A newer patch is accepted.** It is the same release with more fixes, which is what a patched
+  shared runtime gives a program too. A package holds such files whenever the gateway's framework is
+  a patch ahead of the packages `wpshield.exe` uses: the one built from 6276d6a had eleven, and no
+  other difference.
+
+A refusal names the files and says what each program was built with. It is answered by moving the
+dependency for both programs, or by holding it back, and never by relaxing the check: that ships a
+package every test approved and that cannot run.

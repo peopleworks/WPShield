@@ -47,9 +47,11 @@ internal static partial class PublishCommand
                               Default <repository>\artifacts.
           --skip-archive      Produce the directory only, without the archive and its checksum.
 
-        Both WPShield.Gateway.exe and wpshield.exe are published into one directory. Their runtime
-        files are identical, so the directory holds one copy of each and the archive does not
-        double - which this asserts rather than assumes.
+        Both WPShield.Gateway.exe and wpshield.exe are published into one directory, which holds
+        one copy of each file, so the archive does not double. That works only while the two
+        agree on every library they share, which this checks rather than assumes: it refuses a
+        directory where either program would find another release of a library than it was
+        built with, or an older patch of it.
 
         It refuses to produce an artifact containing appsettings.Local.json, and deletes the output
         if it finds one. That file carries real hostnames and topology and must never enter a
@@ -190,6 +192,7 @@ internal static partial class PublishCommand
         output.WriteLine($"  ok    {files.Length} files, {Megabytes(bytes)} MB");
 
         AssertTheRuntimeIsNotDuplicated(publishDirectory, files, output);
+        AssertEachProgramFindsItsLibraries(publishDirectory, output);
     }
 
     /// <summary>
@@ -227,6 +230,24 @@ internal static partial class PublishCommand
         }
 
         output.WriteLine("  ok    one runtime, shared by both executables");
+    }
+
+    /// <summary>
+    /// One copy of each library serves both programs, so each must find there the release it was built with. A name is not
+    /// enough: see <see cref="PublishedLibraries"/>.
+    /// </summary>
+    private static void AssertEachProgramFindsItsLibraries(string publishDirectory, TextWriter output)
+    {
+        var gateway = PublishedLibraries.Check(publishDirectory, GatewayExecutable);
+        var cli = PublishedLibraries.Check(publishDirectory, CliExecutable);
+        var disagreements = gateway.Disagreements.Concat(cli.Disagreements).ToArray();
+        if (disagreements.Length > 0)
+        {
+            throw new CliArgumentException(PublishedLibraries.Refusal(disagreements));
+        }
+
+        output.WriteLine(
+            $"  ok    each program finds every library at the release it was built with ({gateway.Compared} and {cli.Compared} files)");
     }
 
     private static void Archive(string artifacts, string name, string publishDirectory, TextWriter output)

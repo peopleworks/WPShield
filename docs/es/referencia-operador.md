@@ -585,7 +585,7 @@ Desde una máquina de compilación con el SDK:
 .\publish.cmd
 ```
 
-Genera una compilación autónoma `win-x64` del servicio del gateway y `wpshield.exe` en un directorio de `artifacts\` con un ZIP y su SHA-256. El script llama a `wpshield publish`, que excluye `appsettings.Local.json`, comprueba la versión y verifica que los ejecutables compartan el runtime. Copia el artefacto al servidor, verifica el SHA-256 y ejecuta `wpshield preflight`.
+Genera una compilación autónoma `win-x64` del servicio del gateway y `wpshield.exe` en un directorio de `artifacts\` con un ZIP y su SHA-256. El script llama a `wpshield publish`, que excluye `appsettings.Local.json`, comprueba la versión, verifica que los ejecutables compartan el runtime y rechaza un directorio donde alguno de los dos encontraría una biblioteca de otra versión que aquella con la que se compiló, o un parche más antiguo ([ADR 0003, enmienda 1](adr/0003-herramientas-de-operador-en-dotnet.md)). Copia el artefacto al servidor, verifica el SHA-256 y ejecuta `wpshield preflight`.
 
 ### Ejecutar la demostración de inspección
 

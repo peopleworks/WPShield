@@ -453,6 +453,12 @@ must not contradict that, because a download is read by more people than a warni
   README, so it is the page where that warning has to be unmissable, not a callout further down.
 - Assembly and package metadata must not describe WPShield as production-ready, and the assembly
   version must match the version declared in `Directory.Build.props`.
+- **One copy of each library serves both programs, so each must find there the release it was built
+  with** ([ADR 0003, amendment 1](docs/en/adr/0003-operator-tooling-in-dotnet.md)). `wpshield publish`
+  compares each program's `deps.json` with the directory and refuses another assembly version, lower
+  or higher, or an older patch. Answer a refusal by moving the dependency for both programs or by
+  holding it back, never by relaxing the check or by comparing names again: ModelContextProtocol 2.5.0
+  passed every test and `wpshield mcp` could not start from the package.
 
 ## Documentation and figures
 

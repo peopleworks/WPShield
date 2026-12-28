@@ -142,7 +142,8 @@ cambiar — no lo es, y es obligatorio en todo verbo que cambie la máquina. Se 
 
 `wpshield.exe` y `WPShield.Gateway.exe` se publican en un mismo directorio. Sus archivos de runtime
 son idénticos, así que el directorio guarda una sola copia de cada uno y el archivo comprimido no se
-duplica. Eso lo comprueba el verbo de publicación, no se da por sentado.
+duplica. Eso lo comprueba el verbo de publicación, no se da por sentado. La enmienda 1 dice qué tiene
+que comparar esa comprobación.
 
 ### CI sigue corriendo la suite de PowerShell
 
@@ -167,3 +168,38 @@ vigila será la única que todavía la necesite.
 Revísela si la CLI alguna vez necesita correr donde PowerShell puede y ella no — un host sin forma de
 recibir un binario, o un entorno donde un ejecutable sin firmar se rechaza y un script no. Esa es la
 única condición bajo la cual la Opción C fue la división equivocada.
+
+## Enmienda 1 (2026-12-28): una copia de cada biblioteca, en la versión con la que se compiló cada programa
+
+La sección del artefacto dice que los archivos de runtime de los dos programas son idénticos y que el
+verbo de publicación lo comprueba. Lo que comprobaba era menos: que ningún nombre de archivo apareciera
+dos veces. Las dos publicaciones escriben en un mismo directorio, así que un nombre nunca puede
+aparecer dos veces. Donde los dos programas traen un archivo, queda la copia con la fecha más reciente,
+y nada garantiza que sea la copia con la que se compiló cada programa.
+
+ModelContextProtocol 2.5.0 (el pull request #261 de Dependabot) mostró la diferencia. Le trajo
+Microsoft.Extensions 11 a `wpshield.exe` mientras el gateway, sobre ASP.NET Core 10, traía la 10. El
+directorio se quedó con las copias del gateway, y `wpshield mcp` se detuvo en su primera línea: *Could
+not load file or assembly 'Microsoft.Extensions.Logging.Abstractions, Version=11.0.0.0'*. Todas las
+pruebas pasaban, porque las pruebas corren cada programa desde su propia compilación. Tampoco lo habría
+notado la publicación de una versión: arranca `wpshield.exe --version`, que nunca carga la biblioteca
+MCP.
+
+Así que el verbo de publicación ahora lee el `deps.json` de cada programa, que da la versión de
+ensamblado y la versión de archivo de cada archivo administrado con el que se compiló, y lo compara con
+la copia del directorio:
+
+- **Otra versión de ensamblado se rechaza, en cualquier dirección.** Una menor no carga. Una mayor sí
+  carga, y es una versión con la que ese programa nunca se compiló ni se probó. Con cuál de las dos se
+  queda un directorio mezclado depende de las fechas de los archivos, así que la respuesta no puede
+  depender de eso.
+- **Un parche más antiguo de la misma versión de ensamblado se rechaza.** El programa correría sin
+  correcciones con las que se compiló.
+- **Un parche más nuevo se acepta.** Es la misma versión con más correcciones, que es lo mismo que le
+  da a un programa un runtime compartido al que se le aplica un parche. Un paquete tiene archivos así
+  cada vez que el framework del gateway va un parche por delante de los paquetes que usa
+  `wpshield.exe`: el compilado desde 6276d6a tenía once, y ninguna otra diferencia.
+
+Un rechazo nombra los archivos y dice con qué se compiló cada programa. Se responde moviendo la
+dependencia para los dos programas, o reteniéndola, y nunca relajando la comprobación: eso deja salir
+un paquete que todas las pruebas aprobaron y que no puede correr.

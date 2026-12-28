@@ -50,6 +50,14 @@ The publish refuses to produce an artifact containing `appsettings.Local.json`, 
 output if it finds one. That file carries real hostnames and topology and must never enter a
 deployment package.
 
+It also refuses a directory where the gateway or `wpshield.exe` would find a library of another
+release than it was built with, or an older patch of it
+([ADR 0003, amendment 1](adr/0003-operator-tooling-in-dotnet.md)). The two share one copy of each
+file, and a dependency that moves only one of them to a new release leaves it with a copy it cannot
+load, or the other with one it was never tested with, while every test passes. The refusal names the
+files. Answer it by moving the dependency for both programs or holding it back, never by installing
+the directory.
+
 ## 2. Triage first
 
 If there is any doubt about the host, run [the triage tool](triage-tool.md) before anything else.
