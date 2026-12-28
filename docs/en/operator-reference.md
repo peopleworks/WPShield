@@ -559,7 +559,7 @@ On a build machine with the SDK — never on the server:
 .\publish.cmd
 ```
 
-It produces a self-contained `win-x64` build of both executables — the gateway service and `wpshield.exe` — in one directory under `artifacts\`, with a `.zip` and its `.sha256`. The script is a thin wrapper over `wpshield publish`, which owns the packaging rules: it refuses to ship `appsettings.Local.json`, checks the binary version, and asserts the two executables share one runtime rather than doubling it. Copy the artifact across, verify the SHA-256, then run `wpshield preflight` on the server.
+It produces a self-contained `win-x64` build of both executables — the gateway service and `wpshield.exe` — in one directory under `artifacts\`, with a `.zip` and its `.sha256`. The script is a thin wrapper over `wpshield publish`, which owns the packaging rules: it refuses to ship `appsettings.Local.json`, checks the binary version, asserts the two executables share one runtime rather than doubling it, and refuses a directory where either would find a library of another release than it was built with, or an older patch of it ([ADR 0003, amendment 1](adr/0003-operator-tooling-in-dotnet.md)). Copy the artifact across, verify the SHA-256, then run `wpshield preflight` on the server.
 
 ### Run the inspection engine demonstration
 

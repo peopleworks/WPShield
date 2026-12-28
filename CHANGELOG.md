@@ -153,6 +153,12 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Fixed
 
+- **The package is checked for the libraries each program was built with, not only for their names** (ADR 0003, amendment 1).
+  The gateway and `wpshield.exe` share one copy of each file, and `wpshield publish` checked only that no name appeared twice.
+  ModelContextProtocol 2.5.0 (Dependabot #261) brought Microsoft.Extensions 11 to `wpshield.exe` while the gateway kept 10:
+  the directory kept the gateway's copies, and `wpshield mcp` could not start from it, with every test passing. The publish now
+  compares each program's `deps.json` with the directory and refuses another assembly version, lower or higher, or an older
+  patch, naming the files; a newer patch of the same release is accepted.
 - **A release will carry the whole product.** The release workflow published only the gateway, the part that must not go in front
   of a site yet, while the quick start asks for `wpshield.exe`. It now builds two archives, each with its `.sha256`: the service
   with the command line, which is the package CI installs on every change, and the desktop. Both are extracted into empty folders

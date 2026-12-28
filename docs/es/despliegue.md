@@ -52,6 +52,14 @@ La publicación se niega a producir un artefacto que contenga `appsettings.Local
 salida si lo encuentra. Ese archivo lleva nombres de host y topología reales y nunca debe entrar en un
 paquete de despliegue.
 
+También rechaza un directorio donde el gateway o `wpshield.exe` encontrarían una biblioteca de otra
+versión que aquella con la que se compilaron, o un parche más antiguo
+([ADR 0003, enmienda 1](adr/0003-herramientas-de-operador-en-dotnet.md)). Los dos comparten una copia
+de cada archivo, y una dependencia que pasa a uno solo de ellos a otra versión lo deja con una copia
+que no puede cargar, o deja al otro con una con la que nunca se probó, mientras todas las pruebas
+pasan. El rechazo nombra los archivos. Se responde moviendo la dependencia para los dos programas o
+reteniéndola, nunca instalando el directorio.
+
 ## 2. Triage primero
 
 Si hay alguna duda sobre el servidor, corra [la herramienta de triage](herramienta-de-triage.md) antes
