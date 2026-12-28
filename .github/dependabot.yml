@@ -23,6 +23,13 @@ updates:
       # 2026.9 it stops substituting system fonts, which breaks `wpshield report`. Leaving 2024.12.3 is
       # a licensing and product decision, not a routine bump (PR #74 was closed for that reason).
       - dependency-name: "QuestPDF"
+      # ModelContextProtocol 2.5.0 depends on Microsoft.Extensions.* 11, for net10.0 too. The package keeps one copy
+      # of each library for both programs, so wpshield.exe would find the gateway's 10.0 copies and could not start
+      # the MCP server: `wpshield publish` refuses it (ADR 0003, amendment 1; PR #261 was reverted for this). Until
+      # both programs move to 11, the same deliberate upgrade as above, every release from 2.5 is held; one that no
+      # longer needs 11 is a reason to edit this line.
+      - dependency-name: "ModelContextProtocol"
+        versions: [">= 2.5.0"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
