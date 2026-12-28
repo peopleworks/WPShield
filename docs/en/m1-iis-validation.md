@@ -212,12 +212,17 @@ site table line by line and confirmed it matches the intended routing.
 
 ## Automation
 
-The test suite in `tests/WPShield.Gateway.Tests/IISValidationTests.cs` automates items 2–10 and
-15 against a local IIS installation. Where the two sites do not answer, every one of those tests is
-**reported as skipped, with the reason**. A skipped test proves nothing: look at the count before
-ticking an item.
+The test suite in `tests/WPShield.Gateway.Tests/IISValidationTests.cs` automates items 2 to 6 and
+10, and the HEAD check of item 9, against a local IIS installation. **It sends requests only where
+`WPSHIELD_IIS_LABORATORY=1` says that 127.0.0.1:8081 and 127.0.0.1:8082 are a laboratory.**
+Everywhere else, every one of those tests is **reported as skipped, with the reason**. A skipped test
+proves nothing: look at the count before ticking an item.
 
-CI runs them on every change, against two plain IIS sites that
-`.github/scripts/iis-laboratory.ps1` makes on a disposable runner. Those sites hold files, not
-WordPress, so the checklist above still has to be completed against real ones. To turn a missing site
-into a failure on your own laboratory, set `WPSHIELD_IIS_LABORATORY=1`.
+Something answering on those two ports is not enough. They are also the private bindings that the
+[deployment guide](deployment.md) gives real sites. On a server WPShield protects, the requests would
+go straight to production, past the gateway that protects it. Never set the variable there. With it
+set, a site that does not answer is a failure, never a skip.
+
+CI runs them on every change. `.github/scripts/iis-laboratory.ps1` makes two plain IIS sites on a
+disposable runner, and the run sets the variable. Those sites hold files, not WordPress, so the
+checklist above still has to be completed against real ones.

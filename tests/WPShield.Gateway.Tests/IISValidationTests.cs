@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Sockets;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -12,45 +11,41 @@ using Microsoft.Web.Administration;
 namespace WPShield.Gateway.Tests;
 
 /// <summary>
-/// The two loopback sites the M1.3 tests need, and why a test that needs them is skipped where they are not.
+/// The two loopback sites the M1.3 tests need, and why a test that needs them is skipped where nobody said they are there.
 /// </summary>
 /// <remarks>
 /// A skipped test says so in the result. These used to return early instead, and were counted as passed on every run of
 /// CI without having asked IIS anything.
+/// <para>
+/// Something answering on those two ports does not make them a laboratory. They are also the private bindings that the
+/// deployment guide and <c>wpshield preflight</c> give the real sites behind WPShield, so on a server it protects these
+/// requests would go straight to production, past the gateway that protects it. Only <see cref="Variable"/> says that
+/// they are a laboratory.
+/// </para>
 /// </remarks>
 internal static class IisLaboratory
 {
     internal const int SiteOnePort = 8081;
     internal const int SiteTwoPort = 8082;
 
-    /// <summary>Set to <c>1</c> where the laboratory was prepared: from then on a missing site is a failure, never a skip.</summary>
+    /// <summary>
+    /// Set to <c>1</c> where both ports are a laboratory. Only then are requests sent, and a missing site is then a failure,
+    /// never a skip. Never set it on a server whose sites are real.
+    /// </summary>
     internal const string Variable = "WPSHIELD_IIS_LABORATORY";
 
-    private static readonly Lazy<bool> SitesAnswer = new(() => Listens(SiteOnePort) && Listens(SiteTwoPort));
     private static readonly Lazy<bool> AdministrationAnswers = new(ReadsSites);
 
     private static bool Prepared => Environment.GetEnvironmentVariable(Variable) == "1";
 
-    internal static string? WhyNotSites => Prepared || SitesAnswer.Value
+    internal static string? WhyNotSites => Prepared
         ? null
-        : $"Needs an IIS site on 127.0.0.1:{SiteOnePort} and another on 127.0.0.1:{SiteTwoPort}: docs/en/m1-iis-validation.md.";
+        : $"Runs only with {Variable}=1, set where 127.0.0.1:{SiteOnePort} and 127.0.0.1:{SiteTwoPort} are a laboratory. " +
+          "On a server WPShield protects, those are the private bindings of real sites: docs/en/m1-iis-validation.md.";
 
     internal static string? WhyNotAdministration => Prepared || AdministrationAnswers.Value
         ? null
         : "Needs an IIS whose configuration this account can read, with at least one site.";
-
-    private static bool Listens(int port)
-    {
-        try
-        {
-            using var client = new TcpClient();
-            return client.ConnectAsync(IPAddress.Loopback, port).Wait(TimeSpan.FromSeconds(1)) && client.Connected;
-        }
-        catch (Exception exception) when (exception is AggregateException or SocketException)
-        {
-            return false;
-        }
-    }
 
     private static bool ReadsSites()
     {
@@ -87,17 +82,17 @@ internal sealed class IisAdministrationFactAttribute : FactAttribute
 /// <remarks>
 /// <para>
 /// These tests prove that the gateway routes to real IIS destinations on
-/// <c>127.0.0.1:8081</c> and <c>127.0.0.1:8082</c>, that unknown hosts fail closed with 421,
-/// and that the public bindings on 80 and 443 are untouched.
+/// <c>127.0.0.1:8081</c> and <c>127.0.0.1:8082</c>, and that unknown hosts fail closed with 421.
 /// </para>
 /// <para>
-/// <b>They are skipped, with the reason, where those two sites do not answer.</b> CI prepares two plain sites with
-/// <c>.github/scripts/iis-laboratory.ps1</c> and sets <see cref="IisLaboratory.Variable"/>, so there they always run.
-/// A 502 is a failure: it says the gateway did not reach IIS, which is what these tests exist to find.
+/// <b>They send requests only where <see cref="IisLaboratory.Variable"/> is <c>1</c>, and are skipped with the reason
+/// everywhere else.</b> CI prepares two plain sites with <c>.github/scripts/iis-laboratory.ps1</c> and sets the variable,
+/// so there they always run. A 502 is a failure: it says the gateway did not reach IIS, which is what these tests exist to
+/// find.
 /// </para>
 /// <para>
-/// To run them against WordPress, configure two sites on those ports. See <c>docs/en/m1-iis-validation.md</c> for the
-/// complete manual checklist this suite automates.
+/// To run them against WordPress, configure two sites on those ports of a laboratory machine and set the variable. See
+/// <c>docs/en/m1-iis-validation.md</c> for the complete manual checklist, of which this suite automates a part.
 /// </para>
 /// </remarks>
 public sealed class IISValidationTests
@@ -206,32 +201,12 @@ public sealed class IISValidationTests
         Assert.Equal(get.Content.Headers.ContentLength, head.Content.Headers.ContentLength);
     }
 
-    [IisAdministrationFact]
-    public void PublicBindings_UnchangedOn80And443()
-    {
-        using var serverManager = new ServerManager();
-        var bindings80 = serverManager.Sites
-            .SelectMany(site => site.Bindings)
-            .Where(binding => binding.EndPoint?.Port == 80)
-            .ToList();
-
-        var bindings443 = serverManager.Sites
-            .SelectMany(site => site.Bindings)
-            .Where(binding => binding.EndPoint?.Port == 443)
-            .ToList();
-
-        foreach (var binding in bindings80.Concat(bindings443))
-        {
-            Assert.NotEqual("10000", binding.EndPoint?.Port.ToString());
-        }
-    }
-
     private static string? SiteName(HttpResponseMessage response) =>
         response.Headers.TryGetValues(SiteHeader, out var values) ? Assert.Single(values) : null;
 
     /// <summary>
     /// A gateway harness whose destinations are real IIS loopback ports instead of synthetic
-    /// backends. Used only where the laboratory of <see cref="IisLaboratory"/> answers.
+    /// backends. Used only where <see cref="IisLaboratory.Variable"/> says that the two ports are a laboratory.
     /// </summary>
     private sealed class IisGatewayHarness : IAsyncDisposable
     {

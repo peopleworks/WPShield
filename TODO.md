@@ -11,13 +11,15 @@ Build: 0 warnings, 0 errores. Pruebas sin fallos.
 
 El usuario mencionó que tiene IIS en su máquina. Las pruebas en
 `tests/WPShield.Gateway.Tests/IISValidationTests.cs` ya corren en la integración continua, contra
-dos sitios de IIS con archivos. Falta correrlas contra WordPress: **salen omitidas si no hay un
-sitio en 127.0.0.1:8081 y otro en :8082**.
+dos sitios de IIS con archivos. Falta correrlas contra WordPress: **solo envían peticiones con
+`WPSHIELD_IIS_LABORATORY=1`**, en una máquina de laboratorio con un sitio en 127.0.0.1:8081 y otro
+en :8082. Nunca en un servidor con sitios reales: ahí esos puertos son los de producción.
 
 **Qué hacer:**
-1. Configurar dos sitios WordPress en IIS en loopback puertos 8081 y 8082.
+1. Configurar dos sitios WordPress en IIS en loopback puertos 8081 y 8082, en una máquina de laboratorio.
 2. Ejecutar:
    ```powershell
+   $env:WPSHIELD_IIS_LABORATORY = '1'
    dotnet test tests/WPShield.Gateway.Tests/WPShield.Gateway.Tests.csproj --configuration Release --filter "FullyQualifiedName~IISValidationTests"
    ```
 3. Verificar que ninguna falle. Si falla alguna, revisar `docs/en/m1-iis-validation.md`
