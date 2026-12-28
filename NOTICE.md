@@ -58,13 +58,13 @@ Core and Kestrel, reached through the `Microsoft.NET.Sdk` and `Microsoft.NET.Sdk
 are published by Microsoft under the **MIT License**.
 
 Package versions are pinned centrally in `Directory.Packages.props`. The complete set of NuGet
-packages the repository references:
+packages the repository references, which a test compares with that file:
 
 | Package | Version | License | Used by | Why |
 | --- | --- | --- | --- | --- |
 | [`Yarp.ReverseProxy`](https://github.com/dotnet/yarp) | 2.3.0 | MIT | `WPShield.Gateway` | The forwarding engine. The only third-party component in the request path. |
 | [`Microsoft.Data.Sqlite`](https://github.com/dotnet/efcore) | 10.0.15 | MIT | `WPShield.Evidence` | The local evidence store (ADR 0007). Brings `SQLitePCLRaw` (Apache-2.0) and its native SQLite build (public domain). |
-| [`ModelContextProtocol`](https://github.com/modelcontextprotocol/csharp-sdk) | 2.4.0 | Apache-2.0 | `WPShield.Cli` | The read-only `wpshield mcp` server (ADR 0008), stdio transport only. Brings `ModelContextProtocol.Core` (Apache-2.0) and `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Hosting.Abstractions` and `Microsoft.Extensions.Caching.Abstractions` (MIT). |
+| [`ModelContextProtocol`](https://github.com/modelcontextprotocol/csharp-sdk) | 2.4.1 | Apache-2.0 | `WPShield.Cli` | The read-only `wpshield mcp` server (ADR 0008), stdio transport only. Brings `ModelContextProtocol.Core` (Apache-2.0) and `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Hosting.Abstractions` and `Microsoft.Extensions.Caching.Abstractions` (MIT). |
 | [`Spectre.Console`](https://www.nuget.org/packages/Spectre.Console/0.57.2) | 0.57.2 | [MIT](https://licenses.nuget.org/MIT) | `WPShield.Cli` | Renders the live `wpshield watch` console. |
 | [`QuestPDF`](https://www.nuget.org/packages/QuestPDF/2024.12.3) | 2024.12.3 | [QuestPDF Community MIT License](https://github.com/QuestPDF/QuestPDF/blob/ffa497de7d6b590f8988344ac6e302924af5e9ea/Source/QuestPDF/Resources/PackageLicense.md#questpdf-community-mit-license) | `WPShield.Cli` | Generates PDFs for `wpshield report`. See the eligibility terms below. |
 | [`Microsoft.Web.Administration`](https://www.nuget.org/packages/Microsoft.Web.Administration/11.1.0) | 11.1.0 | [Microsoft Software License Terms for the Microsoft .NET Library](https://dotnet.microsoft.com/en-us/dotnet_library_license.htm) | `WPShield.Cli` | Reads IIS configuration and applies operator-initiated changes to the named site. |
@@ -72,10 +72,16 @@ packages the repository references:
 | [`OpenAI`](https://github.com/openai/openai-dotnet/tree/OpenAI_2.15.0) | 2.15.0 | [MIT](https://github.com/openai/openai-dotnet/blob/OpenAI_2.15.0/LICENSE) | `WPShield.Analyst` | Responses API and model lookup for the optional analyst (ADR 0010). Brings `System.ClientModel`, `System.Memory.Data`, `Microsoft.Extensions.Configuration.Abstractions`, `Microsoft.Extensions.DependencyInjection.Abstractions`, `Microsoft.Extensions.Diagnostics.Abstractions`, `Microsoft.Extensions.FileProviders.Abstractions`, `Microsoft.Extensions.Hosting.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` and `Microsoft.Extensions.Primitives` (all MIT). |
 | [`MailKit`](https://github.com/jstedfast/MailKit) | 5.1.0 | MIT | `WPShield.Cli` | Sends the bare mail signal of `wpshield notify` (ADR 0017) over TLS, and only sends. Brings `MimeKit.Core` (MIT). |
 | [`System.Security.Cryptography.ProtectedData`](https://github.com/dotnet/runtime) | 10.0.15 | MIT | `WPShield.Cli` | Encrypts the mail settings and password for the machine (DPAPI), in a folder only SYSTEM and Administrators can open (ADR 0017). |
-| [`Microsoft.AspNetCore.TestHost`](https://asp.net/) | 10.0.0 | MIT | `WPShield.Gateway.Tests` | In-process host for the gateway integration suite. |
-| [`Microsoft.NET.Test.Sdk`](https://github.com/microsoft/vstest) | 17.14.1 | MIT | all test projects | Test platform. |
+| [`SharpPcap`](https://github.com/dotpcap/sharppcap) | 6.3.1 | MIT | `WPShield.NetworkSensor` | Reads packet metadata for port traffic, through a packet capture driver the operator installs. |
+| [`PacketDotNet`](https://github.com/dotpcap/packetnet) | 1.4.9-pre53 | [MPL-2.0](https://github.com/dotpcap/packetnet/blob/master/LICENSE) | `WPShield.NetworkSensor` | Parses the headers of those packets. See the note on MPL-2.0 below. |
+| [`Microsoft.Extensions.Hosting.WindowsServices`](https://github.com/dotnet/runtime) | 10.0.15 | MIT | `WPShield.Gateway` | Runs the gateway as a Windows service. |
+| [`System.ServiceProcess.ServiceController`](https://github.com/dotnet/runtime) | 10.0.15 | MIT | `WPShield.Host`, `WPShield.Cli` | Reads the Windows services and their state. |
+| [`System.Diagnostics.EventLog`](https://github.com/dotnet/runtime) | 10.0.15 | MIT | `WPShield.SecurityMonitor` | Reads logon events from the Windows event logs. |
+| [`Microsoft.Extensions.Logging.Abstractions`](https://github.com/dotnet/runtime) | 10.0.15 | MIT | `WPShield.WebEvidence`, `WPShield.SecurityMonitor`, `WPShield.Logging` | Logging interfaces only. |
+| [`Microsoft.AspNetCore.TestHost`](https://asp.net/) | 10.0.15 | MIT | `WPShield.Gateway.Tests` | In-process host for the gateway integration suite. |
+| [`Microsoft.NET.Test.Sdk`](https://github.com/microsoft/vstest) | 18.12.0 | MIT | all test projects | Test platform. |
 | [`xunit`](https://github.com/xunit/xunit) | 2.9.3 | Apache-2.0 | all test projects | Test framework. |
-| [`xunit.runner.visualstudio`](https://github.com/xunit/visualstudio.xunit) | 3.1.4 | Apache-2.0 | all test projects | Test adapter. Referenced with `PrivateAssets="all"`. |
+| [`xunit.runner.visualstudio`](https://github.com/xunit/visualstudio.xunit) | 4.0.2 | Apache-2.0 | all test projects | Test adapter. Referenced with `PrivateAssets="all"`. |
 
 The license file shipped with QuestPDF 2024.12.3 offers the Community MIT tier for open-source
 projects, charitable organizations, educational or training use, transitive dependency users, and
@@ -89,6 +95,14 @@ Community as an open-source project. [License file for 2024.12.3](https://github
 QuestPDF's current source-available Community License uses its own eligibility and redistribution
 terms. The license shipped with each release governs that release unless the user expressly accepts
 later terms. [Current Community License](https://www.questpdf.com/license/community.html)
+
+`PacketDotNet` is under the Mozilla Public License 2.0, the only package here with a file-level copyleft. WPShield uses it
+unmodified, as published on NuGet, and its source is at [dotpcap/packetnet](https://github.com/dotpcap/packetnet). Whoever
+distributes a build of WPShield has to keep saying where that source is, and publish any change made to PacketDotNet's own
+files. WPShield's code stays under the MIT License.
+
+No packet capture driver is included. [Npcap](https://npcap.com/) has its own licence, which limits redistribution, and the
+operator who wants port traffic installs it.
 
 `Yarp.ReverseProxy` is the only third-party component in the gateway's request path. `Microsoft.Data.Sqlite`
 ships wherever the evidence store is read or written. `ModelContextProtocol`, `Anthropic` and `OpenAI` ship with the
