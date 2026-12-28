@@ -4,8 +4,13 @@
 #   wpshield-desktop-<version>-win-x64-...zip   the desktop
 #
 # Each has its .sha256 beside it, which is what the quick start of the README compares.
+#
+# For the disposable runners of this repository only. It starts the packaged gateway with its shipped configuration, on
+# 127.0.0.1:10000 with the evidence store on, and opens the desktop. On a host where WPShield is installed, the installed
+# gateway would answer the probe in place of the packaged one, and the packaged one would reach for the same evidence store.
 param([Parameter(Mandatory)][string]$Output)
 $ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'For a disposable GitHub runner only.' }
 
 $version = ([xml](Get-Content Directory.Build.props -Raw)).SelectSingleNode('//Version').InnerText.Trim()
 $suffix = "$version-win-x64-RESEARCH-PREVIEW-NOT-FOR-PRODUCTION"
