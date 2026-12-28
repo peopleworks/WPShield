@@ -24,6 +24,11 @@ public sealed class OllamaProviderTests : IDisposable
 
     public void Dispose() => directory.Dispose();
 
+    // A chat goes out only when its input fits beside the output reserve, which is half of a context this small. At the
+    // smallest setting, 8,192, the opening no longer fits beside it even with no tools, and the real tools alone never
+    // did. The runs below that need a small context use 16,384, and whatever must not fit there is too large by itself.
+    private const int FittingContext = 16_384;
+
     [Fact]
     public async Task TwoParallelToolsReplayTheTranscriptAndRecordUsageAtZeroCost()
     {
@@ -89,17 +94,17 @@ public sealed class OllamaProviderTests : IDisposable
     {
         using var handler = new Handler().Then(Show).Then(Tools);
         using var store = AnalystReportStore.Open(directory.ReportStore);
-        var configuration = Configuration() with { OllamaContext = 8192 };
+        var configuration = Configuration() with { OllamaContext = FittingContext };
         using var provider = new OllamaProvider(configuration, handler);
-        var runner = new AnalystRunner(provider, [new Tool("coverage", new string('x', 20_000)), new Tool("signals")], store);
+        var runner = new AnalystRunner(provider, [new Tool("coverage", new string('x', 30_000)), new Tool("signals")], store);
 
         var report = store.Get(await runner.RunAsync(Request(configuration), CancellationToken.None))!;
 
         Assert.Equal(ReportStatus.Stopped, report.Status);
-        Assert.Contains("analyst.ollama_context = 8192", report.Bound, StringComparison.Ordinal);
+        Assert.Contains("analyst.ollama_context = 16384", report.Bound, StringComparison.Ordinal);
         Assert.Empty(report.Text);
         Assert.Equal(2, report.ToolCalls.Count);
-        Assert.Equal(4096, Assert.Single(report.OllamaContext).OutputReserve);
+        Assert.Equal(8192, Assert.Single(report.OllamaContext).OutputReserve);
         Assert.Equal(["/ollama/api/show", "/ollama/api/chat"], handler.Requests.Select(request => request.Path));
     }
 
@@ -108,10 +113,10 @@ public sealed class OllamaProviderTests : IDisposable
     {
         using var handler = new Handler();
         using var store = AnalystReportStore.Open(directory.ReportStore);
-        var configuration = Configuration() with { OllamaContext = 8192 };
+        var configuration = Configuration() with { OllamaContext = FittingContext };
         using var provider = new OllamaProvider(configuration, handler);
         var runner = new AnalystRunner(provider, [], store);
-        var request = Request(configuration) with { FirstMessage = new string('x', 20_000) };
+        var request = Request(configuration) with { FirstMessage = new string('x', 30_000) };
 
         var report = store.Get(await runner.RunAsync(request, CancellationToken.None))!;
 
@@ -340,14 +345,14 @@ public sealed class OllamaProviderTests : IDisposable
     {
         using var handler = new Handler().Then(Show).Then(Final.Replace("\"stop\"", "\"length\"", StringComparison.Ordinal));
         using var store = AnalystReportStore.Open(directory.ReportStore);
-        var configuration = Configuration() with { OllamaContext = 8192 };
+        var configuration = Configuration() with { OllamaContext = FittingContext };
         using var provider = new OllamaProvider(configuration, handler);
         var runner = new AnalystRunner(provider, [], store);
 
         var report = store.Get(await runner.RunAsync(Request(configuration), CancellationToken.None))!;
 
         Assert.Equal(ReportStatus.Truncated, report.Status);
-        Assert.Contains("4,096 output tokens per turn", report.Bound, StringComparison.Ordinal);
+        Assert.Contains("8,192 output tokens per turn", report.Bound, StringComparison.Ordinal);
     }
 
     private static AnalystConfiguration Configuration() => new()

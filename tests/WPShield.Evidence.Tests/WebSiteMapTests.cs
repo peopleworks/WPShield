@@ -242,6 +242,27 @@ public sealed class WebSiteMapTests : IDisposable
         Assert.Equal(WebCellCoverage.Full, map.Sites[0].Cells[3].Coverage);
     }
 
+    /// <summary>
+    /// The period before another ends in the past, and its hours were pruned counting back from now: a read interval that
+    /// reaches into them still vouches for nothing there.
+    /// </summary>
+    [Fact]
+    public void ARangeThatEndedEarlierIsPrunedCountingBackFromNow()
+    {
+        new EvidenceSettings(store).Set("retention.aggregate_days", "30", "test", "shortest retention");
+        Sites(Site(4, "blog.example"));
+        Read(4, Now.AddDays(-60), Now);
+        var queries = new WebEvidenceQueries(store);
+
+        var earlier = queries.SiteMap(Now.AddDays(-32), Now.AddDays(-28), daily: true, now: Now);
+
+        Assert.Equal([WebCellCoverage.None, WebCellCoverage.None, WebCellCoverage.Partial, WebCellCoverage.Full, WebCellCoverage.Full],
+            earlier.Sites[0].Cells.Select(cell => cell.Coverage));
+        // Counted back from its own end, the same range would claim days whose counts are gone.
+        Assert.All(queries.SiteMap(Now.AddDays(-32), Now.AddDays(-28), daily: true).Sites[0].Cells,
+            cell => Assert.Equal(WebCellCoverage.Full, cell.Coverage));
+    }
+
     [Fact]
     public void MoreColumnsThanTheBoundAreRefused() =>
         Assert.Throws<ArgumentOutOfRangeException>(() => Map(TimeSpan.FromDays(7)));

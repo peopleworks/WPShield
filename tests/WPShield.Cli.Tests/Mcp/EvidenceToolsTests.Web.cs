@@ -205,6 +205,122 @@ public sealed partial class EvidenceToolsTests
     }
 
     // ---------------------------------------------------------------------------------------------
+    //  web_summary: the period before (ADR 0010, amendment 16)
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The hour this range starts in is never also the last hour of the one before, and the window before counts its own
+    /// coverage: the sensor was recording for 6 of its 24 hours.
+    /// </summary>
+    [Fact]
+    public void ThePreviousPeriodCountsTheWindowJustBeforeTheSameWay()
+    {
+        Seed(extra: store =>
+        {
+            SeedWeb(store);
+            new WebEvidenceWriter(store).Write(new WebBatch([],
+            [
+                new WebSiteCounts(1, Now.AddHours(-24), 7, 0, 0, 1, 0, 0, 0, 0),
+                new WebSiteCounts(1, Now.AddHours(-25), 400, 50, 1, 5, 0, 100, 20, 1000),
+                new WebSiteCounts(7, Now.AddHours(-40), 300, 0, 0, 9, 0, 0, 0, 1000),
+                new WebSiteCounts(1, Now.AddHours(-49), 999, 0, 0, 99, 0, 0, 0, 0)
+            ], [], []));
+        });
+
+        var answer = Ok(Tools().WebSummary("24h"));
+        var result = answer["result"]!;
+        var previous = result["previous_period"]!;
+
+        Assert.Equal(1007, (long)result["requests"]!);
+        Assert.Equal(("2026-11-22T12:00:00Z", "2026-11-23T12:00:00Z"), ((string)previous["from"]!, (string)previous["to"]!));
+        Assert.Equal((700, 50, 1, 14, 100, 20), ((long)previous["requests"]!, (long)previous["client_errors"]!,
+            (long)previous["server_errors"]!, (long)previous["findings"]!, (long)previous["wp_login_posts"]!, (long)previous["xmlrpc_posts"]!));
+        var coverage = previous["coverage"]!["sources"]![0]!;
+        Assert.Equal((WebEvidenceWriter.SensorSource, "partial", 25.0),
+            ((string)coverage["source"]!, (string)coverage["state"]!, (double)coverage["recorded_percent"]!));
+        Assert.Null(previous["counts_pruned_before"]);
+
+        // The site ranked now keeps its row in the period before, and the site attacked only then is not left out.
+        var sites = previous["attacked_sites"]!;
+        Assert.Equal((134, 2, false), ((long)sites["signals"]!, (int)sites["sites_with_signals"]!, (bool)sites["truncated"]!));
+        Assert.Equal([(1, 125), (7, 9)], sites["sites"]!.AsArray().Select(s => ((long)s!["site_id"]!, (long)s["signals"]!)));
+        // Neither log was read whole then: a minimum, never "complete".
+        Assert.All(sites["sites"]!.AsArray(), s => Assert.Equal("partial", (string)s!["coverage"]!));
+        Assert.Contains(Notes(answer), n => n.StartsWith("previous_period: the same counts", StringComparison.Ordinal));
+    }
+
+    /// <summary>A site that took signals now and none before is in the period before, with what was read of it.</summary>
+    [Fact]
+    public void ASiteRankedNowIsInThePreviousPeriodEvenWhenItWasQuiet()
+    {
+        Seed(extra: store =>
+        {
+            SeedWeb(store);
+            new EvidenceWriter(store).BeginCoverage(WebEvidenceWriter.SiteSource(1), Now.AddHours(-50), Now.AddHours(-30));
+        });
+
+        var site = Assert.Single(Ok(Tools().WebSummary("24h"))["result"]!["previous_period"]!["attacked_sites"]!["sites"]!.AsArray())!;
+
+        Assert.Equal((1, 0, "complete"), ((long)site["site_id"]!, (long)site["signals"]!, (string)site["coverage"]!));
+    }
+
+    [Fact]
+    public void OneSiteComparesThatSiteAlone()
+    {
+        Seed(extra: store =>
+        {
+            SeedWeb(store);
+            new WebEvidenceWriter(store).Write(new WebBatch([],
+                [new WebSiteCounts(1, Now.AddHours(-25), 400, 0, 0, 0, 0, 0, 0, 0), new WebSiteCounts(7, Now.AddHours(-25), 300, 0, 0, 0, 0, 0, 0, 0)],
+                [], []));
+        });
+
+        var previous = Ok(Tools().WebSummary("24h", site: 1))["result"]!["previous_period"]!;
+
+        Assert.Equal(400, (long)previous["requests"]!);
+        Assert.Equal(WebEvidenceWriter.SiteSource(1), (string)previous["coverage"]!["sources"]![0]!["source"]!);
+        Assert.Null(previous["attacked_sites"]);
+    }
+
+    /// <summary>Every range, asked half past the hour: the window before has the range's own length and no hour of it is counted twice.</summary>
+    [Theory]
+    [InlineData("1h", "2026-11-24T10:00:00Z", "2026-11-24T11:00:00Z")]
+    [InlineData("6h", "2026-11-24T00:00:00Z", "2026-11-24T06:00:00Z")]
+    [InlineData("24h", "2026-11-22T12:00:00Z", "2026-11-23T12:00:00Z")]
+    [InlineData("7d", "2026-11-10T12:00:00Z", "2026-11-17T12:00:00Z")]
+    [InlineData("30d", "2026-09-25T12:00:00Z", "2026-10-25T12:00:00Z")]
+    public void ThePreviousPeriodHasTheRangesLengthAndEndsWhereItsCountedHoursStart(string range, string from, string to)
+    {
+        Seed(extra: SeedWeb);
+
+        var result = Ok(Tools(now: Now.AddMinutes(30)).WebSummary(range))["result"]!;
+
+        Assert.Equal((from, to), ((string)result["previous_period"]!["from"]!, (string)result["previous_period"]!["to"]!));
+        Assert.Equal(to, (string)result["counted_hours"]!["from"]!);
+    }
+
+    /// <summary>
+    /// With the shortest retention, the 30 days before the last 30 are already pruned: a coverage interval that reaches into
+    /// them vouches for nothing there.
+    /// </summary>
+    [Fact]
+    public void ThePreviousPeriodSaysWhereItsHourlyCountsWerePruned()
+    {
+        Seed(extra: store =>
+        {
+            new EvidenceSettings(store).Set("retention.aggregate_days", "30", "operator", "shortest retention", Now);
+            new EvidenceWriter(store).BeginCoverage(WebEvidenceWriter.SensorSource, Now.AddDays(-50), Now);
+        });
+
+        var answer = Ok(Tools().WebSummary("30d"));
+        var previous = answer["result"]!["previous_period"]!;
+
+        Assert.Equal("complete", (string)answer["coverage"]!["sources"]![0]!["state"]!);
+        Assert.Equal("2026-10-25T12:00:00Z", (string)previous["counts_pruned_before"]!);
+        Assert.Equal("not-recorded", (string)previous["coverage"]!["sources"]![0]!["state"]!);
+    }
+
+    // ---------------------------------------------------------------------------------------------
     //  web_top_sources and web_findings
     // ---------------------------------------------------------------------------------------------
 

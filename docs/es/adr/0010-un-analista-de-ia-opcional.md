@@ -692,6 +692,42 @@ BIEN después de que una lectura fallara y una respuesta vacía, todas guardadas
 resultado antiguo o parcial cuenta como leída. Las instrucciones siguen pidiendo al modelo que diga SIN DATOS ahí. Sin
 tabla, sin migración, sin herramienta nueva y sin que salga nada más.
 
+## Enmienda 16 - el analista compara dos periodos (2026-12-28, a petición de Pedro Hernández)
+
+Cuando se le preguntó cuánto había mejorado todo en los últimos días, para saber si una medida había funcionado, el
+analista no podía comparar lo comparable. Las herramientas de inicios de sesión aceptan `from` y `to`, pero las web solo
+un periodo con nombre, así que puso los últimos 7 días al lado de las últimas 24 horas. Nada en las instrucciones decía
+que un hueco en cualquiera de los dos periodos deja el cambio en desconocido.
+
+- **Ninguna herramienta nueva y ningún parámetro nuevo.** El presupuesto está lleno. `web_summary` gana
+  `previous_period`: los mismos conteos de la ventana de la misma duración que termina donde empiezan sus
+  `counted_hours`, con la cobertura propia de esa ventana.
+  - **Ninguna hora se cuenta dos veces.** Las peticiones se cuentan por hora, así que la ventana termina en la hora en que
+    empiezan los conteos del periodo y empieza en una hora en punto. El periodo incluye además la hora en curso, así que
+    puede contar hasta una hora más que la ventana anterior. Una diferencia pequeña no es un cambio, y ese margen
+    favorece "peor" antes que una mejora falsa.
+  - **Los sitios en los dos periodos.** Sin `site`, `previous_period.attacked_sites` tiene cada sitio que
+    `attacked_sites` clasifica ahora, atacado entonces o no, y los sitios más atacados entonces, cada uno con lo que se
+    leyó de su log. Un sitio que se calmó no se queda fuera, y uno cuyo log no se leía entonces no se compara con cero.
+  - **Lo podado no son datos.** Donde `retention.aggregate_days` ya borró los conteos por hora, `counts_pruned_before`
+    lo dice, y ningún intervalo de cobertura responde por esas horas. El mapa de ataques hace lo mismo con un periodo que
+    terminó antes: cuenta la retención hacia atrás desde ahora, no desde el final del periodo.
+- **Una regla para todos los papeles.** El operador lo pregunta con sus palabras tan a menudo como con una pregunta
+  guiada, así que un párrafo nuevo, fuera de las reglas numeradas, que no cambian, pide la ventana justo anterior. Para
+  los inicios de sesión fallidos dice que se llame otra vez a `attacks_summary` con el `from` y el `to` de
+  `previous_period`. Un número solo se compara donde los dos periodos se registraron, en una tabla, y una medida solo se
+  nombra como causa donde la evidencia lo muestra.
+- **Una pregunta guiada,** **¿Hemos mejorado?**, lo pregunta sobre un periodo. Una semana después de un cambio, `7d`
+  compara la semana desde entonces con la semana anterior.
+- **La revisión diaria recibe el día anterior.** Su lectura de `web_summary` ya lo trae, así que sus instrucciones ya no
+  dicen que la web no se puede comparar con días anteriores. Sus lecturas siguen siendo las mismas nueve.
+- **No sale nada nuevo.** Los conteos, la cobertura y los ID de sitio ya salían, ahora también de una ventana anterior.
+  Los nombres de sitio siguen necesitando `mcp.detailed_records`.
+
+**Lo que no puede ver.** Un cambio dice qué pasó, no por qué. Menos ataques en una semana pueden ser un bloqueo que
+funcionó o un escáner que se fue a otra parte. El analista dice cuál de los dos muestra la evidencia y, si no muestra
+ninguno, dice que los conteos solos no lo pueden decir.
+
 ## Cuándo revisar esta decisión
 
 - Tras dos semanas de la fase 1 en el servidor del incidente: comparar los resúmenes con lo que el

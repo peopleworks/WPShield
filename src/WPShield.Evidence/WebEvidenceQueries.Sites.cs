@@ -103,7 +103,11 @@ public sealed partial class WebEvidenceQueries
     /// A period is covered by the site's own log intervals, as <see cref="Timeline"/> decides for one site. A log
     /// the sensor caught up on later was read, even though the sensor was stopped in that hour.
     /// </remarks>
-    public WebSiteMap SiteMap(DateTimeOffset from, DateTimeOffset to, bool daily, int limit = MaxMapSites)
+    /// <param name="now">
+    /// When the counts are read, for a range that ended earlier, such as the period before another: the hourly counts are
+    /// pruned counting back from now, not from the end of the range. Leave it out for a range that ends now.
+    /// </param>
+    public WebSiteMap SiteMap(DateTimeOffset from, DateTimeOffset to, bool daily, int limit = MaxMapSites, DateTimeOffset? now = null)
     {
         var (f, t) = Hours(from, to);
         var unit = daily ? 24 : 1;
@@ -115,7 +119,7 @@ public sealed partial class WebEvidenceQueries
             FromHour(Math.Max(f, (first + i) * unit)), FromHour(Math.Min(t, (first + i + 1) * unit)))).ToArray();
 
         // Hours older than the aggregates are kept were deleted: they are "no data", whatever the coverage says.
-        var kept = to - TimeSpan.FromDays(new EvidenceSettings(store).Get<int>("retention.aggregate_days"));
+        var kept = (now ?? to) - TimeSpan.FromDays(new EvidenceSettings(store).Get<int>("retention.aggregate_days"));
         using var transaction = store.Connection.BeginTransaction(deferred: true);
         var known = Sites(transaction).ToDictionary(site => site.SiteId);
         var counts = known.Keys.ToDictionary(id => id, _ => new SiteCounts(periods.Length));

@@ -14,6 +14,14 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Added
 
+- **The analyst compares a period with the one just before it** (ADR 0010, amendment 16). Asked whether things had
+  improved over the last week, it set the last 7 days beside the last 24 hours, because the web tools take only a named
+  range. `web_summary` now carries `previous_period`: the same counts for the window of the same length that ends where
+  its counted hours start, with that window's own coverage and, for every site ranked now and the most attacked then,
+  what was read of its log. Where `retention.aggregate_days` already pruned the hourly counts, it says so instead of
+  showing zero. Every analysis compares a number only where both periods were recorded, and names something the operator
+  did as the cause only where the evidence shows it. A guided question, **Have we improved?**, asks for it over a range.
+  No new tool and no new parameter, and nothing new leaves.
 - **The command center says whether the mail is leaving** (ADR 0017, amendment 2). A changed mailbox password or a task that
   no longer runs ended the mail of `wpshield notify`, and the mailbox showed what it shows on a quiet day. The WPShield tile now
   has a **Mail signal** line, and when no mail leaves a line above the tiles says why, in words. It reads what the runs wrote
