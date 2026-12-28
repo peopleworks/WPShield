@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using WPShield.Cli.Host;
 using WPShield.Cli.Notify;
 using WPShield.Evidence;
@@ -372,6 +373,49 @@ public sealed class NotifyTests : IDisposable
         Assert.Contains("Latest: 2026-12-09 11:00 UTC", mail.Body, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Whether the mail is leaving is read from what the runs wrote. A server that refuses the password, a task that stopped and
+    /// one nobody created must each say so, because the mailbox shows the same nothing for all three.
+    /// </summary>
+    [Fact]
+    public void AMailThatStopsLeavingIsSeenFromTheServer()
+    {
+        MailSignalReading At(DateTimeOffset now, bool elevated = true, bool closed = true) => MailSignal.Read(vault, () => elevated, _ => closed, now);
+
+        Assert.Equal(MailSignalState.NotSetUp, At(Now).State);
+        SetUp();
+        Assert.Equal(new(MailSignalState.NeverRan), At(Now));
+
+        Seed();
+        NotifyCommand.RunOnce(Host(new FakeSender()), TextWriter.Null);
+        Assert.Equal(new(MailSignalState.Working, Now, Now), At(Now.AddMinutes(10)));
+
+        var refused = Now.AddHours(12);
+        Assert.Equal(NotifyExit.NotSent, NotifyCommand.RunOnce(Host(new FakeSender("auth"), now: refused), TextWriter.Null));
+        Assert.Equal(new(MailSignalState.NotSent, refused, Now, "auth"), At(refused.AddMinutes(10)));
+
+        // One run can be late. After three, nothing is running, whatever the last one said.
+        Assert.Equal(MailSignalState.NotSent, At(refused + MailSignal.Late).State);
+        Assert.Equal(MailSignalState.Stopped, At(refused + MailSignal.Late + TimeSpan.FromMinutes(1)).State);
+
+        // Somebody who can write in that folder can write that all is well; and without elevation it looks empty.
+        Assert.Equal(new(MailSignalState.FolderUnsafe), At(refused, closed: false));
+        Assert.Equal(new(MailSignalState.Unknown), At(refused, elevated: false));
+    }
+
+    /// <summary>The answer needs no password: with settings nobody can decrypt, the runs' memory still says how it is.</summary>
+    [Fact]
+    public void WhetherTheMailLeavesIsReadWithoutThePassword()
+    {
+        SetUp(state: new NotifyState { LastRun = Now, LastCode = 0 });
+        File.WriteAllBytes(vault.FilePath, [1, 2, 3]);
+
+        Assert.Equal(new(MailSignalState.Working, Now), MailSignal.Read(vault, () => true, _ => true, Now));
+
+        File.WriteAllBytes(vault.StatePath, new byte[MailVault.MaxBytes + 1]);
+        Assert.Equal(new(MailSignalState.Unknown), MailSignal.Read(vault, () => true, _ => true, Now));
+    }
+
     /// <summary>Each refusal reads nothing past the check that refused, and sends nothing.</summary>
     [Fact]
     public void ARunRefusesBeforeReadingWhatItMayNot()
@@ -595,12 +639,27 @@ public sealed class NotifyTests : IDisposable
         Directory.Delete(link);
     }
 
+    /// <summary>
+    /// The sender's codes are one list: the codes it returns are that list, and the command line has its own words for each.
+    /// A new code fails here until it is listed and has words, rather than reaching an operator as a bare code.
+    /// </summary>
+    [Fact]
+    public void EveryCodeTheSenderReturnsIsListedAndInWords()
+    {
+        var source = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "WPShield.Cli", "Notify", "MailSender.cs"));
+        var returned = Regex.Matches(source, "return \"(?<code>[^\"]+)\";").Select(match => match.Groups["code"].Value).Distinct();
+
+        Assert.Equal(MailSender.Codes.Order(StringComparer.Ordinal), returned.Order(StringComparer.Ordinal));
+        Assert.All(MailSender.Codes, code => Assert.NotEqual(code, NotifyCommand.Failure(code)));
+        var words = MailSender.Codes.Select(NotifyCommand.Failure).ToArray();
+        Assert.Equal(words.Length, words.Distinct(StringComparer.Ordinal).Count());
+    }
+
     /// <summary>One file talks to a mail server and one keeps the password; nothing reads mail.</summary>
     [Fact]
     public void OnlyTheSenderNamesTheMailClientAndOnlyTheVaultTheEncryption()
     {
-        var root = AppContext.BaseDirectory;
-        while (!File.Exists(Path.Combine(root, "WPShield.slnx"))) root = Path.GetDirectoryName(root) ?? throw new InvalidOperationException("No repository root.");
+        var root = RepositoryRoot();
         var sources = Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) &&
                 !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
@@ -613,5 +672,12 @@ public sealed class NotifyTests : IDisposable
         Assert.Equal(["WPShield.Cli/Notify/MailVault.cs"], Mentioning("ProtectedData"));
         Assert.Empty(Mentioning("ImapClient"));
         Assert.Empty(Mentioning("Pop3Client"));
+    }
+
+    private static string RepositoryRoot()
+    {
+        var root = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(root, "WPShield.slnx"))) root = Path.GetDirectoryName(root) ?? throw new InvalidOperationException("No repository root.");
+        return root;
     }
 }

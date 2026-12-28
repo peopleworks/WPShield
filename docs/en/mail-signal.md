@@ -65,6 +65,9 @@ Everything below runs in a PowerShell opened as administrator, from the folder `
 4. **Check it ran.** In Task Scheduler, the task's **Last Run Result** should be `0x0`. `wpshield notify status` shows the
    task, the settings without the password, and the last run.
 
+**If it stops later, the server says so.** The **Mail signal** line of the desktop's command center reads **Working**, or says
+in words why no mail is leaving: a refused password, a task that does not run. The mailbox cannot tell you that.
+
 To stop, run `wpshield notify remove --yes`, then remove the task with the line it prints.
 
 ## Exit codes

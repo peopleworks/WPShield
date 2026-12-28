@@ -217,6 +217,17 @@ sitios resueltos línea por línea y ha confirmado que coincide con el enrutamie
 ## Automatización
 
 El conjunto de pruebas en `tests/WPShield.Gateway.Tests/IISValidationTests.cs` automatiza los
-elementos 2–10 y 15 contra una instalación local de IIS. Salta automáticamente cuando IIS no
-está disponible, por lo que es seguro ejecutarlo en cualquier máquina — incluida la pierna de CI
-de Linux — sin fallar.
+elementos 2 a 6 y 10, y la comprobación de HEAD del elemento 9, contra una instalación local de IIS.
+**Solo envía peticiones donde `WPSHIELD_IIS_LABORATORY=1` indica que 127.0.0.1:8081 y 127.0.0.1:8082
+son un laboratorio.** En cualquier otro lugar, cada una de esas pruebas sale **omitida, con la
+razón**. Una prueba omitida no demuestra nada: mire la cuenta antes de marcar un elemento.
+
+Que algo responda en esos dos puertos no basta. También son los enlaces privados que la
+[guía de despliegue](despliegue.md) da a los sitios reales. En un servidor que WPShield protege, las
+peticiones irían directo a producción, sin pasar por el gateway que lo protege. Nunca defina la
+variable ahí. Con ella definida, un sitio que no responde es un fallo, nunca una omisión.
+
+La integración continua las corre en cada cambio. `.github/scripts/iis-laboratory.ps1` crea dos
+sitios de IIS sencillos en un equipo desechable, y la ejecución define la variable. Esos sitios
+tienen archivos, no WordPress, así que la lista de arriba todavía hay que completarla contra sitios
+reales.

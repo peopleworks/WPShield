@@ -64,6 +64,10 @@ Todo lo siguiente se ejecuta en un PowerShell abierto como administrador, desde 
 4. **Compruebe que se ejecutó.** En el Programador de tareas, el **Resultado de la última ejecución** de la tarea debe ser
    `0x0`. `wpshield notify status` muestra la tarea, los ajustes sin la contraseña y la última ejecución.
 
+**Si más adelante deja de salir, lo dice el servidor.** La línea **Aviso por correo** del centro de mando del escritorio dice
+**Funciona**, o explica con palabras por qué no sale ningún correo: una contraseña rechazada, una tarea que no se ejecuta. El
+buzón no puede decirle eso.
+
 Para dejarlo, ejecute `wpshield notify remove --yes` y elimine la tarea con la línea que imprime.
 
 ## Códigos de salida
