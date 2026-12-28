@@ -87,6 +87,10 @@
         <TextBlock x:Name="AutomaticAlert" TextWrapping="Wrap" Foreground="#7A1F23" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
       </DockPanel>
     </Border>
+    <Border x:Name="MailBox" DockPanel.Dock="Top" Background="#FFF1F1" BorderBrush="#B33A3A" BorderThickness="1"
+            CornerRadius="7" Padding="10,8" Margin="0,0,8,8" Visibility="Collapsed">
+      <TextBlock x:Name="MailAlert" TextWrapping="Wrap" Foreground="#7A1F23" AutomationProperties.LiveSetting="Polite"/>
+    </Border>
     <Border x:Name="SitesBox" DockPanel.Dock="Top" Background="#FFF4DF" BorderBrush="#E9C27A" BorderThickness="1"
             CornerRadius="7" Padding="10,8" Margin="0,0,8,8" Visibility="Collapsed">
       <DockPanel>

@@ -76,7 +76,9 @@ Before modifying code:
   it before reading, setup never takes over a link or a folder somebody else made, and it is never a setting, never in the
   store, never an argument and never logged. Only `Notify/MailSender.cs` names the mail client and only
   `Notify/MailVault.cs` names DPAPI, and a test says so. At most 4 mails an hour and 24 a day; a signal the limit holds back
-  is late, never lost. No test sends a mail: loopback fakes and `.example` addresses only.
+  is late, never lost. A mail that stops looks like a quiet day in the mailbox, so the command center says whether it is
+  leaving (amendment 2), from the runs' own memory: never decrypt the password to answer that, and never show "could not look"
+  as "not set up". No test sends a mail: loopback fakes and `.example` addresses only.
 - Never log credentials, cookies, authorization headers, nonces, tokens, full query strings, or complete request bodies.
 - Reject unknown hosts; do not configure a default backend.
 - Remove the whole untrusted forwarding set, not only `X-Forwarded-For`, `-Proto` and `-Host`. It
@@ -313,7 +315,10 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
 - **Every feature reaches the analyst in the same PR.** Extend an existing answer, because the tool budget
   is full; add a guided question when the feature is something to ask about, and name in the provider
   disclosure anything new that leaves. The analyst answers from the store and never writes a command the
-  operator runs. ADR 0014, amendment 9, is the worked example.
+  operator runs. ADR 0014, amendment 9, is the worked example. **One exception: whether the mail is leaving**
+  ([ADR 0017](docs/en/adr/0017-a-bare-signal-by-mail.md), amendment 2). It is read from the notify folder, which only
+  SYSTEM and Administrators can open, and never from the store, so the analyst cannot answer it and only the command
+  center says it. Do not copy it into the store to close the gap: the mail's settings and its health stay out of it.
 
 ## Operator scripts
 

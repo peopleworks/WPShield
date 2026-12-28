@@ -1,5 +1,6 @@
 using WPShield.Analyst;
 using WPShield.Cli;
+using WPShield.Cli.Notify;
 using WPShield.Evidence;
 using WPShield.Evidence.Proposals;
 
@@ -32,11 +33,15 @@ internal sealed record CommandCenterRead(DateTimeOffset At, CollectorReading Col
     /// <summary>The posture reading to show: an incomplete one never hides the complete one before it (ADR 0013, amendment 4).</summary>
     internal PostureReadings? Posture { get; init; }
 
+    /// <summary>Whether the mail signal is leaving (ADR 0017, amendment 2), or <see langword="null"/> when this reader does not look.</summary>
+    internal MailSignalReading? Mail { get; init; }
+
     internal HostFactReading? Fact(string name, string? kind = null) => Facts.FirstOrDefault(f => f.Fact == name && f.Kind == kind);
 }
 
 /// <summary>Reads the command center from the same bounded APIs as the CLI and the detailed views.</summary>
-internal sealed class CommandCenterStore(string path, Func<bool> elevated)
+/// <param name="mail">Reads the mail signal's own memory, which is not in the store.</param>
+internal sealed class CommandCenterStore(string path, Func<bool> elevated, Func<DateTimeOffset, MailSignalReading>? mail = null)
 {
     internal CommandCenterRead Read(DateTimeOffset now)
     {
@@ -95,6 +100,7 @@ internal sealed class CommandCenterStore(string path, Func<bool> elevated)
         {
             Posture = host.Posture(),
             WebAutomatic = ProposalSettings.ReadWebAuto(settings),
+            Mail = mail?.Invoke(now),
             AfterFailures = LogonsAfterFailures.Read(store, facts.FirstOrDefault(f => f.Fact == HostFacts.Sessions && f.Kind is null), now)
         };
     }

@@ -14,6 +14,10 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Added
 
+- **The command center says whether the mail is leaving** (ADR 0017, amendment 2). A changed mailbox password or a task that
+  no longer runs ended the mail of `wpshield notify`, and the mailbox showed what it shows on a quiet day. The WPShield tile now
+  has a **Mail signal** line, and when no mail leaves a line above the tiles says why, in words. It reads what the runs wrote
+  down and never the password. Where nobody set the mail up, it says so and asks for nothing.
 - **The audit seen from one site, and setup ends with it** (ADR 0013, amendment 6). `wpshield audit --site <name>` runs
   the same checks over the same reading and keeps what concerns that site: the pool of its root application, its folder,
   whether PHP runs there, any site that answers any host name and contains its folder, and the FTP folders it overlaps,
@@ -149,6 +153,11 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Fixed
 
+- **A release will carry the whole product.** The release workflow published only the gateway, the part that must not go in front
+  of a site yet, while the quick start asks for `wpshield.exe`. It now builds two archives, each with its `.sha256`: the service
+  with the command line, which is the package CI installs on every change, and the desktop. Both are extracted into empty folders
+  and started before anything is published, and a run by hand on a branch does the same without publishing. The release text no
+  longer lists as missing what has been done since. No release has been cut yet.
 - **A folder asked for without its slash stays on https behind WPShield** (ADR 0001, amendment 3). IIS answers `/wp-admin` with
   a redirect to `/wp-admin/` written with the scheme of the connection it was asked on, which behind WPShield is the private
   http one: a visitor who came over https was sent to `http://`, where a site with no http binding answers 404. The gateway
@@ -158,10 +167,20 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
   and green needs every check to have run and left no warning. A reading by the service's account, which cannot look at everything,
   no longer hides the last complete one. `wpshield host posture` and the MCP tool `iis_posture`, and so
   the analyst, give the same verdict.
+- **The tests against a real IIS run, and say so when they do not** (M1.3). They ended early where no IIS site answered and were
+  counted as passed, on CI too, where nine of the eleven never asked IIS anything. They are now skipped with the reason. A test whose
+  assertion could not fail is gone.
+  They send requests only where `WPSHIELD_IIS_LABORATORY=1` says that 127.0.0.1:8081 and 8082 are a laboratory. Those are
+  also the private bindings of real sites behind WPShield, and wherever both answered, the suite used to send requests to
+  them. CI makes two loopback sites, sets the variable and runs them there, and a missing site is a failure. A `502` no
+  longer passes, and each request has to reach the site its host name names.
 - **The posture never names a site.** One audit check, `AUDIT-006`, has the site's name in its ID and title, and both reached the
   stored summary and the MCP answer even with `mcp.host_details` off. Only the check, its severity and a count are stored now,
   and rows stored earlier are cleaned when they are read.
 - **The posture history keeps its newest readings.** It returned the oldest 500, about 125 days of them, and then stopped moving.
+- **The notice names every package.** `NOTICE.md` called its list complete and left out six packages, SharpPcap and PacketDotNet
+  among them, and gave an older version for four. PacketDotNet is under MPL-2.0, which asks whoever distributes a build to say
+  where its source is. A test now compares the notice with `Directory.Packages.props`.
 - **An IP restriction in IIS keeps working behind WPShield** (ADR 0001, amendment 2). IIS checks the address twice there, and the
   second time it sees 127.0.0.1: a folder open to a few addresses, such as `wp-admin`, was closed to those too, and a limit per
   address counted every visitor as one. `PRE-023` and `PRE-024` report both, with the line that allows 127.0.0.1 in that folder,

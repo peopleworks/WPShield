@@ -75,7 +75,8 @@ view reads the store every 30 seconds while visible and pauses when minimized. U
   established. **Remote Desktop logons after failures · 7 days** turns red when a logon came from an address
   that failed to log on to Windows 5 or more times in the 24 hours before it; it shows 0 only when every
   logon could be checked, and its tooltip names the newest one with the remedy
-  ([Did a guessed password get in?](host-facts.md#did-a-guessed-password-get-in)).
+  ([Did a guessed password get in?](host-facts.md#did-a-guessed-password-get-in)). **Mail signal**, on the
+  WPShield tile, says whether [the mail](mail-signal.md) is leaving; when it stopped, a line above the tiles says why.
 - **Server health, IIS posture and Exposure** show the latest snapshots. Health includes 24-hour
   trends, recorded restarts with bugcheck codes and patch facts. Posture says its verdict first: red
   with the worst finding when one is critical, even if no pool runs as an administrator any more; green only when every check of

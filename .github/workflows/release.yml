@@ -54,18 +54,12 @@ jobs:
       - run: dotnet build WPShield.slnx --configuration Release --no-restore
       - run: dotnet test WPShield.slnx --configuration Release --no-build
 
-  publish:
-    name: Publish research preview
-    needs: test
-    # A workflow_dispatch run on a branch still runs the tests above, which is useful for
-    # exercising this file without shipping anything - but only a v* tag reaches the publish job.
-    # Nothing is released from main.
-    if: startsWith(github.ref, 'refs/tags/v')
+  # What a release carries: the service with the command line, and the desktop. Built and started here with a read-only token,
+  # on every run, so a workflow_dispatch on a branch proves the packages without shipping anything.
+  package:
+    name: Build the packages and start them
     runs-on: windows-latest
-    permissions:
-      # Needed to create the release and upload its assets. Nothing wider: no packages: write, no
-      # id-token: write, because nothing here publishes a package or authenticates to a registry.
-      contents: write
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -73,14 +67,15 @@ jobs:
           dotnet-version: '10.0.x'
 
       # Guards the classic footgun: tagging v0.3.0 while Directory.Build.props still says 0.2.0.
-      # Nothing downstream would notice - the zip is named after the tag and would contain a
-      # binary that self-reports the older version. A binary whose metadata contradicts the
-      # release it came from is the same class of defect as a binary that claims to be 1.0 of a
-      # research preview, and this project has already fixed that one once.
+      # Nothing downstream would notice - the zip would be named for one version and the release for
+      # another. A binary whose metadata contradicts the release it came from is the same class of
+      # defect as a binary that claims to be 1.0 of a research preview, and this project has already
+      # fixed that one once.
       #
       # The tag arrives through env rather than being interpolated into the script body: a ref
       # name is external input, and ${{ }} substitution happens before the shell sees the line.
       - name: Check the tag matches the version being built
+        if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
           TAG_NAME: ${{ github.ref_name }}
@@ -94,99 +89,50 @@ jobs:
           }
           Write-Host "Tag $env:TAG_NAME matches <Version>$version</Version>."
 
-      # Self-contained so there is no "install the .NET 10 runtime first" step between downloading
-      # the archive and reading the resolved site table the gateway prints at startup - the
-      # evaluation this preview exists for. Single file and compressed for the same reason.
+      # Self-contained, so there is no "install the .NET 10 runtime first" step on a server that should have nothing
+      # installed on it. The status goes in the file names, not only in the release notes: a zip gets renamed, forwarded in a
+      # chat, and unpacked on a server months later by someone who never opened this page.
       #
-      # Two things travel beside the executable on purpose. appsettings.json is Content with
-      # CopyToPublishDirectory=PreserveNewest, so it stays an editable file the operator can read
-      # rather than something hidden inside the bundle; it ships carrying only RFC 2606
-      # placeholder hosts. appsettings.Local.json is CopyToPublishDirectory=Never, so an operator
-      # overlay holding real hostnames and destinations cannot be picked up by this step and
-      # published to the world.
-      - name: Publish the gateway for Windows
-        run: >
-          dotnet publish src/WPShield.Gateway/WPShield.Gateway.csproj
-          --configuration Release
-          --runtime win-x64
-          --self-contained true
-          -p:PublishSingleFile=true
-          -p:EnableCompressionInSingleFile=true
-          -o ./publish/win-x64
-
-      # A published artifact that has never been started is an artifact whose first run happens on
-      # someone else's server. It is run from an empty directory, with nothing beside it but the
-      # two files the archive will contain, because that is exactly what a downloader has.
-      - name: Verify the published gateway starts and reports ready
+      # The PDBs are included deliberately. They are portable, Source Link annotated PDBs, which is
+      # what lets an operator debug or verify a binary against the commit it was built from.
+      - name: Build both packages and start what is in them
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path ./smoke | Out-Null
-          Copy-Item ./publish/win-x64/WPShield.Gateway.exe ./smoke/
-          Copy-Item ./publish/win-x64/appsettings.json ./smoke/
+        run: ./.github/scripts/release-packages.ps1 -Output ./artifacts
 
-          $gateway = Start-Process -FilePath ./smoke/WPShield.Gateway.exe -WorkingDirectory ./smoke `
-                                   -PassThru -RedirectStandardOutput ./smoke/stdout.log `
-                                   -RedirectStandardError ./smoke/stderr.log
-          try {
-            # The shipped configuration binds 127.0.0.1:10000 and declares two placeholder sites.
-            $ready = $false
-            foreach ($attempt in 1..30) {
-              Start-Sleep -Seconds 1
-              if ($gateway.HasExited) { break }
-              try {
-                $response = Invoke-RestMethod -Uri 'http://127.0.0.1:10000/_wpshield/health/ready' -TimeoutSec 5
-                if ($response.status -eq 'ready') { $ready = $true; break }
-              } catch { }
-            }
-            if (-not $ready) {
-              Write-Host '::error::The published gateway never reported ready on loopback.'
-              Get-Content ./smoke/stdout.log, ./smoke/stderr.log -ErrorAction SilentlyContinue
-              exit 1
-            }
-            Write-Host "Ready, with $($response.sites) configured sites."
-          }
-          finally {
-            if (-not $gateway.HasExited) { Stop-Process -Id $gateway.Id -Force }
-          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-packages
+          path: |
+            ./artifacts/*.zip
+            ./artifacts/*.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
 
-          # The site table is printed on every start so an operator can see what the gateway will
-          # actually route before any traffic reaches it. If that line ever stops appearing, this
-          # release should not ship.
-          $stdout = Get-Content ./smoke/stdout.log -Raw
-          if ($stdout -notmatch 'wordpress-one') {
-            Write-Host '::error::The gateway did not print its resolved site table at startup.'
-            Write-Host $stdout
-            exit 1
-          }
-
-      # The status goes in the file name, not only in the release notes. A zip gets renamed,
-      # forwarded in a chat, and unpacked on a server months later by someone who never opened
-      # this page; the file name is the one string that travels with it the whole way.
-      #
-      # The PDB is included deliberately. It is a portable, Source Link annotated PDB, which is
-      # what lets an operator debug or verify this binary against the commit it was built from.
-      - name: Package the artifact and record its checksum
-        shell: pwsh
-        env:
-          TAG_NAME: ${{ github.ref_name }}
-        run: |
-          New-Item -ItemType Directory -Force -Path ./artifacts | Out-Null
-          $name = "wpshield-gateway-$env:TAG_NAME-win-x64-RESEARCH-PREVIEW-NOT-FOR-PRODUCTION"
-          Compress-Archive -Path ./publish/win-x64/* -DestinationPath "./artifacts/$name.zip"
-
-          # Unsigned builds - see ROADMAP M6 - so a checksum is the only integrity check a
-          # downloader has. Publishing it beside the archive is the minimum that makes the
-          # "verify what you downloaded" instruction in the release body actionable.
-          $hash = (Get-FileHash "./artifacts/$name.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $name.zip" | Set-Content ./artifacts/SHA256SUMS.txt -Encoding ascii
-          Get-Content ./artifacts/SHA256SUMS.txt
+  publish:
+    name: Publish research preview
+    needs: [test, package]
+    # A workflow_dispatch run on a branch still runs the tests and the packaging above, which is useful for
+    # exercising this file without shipping anything - but only a v* tag reaches this job.
+    # Nothing is released from main.
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    permissions:
+      # Needed to create the release and upload its assets. Nothing wider: no packages: write, no
+      # id-token: write, because nothing here publishes a package or authenticates to a registry.
+      # This job builds nothing: it uploads what the job above built and started.
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-packages
+          path: ./artifacts
 
       - name: Create the GitHub release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           files: |
             ./artifacts/*.zip
-            ./artifacts/SHA256SUMS.txt
+            ./artifacts/*.zip.sha256
           # Prerelease is not a formality here. GitHub keeps prereleases out of the "Latest
           # release" link, out of the releases badge, and out of what the API returns for
           # /releases/latest - so the default path a stranger takes through this repository does
@@ -197,18 +143,25 @@ jobs:
           body: |
             > **WPShield is a research preview. This build is not approved for production traffic.**
 
-            `${{ github.ref_name }}` is published so the M1-M2 gateway can be evaluated in a
-            laboratory. That is the only reason it exists.
+            Two packages, each with its `.sha256` beside it:
 
-            - The gateway binds to loopback only. It does not replace the public IIS bindings on
+            - **`wpshield-...zip`**: `wpshield.exe`, which the
+              [quick start](https://github.com/peopleworks/WPShield/blob/${{ github.ref_name }}/README.md#quick-start)
+              uses, and the WPShield service. Without a traffic route the service only records: failed logons, IIS logs and
+              host facts.
+            - **`wpshield-desktop-...zip`**: the desktop, for a server with the Desktop Experience. Put it in a folder only
+              administrators can change.
+
+            What to know about the gateway, the part that sits in front of a site:
+
+            - It binds to loopback only. It does not replace the public IIS bindings on
               ports 80 and 443, and it must not be placed in front of a site you care about.
             - Every site starts in **Monitor** mode. Block is per-site and explicit.
             - Upload inspection runs on `multipart/form-data` requests only (M2). Urlencoded
               forms, JSON, XML-RPC, `application/octet-stream` PUTs and archive contents are
-              not inspected, and nothing bounds how many bodies may be buffered at once (M3).
-            - There is no rate limiting (M3), no observability pipeline (M4), no dashboard (M5),
-              no Windows Service packaging and no code signing (M6), and no controlled activation
-              procedure (M7).
+              not inspected.
+            - Policies for login, XML-RPC and AJAX (M3), code signing (M6) and the controlled activation on
+              a real site (M7) are not done.
 
             Production activation requires M1 through M7. Read
             [ROADMAP.md](https://github.com/peopleworks/WPShield/blob/${{ github.ref_name }}/ROADMAP.md)
@@ -217,10 +170,10 @@ jobs:
 
             ### Before you run it
 
-            1. Verify what you downloaded against `SHA256SUMS.txt`:
+            1. Compare each archive with its `.sha256` file:
                `Get-FileHash .\<archive>.zip -Algorithm SHA256`. These builds are **not** code
                signed; that is ROADMAP M6.
-            2. Read
+            2. To put the gateway in front of a site in a laboratory, read
                [docs/en/operator-configuration.md](https://github.com/peopleworks/WPShield/blob/${{ github.ref_name }}/docs/en/operator-configuration.md)
                and put real hostnames in `appsettings.Local.json`. The shipped `appsettings.json`
                carries RFC 2606 placeholders only, and the gateway refuses to start if real
