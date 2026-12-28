@@ -36,6 +36,14 @@ jobs:
       - run: dotnet test tests/WPShield.Cli.Tests --configuration Release --no-build --filter "FullyQualifiedName~NotifySystemTests"
         env:
           WPSHIELD_SCHEDULED_TASK_TEST: '1'
+      # The gateway in front of a real IIS on loopback (M1.3). Without two sites those tests are skipped, here and on any other
+      # computer. This step makes the sites, and the variable turns a site that is not there into a failure.
+      - name: Two IIS sites on loopback
+        run: ./.github/scripts/iis-laboratory.ps1
+        shell: powershell
+      - run: dotnet test tests/WPShield.Gateway.Tests --configuration Release --no-build --filter "FullyQualifiedName~IISValidationTests"
+        env:
+          WPSHIELD_IIS_LABORATORY: '1'
 
   # The installer registers a service, changes its account and hardens directories, and only Windows can say whether that
   # worked: the one failure that mattered on a real server was sc.exe refusing an account the unit tests accept. So the

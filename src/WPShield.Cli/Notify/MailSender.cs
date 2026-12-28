@@ -39,6 +39,12 @@ internal sealed class MailSender(TimeSpan? timeout = null) : IMailSender
     /// <summary>What the client greets the server with: an address literal that says nothing about this computer.</summary>
     internal const string Greeting = "127.0.0.1";
 
+    /// <summary>
+    /// Every code <see cref="SendAsync"/> returns. The command line and the desktop put each in words, and a test compares this
+    /// list with what the method returns: a new code is added here.
+    /// </summary>
+    internal static readonly IReadOnlyList<string> Codes = ["no-tls", "certificate", "auth", "refused", "timeout", "connect", "address"];
+
     /// <summary>The mail as it is sent: plain text, three addresses, a subject, and headers that name nothing here.</summary>
     internal static MimeMessage Message(MailSettings settings, MailText text, DateTimeOffset now)
     {
