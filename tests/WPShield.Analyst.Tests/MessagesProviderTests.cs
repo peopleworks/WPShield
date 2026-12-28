@@ -156,6 +156,20 @@ public sealed class MessagesProviderTests
         Assert.Empty(turn.ToolCalls);
     }
 
+    /// <summary>The details of a stop that is not a refusal never become the reason for one.</summary>
+    [Fact]
+    public async Task TheDetailsOfAnotherStopAreNotReadAsARefusal()
+    {
+        var handler = new FakeHandler().ThenJson(FakeHandler.Message("end_turn", FakeHandler.Text("done"), stopDetails: """{"type":"end_turn"}"""));
+        using var provider = MessagesProvider.Anthropic(Key, "claude-opus-5-5", "medium", handler);
+
+        var turn = await provider.Begin(Spec()).NextAsync([], CancellationToken.None);
+
+        Assert.Equal("end_turn", turn.StopReason);
+        Assert.Null(turn.RefusalCategory);
+        Assert.Null(turn.RefusalExplanation);
+    }
+
     [Fact]
     public async Task AFallbackNamesTheModelThatAnsweredAndKeepsTheMarkerWhereItWas()
     {
