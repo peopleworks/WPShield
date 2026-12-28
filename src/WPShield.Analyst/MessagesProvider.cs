@@ -208,7 +208,8 @@ internal sealed class MessagesProvider : IAnalystProvider, IDisposable
             var (echo, calls, text, fellBack) = Read(response);
             messages.Add(new BetaAssistantMessageParam { Content = echo });
             pending = [.. calls.Select(c => c.Id)];
-            var refusal = response.StopDetails;
+            // Every stop reason can carry details; only a refusal's say why the model declined.
+            var refusal = response.StopDetails is { } details && details.TryPickRefusal(out var declined) ? declined : null;
             var stopReason = response.StopReason?.Raw() ?? "unknown";
             fellBack |= response.Usage.Iterations?.Any(i => i.TryPickBetaFallbackMessageIterationUsage(out _)) == true;
             var (input, output) = Tokens(response.Usage);
