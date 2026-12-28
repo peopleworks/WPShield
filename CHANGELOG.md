@@ -14,6 +14,10 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Added
 
+- **The command center says whether the mail is leaving** (ADR 0017, amendment 2). A changed mailbox password or a task that
+  no longer runs ended the mail of `wpshield notify`, and the mailbox showed what it shows on a quiet day. The WPShield tile now
+  has a **Mail signal** line, and when no mail leaves a line above the tiles says why, in words. It reads what the runs wrote
+  down and never the password. Where nobody set the mail up, it says so and asks for nothing.
 - **The audit seen from one site, and setup ends with it** (ADR 0013, amendment 6). `wpshield audit --site <name>` runs
   the same checks over the same reading and keeps what concerns that site: the pool of its root application, its folder,
   whether PHP runs there, any site that answers any host name and contains its folder, and the FTP folders it overlaps,
