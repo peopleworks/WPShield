@@ -63,7 +63,7 @@ packages the repository references, which a test compares with that file:
 | Package | Version | License | Used by | Why |
 | --- | --- | --- | --- | --- |
 | [`Yarp.ReverseProxy`](https://github.com/dotnet/yarp) | 2.3.0 | MIT | `WPShield.Gateway` | The forwarding engine. The only third-party component in the request path. |
-| [`Microsoft.Data.Sqlite`](https://github.com/dotnet/efcore) | 10.0.15 | MIT | `WPShield.Evidence` | The local evidence store (ADR 0007). Brings `SQLitePCLRaw` (Apache-2.0) and its native SQLite build (public domain). |
+| [`Microsoft.Data.Sqlite`](https://github.com/dotnet/efcore) | 10.0.16 | MIT | `WPShield.Evidence` | The local evidence store (ADR 0007). Brings `SQLitePCLRaw` (Apache-2.0) and its native SQLite build (public domain). |
 | [`ModelContextProtocol`](https://github.com/modelcontextprotocol/csharp-sdk) | 2.4.1 | Apache-2.0 | `WPShield.Cli` | The read-only `wpshield mcp` server (ADR 0008), stdio transport only. Brings `ModelContextProtocol.Core` (Apache-2.0) and `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Hosting.Abstractions` and `Microsoft.Extensions.Caching.Abstractions` (MIT). |
 | [`Spectre.Console`](https://www.nuget.org/packages/Spectre.Console/0.57.2) | 0.57.2 | [MIT](https://licenses.nuget.org/MIT) | `WPShield.Cli` | Renders the live `wpshield watch` console. |
 | [`QuestPDF`](https://www.nuget.org/packages/QuestPDF/2024.12.3) | 2024.12.3 | [QuestPDF Community MIT License](https://github.com/QuestPDF/QuestPDF/blob/ffa497de7d6b590f8988344ac6e302924af5e9ea/Source/QuestPDF/Resources/PackageLicense.md#questpdf-community-mit-license) | `WPShield.Cli` | Generates PDFs for `wpshield report`. See the eligibility terms below. |
@@ -71,15 +71,15 @@ packages the repository references, which a test compares with that file:
 | [`Anthropic`](https://github.com/anthropics/anthropic-sdk-csharp) | 13.14.0 | Apache-2.0 | `WPShield.Analyst` | The optional `wpshield analyst` (ADR 0010): the Anthropic Messages API, and the PeopleWorks Relay's `/v1/messages` lane. Brings `Microsoft.Extensions.AI.Abstractions`, `System.Net.ServerSentEvents` and `System.Text.Json` (MIT). |
 | [`OpenAI`](https://github.com/openai/openai-dotnet/tree/OpenAI_2.15.0) | 2.15.0 | [MIT](https://github.com/openai/openai-dotnet/blob/OpenAI_2.15.0/LICENSE) | `WPShield.Analyst` | Responses API and model lookup for the optional analyst (ADR 0010). Brings `System.ClientModel`, `System.Memory.Data`, `Microsoft.Extensions.Configuration.Abstractions`, `Microsoft.Extensions.DependencyInjection.Abstractions`, `Microsoft.Extensions.Diagnostics.Abstractions`, `Microsoft.Extensions.FileProviders.Abstractions`, `Microsoft.Extensions.Hosting.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.Options` and `Microsoft.Extensions.Primitives` (all MIT). |
 | [`MailKit`](https://github.com/jstedfast/MailKit) | 5.1.0 | MIT | `WPShield.Cli` | Sends the bare mail signal of `wpshield notify` (ADR 0017) over TLS, and only sends. Brings `MimeKit.Core` (MIT). |
-| [`System.Security.Cryptography.ProtectedData`](https://github.com/dotnet/runtime) | 10.0.15 | MIT | `WPShield.Cli` | Encrypts the mail settings and password for the machine (DPAPI), in a folder only SYSTEM and Administrators can open (ADR 0017). |
+| [`System.Security.Cryptography.ProtectedData`](https://github.com/dotnet/runtime) | 10.0.16 | MIT | `WPShield.Cli` | Encrypts the mail settings and password for the machine (DPAPI), in a folder only SYSTEM and Administrators can open (ADR 0017). |
 | [`SharpPcap`](https://github.com/dotpcap/sharppcap) | 6.3.1 | MIT | `WPShield.NetworkSensor` | Reads packet metadata for port traffic, through a packet capture driver the operator installs. |
 | [`PacketDotNet`](https://github.com/dotpcap/packetnet) | 1.4.9-pre53 | [MPL-2.0](https://github.com/dotpcap/packetnet/blob/master/LICENSE) | `WPShield.NetworkSensor` | Parses the headers of those packets. See the note on MPL-2.0 below. |
-| [`Microsoft.Extensions.Hosting.WindowsServices`](https://github.com/dotnet/runtime) | 10.0.15 | MIT | `WPShield.Gateway` | Runs the gateway as a Windows service. |
-| [`System.ServiceProcess.ServiceController`](https://github.com/dotnet/runtime) | 10.0.15 | MIT | `WPShield.Host`, `WPShield.Cli` | Reads the Windows services and their state. |
-| [`System.Diagnostics.EventLog`](https://github.com/dotnet/runtime) | 10.0.15 | MIT | `WPShield.SecurityMonitor` | Reads logon events from the Windows event logs. |
-| [`Microsoft.Extensions.Logging.Abstractions`](https://github.com/dotnet/runtime) | 10.0.15 | MIT | `WPShield.WebEvidence`, `WPShield.SecurityMonitor`, `WPShield.Logging` | Logging interfaces only. |
-| [`Microsoft.AspNetCore.TestHost`](https://asp.net/) | 10.0.15 | MIT | `WPShield.Gateway.Tests` | In-process host for the gateway integration suite. |
-| [`Microsoft.NET.Test.Sdk`](https://github.com/microsoft/vstest) | 18.12.0 | MIT | all test projects | Test platform. |
+| [`Microsoft.Extensions.Hosting.WindowsServices`](https://github.com/dotnet/runtime) | 10.0.16 | MIT | `WPShield.Gateway` | Runs the gateway as a Windows service. |
+| [`System.ServiceProcess.ServiceController`](https://github.com/dotnet/runtime) | 10.0.16 | MIT | `WPShield.Host`, `WPShield.Cli` | Reads the Windows services and their state. |
+| [`System.Diagnostics.EventLog`](https://github.com/dotnet/runtime) | 10.0.16 | MIT | `WPShield.SecurityMonitor` | Reads logon events from the Windows event logs. |
+| [`Microsoft.Extensions.Logging.Abstractions`](https://github.com/dotnet/runtime) | 10.0.16 | MIT | `WPShield.WebEvidence`, `WPShield.SecurityMonitor`, `WPShield.Logging` | Logging interfaces only. |
+| [`Microsoft.AspNetCore.TestHost`](https://asp.net/) | 10.0.16 | MIT | `WPShield.Gateway.Tests` | In-process host for the gateway integration suite. |
+| [`Microsoft.NET.Test.Sdk`](https://github.com/microsoft/vstest) | 18.13.0 | MIT | all test projects | Test platform. |
 | [`xunit`](https://github.com/xunit/xunit) | 2.9.3 | Apache-2.0 | all test projects | Test framework. |
 | [`xunit.runner.visualstudio`](https://github.com/xunit/visualstudio.xunit) | 4.0.2 | Apache-2.0 | all test projects | Test adapter. Referenced with `PrivateAssets="all"`. |
 
