@@ -15,7 +15,10 @@ internal enum MailSignalState
     /// <summary>The settings are saved and no run ever happened: the task was most likely never created.</summary>
     NeverRan,
 
-    /// <summary>The last run is older than <see cref="MailSignal.Late"/>: the task is gone, disabled or failing before it can say why.</summary>
+    /// <summary>
+    /// The last run written down is older than <see cref="MailSignal.Late"/>: the task is gone, disabled or failing before it can
+    /// say why.
+    /// </summary>
     Stopped,
 
     /// <summary>Not only administrators can open the settings' folder, or nobody can tell, so every run refuses.</summary>

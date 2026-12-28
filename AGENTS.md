@@ -315,7 +315,10 @@ desktop, the CLI and a future MCP server answer from, so these rules protect eve
 - **Every feature reaches the analyst in the same PR.** Extend an existing answer, because the tool budget
   is full; add a guided question when the feature is something to ask about, and name in the provider
   disclosure anything new that leaves. The analyst answers from the store and never writes a command the
-  operator runs. ADR 0014, amendment 9, is the worked example.
+  operator runs. ADR 0014, amendment 9, is the worked example. **One exception: whether the mail is leaving**
+  ([ADR 0017](docs/en/adr/0017-a-bare-signal-by-mail.md), amendment 2). It is read from the notify folder, which only
+  SYSTEM and Administrators can open, and never from the store, so the analyst cannot answer it and only the command
+  center says it. Do not copy it into the store to close the gap: the mail's settings and its health stay out of it.
 
 ## Operator scripts
 

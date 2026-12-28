@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using WPShield.Cli.Host;
 using WPShield.Cli.Notify;
 using WPShield.Evidence;
@@ -638,12 +639,27 @@ public sealed class NotifyTests : IDisposable
         Directory.Delete(link);
     }
 
+    /// <summary>
+    /// The sender's codes are one list: the codes it returns are that list, and the command line has its own words for each.
+    /// A new code fails here until it is listed and has words, rather than reaching an operator as a bare code.
+    /// </summary>
+    [Fact]
+    public void EveryCodeTheSenderReturnsIsListedAndInWords()
+    {
+        var source = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "WPShield.Cli", "Notify", "MailSender.cs"));
+        var returned = Regex.Matches(source, "return \"(?<code>[^\"]+)\";").Select(match => match.Groups["code"].Value).Distinct();
+
+        Assert.Equal(MailSender.Codes.Order(StringComparer.Ordinal), returned.Order(StringComparer.Ordinal));
+        Assert.All(MailSender.Codes, code => Assert.NotEqual(code, NotifyCommand.Failure(code)));
+        var words = MailSender.Codes.Select(NotifyCommand.Failure).ToArray();
+        Assert.Equal(words.Length, words.Distinct(StringComparer.Ordinal).Count());
+    }
+
     /// <summary>One file talks to a mail server and one keeps the password; nothing reads mail.</summary>
     [Fact]
     public void OnlyTheSenderNamesTheMailClientAndOnlyTheVaultTheEncryption()
     {
-        var root = AppContext.BaseDirectory;
-        while (!File.Exists(Path.Combine(root, "WPShield.slnx"))) root = Path.GetDirectoryName(root) ?? throw new InvalidOperationException("No repository root.");
+        var root = RepositoryRoot();
         var sources = Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) &&
                 !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
@@ -656,5 +672,12 @@ public sealed class NotifyTests : IDisposable
         Assert.Equal(["WPShield.Cli/Notify/MailVault.cs"], Mentioning("ProtectedData"));
         Assert.Empty(Mentioning("ImapClient"));
         Assert.Empty(Mentioning("Pop3Client"));
+    }
+
+    private static string RepositoryRoot()
+    {
+        var root = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(root, "WPShield.slnx"))) root = Path.GetDirectoryName(root) ?? throw new InvalidOperationException("No repository root.");
+        return root;
     }
 }

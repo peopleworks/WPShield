@@ -215,7 +215,7 @@ the tiles:
 | --- | --- | --- |
 | Working | A run in the last 45 minutes sent its mail, or had nothing to say | No |
 | Not sent | The last run had something to say and the mail server did not take it; the reason is in words | Yes |
-| Stopped | No run in 45 minutes, which is three runs of the task, or not only administrators can open the settings' folder | Yes |
+| Stopped | No run written down in 45 minutes, which is three runs of the task, or not only administrators can open the settings' folder | Yes |
 | Never sent | The settings are saved and no run ever happened | Yes |
 | Not set up | Nobody asked for the mail | No |
 | Unknown | It could not be read | No |

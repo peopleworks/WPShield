@@ -26,8 +26,8 @@ internal sealed class MailSignalText(bool spanish)
                 "The mail settings are saved, and nothing has sent a mail yet. In a PowerShell opened as administrator, 'wpshield notify task' prints the line that creates the task.",
                 "Los ajustes del correo están guardados y todavía nada ha enviado un correo. En un PowerShell abierto como administrador, 'wpshield notify task' imprime la línea que crea la tarea.")),
             MailSignalState.Stopped => Needed(stopped, L(
-                $"No mail leaves this server: the task 'WPShield notify' has not run since {Time(reading.LastRun)}. 'wpshield notify status', in a PowerShell opened as administrator, says why.",
-                $"No sale ningún correo de este servidor: la tarea 'WPShield notify' no se ejecuta desde {Time(reading.LastRun)}. 'wpshield notify status', en un PowerShell abierto como administrador, dice por qué.")),
+                $"No mail leaves this server: no run of the task 'WPShield notify' has been written down since {Time(reading.LastRun)}. 'wpshield notify status', in a PowerShell opened as administrator, says why.",
+                $"No sale ningún correo de este servidor: no hay ninguna ejecución de la tarea 'WPShield notify' anotada desde {Time(reading.LastRun)}. 'wpshield notify status', en un PowerShell abierto como administrador, dice por qué.")),
             MailSignalState.FolderUnsafe => Needed(stopped, L(
                 "No mail leaves this server: nobody can be sure that only administrators can open the folder of the mail settings. 'wpshield notify status', in a PowerShell opened as administrator, says what is wrong.",
                 "No sale ningún correo de este servidor: no hay seguridad de que solo los administradores puedan abrir la carpeta de los ajustes del correo. 'wpshield notify status', en un PowerShell abierto como administrador, dice qué pasa.")),
@@ -44,7 +44,9 @@ internal sealed class MailSignalText(bool spanish)
 
     private static MailSignalLine Needed(string value, string text) => new(value, CommandTone.Red, text, text);
 
-    /// <summary>The codes of the sender in words. One it does not know is not repeated: it is read from a file.</summary>
+    /// <summary>
+    /// The codes of <see cref="MailSender.Codes"/> in words. One it does not know is not repeated: it is read from a file.
+    /// </summary>
     internal string Why(string? code) => code switch
     {
         "no-tls" => L("the mail server offers no TLS on that port", "el servidor de correo no ofrece TLS en ese puerto"),

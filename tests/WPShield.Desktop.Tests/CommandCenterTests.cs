@@ -397,8 +397,8 @@ public sealed class CommandCenterTests
     /// else when it needs a person. A server where nobody set it up says so without asking for anything.
     /// </summary>
     [Theory]
-    [InlineData(false, "Mail signal", "Not set up", "Working", "Not sent", "refused the account or the password", "Stopped", "has not run since 2026-11-26 11:00 UTC")]
-    [InlineData(true, "Aviso por correo", "Sin configurar", "Funciona", "No salió", "rechazó la cuenta o la contraseña", "Detenido", "no se ejecuta desde 2026-11-26 11:00 UTC")]
+    [InlineData(false, "Mail signal", "Not set up", "Working", "Not sent", "refused the account or the password", "Stopped", "has been written down since 2026-11-26 11:00 UTC")]
+    [InlineData(true, "Aviso por correo", "Sin configurar", "Funciona", "No salió", "rechazó la cuenta o la contraseña", "Detenido", "anotada desde 2026-11-26 11:00 UTC")]
     public Task AMailThatStoppedIsSaidHere(bool spanish, string label, string notSetUp, string working, string notSent, string why, string stopped, string since) =>
         DesktopDispatcher.RunAsync(async () =>
         {
@@ -437,15 +437,17 @@ public sealed class CommandCenterTests
             }
         });
 
-    /// <summary>Every reason the sender gives has its own words, and a code nobody knows is not repeated on the screen.</summary>
+    /// <summary>
+    /// Every reason the sender gives has its own words, and a code nobody knows is not repeated on the screen. The codes are the
+    /// sender's own list, so a new one falls into "a reason this version does not know" only by failing here.
+    /// </summary>
     [Fact]
     public void EveryReasonForAMailNotSentIsInWords()
     {
-        string[] codes = ["no-tls", "certificate", "auth", "refused", "timeout", "connect", "address"];
         foreach (var spanish in new[] { false, true })
         {
             var text = new MailSignalText(spanish);
-            var reasons = codes.Select(text.Why).Append(text.Why("<b>marker</b>")).ToArray();
+            var reasons = MailSender.Codes.Select(text.Why).Append(text.Why("<b>marker</b>")).ToArray();
             Assert.Equal(reasons.Length, reasons.Distinct(StringComparer.Ordinal).Count());
             Assert.All(reasons, reason => Assert.DoesNotContain("marker", reason, StringComparison.Ordinal));
         }

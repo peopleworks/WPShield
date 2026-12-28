@@ -220,7 +220,7 @@ se dice también encima de las tarjetas:
 | --- | --- | --- |
 | Funciona | Una ejecución de los últimos 45 minutos envió su correo, o no tenía nada que decir | No |
 | No salió | La última ejecución tenía algo que decir y el servidor de correo no lo aceptó; el motivo va en palabras | Sí |
-| Detenido | Ninguna ejecución en 45 minutos, que son tres de la tarea, o no solo los administradores pueden abrir la carpeta de los ajustes | Sí |
+| Detenido | Ninguna ejecución anotada en 45 minutos, que son tres de la tarea, o no solo los administradores pueden abrir la carpeta de los ajustes | Sí |
 | Nunca salió | Los ajustes están guardados y nunca hubo una ejecución | Sí |
 | Sin configurar | Nadie pidió el correo | No |
 | Desconocido | No se pudo leer | No |
