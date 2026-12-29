@@ -161,6 +161,13 @@ See [ROADMAP.md](ROADMAP.md) for the milestones that must complete first.
 
 ### Fixed
 
+- **A client that does not deliver its body is no longer reported as WordPress failing.** When a body being forwarded arrived
+  more slowly than Kestrel's minimum data rate, ended early or broke its chunked framing, YARP reported `RequestBodyClient`
+  and the gateway answered it as it answers an unreachable backend: an Error line, "Proxy failure", and a 502
+  `backend_unavailable`. A burst of slow login posts became hundreds of those in minutes. The request evidence blamed the
+  site, and IIS logged each 502 as the site's own 5xx, which is how the analyst reads a 5xx. The gateway now answers 408
+  `request_timeout` for a body that arrived too slowly and 400 `request_body_incomplete` otherwise, with its request ID. It
+  logs a Warning that names the client's failure and the bytes it delivered. The 502 is kept for the backend's own failures.
 - **The package is checked for the libraries each program was built with, not only for their names** (ADR 0003, amendment 1).
   The gateway and `wpshield.exe` share one copy of each file, and `wpshield publish` checked only that no name appeared twice.
   ModelContextProtocol 2.5.0 (Dependabot #261) brought Microsoft.Extensions 11 to `wpshield.exe` while the gateway kept 10:

@@ -143,6 +143,37 @@ public sealed class RequestEvidenceTests
         Assert.DoesNotContain(harness.Logs.Messages, message => message.Contains("synthetic-exception-secret", StringComparison.Ordinal));
     }
 
+    // The client's body failing mid-forward is the client's failure: never backend_unavailable, never
+    // a 502, and the answer still carries the request ID that YARP's own error response clears.
+    [Theory]
+    [InlineData(true, 408, "request_timeout")]
+    [InlineData(false, 400, "request_body_incomplete")]
+    public async Task ClientBodyFailureDuringForward_IsRecordedAsTheClients(bool timedOut, int status, string reason)
+    {
+        await using var harness = await Harness.StartAsync("Monitor");
+        using var body = new BrokenBody(timedOut
+            ? new BadHttpRequestException("synthetic-exception-secret", StatusCodes.Status408RequestTimeout)
+            : new IOException("synthetic-exception-secret"));
+        var result = await harness.SendContextAsync(context =>
+        {
+            context.Request.Method = "POST";
+            context.Request.ContentType = "application/x-www-form-urlencoded";
+            context.Request.ContentLength = 64;
+            context.Request.Body = body;
+        });
+        var evidence = await harness.NextAsync();
+        Assert.Equal(status, result.Response.StatusCode);
+        Assert.Equal(evidence["RequestId"], result.Response.Headers["X-WPShield-Request-ID"].ToString());
+        Assert.Equal("forwarding_failed", evidence["Disposition"]);
+        Assert.Equal(reason, evidence["Reason"]);
+        Assert.Equal(true, evidence["ForwardingAttempted"]);
+        Assert.Equal(status, evidence["StatusCode"]);
+        Assert.Equal("non_multipart", evidence["UploadReason"]);
+        Assert.Contains(harness.Logs.Messages, message => message.Contains($"Reason={reason} ReceivedBytes=1", StringComparison.Ordinal));
+        Assert.DoesNotContain(harness.Logs.Messages, message => message.Contains("Proxy failure", StringComparison.Ordinal));
+        Assert.DoesNotContain(harness.Logs.Messages, message => message.Contains("synthetic-exception-secret", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("Monitor", "forwarded", 200)]
     [InlineData("Block", "rejected", 429)]
@@ -516,6 +547,31 @@ public sealed class RequestEvidenceTests
     {
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
             cancelled ? ValueTask.FromCanceled<int>(cancellationToken) : ValueTask.FromException<int>(new IOException("synthetic"));
+    }
+
+    // Delivers one byte, then fails the way Kestrel's body reader does: a BadHttpRequestException with
+    // 408 when the minimum data rate is not met, an IOException or a 400 when the body breaks. YARP
+    // waits for data with a zero-byte read first, which is answered as Kestrel answers it.
+    private sealed class BrokenBody(Exception failure) : MemoryStream
+    {
+        private bool _delivered;
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_delivered)
+            {
+                return ValueTask.FromException<int>(failure);
+            }
+
+            if (buffer.IsEmpty)
+            {
+                return ValueTask.FromResult(0);
+            }
+
+            _delivered = true;
+            buffer.Span[0] = (byte)'a';
+            return ValueTask.FromResult(1);
+        }
     }
 
     private sealed class Backend(bool fail = false, bool holdFirst = false, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
