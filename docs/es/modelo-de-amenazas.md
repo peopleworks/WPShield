@@ -472,7 +472,13 @@ caliente que nunca ocurre. Reinicie para aplicar un cambio. Los endpoints de sal
 desde loopback salvo que se abran explícitamente, y todo el espacio de nombres `/_wpshield/health/`
 está reservado localmente, de modo que un sondeo desconocido recibe 404 en lugar de ser reenviado. Un
 fallo del backend produce **HTTP 502 `backend_unavailable`** con nada más que un código de error y un
-identificador de solicitud.
+identificador de solicitud. Un cliente que no entrega su propio cuerpo mientras se reenvía recibe en
+cambio **408 `request_timeout`** o **400 `request_body_incomplete`**, registrado como advertencia y nunca
+como error. La velocidad mínima de Kestrel para el cuerpo, 240 bytes por segundo tras cinco segundos de
+gracia, corta un reenvío cuyo cuerpo llega más lento. No acota a quien se mantiene en ese mínimo: a esa
+velocidad, un cuerpo del tamaño de `Gateway:MaximumRequestBytes` tarda horas. Una ráfaga de envíos lentos
+no debe parecer una falla del sitio, ni en el registro de WPShield ni en el de IIS, que anota lo que
+WPShield respondió.
 
 **El escritorio puede escribir un solo tipo de regla de firewall.** Un operador con elevación puede bloquear una dirección
 desde sus tablas ([ADR 0015](adr/0015-bloquear-desde-el-escritorio.md)). Una regla equivocada podría dejarlo fuera, así

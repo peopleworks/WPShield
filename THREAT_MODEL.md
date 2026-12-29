@@ -442,7 +442,12 @@ process lifetime, so a watched file cannot promise a hot reload that never happe
 a change. Health endpoints answer only from loopback unless explicitly opened, and the whole
 `/_wpshield/health/` namespace is reserved locally so an unknown probe returns 404 rather than being
 forwarded. A backend failure produces **HTTP 502 `backend_unavailable`** carrying nothing but an error
-code and a request ID.
+code and a request ID. A client that fails to deliver its own body while it is being forwarded gets
+**408 `request_timeout`** or **400 `request_body_incomplete`** instead, logged at Warning, never Error.
+Kestrel's minimum request body data rate, 240 bytes a second after a five-second grace period, ends a
+forward whose body arrives more slowly than that. It does not bound one that keeps to the minimum: at
+that rate a body of `Gateway:MaximumRequestBytes` takes hours. A burst of slow posts must not read as
+the site failing, in WPShield's log or in the IIS log that records what WPShield answered.
 
 **The desktop can write one kind of firewall rule.** An elevated operator can block an address from its tables
 ([ADR 0015](docs/en/adr/0015-blocking-from-the-desktop.md)). A wrong rule could lock the operator out, so it refuses the

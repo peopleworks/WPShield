@@ -41,6 +41,9 @@ el tratamiento de proxies confiables. Vale `unknown` si no se resolvió ninguna 
   `multipart_concurrent_limit_exceeded`, `rate_limited`, `request_timeout` o `request_too_large`.
 - `forwarding_failed`: se intentó reenviar, pero hubo un fallo; por ejemplo `backend_unavailable`
   o `request_too_large` cuando un cuerpo en streaming supera el límite después de iniciar el envío.
+  Cuando quien no entregó el cuerpo es el cliente, `Reason` lo dice: `request_timeout` si llegó más
+  lento que la velocidad mínima de Kestrel, `request_body_incomplete` si terminó antes de tiempo o
+  rompió su fragmentación `chunked`. Ninguno de los dos es nunca `backend_unavailable`.
 - `cancelled` / `request_cancelled`: se observó la cancelación de la solicitud durante el procesamiento.
 - `failed`: una excepción no controlada interrumpió el procesamiento; `Reason` vale `pipeline_failure`
   o `forwarding_exception`. El evento no incluye el texto de la excepción.

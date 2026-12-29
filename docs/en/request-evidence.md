@@ -38,7 +38,10 @@ It is `unknown` if no address was resolved.
   such as `unknown_host`, `loop_detected`, `request_blocked`, `upload_blocked`, `multipart_not_inspectable`,
   `multipart_concurrent_limit_exceeded`, `rate_limited`, `request_timeout` or `request_too_large`.
 - `forwarding_failed`: a forward was attempted but failed; for example `backend_unavailable` or
-  `request_too_large` when a streaming body exceeds the limit after forwarding began.
+  `request_too_large` when a streaming body exceeds the limit after forwarding began. When the client
+  is the one that failed to deliver its body, `Reason` says so: `request_timeout` for a body that
+  arrived more slowly than Kestrel's minimum data rate, `request_body_incomplete` for one that ended
+  early or broke its chunked framing. Neither is ever `backend_unavailable`.
 - `cancelled` / `request_cancelled`: the request cancellation was observed during processing.
 - `failed`: an unhandled exception interrupted processing; `Reason` is `pipeline_failure` or
   `forwarding_exception`. The event carries no exception text.

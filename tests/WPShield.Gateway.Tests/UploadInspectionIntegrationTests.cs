@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -1257,6 +1258,121 @@ public sealed class UploadInspectionIntegrationTests
                           StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// A client whose streamed body arrives too slowly gets a 408, not a 502 that blames WordPress.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The twin of the test above, for the bodies WPShield never buffers. A login post is not
+    /// multipart, so the gateway streams it to WordPress and the read deadline above never applies.
+    /// What stops it is Kestrel's minimum request body data rate, and YARP reports that as
+    /// <c>RequestBodyClient</c>. The gateway used to answer every forwarder error with a 502
+    /// <c>backend_unavailable</c> and an Error line, so a burst of slow login posts read as WordPress
+    /// failing: in the gateway's log, in its request evidence, and in the IIS log of the site behind
+    /// it, where a 5xx is the site's own fault.
+    /// </para>
+    /// <para>
+    /// The grace period is two seconds instead of Kestrel's five only to keep the test fast. The rate
+    /// and the code path are the ones a real visitor meets.
+    /// </para>
+    /// </remarks>
+    [Fact]
+    public async Task SlowStreamedBody_Receives408InsteadOfABackend502()
+    {
+        await using var harness = await UploadGatewayHarness.StartAsync(requestBodyGraceSeconds: 2);
+        var prefix = "log=synthetic-user"u8.ToArray();
+
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, harness.Address.Port);
+        var stream = client.GetStream();
+        var head =
+            "POST /wp-login.php HTTP/1.1\r\n" +
+            $"Host: {SiteOneHost}\r\n" +
+            "Content-Type: application/x-www-form-urlencoded\r\n" +
+            "Content-Length: 4096\r\n\r\n";
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
+        await stream.WriteAsync(prefix);
+        await stream.FlushAsync();
+
+        // The socket stays open and nothing more is sent: the declared body never arrives.
+        var text = await ReadUntilClosedAsync(stream);
+        Assert.StartsWith("HTTP/1.1 408", text, StringComparison.Ordinal);
+        Assert.Contains("\"error\":\"request_timeout\"", text, StringComparison.Ordinal);
+        Assert.Contains("X-WPShield-Request-ID:", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("backend_unavailable", text, StringComparison.Ordinal);
+
+        // WordPress never received a request: the forward was abandoned with its body unfinished.
+        Assert.Empty(harness.SiteOne.Requests);
+        AssertClientFailureLogged(harness, "request_timeout", prefix.Length);
+    }
+
+    /// <summary>
+    /// A body whose chunked framing breaks mid-forward gets a 400 and the same client-side record.
+    /// </summary>
+    /// <remarks>
+    /// The other half of <c>RequestBodyClient</c>: nothing timed out, the client sent something that
+    /// is not a body. Kestrel refuses the chunk size while YARP is copying, and that is no more the
+    /// backend's failure than a slow body is.
+    /// </remarks>
+    [Fact]
+    public async Task BrokenChunkedBody_Receives400InsteadOfABackend502()
+    {
+        await using var harness = await UploadGatewayHarness.StartAsync();
+
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, harness.Address.Port);
+        var stream = client.GetStream();
+        var request =
+            "POST /wp-comments-post.php HTTP/1.1\r\n" +
+            $"Host: {SiteOneHost}\r\n" +
+            "Content-Type: application/x-www-form-urlencoded\r\n" +
+            "Transfer-Encoding: chunked\r\n\r\n" +
+            "zz\r\n";
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(request));
+        await stream.FlushAsync();
+
+        var text = await ReadUntilClosedAsync(stream);
+        Assert.StartsWith("HTTP/1.1 400", text, StringComparison.Ordinal);
+        Assert.Contains("\"error\":\"request_body_incomplete\"", text, StringComparison.Ordinal);
+        Assert.Contains("X-WPShield-Request-ID:", text, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(harness.SiteOne.Requests);
+        AssertClientFailureLogged(harness, "request_body_incomplete", 0);
+    }
+
+    // Reads whatever the gateway answers until it closes or resets the connection. Kestrel resets
+    // after answering a request whose declared body never arrived, and the bytes read before the
+    // reset are already in the buffer, so a failure reports what arrived instead of "the connection
+    // was closed".
+    private static async Task<string> ReadUntilClosedAsync(NetworkStream stream)
+    {
+        using var readDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var received = new MemoryStream();
+        try
+        {
+            await stream.CopyToAsync(received, readDeadline.Token);
+        }
+        catch (Exception exception) when (exception is IOException or OperationCanceledException)
+        {
+            // Expected after the answer; the assertions read what arrived.
+        }
+
+        return Encoding.UTF8.GetString(received.ToArray());
+    }
+
+    // Error is reserved for the gateway failing. A client that does not deliver its body is the
+    // client's doing, and it is recorded at Warning, never as a "Proxy failure".
+    private static void AssertClientFailureLogged(UploadGatewayHarness harness, string reason, int receivedBytes)
+    {
+        Assert.DoesNotContain(harness.Records, record => record.Level >= LogLevel.Error);
+        Assert.DoesNotContain(harness.Records, record => record.Text.Contains("Proxy failure", StringComparison.Ordinal));
+        Assert.Contains(harness.Records, record =>
+            record.Level == LogLevel.Warning &&
+            record.Text.Contains("Client failed to deliver the request body during forwarding.", StringComparison.Ordinal) &&
+            record.Text.Contains(
+                $"Reason={reason} ReceivedBytes={receivedBytes.ToString(CultureInfo.InvariantCulture)}",
+                StringComparison.Ordinal));
+    }
+
     #endregion
 
     #region Multi-site isolation
@@ -1749,7 +1865,8 @@ public sealed class UploadInspectionIntegrationTests
             int maximumFileCount = 20,
             int maximumFieldCount = 200,
             int sampleBytes = 4096,
-            int readTimeoutSeconds = 30)
+            int readTimeoutSeconds = 30,
+            int? requestBodyGraceSeconds = null)
         {
             var siteOne = await SyntheticBackend.StartAsync("wordpress-one");
             SyntheticBackend? siteTwo = null;
@@ -1763,6 +1880,13 @@ public sealed class UploadInspectionIntegrationTests
                     EnvironmentName = "Testing"
                 });
                 builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
+                if (requestBodyGraceSeconds is { } grace)
+                {
+                    // Kestrel's default rate, 240 bytes a second, with a shorter grace period than its
+                    // five seconds, so a test of the minimum data rate does not wait for the default.
+                    builder.WebHost.ConfigureKestrel(options => options.Limits.MinRequestBodyDataRate =
+                        new MinDataRate(bytesPerSecond: 240, gracePeriod: TimeSpan.FromSeconds(grace)));
+                }
                 builder.Configuration.Sources.Clear();
                 builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
                 {

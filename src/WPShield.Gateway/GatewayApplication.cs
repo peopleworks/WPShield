@@ -380,6 +380,10 @@ public static class GatewayApplication
             ForwarderError error;
             PooledRequestBuffer? buffer = null;
             var originalBody = context.Request.Body;
+
+            // Kept in a local as well as installed below, because the finally block puts the original
+            // body back and a client that stops sending is reported with the bytes it did deliver.
+            var limitedBody = new RequestBodyLimitStream(originalBody, gatewayOptions.MaximumRequestBytes);
             try
             {
                 // The limit stream is installed here, before the inspection step rather than
@@ -387,9 +391,7 @@ public static class GatewayApplication
                 // drain into the pooled buffer must itself be bounded, or a chunked body declaring
                 // no Content-Length would be buffered without a limit — the exact hole this stream
                 // exists to close.
-                context.Request.Body = new RequestBodyLimitStream(
-                    originalBody,
-                    gatewayOptions.MaximumRequestBytes);
+                context.Request.Body = limitedBody;
 
                 var decision = await inspectionService.EvaluateAsync(
                     context,
@@ -490,6 +492,33 @@ public static class GatewayApplication
                 return;
             }
 
+            if (error == ForwarderError.RequestBodyClient)
+            {
+                // The client failed, not the backend: its body ended early, broke its chunked
+                // framing, or arrived more slowly than Kestrel's minimum request body data rate (by
+                // default 240 bytes a second once a five-second grace period has passed). YARP stops
+                // the forward and reports exactly that. This used to fall through to the line below,
+                // so each such request became an Error line and a 502 backend_unavailable, the request
+                // evidence blamed WordPress, and IIS, which sends the answer on to the visitor, logged
+                // it as the site's own 5xx. A burst of login posts whose bodies arrive too slowly is
+                // hundreds of those in minutes. YARP has already prepared the right status, 408 for a
+                // read that timed out and 400 otherwise, but it clears the response headers to do it.
+                // WPShield writes the same status itself so the answer keeps its request ID.
+                var timedOut = IsRequestBodyTimeout(forwarderException);
+                var clientReason = timedOut ? "request_timeout" : "request_body_incomplete";
+                logger.LogWarning(
+                    "Client failed to deliver the request body during forwarding. RequestId={RequestId} SiteId={SiteId} Reason={Reason} ReceivedBytes={ReceivedBytes}",
+                    context.TraceIdentifier,
+                    site.Id,
+                    clientReason,
+                    limitedBody.Position);
+                await WriteGatewayErrorAsync(
+                    context,
+                    timedOut ? StatusCodes.Status408RequestTimeout : StatusCodes.Status400BadRequest,
+                    clientReason);
+                return;
+            }
+
             logger.LogError(
                 "Proxy failure. RequestId={RequestId} SiteId={SiteId} Error={Error}",
                 context.TraceIdentifier,
@@ -499,24 +528,28 @@ public static class GatewayApplication
             await WriteGatewayErrorAsync(context, StatusCodes.Status502BadGateway, "backend_unavailable");
         }
 
-        static bool IsRequestTooLarge(Exception? exception)
+        static bool IsRequestTooLarge(Exception? exception) =>
+            AnyInChain(exception, static candidate =>
+                candidate is RequestBodyTooLargeException ||
+                candidate is BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge });
+
+        // Kestrel ends a body read that falls below its minimum data rate with this status. A body
+        // that merely ended early or broke its chunked framing ends with a 400 or a plain
+        // IOException instead, and is not a timeout.
+        static bool IsRequestBodyTimeout(Exception? exception) =>
+            AnyInChain(exception, static candidate =>
+                candidate is BadHttpRequestException { StatusCode: StatusCodes.Status408RequestTimeout });
+
+        // YARP reports a failed request body as an AggregateException whose first inner exception is
+        // the body's own, and InnerException leads to exactly that one.
+        static bool AnyInChain(Exception? exception, Func<Exception, bool> match)
         {
-            while (exception is not null)
+            for (; exception is not null; exception = exception.InnerException)
             {
-                if (exception is RequestBodyTooLargeException)
+                if (match(exception))
                 {
                     return true;
                 }
-
-                if (exception is BadHttpRequestException
-                    {
-                        StatusCode: StatusCodes.Status413PayloadTooLarge
-                    })
-                {
-                    return true;
-                }
-
-                exception = exception.InnerException;
             }
 
             return false;
